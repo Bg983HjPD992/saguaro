@@ -1,0 +1,2 @@
+Saguaro is an independent fork (uniting Project Maya's engines) that runs huge MoE models - GLM-5.3-Flash, DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Qwen3.8-Flash-Next, Hy4-Flash, Inkling 2 Mini - privately on your own GPUs (up to 16, AMD/Windows too), with one server, web UI and OpenAI/Anthropic-compatible API in front of every engine.
+It keeps each model's hot experts on GPU, the next ones in RAM and the rest on NVMe, swapping them as you chat, and auto-tunes itself to the measured hardware so datacenter-size models run on what you already have.
