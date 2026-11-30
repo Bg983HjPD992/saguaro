@@ -4,10 +4,11 @@
 /// ds4_park_test.cpp), and the engine hands the pinning down as two function pointers (cudaHostAlloc / cudaFreeHost
 /// in ds4_main.cpp) - the same shape IoQueue's device jobs have (ds4_pool.hpp).
 ///
-/// The rule the counts exist for (P125z2's host-memory lesson, the other engines' work): memory a queued copy may
-/// still read or write is never handed to the next park, and never freed or unregistered, until that copy is
-/// reported done.  A buffer with holds > 0 is therefore neither idle nor freeable: release() only defers it, and
-/// copy_done() is what makes it reusable - so the free list can only ever hold buffers no copy can touch.
+/// The rule the counts exist for (P125z2's host-memory lesson, the other engines' work): memory a queued copy - or a
+/// queued writer of it, the spill to the folder - may still read or write is never handed to the next park, and never
+/// freed or unregistered, until it reports done.  A buffer with holds > 0 is therefore neither idle nor freeable:
+/// release() only defers it, and copy_done() is what makes it reusable - so the free list can only ever hold buffers
+/// nothing is still working on.
 #pragma once
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -24,9 +26,11 @@ namespace maya::ds4 {
 
 /// A park's bytes, from a pool whose cap is decided once (from the engine's RAM budget).  Sizes are rounded to a
 /// power-of-two class, so a conversation that grows a little between parks keeps the buffer it already has: the hot
-/// path allocates once a size class, not once a park.  A park bigger than the cap gets a buffer of its own, which is
-/// freed when the park is done with it rather than kept - the cap is what the pool holds on to, not what a single
-/// conversation may need.
+/// path allocates once a size class, not once a park.  The cap is what the pool keeps *on hand* - the buffers it is
+/// holding for the next park - and does not count the ones it has handed out: a parked conversation owns its buffer
+/// for as long as its bytes stay in RAM, and the engine caps those by its own budget.  A park bigger than the cap
+/// gets a buffer of its own, which is freed when the park is done with it rather than kept: the cap is what the pool
+/// holds on to, not what a single conversation may need.
 class ParkPool {
 public:
     /// Pin / unpin `bytes` of host memory the GPU may write asynchronously (page-locked, or a cudaMemcpyAsync
@@ -42,7 +46,7 @@ public:
         size_t cap = 0;     // the bytes it owns: its size class, never shrunk
         size_t size = 0;    // the bytes of the park it was taken for
         bool pinned = false;
-        int holds = 0;      // the copies that may still read or write p
+        int holds = 0;      // the copies (and writers) that may still read or write p
         int state = 0;      // 0: handed out, 1: idle (reusable), 2: released with copies still in flight
     };
 
@@ -80,7 +84,8 @@ public:
         return b;
     }
 
-    /// A copy that may still read or write b's bytes was queued (call it before the copy can possibly report in).
+    /// Something was queued that may still read or write b's bytes - a device->host copy of the park, or the thread
+    /// writing the spill out of it.  Call it before that work can possibly report in.
     void hold(Buf* b, int n = 1) {
         std::lock_guard<std::mutex> lk(mu_);
         b->holds += n;
@@ -95,8 +100,8 @@ public:
         if (b->state == 2 && b->holds == 0) settle(*b);
     }
 
-    /// The park is done with the buffer (its bytes are where they belong, or the park failed).  With copies still in
-    /// flight it is only deferred: it stays out of the free list until copy_done() reports them.
+    /// The park is done with the buffer (its bytes are where they belong, or the park failed).  With work still on it
+    /// the return is only deferred: it stays out of the free list, and unpinned, until copy_done() reports it.
     void release(Buf* b) {
         std::lock_guard<std::mutex> lk(mu_);
         b->state = 2;
@@ -171,7 +176,7 @@ private:
         size_t other = 0;   // (what the pool would keep beside this one: b itself is being settled)
         for (const Buf* x : all_)
             if (x != &b && x->state != 0) other += x->cap;
-        const bool keep = b.cap <= cap_bytes_ && (other == 0 || other + b.cap <= cap_bytes_);
+        const bool keep = b.cap <= cap_bytes_ && other + b.cap <= cap_bytes_;
         if (keep) {
             b.state = 1;
             idle_.push_back(const_cast<Buf*>(&b));
@@ -220,17 +225,20 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         const uint64_t id = ++last_id_;
         ++pushed_;
-        q_.push_back({id, std::move(t), false, false});
-        cv_.notify_one();
+        auto it = std::make_shared<Item>();
+        it->id = id;
+        it->run = std::move(t);
+        q_.push_back(it);
+        cv_.notify_all();
         return id;
     }
-    /// The oldest job that ran, with what it returned (false: nothing ran).  Jobs finish in push order, so the front
-    /// is done before anything behind it is.
+    /// The oldest job, if it ran, with what it returned (false: nothing ran, or it is still going).  One job runs at
+    /// a time in push order, so the front is finished before anything behind it is: apply them in this order.
     bool front_done(uint64_t& id, bool& ok) {
         std::lock_guard<std::mutex> lk(mu_);
-        if (q_.empty() || !q_.front().done) return false;
-        id = q_.front().id;
-        ok = q_.front().ok;
+        if (q_.empty() || !q_.front()->done) return false;
+        id = q_.front()->id;
+        ok = q_.front()->ok;
         return true;
     }
     void pop_front() {
@@ -249,19 +257,34 @@ public:
     }
 
 private:
+    // shared_ptr'd, because the pusher pops a finished job from the front whenever it likes and the worker may still
+    // be on its way through it
     struct Item {
         uint64_t id = 0;
         Task run;
-        bool done = false, ok = false;
+        bool started = false, done = false, ok = false;
     };
     void loop() {
         for (;;) {
-            Item* it = nullptr;
+            std::shared_ptr<Item> it;
             {
                 std::unique_lock<std::mutex> lk(mu_);
-                cv_.wait(lk, [&] { return quit_ || (!q_.empty() && !q_.front().done); });
+                // (the oldest job not started yet - which is not necessarily the front one: a finished job waits
+                //  there for the pusher to apply it, and must not hold up the jobs behind it)
+                cv_.wait(lk, [&] {
+                    if (quit_) return true;
+                    for (const auto& x : q_)
+                        if (!x->started) return true;
+                    return false;
+                });
                 if (quit_) return;
-                it = &q_.front();
+                for (const auto& x : q_)
+                    if (!x->started) {
+                        it = x;
+                        break;
+                    }
+                if (!it) continue;
+                it->started = true;
             }
             const bool ok = it->run ? it->run() : true;   // (outside the lock: it waits the GPU and writes files)
             {
@@ -277,7 +300,7 @@ private:
     std::thread th_;
     mutable std::mutex mu_;
     std::condition_variable cv_, cv_done_;
-    std::deque<Item> q_;
+    std::deque<std::shared_ptr<Item>> q_;
     uint64_t last_id_ = 0, pushed_ = 0, ran_ = 0;
     bool quit_ = false;
 };
