@@ -938,7 +938,9 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // pool instead of being freed, so a park allocates nothing on the hot path.  A buffer is handed out for as long
     // as the conversation's RAM bytes live and is held against the copies (and against the spill write that reads
     // them) until the mover says they are done - so it is never reused, freed or unpinned under a copy in flight
-    // (the P125z2 rule for host memory).
+    // (the P125z2 rule for host memory).  Locked RAM cannot be swapped out, so the cap bounds what gets locked,
+    // handed-out buffers included: past it a park's buffer is plain memory, pooled and held exactly the same, only
+    // its copy lands as it used to (waited for, on this thread) while the spill still goes off it.
     const uint64_t park_cap = [slot_ram_budget] {
         const uint64_t dflt = slot_ram_budget > 0 ? slot_ram_budget : ((uint64_t) 2 << 30);
         const char* k = "SAGUARO_DS4_PARK_GB", *v = std::getenv(k);
@@ -961,10 +963,10 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     const auto park_unpin = [](void* p) { (void) cudaFreeHost(p); };
     maya::ds4::ParkPool park_pool(park_on ? (size_t) park_cap : (size_t) 0,
                                   park_on ? +park_pin : nullptr, park_on ? +park_unpin : nullptr);
-    maya::ds4::ParkMover park_mover;
-    // a park in the mover's hands, and what to do with it once its copies landed.  The worker only ever reads this
-    // (with the spill's target set by the serve thread before it flags `spill`); the slot list stays the serve
-    // thread's alone, so a job is applied by the serve thread and names its slot by uid, not by index.
+    maya::ds4::ParkMover park_mover(park_on);   // (no thread at all when the parks are not queued)
+    // a park or a spill in the mover's hands.  The worker reads its job and its buffer and nothing else; the slot
+    // list, the folder's cap and the published bytes stay the serve thread's, so a job is applied there and names
+    // its slot by uid (an index would be a different slot by the time the job landed).
     struct ParkJob {
         uint64_t uid = 0;                              // (the slot it belongs to, which may outlive it or not)
         uint64_t tok = 0;                              // (Model::park_wait's token; 0: a spill of bytes that landed)

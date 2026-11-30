@@ -175,6 +175,18 @@ void pinned_inside_the_cap() {
     EXPECT(!c->pinned && c->p != nullptr);
     p.release(c);
     EXPECT(Pins::unpinned.load() == 1);      // (plain memory: nothing to unpin, and the pool keeps it for the next park)
+    // page-locked RAM cannot be swapped out, so the cap bounds what is locked - the buffers handed out included
+    Pins::pinned = Pins::unpinned = 0;
+    ParkPool tight(16 * MB, &Pins::pin, &Pins::unpin);
+    ParkPool::Buf* x = take(tight, 4 * MB), *y = take(tight, 4 * MB), *z = take(tight, 4 * MB);
+    EXPECT(x->pinned && y->pinned && !z->pinned);
+    EXPECT(Pins::pinned.load() == 2 && tight.pinned() == 16 * MB);   // (the third would have locked 24 MB)
+    tight.release(x);
+    tight.release(y);
+    tight.release(z);
+    EXPECT(tight.retained() == 16 * MB);   // (the two pinned ones are kept; the plain one was over the cap)
+    tight.trim();
+    EXPECT(tight.pinned() == 0 && Pins::unpinned.load() == 2);
 }
 
 // a buffer trimmed away is only given back when no copy is on it

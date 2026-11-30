@@ -59,9 +59,12 @@ public:
     ParkPool& operator=(const ParkPool&) = delete;
 
     /// A buffer for a park of `n` bytes: the idle one whose class fits it with the least room to spare, else a new
-    /// one of that class (pinned when the pool can pin and `n` is inside the cap).  null: nothing was to be had -
-    /// the caller falls back to allocating, or to doing the copy itself.  `size` is set to n; the park writes that
-    /// many bytes and says so if it turns out to be fewer.
+    /// one of that class.  It is pinned when the pool can pin and the pool's *pinned* total stays inside the cap
+    /// then - page-locked RAM cannot be swapped out, so the cap bounds what is locked, buffers handed out included;
+    /// past it the bytes are plain memory, still pooled and still held against pending copies, only a queued
+    /// device->host copy into them is not asynchronous.  null: nothing was to be had - the caller falls back to
+    /// allocating, or to doing the copy itself.  `size` is set to n; the park writes that many bytes and says so if
+    /// it turns out to be fewer.
     Buf* acquire(size_t n) {
         std::lock_guard<std::mutex> lk(mu_);
         if (n == 0) return nullptr;
@@ -75,8 +78,9 @@ public:
             return best;
         }
         const size_t cls = cls_of(n);
-        Buf* b = make(cls, n <= cap_bytes_);
-        if (b == nullptr && cls != n) b = make(n, n <= cap_bytes_);   // (the class too big for the host: exact)
+        const bool pin_it = pin_ != nullptr && pinned_ + cls <= cap_bytes_;
+        Buf* b = make(cls, pin_it);
+        if (b == nullptr && cls != n) b = make(n, pin_it && n <= cap_bytes_);   // (the class too big: exact)
         if (b == nullptr) return nullptr;
         b->size = n;
         all_.push_back(b);
@@ -141,6 +145,10 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         return frees_;
     }
+    size_t pinned() const {   // (the bytes it locked, handed out or kept: never more than the cap)
+        std::lock_guard<std::mutex> lk(mu_);
+        return pinned_;
+    }
 
 private:
     static size_t cls_of(size_t n) {
@@ -155,6 +163,7 @@ private:
         if (want_pin && pin_ != nullptr && pin_(&p, bytes)) {
             b->p = (uint8_t*) p;
             b->pinned = true;
+            pinned_ += bytes;
             return b;
         }
         p = std::malloc(bytes);
@@ -167,9 +176,13 @@ private:
     }
     void free_mem(Buf& b) {
         if (b.p == nullptr) return;
-        if (b.pinned && unpin_ != nullptr) unpin_(b.p);
-        else std::free(b.p);
+        if (b.pinned && unpin_ != nullptr) {
+            unpin_(b.p);
+            if (pinned_ >= b.cap) pinned_ -= b.cap;
+            else pinned_ = 0;
+        } else std::free(b.p);
         b.p = nullptr;
+        b.pinned = false;
     }
     // idle it if the cap still wants it, otherwise let it go (only reached with holds == 0)
     void settle(Buf& b) {
@@ -196,7 +209,7 @@ private:
     Pin pin_;
     Unpin unpin_;
     std::vector<Buf*> all_, idle_;
-    size_t allocations_ = 0, frees_ = 0;
+    size_t allocations_ = 0, frees_ = 0, pinned_ = 0;
     mutable std::mutex mu_;
 };
 
@@ -209,7 +222,11 @@ public:
     /// The worker's run: false when it failed (a spill whose file did not get written).
     using Task = std::function<bool()>;
 
-    ParkMover() { th_ = std::thread([this] { loop(); }); }
+    // (start false: a queue with no worker - the engine that turns the feature off still holds one of these, and it
+    //  must not spawn a thread for nothing; nothing can be pushed to it in that state)
+    explicit ParkMover(bool start = true) {
+        if (start) th_ = std::thread([this] { loop(); });
+    }
     ~ParkMover() {
         {
             std::lock_guard<std::mutex> lk(mu_);
