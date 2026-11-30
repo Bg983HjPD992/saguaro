@@ -611,6 +611,10 @@ struct Dev {
     // lagged pre): their stream, the stream's go (st -> st2) and its done (st2 -> st)
     cudaStream_t st2 = nullptr;
     cudaEvent_t hc_go = nullptr, hc_done = nullptr;
+    // (S8, parity 11) a parked conversation's bytes, read off this card behind the work in flight without the serve
+    // loop waiting for either: its own stream, and the event that puts it after what the engine queued on st
+    cudaStream_t park_st = nullptr;
+    cudaEvent_t park_go = nullptr;
     unsigned* hc_cnt = nullptr;   // (DS4_HC_MIX_SPLIT) hc_mix_split's counters: kWin for st, then kWin for st2
     size_t free0 = 0, total = 0, weights = 0, experts = 0, caches = 0, scratch = 0;
     // (#1026) the VRAM this PC's start and requests allocate after the experts' plan (measured, kept in
@@ -2805,9 +2809,27 @@ struct Model::Impl {
         if (rc_th.joinable()) rc_th.join();
         for (Dev& d : devs) {
             cudaSetDevice(d.id);
+            // (S8: a park that was still landing reads this card's rings and rows - let its copy finish before the
+            //  buffers it reads, and the stream it runs on, go away)
+            if (d.park_st != nullptr) cudaStreamSynchronize(d.park_st);
             for (void* p : d.allocs) cudaFree(p);
             if (d.st) cudaStreamDestroy(d.st);
             if (d.ev) cudaEventDestroy(d.ev);
+            if (d.park_st) cudaStreamDestroy(d.park_st);
+            if (d.park_go) cudaEventDestroy(d.park_go);
+        }
+        {   // (no park may outlive the events it is waited on: the serve loop flushes the mover before it ends the
+            //  model, so this is the belt, not the braces)
+            std::lock_guard<std::mutex> lk(park_mu);
+            for (std::unique_ptr<Park>& x : parks_)
+                for (size_t di = 0; di < x->ev.size() && di < devs.size(); ++di) {
+                    if (x->ev[di] == nullptr) continue;
+                    cudaSetDevice(devs[di].id);
+                    (void) cudaEventDestroy(x->ev[di]);
+                    x->ev[di] = nullptr;
+                }
+            parks_.clear();
+            parks_n.store(0, std::memory_order_relaxed);
         }
         if (!helper_keep)
             for (void* p : host_allocs) hfree(p);
@@ -11238,6 +11260,7 @@ struct Model::Impl {
     }
 
     void reset() {
+        park_wait_bound();   // (S8: every ring is zeroed below, a park of this conversation included)
         pos = 0;
         toks.clear();
         ctoks.clear();
@@ -11377,6 +11400,7 @@ struct Model::Impl {
     }
 
     bool restore(int64_t limit) {
+        park_wait_bound();   // (S8: the checkpoint goes over the rings and groups a park may still be reading)
         const int b = best_check(limit);
         if (b < 0) return false;
         const Check& c = check_at(b);
@@ -11418,6 +11442,7 @@ struct Model::Impl {
         return q > 0 && p - q >= chunk_min && chunk > 0 && p <= pos ? q : -1;
     }
     bool rewind(const int* ids, int64_t p, int after, std::string& err) {   // (ids: the prompt from token 0)
+        park_wait_bound();   // (S8: it reads the rings at q and rewrites them, so a park's copies land first)
         const int64_t q = rewind_from(p);
         if (q < 0) {
             err = "rewind: no room before " + std::to_string(p);
@@ -11561,13 +11586,14 @@ struct Model::Impl {
     // only for a prompt whose pictures are the same at the same places (the caller compares the marks against its
     // prompt; the marks travel with the slot so it can).
     static constexpr uint64_t kSlotMagic = 0x32544f4c53345344ull;   // "DS4SLOT2" (little endian)
+    mutable std::string slot_id_;   // (slot_id(): what a slot names as this model's state, built once)
 
     int64_t src_rows(const Src& s) const { return pos / std::max(1, s.ratio); }
 
     // the slot's bytes: the header, the tokens, the pictures' marks, every layer's ring and partial group, every
     // source's rows, the end
     size_t slot_bytes(size_t n_pics) const {
-        size_t n = 8 + 8 + slot_identity().size() + 8 + (size_t) pos * 4;
+        size_t n = 8 + 8 + slot_id().size() + 8 + (size_t) pos * 4;
         n += 8 + n_pics * 24;   // (a picture: start, hash, len)
         for (const Layer& l : L) n += 8 + (size_t) g.win * win_rb() + 8 + (l.c_kv ? 2 * (size_t) l.ratio * g.hd * 4 : 0);
         for (const Src& s : srcs) n += 8 + (size_t) src_rows(s) * (ckv_rb() + ik_rb());
@@ -11575,36 +11601,110 @@ struct Model::Impl {
         return n + 8;
     }
 
-    uint64_t slot_save(std::vector<uint8_t>& out, std::string& err, const std::vector<PicMark>& pics) {
-        if (slot_held) {
-            err = "it is already set aside";
-            return 0;
+    // the device reads a slot is made of, issued one of two ways (S8, parity 11).  `begin` runs once for a device
+    // before its first read - the work still in flight on it has to end before its state is read; `read` moves n
+    // bytes device->host into dst; `end` runs once after every read was issued.  The blocking pair is what slot_save
+    // has always done; the queued one (slot_capture) puts the reads on a stream of their own and lets them land
+    // while the serve loop goes on decoding the other conversations.  Both write the same bytes in the same order,
+    // so a conversation captured asynchronously reads back through slot_load exactly like one saved synchronously.
+    struct DevReads {
+        void (*begin)(void* ctx, size_t di);
+        bool (*read)(void* ctx, size_t di, void* dst, const void* src, size_t n);
+        void (*end)(void* ctx);
+        void* ctx;
+    };
+
+    // a device's stream drained, then a blocking cudaMemcpy: the park waits for its own bytes, as before
+    struct SyncReads {
+        Impl* p;
+        static void begin(void* ctx, size_t di) {
+            Dev& d = ((SyncReads*) ctx)->p->devs[di];
+            cudaSetDevice(d.id);
+            cudaStreamSynchronize(d.st);
         }
-        if (pos <= 0) {
-            err = "there is no conversation";
-            return 0;
+        static bool read(void*, size_t, void* dst, const void* src, size_t n) {
+            return cudaMemcpy(dst, src, n, cudaMemcpyDeviceToHost) == cudaSuccess;
         }
-        if ((int64_t) toks.size() != pos) {
-            err = "the state's tokens do not match its position";
-            return 0;
+        static void end(void*) {}
+        DevReads reads() { return {&begin, &read, &end, this}; }
+    };
+
+    // the reads queued on each device's own park stream, behind what the serve loop left on its work stream: the
+    // bytes land when the events end() records report done, and until then every one of them may still be written
+    struct QueuedReads {
+        Impl* p;
+        std::vector<cudaEvent_t>* ev;   // (one a device, filled in by end())
+        std::vector<bool> begun;
+        bool bad = false;               // (a device's reads have no event: they must be drained the slow way)
+
+        static void begin(void* ctx, size_t di) {
+            QueuedReads& s = *(QueuedReads*) ctx;
+            Dev& d = s.p->devs[di];
+            cudaSetDevice(d.id);
+            if (d.park_st == nullptr) {
+                cudaStream_t st = nullptr;
+                cudaEvent_t go = nullptr;
+                if (cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking) != cudaSuccess ||
+                    cudaEventCreateWithFlags(&go, cudaEventDisableTiming) != cudaSuccess) {
+                    cudaGetLastError();   // (no park stream for this device: its reads fail, and the caller says so)
+                    if (st != nullptr) cudaStreamDestroy(st);
+                    s.bad = true;
+                    return;
+                }
+                d.park_st = st;
+                d.park_go = go;
+            }
+            cudaEventRecord(d.park_go, d.st);              // (the work in flight on the engine's stream ...)
+            cudaStreamWaitEvent(d.park_st, d.park_go, 0);  // ... and the park's reads go after it, unsynchronised)
+            if (di >= s.begun.size()) s.begun.resize(di + 1, false);
+            s.begun[di] = true;
         }
-        for (size_t i = 0; i < pics.size(); ++i) {   // (the caller's marks: its state's pictures, in prompt order)
-            const PicMark& k = pics[i];
-            if (k.start < 0 || k.len == 0 || k.start + (int64_t) k.len > pos ||
-                (i > 0 && k.start <= pics[i - 1].start)) {
-                err = "a picture's mark (span " + std::to_string(k.start) + " + " + std::to_string(k.len) +
-                      ") is not in the state, or the marks are out of order";
-                return 0;
+        static bool read(void* ctx, size_t di, void* dst, const void* src, size_t n) {
+            QueuedReads& s = *(QueuedReads*) ctx;
+            Dev& d = s.p->devs[di];
+            if (d.park_st == nullptr) {
+                s.bad = true;
+                return false;
+            }
+            cudaSetDevice(d.id);
+            return cudaMemcpyAsync(dst, src, n, cudaMemcpyDeviceToHost, d.park_st) == cudaSuccess;
+        }
+        static void end(void* ctx) {
+            QueuedReads& s = *(QueuedReads*) ctx;
+            s.ev->assign(s.p->devs.size(), nullptr);
+            for (size_t di = 0; di < s.p->devs.size(); ++di) {
+                if (di >= s.begun.size() || !s.begun[di] || s.p->devs[di].park_st == nullptr) continue;
+                cudaSetDevice(s.p->devs[di].id);
+                cudaEvent_t e = nullptr;
+                if (cudaEventCreateWithFlags(&e, cudaEventDisableTiming) == cudaSuccess &&
+                    cudaEventRecord(e, s.p->devs[di].park_st) == cudaSuccess) {
+                    (*s.ev)[di] = e;
+                    continue;
+                }
+                cudaGetLastError();
+                if (e != nullptr) (void) cudaEventDestroy(e);
+                s.bad = true;   // (its reads are in flight with nothing to wait on: drain that device instead)
             }
         }
-        const std::string id = slot_identity();
-        out.assign(slot_bytes(pics.size()), 0);
-        uint8_t* p = out.data();
+        DevReads reads() { return {&begin, &read, &end, this}; }
+    };
+
+    // a slot's bytes into `p` (total of them): the header, the tokens, the pictures' marks, every layer's window
+    // ring and compressor partial group, every source's compressed rows and index keys, the restore points, the end
+    // - the order and sizes slot_bytes() counts.  0 and err: nothing usable was written (a queued path can leave
+    // reads in flight over p either way; its caller drains them before it hands the buffer back).
+    uint64_t slot_write(uint8_t* p, size_t total, std::string& err, const std::vector<PicMark>& pics,
+                        const DevReads& rd) {
+        uint8_t* q = p;
         size_t off = 0;
         const auto put = [&](const void* s, size_t b) {
-            std::memcpy(p + off, s, b);
+            std::memcpy(q + off, s, b);
             off += b;
         };
+        const auto read = [&](size_t di, void* dst, const void* src, size_t n) {
+            return n != 0 && rd.read(rd.ctx, di, dst, src, n);
+        };
+        const std::string& id = slot_id();
         const uint64_t il = id.size(), n = (uint64_t) pos;
         put(&kSlotMagic, 8);
         put(&il, 8);
@@ -11620,17 +11720,14 @@ struct Model::Impl {
                 put(&k.len, 8);
             }
         }
-        for (Dev& d : devs) {   // (the devices' work ends before their state is read)
-            cudaSetDevice(d.id);
-            cudaStreamSynchronize(d.st);
-        }
         for (size_t i = 0; i < L.size(); ++i) {
             const Layer& l = L[i];
-            const Dev& d = devs[(size_t) l.dev];
-            cudaSetDevice(d.id);
+            const size_t di = (size_t) l.dev;
+            rd.begin(rd.ctx, di);   // (the device's work ends before its state is read)
+            cudaSetDevice(devs[di].id);
             const uint64_t wb = (uint64_t) g.win * win_rb();
             put(&wb, 8);
-            if (cudaMemcpy(p + off, l.win, (size_t) wb, cudaMemcpyDeviceToHost) != cudaSuccess) {
+            if (!read(di, p + off, l.win, (size_t) wb)) {
                 err = l.name + "window ring: " + cudaGetErrorString(cudaGetLastError());
                 return 0;
             }
@@ -11639,8 +11736,7 @@ struct Model::Impl {
             put(&cn, 8);
             if (cn > 0) {
                 const size_t cb = (size_t) cn * 4;
-                if (cudaMemcpy(p + off, l.c_kv, cb, cudaMemcpyDeviceToHost) != cudaSuccess ||
-                    cudaMemcpy(p + off + cb, l.c_score, cb, cudaMemcpyDeviceToHost) != cudaSuccess) {
+                if (!read(di, p + off, l.c_kv, cb) || !read(di, p + off + cb, l.c_score, cb)) {
                     err = l.name + "compressor's group: " + cudaGetErrorString(cudaGetLastError());
                     return 0;
                 }
@@ -11651,18 +11747,19 @@ struct Model::Impl {
             const uint64_t rows = (uint64_t) src_rows(s);
             put(&rows, 8);
             if (rows == 0) continue;
-            const int di = L[(size_t) s.layer].dev;
-            const uint8_t* ckv = s.ckv[(size_t) di];
-            const uint8_t* ik = s.ik[(size_t) di];   // (a pack whose sources are not index sources: none, zeros)
+            const size_t di = (size_t) L[(size_t) s.layer].dev;
+            const uint8_t* ckv = s.ckv[di];
+            const uint8_t* ik = s.ik[di];   // (a pack whose sources are not index sources: none, zeros)
             if (ckv == nullptr) {
                 err = "source layer " + std::to_string(s.layer) + "'s rows are not on its device";
                 return 0;
             }
             const size_t cb = (size_t) rows * ckv_rb(), ib = (size_t) rows * ik_rb();
-            cudaSetDevice(devs[(size_t) di].id);
-            if (cudaMemcpy(p + off, ckv, cb, cudaMemcpyDeviceToHost) != cudaSuccess ||
-                (ik != nullptr && cudaMemcpy(p + off + cb, ik, ib, cudaMemcpyDeviceToHost) != cudaSuccess)) {
-                err = "source layer " + std::to_string(s.layer) + "'s compressed KV: " + cudaGetErrorString(cudaGetLastError());
+            rd.begin(rd.ctx, di);
+            cudaSetDevice(devs[di].id);
+            if (!read(di, p + off, ckv, cb) || (ik != nullptr && !read(di, p + off + cb, ik, ib))) {
+                err = "source layer " + std::to_string(s.layer) + "'s compressed KV: " +
+                      cudaGetErrorString(cudaGetLastError());
                 return 0;
             }
             off += cb + ib;
@@ -11685,16 +11782,163 @@ struct Model::Impl {
                 }
             }
         }
-        if (off + 8 != out.size()) {
+        if (off + 8 != total) {
             err = "the state's size does not add up";
             return 0;
         }
+        rd.end(rd.ctx);
         put(&kSlotMagic, 8);
-        slot_held = true;
         return (uint64_t) off;
     }
 
+    // the checks a slot is written for, either path: false and err says why there is nothing to set aside
+    bool slot_writable(std::string& err, const std::vector<PicMark>& pics) {
+        if (slot_held) {
+            err = "it is already set aside";
+            return false;
+        }
+        if (pos <= 0) {
+            err = "there is no conversation";
+            return false;
+        }
+        if ((int64_t) toks.size() != pos) {
+            err = "the state's tokens do not match its position";
+            return false;
+        }
+        for (size_t i = 0; i < pics.size(); ++i) {   // (the caller's marks: its state's pictures, in prompt order)
+            const PicMark& k = pics[i];
+            if (k.start < 0 || k.len == 0 || k.start + (int64_t) k.len > pos ||
+                (i > 0 && k.start <= pics[i - 1].start)) {
+                err = "a picture's mark (span " + std::to_string(k.start) + " + " + std::to_string(k.len) +
+                      ") is not in the state, or the marks are out of order";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    uint64_t slot_save(std::vector<uint8_t>& out, std::string& err, const std::vector<PicMark>& pics) {
+        if (!slot_writable(err, pics)) return 0;
+        SyncReads sr{this};
+        out.assign(slot_bytes(pics.size()), 0);
+        const uint64_t n = slot_write(out.data(), out.size(), err, pics, sr.reads());
+        if (n == 0) return 0;
+        slot_held = true;
+        return n;
+    }
+
+    // the same bytes, with the device reads queued instead of waited (S8, parity 11).  The host-side pieces - the
+    // identity, the position, the tokens, the pictures' marks, the restore points - are the state's own host memory,
+    // which the conversation that takes the model overwrites, so they are written here and now; the window rings,
+    // the partial groups and the rows go on each device's park stream behind the work in flight, and `tok` names
+    // that set: its bytes are the conversation's when park_wait(tok) returns, and until then nothing may write the
+    // state they were read from.  0 and err: nothing was queued, and every read that was issued was drained again.
+    uint64_t slot_capture(uint8_t* dst, size_t cap, std::string& err, const std::vector<PicMark>& pics,
+                          uint64_t& tok) {
+        tok = 0;
+        if (!slot_writable(err, pics)) return 0;
+        const size_t need = (size_t) slot_bytes(pics.size());
+        if (cap < need) {
+            err = "the park buffer holds " + std::to_string(cap) + " bytes, the conversation needs " +
+                  std::to_string(need);
+            return 0;
+        }
+        std::vector<cudaEvent_t> ev;
+        QueuedReads qr{this, &ev, {}, false};
+        const uint64_t n = slot_write(dst, need, err, pics, qr.reads());
+        if (n == 0 || qr.bad) {   // (nothing may stay in flight over a buffer the caller does not know about)
+            for (Dev& d : devs) {
+                cudaSetDevice(d.id);
+                if (d.park_st != nullptr) cudaStreamSynchronize(d.park_st);
+            }
+            for (cudaEvent_t e : ev)
+                if (e != nullptr) (void) cudaEventDestroy(e);
+            return 0;
+        }
+        std::unique_ptr<Park> pk = std::make_unique<Park>();
+        pk->tok = ++park_seq;
+        pk->seq = sq_bound;   // (whose state it read: only that conversation's bytes are at stake)
+        pk->ev = std::move(ev);
+        tok = pk->tok;
+        {
+            std::lock_guard<std::mutex> lk(park_mu);
+            parks_.push_back(std::move(pk));
+            parks_n.store((int) parks_.size(), std::memory_order_relaxed);
+        }
+        slot_held = true;
+        return n;
+    }
+
+    // ---- the parks still landing.  A capture stays here until the last thread waiting on it has synced its events
+    // (the mover that waits so it can write the spill, and the serve loop that waits before it writes the state over
+    // or reads a parking slot back), which is why a Park is kept by pointer: the list shrinks while others hold it.
+    struct Park {
+        uint64_t tok = 0;
+        int seq = 0;                  // (sq_bound when it was captured; a solo engine has the one conversation)
+        std::vector<cudaEvent_t> ev;  // (one a device whose reads it queued; null: that device had none)
+        int waiters = 0;              // (threads that collected it and have not synced out yet)
+    };
+    std::vector<std::unique_ptr<Park>> parks_;
+    std::mutex park_mu;
+    std::atomic<int> parks_n{0};
+    uint64_t park_seq = 0;
+    uint64_t park_landed = 0;   // (captures reported done: the ones still in parks_ are this many short of park_seq)
+
+    // the pending captures a waiter is about to sync, each with its waiters count up so nobody destroys the events
+    // under it: `tok` names one capture, else `seq` the conversation (-1: every conversation)
+    std::vector<Park*> park_take(int seq, uint64_t tok) {
+        std::vector<Park*> v;
+        std::lock_guard<std::mutex> lk(park_mu);
+        for (std::unique_ptr<Park>& x : parks_)
+            if (tok != 0 ? x->tok == tok : (seq < 0 || x->seq == seq)) {
+                ++x->waiters;
+                v.push_back(x.get());
+            }
+        return v;
+    }
+    void park_wait_list(const std::vector<Park*>& v) {
+        for (Park* x : v)
+            for (size_t di = 0; di < x->ev.size(); ++di) {
+                if (x->ev[di] == nullptr) continue;
+                cudaSetDevice(devs[di].id);
+                cudaEventSynchronize(x->ev[di]);
+            }
+        std::lock_guard<std::mutex> lk(park_mu);
+        for (Park* x : v) {
+            if (--x->waiters > 0) continue;
+            for (cudaEvent_t e : x->ev)
+                if (e != nullptr) (void) cudaEventDestroy(e);
+            parks_.erase(std::find_if(parks_.begin(), parks_.end(),
+                                      [&](const std::unique_ptr<Park>& u) { return u.get() == x; }));
+            parks_n.store((int) parks_.size(), std::memory_order_relaxed);
+            ++park_landed;
+        }
+    }
+    // every read the capture queued has landed: its bytes are the conversation's, and no copy touches them anymore
+    void park_wait(uint64_t tok) {
+        park_wait_list(park_take(-1, tok));
+    }
+    // nothing of the conversation bound now is still being copied: its rings, its partial groups and its rows are
+    // about to be written over (or read back again).  Nothing pending, which is every request but the switch itself,
+    // costs one relaxed load.
+    void park_wait_bound() {
+        if (parks_n.load(std::memory_order_relaxed) == 0) return;
+        park_wait_list(park_take(sq_bound, 0));
+    }
+    // every capture of every conversation landed (the engine's end: no copy may outlive the buffer it writes, and no
+    // slot file may be left unwritten).  Only the serve thread captures, so one pass can leave nothing behind.
+    void park_wait_all() {
+        for (;;) {
+            std::vector<Park*> v = park_take(-1, 0);
+            if (v.empty()) return;
+            park_wait_list(v);
+        }
+    }
+
     bool slot_load(const uint8_t* data, size_t bytes, int64_t n_pos, std::string& err, std::vector<PicMark>* pics) {
+        // (S8: a park of the conversation bound now may still be reading the rings, groups and rows this writes
+        //  over - and if the slot being taken back is that same park, its bytes are still landing too)
+        park_wait_bound();
         if (!el_cover(sq_bound, n_pos, err)) return false;   // (DS4_ELASTIC_CONV: its rows backed first)
         size_t off = 0;
         bool wrote = false, ok = false;
@@ -11731,7 +11975,7 @@ struct Model::Impl {
             off += (size_t) il;
             std::memcpy(&n, data + off, 8);
             off += 8;
-            if (id != slot_identity()) {
+            if (id != slot_id()) {
                 err = "another model's, or another engine version's, conversation";
                 return false;
             }
@@ -11946,7 +12190,15 @@ struct Model::Impl {
         return true;
     }
 
-    std::string slot_identity() const {
+    std::string slot_identity() const { return slot_id(); }
+    // the identity, built once and kept: it is the state's layout and the pack's file sizes, none of which move while
+    // the engine runs, and a park writes a slot (so building it there would allocate and stat the pack's files a
+    // second time on the serve thread)
+    const std::string& slot_id() const {
+        if (slot_id_.empty()) slot_id_ = build_slot_identity();
+        return slot_id_;
+    }
+    std::string build_slot_identity() const {
         const auto size_of = [](const std::string& p) {
             std::error_code ec;
             const auto s = std::filesystem::file_size(p, ec);
@@ -24755,6 +25007,13 @@ bool Model::slot_load(const uint8_t* data, size_t bytes, int64_t n_pos, std::str
     return p_->slot_load(data, bytes, n_pos, err, pics);
 }
 std::string Model::slot_identity() const { return p_->slot_identity(); }
+uint64_t Model::slot_size(const std::vector<PicMark>& pics) const { return p_->slot_bytes(pics.size()); }
+uint64_t Model::slot_capture(uint8_t* dst, size_t cap, std::string& err, const std::vector<PicMark>& pics,
+                            uint64_t& tok) {
+    return p_->slot_capture(dst, cap, err, pics, tok);
+}
+void Model::park_wait(uint64_t tok) { p_->park_wait(tok); }
+void Model::park_wait_all() { p_->park_wait_all(); }
 void Model::save_profile() const { p_->save_profile(); }
 const Stats& Model::stats() const { return p_->st; }
 std::string Model::describe() const { return p_->describe(); }

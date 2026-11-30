@@ -405,6 +405,26 @@ public:
     /// blocks - a slot naming anything else is not this model's state (a file's .meta says so; slot_load refuses).
     std::string slot_identity() const;
 
+    /// The bytes slot_save()/slot_capture() write for the state as it stands (0: there is no conversation): the
+    /// serve loop sizes its park buffer from this before it captures, so the buffer comes ready.
+    uint64_t slot_size(const std::vector<PicMark>& pics = {}) const;
+    /// The conversation into the caller's buffer with its device reads *queued* instead of waited (S8, parity 11):
+    /// the serve thread writes the pieces that live in host memory (identity, position, tokens, marks, restore
+    /// points) and puts the window rings, the compressors' partial groups and every source's rows on each card's own
+    /// stream, behind the work already in flight there, and goes on decoding the other conversations.  `tok` names
+    /// that set: `dst` holds the conversation when park_wait(tok) returns, and until then the state those bytes were
+    /// read from belongs to the copies - slot_load, reset, restore and rewind of that conversation wait for them by
+    /// themselves.  `cap` has to hold slot_size(pics): a buffer too small is refused with nothing queued.
+    /// 0 and err: nothing was set aside (slot_save's reasons, or the buffer).
+    uint64_t slot_capture(uint8_t* dst, size_t cap, std::string& err, const std::vector<PicMark>& pics,
+                          uint64_t& tok);
+    /// The copies one capture queued have landed: its bytes are the conversation's and no copy touches them.  Any
+    /// thread may wait, and the last one out frees the wait; a token that already landed (or 0) returns at once.
+    void park_wait(uint64_t tok);
+    /// Every park of every conversation landed (the engine's end: nothing may still be writing a buffer or a slot
+    /// file when it exits).
+    void park_wait_all();
+
     /// The vision tower: the token every position of an image's span carries (-1: no tower).
     int image_token() const;
     /// An image's pixels (RGB rows, width x height, both multiples of the patch size: the server's resize) -> the
