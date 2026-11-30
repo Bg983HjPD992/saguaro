@@ -1263,7 +1263,8 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                 if (j->path.empty()) continue;   // (a park alone: its bytes are there, nothing else to apply)
             }
             if (ok && j->wrote) {
-                park_pool.release(sl.buf);   // (its RAM bytes are in the folder now; the pool may reuse the buffer)
+                if (sl.buf != nullptr) park_pool.release(sl.buf);   // (its RAM bytes are in the folder now; the pool
+                                                                    //  may reuse the buffer)
                 sl.buf = nullptr;
                 sl.data.reset();
                 sl.path = j->path;
