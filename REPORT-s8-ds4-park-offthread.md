@@ -114,6 +114,11 @@ drives the whole thing in the unit test):
   conversation was dropped mid-write. The engine's end flushes first
   (`park_mover.flush(); park_apply(); m.park_wait_all()`), then writes the RAM slots it has left the
   way it always did, then `park_pool.trim()`.
+- What "no allocation per park" covers is the state's bytes - the buffer of hundreds of MB to a few
+  GB that `slot_save` used to allocate and zero-fill every park (`slot_put`'s `make_shared<vector>`
+  plus `out.assign`). The slot's own small vectors still allocate: its tokens, `check_positions()`,
+  the picture marks, and a spill job's copy of those for the `.meta`. They are MB-scale at most and
+  they existed before; pooling them is a different change.
 - `park_on` comes from `SAGUARO_DS4_PARK_GB` (default: `SAGUARO_DS4_SLOT_RAM_GB` when it is set, else
   2 GB; 0 turns the park back into what it was, with no thread spawned), and the engine's last stderr
   line counts the conversations it set aside with their card reads queued - the card test's evidence
