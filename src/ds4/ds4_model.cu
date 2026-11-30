@@ -11882,7 +11882,6 @@ struct Model::Impl {
     std::mutex park_mu;
     std::atomic<int> parks_n{0};
     uint64_t park_seq = 0;
-    uint64_t park_landed = 0;   // (captures reported done: the ones still in parks_ are this many short of park_seq)
 
     // the pending captures a waiter is about to sync, each with its waiters count up so nobody destroys the events
     // under it: `tok` names one capture, else `seq` the conversation (-1: every conversation)
@@ -11908,10 +11907,10 @@ struct Model::Impl {
             if (--x->waiters > 0) continue;
             for (cudaEvent_t e : x->ev)
                 if (e != nullptr) (void) cudaEventDestroy(e);
-            parks_.erase(std::find_if(parks_.begin(), parks_.end(),
-                                      [&](const std::unique_ptr<Park>& u) { return u.get() == x; }));
+            const auto at = std::find_if(parks_.begin(), parks_.end(),
+                                         [&](const std::unique_ptr<Park>& u) { return u.get() == x; });
+            if (at != parks_.end()) parks_.erase(at);   // (it is here: a Park lives while any waiter holds it)
             parks_n.store((int) parks_.size(), std::memory_order_relaxed);
-            ++park_landed;
         }
     }
     // every read the capture queued has landed: its bytes are the conversation's, and no copy touches them anymore

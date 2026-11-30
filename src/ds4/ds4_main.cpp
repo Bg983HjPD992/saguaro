@@ -980,6 +980,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         bool wrote = false;                            // (filled in by the worker: the folder got its file)
     };
     std::deque<std::shared_ptr<ParkJob>> park_jobs;   // (push order: the front is applied first)
+    size_t park_off_thread = 0;                       // (parks whose card reads were queued: the engine's last line)
     constexpr uint64_t kMetaMagic = 0x334154454d345344ull;   // "DS4META3" (little endian)
     const auto note = [&](const std::string& msg) {
         std::fprintf(stderr, "saguaro ds4 slots: %s\n", msg.c_str());
@@ -1356,6 +1357,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             park_pool.hold(buf, 1);
             sl.job = park_mover.push([&, j] { return park_run(j); });
             park_jobs.push_back(j);
+            ++park_off_thread;
         }
         while (true) {   // past either cap: the least recently used conversation in RAM to the folder, or gone
             int ram = 0, disk = 0;
@@ -3688,6 +3690,9 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         park_mover.flush();
         park_apply();
         m.park_wait_all();
+        if (park_off_thread > 0)
+            std::fprintf(stderr, "saguaro ds4 slots: %zu conversation(s) set aside with their card reads queued\n",
+                         park_off_thread);
         size_t written = 0;
         while (true) {   // (a write can take the folder's least recently used conversation away: the list is asked again)
             size_t i = SIZE_MAX;
