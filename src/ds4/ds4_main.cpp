@@ -17,7 +17,10 @@
 // (the file: see read_pics); the state is shared only where the same picture sits at the same place.  The
 // conversations are kept when another one takes the model (a slot each: the state, the compressed KV included),
 // and across runs in SAGUARO_DS4_SLOT_DIR - so a request that does not continue the state but does continue a kept
-// conversation reads only its new tokens (on by default; SAGUARO_DS4_SLOT_KEEP=0 turns it off).  A kept conversation holds its pictures' marks too (a
+// conversation reads only its new tokens (on by default; SAGUARO_DS4_SLOT_KEEP=0 turns it off).  Setting a
+// conversation aside copies it out of the cards on a thread of its own, into a buffer from a pool sized once
+// (ds4_park.hpp): the serve loop queues the park and goes on decoding the others, and a conversation whose copy has
+// not landed is "parking" until it has (S8, parity audit item 11).  A kept conversation holds its pictures' marks too (a
 // span's start, its pixels' fingerprint, its length): it comes back only for a prompt whose pictures are the same at
 // the same places.  `marks=<pos>,...` and `shared=<pos>` on a GEN ask for restore points besides the end of the last
 // prompt (the server's SAGUARO_DS4_RESTORE_POINTS: the start of the last user message, a point near the prompt's tail,
@@ -32,6 +35,7 @@
 #include "ds4_iq.cuh"
 #include "ds4_model.hpp"
 #include "ds4_packinfo.hpp"
+#include "ds4_park.hpp"       // (the parked conversations' pooled buffers and the thread that lets a park land)
 #include "ds4_watchdog.hpp"
 #include "maya/core/vram_mark.hpp"
 #include "maya/platform/idle_gate.hpp"
@@ -903,15 +907,77 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     std::filesystem::path slot_dir;
     struct Slot {
         std::vector<int32_t> tokens;
-        std::string path;                            // empty: the state is in data (RAM)
+        std::string path;                            // empty: the state is in RAM (its bytes, below)
         uint64_t bytes = 0, used = 0;
-        std::shared_ptr<std::vector<uint8_t>> data;   // the RAM slot's bytes (null: a file slot)
+        // the RAM slot's bytes: the pooled buffer the park captured them into (S8), or - where the park could not
+        // be pooled - a vector of its own.  Exactly one of the two, while the slot is in RAM.
+        maya::ds4::ParkPool::Buf* buf = nullptr;
+        std::shared_ptr<std::vector<uint8_t>> data;
+        bool parking = false;                        // its copy out of the cards is still in flight (park_tok names it)
+        uint64_t park_tok = 0;
+        uint64_t job = 0;                            // (the mover's job that lands it; 0: none in flight)
+        bool spilling = false;                       // its bytes are on their way to the folder
+        uint64_t uid = 0;                            // (this slot, for as long as it lives: a job outlives its slot)
         std::vector<int64_t> cks;                     // the positions short of its end it can be taken back at
         std::vector<Pic> pics;                        // the pictures it holds (start, hash; len once it is loaded)
     };
     std::vector<Slot> slots;
-    uint64_t slot_clock = 0, slot_seq = 0;
+    uint64_t slot_clock = 0, slot_seq = 0, slot_uid = 0;
     const std::string slot_identity = m.slot_identity();
+
+    // ---- the park off the serve thread (S8, parity audit item 11) --------------------------------------------
+    // A conversation set aside is copied out of the cards on a thread of its own, into a buffer from one pool whose
+    // cap is decided here once (from the RAM budget the slots already work to, SAGUARO_DS4_SLOT_RAM_GB, or 2 GB with
+    // no budget; SAGUARO_DS4_PARK_GB says otherwise, 0 turns the whole thing off and every park is done the way it
+    // was).  The serve loop queues the copies (Model::slot_capture) and the spill's file write with them and goes on
+    // decoding the other conversations; the slot is `parking` until its copies land, and taking that same
+    // conversation back is the one thing that waits for them.  Nothing else waits: the model itself holds anything
+    // that would write over a state still being read (slot_load, reset, restore, rewind).
+    //
+    // The buffers are page-locked, or a queued device->host copy is not queued at all, and they come back to the
+    // pool instead of being freed, so a park allocates nothing on the hot path.  A buffer is handed out for as long
+    // as the conversation's RAM bytes live and is held against the copies (and against the spill write that reads
+    // them) until the mover says they are done - so it is never reused, freed or unpinned under a copy in flight
+    // (the P125z2 rule for host memory).
+    const uint64_t park_cap = [slot_ram_budget] {
+        const uint64_t dflt = slot_ram_budget > 0 ? slot_ram_budget : ((uint64_t) 2 << 30);
+        const char* k = "SAGUARO_DS4_PARK_GB", *v = std::getenv(k);
+        if (v == nullptr) return dflt;
+        char* end = nullptr;
+        const double gb = std::strtod(v, &end);
+        while (end != nullptr && (*end == ' ' || *end == '\t')) ++end;
+        if (end == nullptr || end == v || *end != '\0' || !std::isfinite(gb) || gb < 0) {
+            std::fprintf(stderr, "saguaro ds4 slots: invalid %s=%s, using the RAM budget's share\n", k, v);
+            return dflt;
+        }
+        return (uint64_t) (gb * 1073741824.0);
+    }();
+    const bool park_on = park_cap > 0 && slot_max > 0;
+    const auto park_pin = [](void** p, size_t bytes) -> bool {
+        // portable: the copies run on more than one card, and the spill writer reads the bytes on the CPU - so
+        // nothing write-combined, which reads back slow
+        return cudaHostAlloc(p, bytes, cudaHostAllocPortable) == cudaSuccess;
+    };
+    const auto park_unpin = [](void* p) { (void) cudaFreeHost(p); };
+    maya::ds4::ParkPool park_pool(park_on ? (size_t) park_cap : (size_t) 0,
+                                  park_on ? +park_pin : nullptr, park_on ? +park_unpin : nullptr);
+    maya::ds4::ParkMover park_mover;
+    // a park in the mover's hands, and what to do with it once its copies landed.  The worker only ever reads this
+    // (with the spill's target set by the serve thread before it flags `spill`); the slot list stays the serve
+    // thread's alone, so a job is applied by the serve thread and names its slot by uid, not by index.
+    struct ParkJob {
+        uint64_t uid = 0;                              // (the slot it belongs to, which may outlive it or not)
+        uint64_t tok = 0;                              // (Model::park_wait's token; 0: a spill of bytes that landed)
+        maya::ds4::ParkPool::Buf* buf = nullptr;       // (the bytes this job reads or waited for)
+        size_t bytes = 0;
+        std::string path;                              // (a spill: the folder's file; empty: a park alone)
+        std::vector<int32_t> toks;                     // the .meta's, copied here: the slot may be gone by then
+        std::vector<int64_t> cks;
+        std::vector<Pic> pics;
+        std::chrono::steady_clock::time_point t0;      // (when it was queued: the notes time from here)
+        bool wrote = false;                            // (filled in by the worker: the folder got its file)
+    };
+    std::deque<std::shared_ptr<ParkJob>> park_jobs;   // (push order: the front is applied first)
     constexpr uint64_t kMetaMagic = 0x334154454d345344ull;   // "DS4META3" (little endian)
     const auto note = [&](const std::string& msg) {
         std::fprintf(stderr, "saguaro ds4 slots: %s\n", msg.c_str());
@@ -990,10 +1056,28 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         if (ec) return 1e9;
         return std::chrono::duration<double>(fs::file_time_type::clock::now() - t).count() / 86400.0;
     };
+    // a RAM slot's bytes, wherever they are (the pooled buffer, or the vector a park that could not be pooled used)
+    const auto slot_at = [](const Slot& s) -> const uint8_t* {
+        return s.buf != nullptr ? s.buf->p : s.data->data();
+    };
+    const auto slot_n = [](const Slot& s) -> size_t {
+        return s.buf != nullptr ? s.buf->size : s.data->size();
+    };
+    const auto slot_in_ram = [](const Slot& s) { return s.path.empty(); };
     const auto slot_ram_bytes = [&]() {
         uint64_t total = 0;
         for (const Slot& s : slots)
-            if (s.data) total += s.data->size();
+            if (slot_in_ram(s)) total += slot_n(s);
+        return total;
+    };
+    // ... and the same two without the slots whose bytes are already on their way out to the folder: the caps are
+    // asked of these, so a spill that has been queued but not applied does not set the next one off as well.  What
+    // is queued is still in RAM for a moment (up to one buffer a park), which is what lets the serve thread hand the
+    // write over instead of waiting for it.
+    const auto slot_ram_live = [&]() {
+        uint64_t total = 0;
+        for (const Slot& s : slots)
+            if (slot_in_ram(s) && !s.spilling) total += slot_n(s);
         return total;
     };
     // (PLAN-context-panel, output only) hand the parked bytes to the engine: its re-printed VRAM lines carry them
@@ -1001,9 +1085,13 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // what is in them.  Every change to the RAM slots publishes here, so the beat re-prints on a park or a drop.
     const auto slot_publish = [&]() { m.set_parked_bytes(slot_ram_bytes()); };
     const auto slot_drop = [&](size_t i) {
-        if (slots[i].data)   // a RAM slot: its buffer simply dies
+        if (slot_in_ram(slots[i])) {
+            // its buffer goes back to the pool - or waits: while its copies (or its spill's write) are still in
+            // flight the pool keeps it out of the free list and unpinned, and lets it go when they report done
+            if (slots[i].buf != nullptr) park_pool.release(slots[i].buf);
+            slots[i].buf = nullptr;
             slots[i].data.reset();
-        else {
+        } else {
             std::error_code ec;
             std::filesystem::remove(slots[i].path, ec);
             std::filesystem::remove(meta_of(slots[i].path), ec);
@@ -1013,7 +1101,11 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     };
     const auto slot_count = [&](int& ram, int& disk) {
         ram = disk = 0;
-        for (const Slot& s : slots) (s.data ? ram : disk) += 1;
+        for (const Slot& s : slots) (slot_in_ram(s) ? ram : disk) += 1;
+    };
+    const auto slot_count_live = [&](int& ram, int& disk) {
+        ram = disk = 0;
+        for (const Slot& s : slots) (slot_in_ram(s) && !s.spilling ? ram : disk) += 1;
     };
     // the folder's conversations (their .bin; a .meta beside each is a few KB: identity and tokens)
     const auto slot_folder_bytes = [&]() {
@@ -1036,7 +1128,8 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         while (slot_folder_bytes() > slot_budget) {
             size_t lru = SIZE_MAX;
             for (size_t i = 0; i < slots.size(); ++i)
-                if (!slots[i].data && slots[i].path != keep && (lru == SIZE_MAX || slots[i].used < slots[lru].used))
+                if (!slot_in_ram(slots[i]) && slots[i].path != keep &&
+                    (lru == SIZE_MAX || slots[i].used < slots[lru].used))
                     lru = i;
             if (lru == SIZE_MAX) break;
             slot_drop(lru);
@@ -1050,8 +1143,19 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             note(msg);
         }
     };
-    // a RAM slot into the folder (its bytes, then its .meta); false: not written (its bytes go, then)
-    const auto slot_write_file = [&](Slot& s) -> bool {
+    // the folder's next name (this thread picks it, at the moment the spill is decided, so the mover's worker only
+    // ever writes to a name it was given)
+    const auto slot_new_path = [&]() {
+        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::system_clock::now().time_since_epoch()).count();
+        return (slot_dir / ("slot-" + std::to_string(stamp) + "-" + std::to_string(++slot_seq) + ".bin")).string();
+    };
+    // n bytes into the folder as `path` (the .bin, then its .meta): nothing here touches the slot list or the folder
+    // cap, so the mover's worker writes a spill with it and the serve thread does the rest after it.  false: not
+    // written.  The file format is exactly what it was: a .bin of the slot's bytes and the DS4META3 .meta beside it.
+    const auto slot_write_bytes = [&](const std::string& path, const uint8_t* p, size_t n,
+                                      const std::vector<int32_t>& toks, const std::vector<int64_t>& cks,
+                                      const std::vector<Pic>& pics) -> bool {
         std::error_code ec;
         const auto space = std::filesystem::space(slot_dir, ec);
         if (!ec && space.available < ((uint64_t) 8 << 30)) {   // (8 GB free, the GLM engine's guard)
@@ -1059,13 +1163,9 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                          slot_dir.string().c_str());
             return false;
         }
-        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
-                               std::chrono::system_clock::now().time_since_epoch()).count();
-        const std::string path =
-            (slot_dir / ("slot-" + std::to_string(stamp) + "-" + std::to_string(++slot_seq) + ".bin")).string();
         {
             std::ofstream f(path + ".tmp", std::ios::binary | std::ios::trunc);
-            f.write((const char*) s.data->data(), (std::streamsize) s.data->size());
+            f.write((const char*) p, (std::streamsize) n);
             f.flush();
             if (!f) {
                 std::filesystem::remove(path + ".tmp", ec);
@@ -1074,22 +1174,121 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             }
         }
         fs::rename(path + ".tmp", path, ec);
-        if (ec || !meta_write(meta_of(path), s.tokens, s.data->size(), s.cks, s.pics)) {
+        if (ec || !meta_write(meta_of(path), toks, n, cks, pics)) {
             std::filesystem::remove(path + ".tmp", ec);
             std::filesystem::remove(path, ec);
             std::fprintf(stderr, "saguaro ds4 slots: writing %s failed\n", path.c_str());
             return false;
         }
-        s.path = path;
-        s.bytes = s.data->size();
+        return true;
+    };
+    // a RAM slot into the folder, waiting for it (the engine's end, and a park that could not be pooled); false: not
+    // written (its bytes go, then)
+    const auto slot_write_file = [&](Slot& s) -> bool {
+        const std::string path = slot_new_path();
+        const size_t n = slot_n(s);
+        if (!slot_write_bytes(path, slot_at(s), n, s.tokens, s.cks, s.pics)) return false;
+        if (s.buf != nullptr) park_pool.release(s.buf);
+        s.buf = nullptr;
         s.data.reset();
+        s.path = path;
+        s.bytes = n;
+        s.parking = false;
+        s.spilling = false;
         slot_trim(path);   // (the folder over its cap: the least recently used conversation goes, not this one)
         slot_publish();    // (PLAN-context-panel: its bytes left the RAM for the folder)
         return true;
     };
-    // the conversation in the model into a slot (the state is lost otherwise: another one takes the model)
+    // what the mover's worker does with a job, and nothing else: wait its copies, write its folder file, and report
+    // the buffer as untouched by anything this job was.  It reads the job and the buffer - never the slot list, the
+    // folder cap or the published bytes, which stay this thread's (park_apply below applies what the worker finished).
+    // A spill of a conversation that is still being copied is queued behind that copy's own job, and the worker
+    // takes the queue in order, so its bytes are final by the time it writes them.
+    const auto park_run = [&](std::shared_ptr<ParkJob> j) -> bool {
+        if (j->tok != 0) {
+            m.park_wait(j->tok);      // (its bytes are the conversation's now, and no copy can touch them anymore)
+            park_pool.copy_done(j->buf);
+        }
+        if (j->path.empty()) return true;
+        const bool ok = slot_write_bytes(j->path, j->buf->p, j->bytes, j->toks, j->cks, j->pics);
+        park_pool.copy_done(j->buf);   // (the write is over: the pool may have this buffer back)
+        j->wrote = ok;
+        return ok;
+    };
+    // a RAM slot's bytes to the folder off this thread: the name is picked here and the worker writes the file, and
+    // what it did is applied by park_apply.  The buffer is held against the write for as long as the job runs, which
+    // is the same rule the copies are held by - nothing recycles or unpins bytes somebody is reading.
+    const auto park_spill = [&](size_t i) {
+        auto j = std::make_shared<ParkJob>();
+        j->uid = slots[i].uid;
+        j->buf = slots[i].buf;
+        j->bytes = slot_n(slots[i]);
+        j->path = slot_new_path();
+        j->toks = slots[i].tokens;
+        j->cks = slots[i].cks;
+        j->pics = slots[i].pics;
+        j->t0 = std::chrono::steady_clock::now();
+        park_pool.hold(slots[i].buf, 1);
+        park_mover.push([&, j] { return park_run(j); });
+        park_jobs.push_back(j);
+        slots[i].spilling = true;
+    };
+    // what the worker finished, applied here: the notes, the folder's cap, the published bytes, the buffer back to
+    // the pool.  Jobs land in the order they were pushed, so a park is always applied before the spill of what it
+    // parked, and a slot whose copy landed is a parked conversation from then on.
+    const auto park_apply = [&]() {
+        uint64_t id = 0;
+        bool ok = false;
+        while (park_mover.front_done(id, ok)) {
+            const std::shared_ptr<ParkJob> j = park_jobs.front();
+            park_mover.pop_front();
+            park_jobs.pop_front();
+            size_t i = SIZE_MAX;
+            for (size_t k = 0; k < slots.size(); ++k)
+                if (slots[k].uid == j->uid) { i = k; break; }
+            if (i == SIZE_MAX) {   // (the conversation was set free while the worker was busy with it)
+                if (j->wrote) {    // ... and the folder got a file for a conversation that no longer exists
+                    std::error_code ec;
+                    std::filesystem::remove(j->path, ec);
+                    std::filesystem::remove(meta_of(j->path), ec);
+                }
+                continue;
+            }
+            Slot& sl = slots[i];
+            if (j->tok != 0) {
+                sl.parking = false;
+                sl.job = 0;
+                if (j->path.empty()) continue;   // (a park alone: its bytes are there, nothing else to apply)
+            }
+            if (ok && j->wrote) {
+                park_pool.release(sl.buf);   // (its RAM bytes are in the folder now; the pool may reuse the buffer)
+                sl.buf = nullptr;
+                sl.data.reset();
+                sl.path = j->path;
+                sl.bytes = j->bytes;
+                sl.spilling = false;
+                char msg[256];
+                std::snprintf(msg, sizeof msg, "a parked conversation went to the folder (%s, written in %.1f s)",
+                              gb(j->bytes).c_str(),
+                              std::chrono::duration<double>(std::chrono::steady_clock::now() - j->t0).count());
+                note(msg);
+                slot_trim(j->path);   // (the folder over its cap: not this conversation)
+                slot_publish();       // (its bytes left the RAM for the folder)
+            } else {   // (the write failed: the conversation has nowhere left to live, as when the disk refused it)
+                note("a parked conversation could not be written to the folder - it is forgotten");
+                slot_drop(i);
+            }
+        }
+    };
+    // the conversation in the model into a slot (the state is lost otherwise: another one takes the model).  The copy
+    // out of the cards is queued and the buffer comes from the pool: this thread writes the pieces that live in host
+    // memory, hands the rest to the mover, and the other conversations keep decoding; the slot is `parking` until its
+    // copies land, which only taking this same conversation back waits for.  Where a park cannot be pooled - no pool,
+    // no room for a buffer of its size, a card that could not make its park stream - it is done the way it was: in
+    // place, this thread waiting for its own bytes.
     const auto slot_put = [&](const char* why) {
         if (slot_max <= 0) return;
+        park_apply();   // (what landed since: the notes, the folder's files, the buffers back in the pool)
         const std::vector<int32_t>& t = m.tokens();
         if (t.size() < slot_min) return;   // (a fresh engine's 0-token state is no conversation: nothing to set aside)
         std::vector<maya::ds4::PicMark> marks;   // (the state's pictures: what the slot keeps of them - no pixels,
@@ -1098,10 +1297,28 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             if (x.len > 0 && x.start >= 0 && (size_t) x.start + x.len <= (size_t) m.pos())
                 marks.push_back({x.start, x.hash, (uint64_t) x.len});
         const auto t0 = std::chrono::steady_clock::now();
-        auto buf = std::make_shared<std::vector<uint8_t>>();
         std::string e;
-        const uint64_t bytes = m.slot_save(*buf, e, marks);   // (a state unchanged since it was taken refuses here:
-        if (bytes == 0) {                                     // nothing changes, its slot stays)
+        uint64_t bytes = 0, tok = 0;
+        maya::ds4::ParkPool::Buf* buf = nullptr;
+        std::shared_ptr<std::vector<uint8_t>> own;   // (a park that could not be pooled: a buffer of its own, as before)
+        if (park_on) {
+            const uint64_t want = m.slot_size(marks);
+            buf = want > 0 ? park_pool.acquire((size_t) want) : nullptr;
+            if (buf != nullptr) {
+                bytes = m.slot_capture(buf->p, buf->cap, e, marks, tok);
+                if (bytes == 0) {   // (nothing was queued: the buffer is the pool's again)
+                    park_pool.release(buf);
+                    buf = nullptr;
+                } else
+                    buf->size = (size_t) bytes;
+            }
+        }
+        if (buf == nullptr) {
+            own = std::make_shared<std::vector<uint8_t>>();
+            bytes = m.slot_save(*own, e, marks);   // (a state unchanged since it was taken refuses here:
+            if (bytes == 0) own.reset();           //  nothing changes, its slot stays)
+        }
+        if (bytes == 0) {
             if (e != "it is already set aside")
                 std::fprintf(stderr, "saguaro ds4 slots: setting the conversation aside failed (%s) - it is read from token 0 "
                                      "when it comes back\n", e.c_str());
@@ -1110,22 +1327,46 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         for (size_t i = slots.size(); i-- > 0;)   // an earlier state of this conversation is superseded
             if (slots[i].tokens.size() <= t.size() && std::equal(slots[i].tokens.begin(), slots[i].tokens.end(), t.begin()))
                 slot_drop(i);
-        slots.push_back({t, "", bytes, ++slot_clock, nullptr, m.check_positions(), {}});
-        slots.back().data = buf;
-        slots.back().pics.clear();
+        slots.push_back(Slot{});
+        Slot& sl = slots.back();
+        sl.tokens = t;
+        sl.bytes = bytes;
+        sl.used = ++slot_clock;
+        sl.buf = buf;
+        sl.data = own;
+        sl.uid = ++slot_uid;
+        sl.cks = m.check_positions();
+        sl.parking = buf != nullptr;
+        sl.park_tok = tok;
         for (const auto& k : marks)
-            slots.back().pics.push_back({k.start, 0, 0, k.hash, (size_t) k.len, {}});   // (start, hash, span: the
-                                                                                       //  .meta keeps start and hash)
+            sl.pics.push_back({k.start, 0, 0, k.hash, (size_t) k.len, {}});   // (start, hash, span: the
+                                                                              //  .meta keeps start and hash)
+        if (sl.parking) {
+            // the copies in flight own the buffer's bytes until they report done, and the job that waits for them is
+            // the mover's first job behind whatever it is already writing
+            auto j = std::make_shared<ParkJob>();
+            j->uid = sl.uid;
+            j->tok = tok;
+            j->buf = buf;
+            j->bytes = (size_t) bytes;
+            j->t0 = t0;
+            park_pool.hold(buf, 1);
+            sl.job = park_mover.push([&, j] { return park_run(j); });
+            park_jobs.push_back(j);
+        }
         while (true) {   // past either cap: the least recently used conversation in RAM to the folder, or gone
             int ram = 0, disk = 0;
-            slot_count(ram, disk);
-            const bool over_bytes = slot_ram_budget > 0 && ram > 1 && slot_ram_bytes() > slot_ram_budget;
+            slot_count_live(ram, disk);   // (a spill already queued counts as gone: see slot_ram_live)
+            const bool over_bytes = slot_ram_budget > 0 && ram > 1 && slot_ram_live() > slot_ram_budget;
             if (ram <= slot_max && !over_bytes) break;
             size_t lru = SIZE_MAX;
             for (size_t i = 0; i < slots.size(); ++i)
-                if (slots[i].data && (lru == SIZE_MAX || slots[i].used < slots[lru].used)) lru = i;
+                if (slot_in_ram(slots[i]) && !slots[i].spilling &&
+                    (lru == SIZE_MAX || slots[i].used < slots[lru].used))
+                    lru = i;
             if (lru == SIZE_MAX) break;
-            if (!slot_write_file(slots[lru])) slot_drop(lru);
+            if (park_on && slots[lru].buf != nullptr) park_spill(lru);   // (off this thread: it waits its own copies)
+            else if (!slot_write_file(slots[lru])) slot_drop(lru);
         }
         int ram = 0, disk = 0;
         slot_count(ram, disk);
@@ -1153,6 +1394,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                                bool& whole) -> size_t {
         whole = false;
         if (slot_max <= 0 || prompt.size() < 2) return 0;
+        park_apply();   // (a park that landed while this prompt was being read: its bytes are ready to come back)
         size_t best = SIZE_MAX, len = 0;
         for (size_t i = 0; i < slots.size(); ++i) {
             const auto& t = slots[i].tokens;
@@ -1171,11 +1413,20 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         if (best == SIZE_MAX) return 0;
         const size_t whole_len = slots[best].tokens.size();
         const auto t0 = std::chrono::steady_clock::now();
-        const bool ram = slots[best].data != nullptr;
+        const bool ram = slot_in_ram(slots[best]);
         std::string e;
         bool back = false;
         std::vector<maya::ds4::PicMark> marks;
-        if (ram) back = m.slot_load(slots[best].data->data(), slots[best].data->size(), (int64_t) whole_len, e, &marks);
+        if (ram && slots[best].parking) {
+            // its copy out of the cards has not landed: this conversation waits for that copy, and it is the only
+            // one that does - the others keep decoding while it runs
+            const auto tw = std::chrono::steady_clock::now();
+            m.park_wait(slots[best].park_tok);
+            slots[best].parking = false;
+            std::fprintf(stderr, "saguaro ds4 slots: waited %.0f ms for a park still landing\n",
+                         std::chrono::duration<double>(std::chrono::steady_clock::now() - tw).count() * 1000.0);
+        }
+        if (ram) back = m.slot_load(slot_at(slots[best]), slot_n(slots[best]), (int64_t) whole_len, e, &marks);
         else {
             std::ifstream f(slots[best].path, std::ios::binary);
             std::vector<uint8_t> file;
@@ -1361,8 +1612,15 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             uint64_t total = 0;
             for (auto& fd : found) {
                 total += fd.bytes;
-                slots.push_back({std::move(fd.toks), fd.bin, fd.bytes, ++slot_clock, nullptr, std::move(fd.cks),
-                                 std::move(fd.pics)});
+                Slot sl;   // (a folder slot: its bytes are the file's, so neither of the RAM stores is set)
+                sl.tokens = std::move(fd.toks);
+                sl.path = fd.bin;
+                sl.bytes = fd.bytes;
+                sl.used = ++slot_clock;
+                sl.uid = ++slot_uid;
+                sl.cks = std::move(fd.cks);
+                sl.pics = std::move(fd.pics);
+                slots.push_back(std::move(sl));
             }
             std::string msg = "folder " + slot_dir.string() + ": " + std::to_string(slots.size()) +
                               " conversation(s) kept from earlier runs (" + gb(total) + ")";
@@ -3422,11 +3680,16 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // RAM is written to the folder, so the next run reads on from them
     if (slot_max > 0) {
         if (!multi) slot_put(" as the engine ended");
+        // (S8: whatever the mover was still copying or writing lands first - the next run reads this folder, so a
+        //  conversation may not be left half written, and no copy may outlive the buffer it writes)
+        park_mover.flush();
+        park_apply();
+        m.park_wait_all();
         size_t written = 0;
         while (true) {   // (a write can take the folder's least recently used conversation away: the list is asked again)
             size_t i = SIZE_MAX;
             for (size_t k = 0; k < slots.size(); ++k)
-                if (slots[k].data) {
+                if (slot_in_ram(slots[k])) {
                     i = k;
                     break;
                 }
@@ -3442,6 +3705,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                           slot_dir.string().c_str(), disk);
             note(msg);
         }
+        park_pool.trim();   // (every RAM slot's bytes are in the folder now: the pool's pinned buffers go back)
     }
     m.save_profile();
     return 0;
