@@ -32,7 +32,7 @@ endif()
 
 if(NOT MAYA_GGML_DIR)
   # (the vendored third_party/ggml is core + CPU + the CUDA MMQ sources only - no ggml-metal, and this build needs it)
-  set(_maya_pin 3cf03257f219afbe7334045ff7c6a06ac68c627d)
+  set(_maya_pin 59b716523f1ba73be12a9f0f51eb4c072b7fa523)
   message(FATAL_ERROR "the Metal build needs -DMAYA_GGML_DIR=<llama.cpp checkout> at commit ${_maya_pin}: the "
                       "vendored third_party/ggml has no ggml-metal (third_party/ggml/VERSION.txt).  "
                       "./saguaro.sh --setup downloads the checkout to third_party/llama.cpp when pictures are "

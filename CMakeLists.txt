@@ -2122,61 +2122,17 @@ if(MAYA_NATIVE_EXPERTS)
   if(MAYA_ENABLE_CUDA)
     # prompt-speed plan step 2b: llama.cpp's MMQ kernels (ggml-cuda, MIT) for the prompt path's experts, compiled
     # from the same sources as ggml above - only mmq.cuh's instances for the packs' types and the quantizer, with
-    # the few host symbols of ggml-cuda.cu they use in src/prefill/ggml_cuda_host.cu
-    # The build-tree copy of ggml-cuda gets third_party/ggml/mmq-fused-swiglu.patch: fused expert SwiGLU and
-    # explicit IQ1_S/IQ2_S/IQ3_S register-byte extraction. NVCC 13.2 on Windows can miscompile local byte-pointer
-    # aliases into out-of-bounds codebook reads (covered by the independent CPU-dot regression).
-    # Padded destination IDs in partial expert tiles are also guarded before loading shared memory.
-    # The checkout stays untouched. The copy is redone when the checkout, its mmq.cuh or the patch changes. A checkout the patch
-    # does not apply to builds from its own sources, and the prompt path keeps the separate SwiGLU kernel.
-    set(_maya_mmq_patch ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ggml/mmq-fused-swiglu.patch)
-    set(_maya_mmq_copy ${CMAKE_BINARY_DIR}/strata-ggml-cuda)
-    file(SHA256 ${_maya_mmq_patch} _maya_mmq_patch_sha)
-    file(SHA256 ${_maya_gg}/src/ggml-cuda/mmq.cuh _maya_mmq_src_sha)
-    set(_maya_mmq_stamp "${_maya_gg}|${_maya_mmq_src_sha}|${_maya_mmq_patch_sha}")
-    set(_maya_mmq_done "")
-    if(EXISTS ${_maya_mmq_copy}/.strata-stamp)
-      file(READ ${_maya_mmq_copy}/.strata-stamp _maya_mmq_done)
-    endif()
-    set(_maya_mmq_glu ON)
-    if(NOT _maya_mmq_done STREQUAL _maya_mmq_stamp)
-      find_package(Git)
-    endif()
-    if(NOT _maya_mmq_done STREQUAL _maya_mmq_stamp AND NOT GIT_FOUND)
-      # (a source zip without git - docs/WINDOWS.md offers one: the checkout's own MMQ sources, as for a patch that
-      # does not apply)
-      message(WARNING "git was not found to apply third_party/ggml/mmq-fused-swiglu.patch: the pinned MMQ sources are "
-                      "built as they are, and the prompt path keeps the separate SwiGLU kernel")
-      set(_maya_mmq_glu OFF)
-    elseif(NOT _maya_mmq_done STREQUAL _maya_mmq_stamp)
-      file(REMOVE_RECURSE ${_maya_mmq_copy})
-      file(COPY ${_maya_gg}/src/ggml-cuda/ DESTINATION ${_maya_mmq_copy})
-      # (GIT_CEILING_DIRECTORIES: git applies the patch as a plain patch tool, not inside the repository holding the
-      # build tree)
-      execute_process(COMMAND ${CMAKE_COMMAND} -E env GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}
-                              ${GIT_EXECUTABLE} apply --ignore-whitespace ${_maya_mmq_patch}
-                      WORKING_DIRECTORY ${_maya_mmq_copy} RESULT_VARIABLE _maya_mmq_rc ERROR_VARIABLE _maya_mmq_err)
-      if(_maya_mmq_rc EQUAL 0)
-        file(WRITE ${_maya_mmq_copy}/.strata-stamp "${_maya_mmq_stamp}")
-      else()
-        message(WARNING "third_party/ggml/mmq-fused-swiglu.patch (made for the pinned ggml, third_party/ggml/VERSION.txt) "
-                        "does not apply to ${_maya_gg}/src/ggml-cuda - its own MMQ sources are built and "
-                        "the prompt path keeps the separate SwiGLU kernel:\n${_maya_mmq_err}")
-        file(REMOVE_RECURSE ${_maya_mmq_copy})
-        set(_maya_mmq_glu OFF)
-      endif()
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_maya_mmq_patch} ${_maya_gg}/src/ggml-cuda/mmq.cuh)
-    if(_maya_mmq_glu)
-      set(_maya_mmq ${_maya_mmq_copy})
-    else()
-      set(_maya_mmq ${_maya_gg}/src/ggml-cuda)
-    endif()
+    # the few host symbols of ggml-cuda.cu they use in src/prefill/ggml_cuda_host.cu.
+    # (The build-tree copy + third_party/ggml/mmq-fused-swiglu.patch were retired at the 59b716523 pin: upstream
+    # merged the fused gate/up+GLU idea into mmq.cuh itself (ggml_cuda_mm_fusion_args_device and the ggml_glu_op
+    # enum) and restructured the scheduler the patch edited, so the patch no longer applies.  The prompt path keeps
+    # the separate SwiGLU kernel; re-pointing mmq::Context::run_glu at upstream's fusion - or re-making the patch -
+    # is the follow-up, gated on the bit-for-bit glm_mmq_glu_test.  It is not a drop-in: upstream's SWIGLU_CLAMP
+    # clamps only up (unary.cuh), where the retired patch clamped the gate too, and used IEEE ops + libdevice expf
+    # under -use_fast_math.)
+    set(_maya_mmq ${_maya_gg}/src/ggml-cuda)
     add_library(maya_mmq STATIC src/prefill/moe_mmq.cu src/prefill/ggml_cuda_host.cu ${_maya_mmq}/quantize.cu
                 ${_maya_mmq}/convert.cu)
-    if(_maya_mmq_glu)
-      target_compile_definitions(maya_mmq PRIVATE MAYA_MMQ_GLU=1)
-    endif()
     foreach(_t q2_0 iq2_xxs iq2_xs iq2_s iq3_xxs iq3_s iq4_nl iq4_xs q8_0 iq1_s q2_k q3_k q4_k q5_k q6_k q5_0)   # q8_0: the drafter's matrices (E-9); iq1_s, k-quants: GLM experts (docs/QUANT-PLAN.md)
       target_sources(maya_mmq PRIVATE ${_maya_mmq}/template-instances/mmq-instance-${_t}.cu)
     endforeach()
@@ -2326,8 +2282,10 @@ endif()
 # ---- saguaro-qfn: Qwen3.8-Flash-Next's engine (engines/qfn, Strata's tree with its own CMake project - its targets share
 # names with this project's, so it builds as an external project) with the live QFN build's options (tools/qfn/build.sh;
 # the same compiler, flags, ggml checkout and kq-library types, so the same compiled code). Output in <build>/qfn:
-# saguaro-qfn (the strata target's OUTPUT_NAME - no renaming), libstrata_kq.so + libstrata_kq_tab.so (one set, loaded
-# from the binary's folder).
+# saguaro-qfn (the strata target's OUTPUT_NAME - no renaming) and, when engines/qfn's gates open them, libstrata_kq.so +
+# libstrata_kq_tab.so (one set, loaded from the binary's folder): the build asks for `strata` alone and the DSOs ride in
+# as the MMQ library's dependencies - the pointer-table one (strata_kq_tab) exists only where the mmq.cuh fingerprint
+# matches the mirrored scheduler, and naming it here would fail the build wherever that gate is off.
 option(SAGUARO_QFN "Build the QFN engine (engines/qfn) as saguaro-qfn" OFF)
 set(SAGUARO_QFN_GGML_DIR "" CACHE PATH "the llama.cpp checkout engines/qfn takes ggml from (empty: the vendored third_party/ggml copy, the same as this build's)")
 if(SAGUARO_QFN)
@@ -2367,7 +2325,7 @@ if(SAGUARO_QFN AND MAYA_ENABLE_CUDA)
   endforeach()
   set(_qfn_isa -DSAGUARO_ISA_FLOOR=avx)   # (the T4 box's Ivy Bridge)
   set(_qfn_extra)
-  set(_qfn_build ${CMAKE_COMMAND} --build <BINARY_DIR> --target strata strata_kq strata_kq_tab)
+  set(_qfn_build ${CMAKE_COMMAND} --build <BINARY_DIR> --target strata)
   if(_qfn_old AND NOT _qfn_new)
     list(JOIN _qfn_old "$<SEMICOLON>" _qfn_archs)
     set(_qfn_gen "${CMAKE_GENERATOR}")
@@ -2380,7 +2338,7 @@ if(SAGUARO_QFN AND MAYA_ENABLE_CUDA)
     message(STATUS "Saguaro: saguaro-qfn for sm_${_qfn_old} (engines/qfn's Pascal / Volta tier)")
   endif()
   if(_qfn_gen MATCHES "Makefiles")   # (the outer make's jobserver: `cmake --build` would start a serial make)
-    set(_qfn_build $(MAKE) strata strata_kq strata_kq_tab)
+    set(_qfn_build $(MAKE) strata)
   endif()
   if(_qfn_gen MATCHES "Ninja")
     set(_qfn_make_arg ${_qfn_make})

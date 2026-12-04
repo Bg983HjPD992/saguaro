@@ -94,6 +94,9 @@ public:
 
 private:
     void* ctx_ = nullptr;
+    int dev_ = 0;
+    void* tile_spec_ = nullptr;   // the 59b scheduler's per-tile spec, built from the expert bounds each run
+    size_t tile_spec_cap_ = 0;
 };
 
 /// A GGUF-native expert (gate at `gate`, up at `up`, down at `down`, each its GGUF rows) into a group buffer's

@@ -77,7 +77,7 @@ foreach(_t ggml-cuda ggml-hip)
         list(APPEND _keep ${_f})                       # (not the file this expects: compiled as it is)
         continue()
       endif()
-      string(APPEND _inst "template void mul_mat_q_case<${_ty}>(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream);\n")
+      string(APPEND _inst "template void mul_mat_q_case<${_ty}, GGML_PREC_Q8>(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream);\n")
     else()
       list(APPEND _keep ${_f})
       if(_f MATCHES "mmq\\.cu$")
@@ -95,9 +95,9 @@ foreach(_t ggml-cuda ggml-hip)
 #include <cstdio>
 #include <cstdlib>
 struct mmq_args;
-template <ggml_type type>
+template <ggml_type type, ggml_prec prec_src1>
 void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
-    (void) ctx; (void) args; (void) stream;
+    (void) ctx; (void) args; (void) stream; (void) prec_src1;
     std::fprintf(stderr, \"maya-vision: this build has no kernels for quantized weights (ggml type %d): an mmproj's \"
                          \"are F32/F16; -DMAYA_VISION_FULL=ON builds them\\n\", (int) type);
     std::abort();

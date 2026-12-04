@@ -119,7 +119,7 @@ size_t q8_block_bytes() { return sizeof(block_q8_1_mmq); }
 
 void quantize(const float* x, const int32_t* ids, void* xq, int t, int64_t cols, int64_t ld, int64_t rows, void* stream) {
     if (rows <= 0) return;
-    quantize_mmq_q8_1_cuda(x, ids, xq, (ggml_type) t, cols, ld, rows * ld, rows * ld, pad512(cols), rows, 1, 1,
+    quantize_mmq_q8_1_cuda(x, GGML_TYPE_F32, ids, xq, (ggml_type) t, cols, ld, rows * ld, rows * ld, pad512(cols), rows, 1, 1,
                            (cudaStream_t) stream);
     ck(cudaGetLastError(), "quantize");
 }
@@ -127,29 +127,75 @@ void quantize(const float* x, const int32_t* ids, void* xq, int t, int64_t cols,
 Context::Context() {
     int dev = 0;
     cudaGetDevice(&dev);
+    dev_ = dev;
     ctx_ = new ggml_backend_cuda_context(dev);
 }
-Context::~Context() { delete (ggml_backend_cuda_context*) ctx_; }
+Context::~Context() {
+    cudaFree(tile_spec_);
+    delete (ggml_backend_cuda_context*) ctx_;
+}
 
 namespace {
 
+// The 59b scheduler's per-tile spec, built from the expert bounds with the geometry the old expert_bounds had:
+// expert e's span [bounds[e], bounds[e+1]) becomes dense J-wide tiles {e, col_low, col_high} at absolute column
+// positions - the kernel reads ids_dst[col_low + j] and offsets y by col_low, exactly where the old kernel read
+// ids_dst[col_low + jt*J + j] and offset y by (col_low + jt*J).  Tiles past the last real one are zeroed: the
+// kernel skips col_low == col_high, so the grid can be launched with the host-computable bound
+// ceil(total_rows/J) + n without the spans being known on the host (each extra tile is one no-op block).
+__global__ void build_tile_spec_kernel(const int32_t* __restrict__ bounds, int n, int J, int ntj,
+                                       ggml_cuda_mm_id_tile_spec* __restrict__ tile_spec) {
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= ntj) return;
+    int e = 0, acc = 0;
+    for (; e < n; ++e) {
+        const int k = (bounds[e + 1] - bounds[e] + J - 1) / J;
+        if (t < acc + k) break;
+        acc += k;
+    }
+    if (e >= n) {
+        tile_spec[t] = {0, 0, 0, 0};
+        return;
+    }
+    const int col_low = bounds[e] + (t - acc) * J;
+    tile_spec[t] = {e, col_low, min(col_low + J, bounds[e + 1]), 0};
+}
+
+// The old mul_mat_q_switch_J's choice, now the host's (59b's ggml_cuda_mmq_get_J_best is static in its mmq.cu):
+// the J in 8..128 step 8 that minimises the tile count among the configs that exist for this card and fit its
+// shared memory - the same rule the old switch ran per launch, so the same J comes out for the same problem.
+int pick_J_best(ggml_type t, int64_t ncols_opt, bool fallback, int cc, size_t smpbo) {
+    int J_best = 0;
+    int ntiles_best = INT_MAX;
+    for (int J = 8; J <= 128 && ntiles_best > 1; J += 8) {
+        const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config(t, J, fallback, cc, GGML_PREC_Q8);
+        if (c.type == GGML_TYPE_COUNT || mmq_get_nbytes_shared(c, cc) > smpbo) continue;
+        const int ntiles = (int) ((ncols_opt + c.J - 1) / c.J);
+        if (ntiles < ntiles_best) {
+            J_best = J;
+            ntiles_best = ntiles;
+        }
+    }
+    return J_best;
+}
+
 void dispatch(ggml_backend_cuda_context& ctx, const mmq_args& a, cudaStream_t s) {
     switch (a.type_x) {
-        case GGML_TYPE_Q2_0: mul_mat_q_case<GGML_TYPE_Q2_0>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_XXS: mul_mat_q_case<GGML_TYPE_IQ2_XXS>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_XS: mul_mat_q_case<GGML_TYPE_IQ2_XS>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_S: mul_mat_q_case<GGML_TYPE_IQ2_S>(ctx, a, s); break;
-        case GGML_TYPE_IQ3_XXS: mul_mat_q_case<GGML_TYPE_IQ3_XXS>(ctx, a, s); break;
-        case GGML_TYPE_IQ3_S: mul_mat_q_case<GGML_TYPE_IQ3_S>(ctx, a, s); break;
-        case GGML_TYPE_IQ4_NL: mul_mat_q_case<GGML_TYPE_IQ4_NL>(ctx, a, s); break;
-        case GGML_TYPE_IQ4_XS: mul_mat_q_case<GGML_TYPE_IQ4_XS>(ctx, a, s); break;
-        case GGML_TYPE_Q8_0: mul_mat_q_case<GGML_TYPE_Q8_0>(ctx, a, s); break;
-        case GGML_TYPE_IQ1_S: mul_mat_q_case<GGML_TYPE_IQ1_S>(ctx, a, s); break;
-        case GGML_TYPE_Q2_K: mul_mat_q_case<GGML_TYPE_Q2_K>(ctx, a, s); break;
-        case GGML_TYPE_Q3_K: mul_mat_q_case<GGML_TYPE_Q3_K>(ctx, a, s); break;
-        case GGML_TYPE_Q4_K: mul_mat_q_case<GGML_TYPE_Q4_K>(ctx, a, s); break;
-        case GGML_TYPE_Q5_K: mul_mat_q_case<GGML_TYPE_Q5_K>(ctx, a, s); break;
-        case GGML_TYPE_Q6_K: mul_mat_q_case<GGML_TYPE_Q6_K>(ctx, a, s); break;
+        case GGML_TYPE_Q2_0: mul_mat_q_case<GGML_TYPE_Q2_0, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_XXS: mul_mat_q_case<GGML_TYPE_IQ2_XXS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_XS: mul_mat_q_case<GGML_TYPE_IQ2_XS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_S: mul_mat_q_case<GGML_TYPE_IQ2_S, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ3_XXS: mul_mat_q_case<GGML_TYPE_IQ3_XXS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ3_S: mul_mat_q_case<GGML_TYPE_IQ3_S, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ4_NL: mul_mat_q_case<GGML_TYPE_IQ4_NL, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ4_XS: mul_mat_q_case<GGML_TYPE_IQ4_XS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q8_0: mul_mat_q_case<GGML_TYPE_Q8_0, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ1_S: mul_mat_q_case<GGML_TYPE_IQ1_S, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q2_K: mul_mat_q_case<GGML_TYPE_Q2_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q3_K: mul_mat_q_case<GGML_TYPE_Q3_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q4_K: mul_mat_q_case<GGML_TYPE_Q4_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q5_K: mul_mat_q_case<GGML_TYPE_Q5_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q6_K: mul_mat_q_case<GGML_TYPE_Q6_K, GGML_PREC_Q8>(ctx, a, s); break;
         default:
             std::fprintf(stderr, "prefill mmq: type %d is not covered\n", (int) a.type_x);
             std::exit(1);
@@ -163,15 +209,69 @@ void Context::run(const Product& p, void* stream) {
     if (p.n <= 0 || p.max_rows <= 0) return;
     const ggml_type t = (ggml_type) p.type;
     const int64_t qk = ggml_blck_size(t), bpr = p.w_cols / qk;
-    const mmq_args a = {(const char*) p.w, t, (const int*) p.xq, p.ids, p.bounds, p.dst, nullptr,
-                        p.w_cols, p.w_rows, p.total_rows, bpr, p.total_rows, p.ld_dst,
-                        p.n, p.n, (int64_t) (p.expert_bytes / ggml_type_size(t)), 0, 0,
-                        1, 1, 0, 0, 0,
-                        p.max_rows, p.max_rows};
+    // The 59b scheduler takes the tile width, the tile count and the per-tile spec from the host (mmq_args): the
+    // J the old switch_J picked per launch, the expert bounds as dense J-wide tiles, and nchannels_y = 1 - the
+    // expert now comes from tile_spec[jt], not the grid's z axis (upstream's own MoE fill, its mmq.cu:389-395).
+    const ggml_cuda_device_info& info = ggml_cuda_info();
+    const int cc = info.devices[dev_].cc;
+    const size_t smpbo = info.devices[dev_].smpbo;
+    const bool fallback = p.w_rows % 128 != 0;
+    const int J_best = pick_J_best(t, p.max_rows, fallback, cc, smpbo);
+    const int64_t ntj = (p.total_rows + J_best - 1) / std::max<int64_t>(J_best, 1) + p.n;
+    if (J_best > 0) {
+        const size_t need = (size_t) ntj * sizeof(ggml_cuda_mm_id_tile_spec);
+        if (need > tile_spec_cap_) {
+            void* nb = nullptr;
+            if (cudaMalloc(&nb, need) != cudaSuccess) {
+                (void) cudaGetLastError();
+                ck(cudaMalloc(&nb, need), "tile_spec");   // (says and ends the request, as every launch failure here does)
+            }
+            cudaFree(tile_spec_);
+            tile_spec_ = nb;
+            tile_spec_cap_ = need;
+        }
+        const unsigned threads = 256;
+        build_tile_spec_kernel<<<(unsigned) ((ntj + threads - 1) / threads), threads, 0, (cudaStream_t) stream>>>(
+            p.bounds, p.n, J_best, (int) ntj, (ggml_cuda_mm_id_tile_spec*) tile_spec_);
+        ck(cudaGetLastError(), "tile_spec");
+    }
+    mmq_args a{};
+    a.x = (const char*) p.w;
+    a.type_x = t;
+    a.y = (const int*) p.xq;
+    a.ids_dst = p.ids;
+    a.tile_spec = J_best > 0 ? (const ggml_cuda_mm_id_tile_spec*) tile_spec_ : nullptr;
+    a.dst = p.dst;
+    a.y_scale = nullptr;
+    a.ncols_x = p.w_cols;
+    a.nrows_x = p.w_rows;
+    a.ncols_dst = p.total_rows;
+    a.stride_row_x = bpr;
+    a.ncols_y = p.total_rows;
+    a.nrows_dst = p.ld_dst;
+    a.nchannels_x = p.n;
+    a.nchannels_y = 1;
+    a.stride_channel_x = (int64_t) (p.expert_bytes / ggml_type_size(t));
+    a.stride_channel_y = 0;
+    a.stride_channel_dst = 0;
+    a.nsamples_x = 1;
+    a.nsamples_y = 1;
+    a.stride_sample_x = 0;
+    a.stride_sample_y = 0;
+    a.stride_sample_dst = 0;
+    a.ntj = ntj;
+    a.J_best = J_best;   // (0: no config fits - the switch's default says so and aborts, as the old one did)
     dispatch(*(ggml_backend_cuda_context*) ctx_, a, (cudaStream_t) stream);
 }
 
-// MAYA_MMQ_GLU: the build compiles MMQ from a copy of ggml-cuda with third_party/ggml/mmq-fused-swiglu.patch
+// DORMANT since the 59b716523 pin: the fused gate/up + SwiGLU product lived in third_party/ggml/mmq-fused-swiglu.patch,
+// which upstream superseded (its own ggml_cuda_mm_fusion_args_device + ggml_glu_op in mmq.cuh) and restructured the
+// patched text past; the patch no longer applies and the build no longer defines MAYA_MMQ_GLU, so glu_supported() is
+// false and the prompt path keeps the separate SwiGLU kernel.  The re-point at upstream's fusion (or a re-made
+// patch) is the follow-up, gated on the bit-for-bit glm_mmq_glu_test - not a drop-in: upstream's SWIGLU_CLAMP
+// clamps only up, where the patch clamped the gate too, and the patch used IEEE ops + libdevice expf under
+// -use_fast_math.  The fields below (x_gate/glu_limit on mmq_args) no longer exist; this block is kept as the
+// record of the geometry until the follow-up lands.
 bool glu_supported(int t, int64_t n_ff) {
 #if defined(MAYA_MMQ_GLU)
     if (!ggml_cuda_mmq_fusion_supported((ggml_type) t) || n_ff <= 0 || n_ff % 128 != 0) return false;

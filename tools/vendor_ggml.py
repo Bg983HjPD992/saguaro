@@ -18,7 +18,7 @@ rewritten, and the list itself keeps the rule text (add a pattern to
 VERSION.txt FIRST when a future build proves it needs another file - this tool
 copies what the list says, nothing else).  The three things it never touches:
 LICENSE is taken from the checkout, the *.patch files are ours (the Metal
-build and the MMQ prompt path apply them to a full checkout), and
+build applies them to a full checkout), and
 ggml/src/ggml-common-tq.h is NOT from this upstream at all - it is the trellis
 formats of agentionai/llama.cpp 073bc9e68 and moves by hand.
 

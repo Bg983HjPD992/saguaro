@@ -440,7 +440,7 @@ bool fits(int t, int64_t w_rows) {
         const size_t smpbo = info.devices[id].smpbo;
         bool any = false;
         for (int J = 8; J <= 128 && !any; J += 8) {
-            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, fallback, cc);
+            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, fallback, cc, GGML_PREC_Q8);
             any = c.type != GGML_TYPE_COUNT && mmq_get_nbytes_shared(c, cc) <= smpbo;
         }
         if (!any) {
@@ -527,7 +527,7 @@ void quantize(const float* x, const int32_t* ids, void* xq, int t, int64_t cols,
     }
 #endif
     (void) yscale;
-    quantize_mmq_q8_1_cuda(x, ids, xq, (ggml_type) t, cols, ld, rows * ld, rows * ld, pad512(cols), rows, 1, 1,
+    quantize_mmq_q8_1_cuda(x, GGML_TYPE_F32, ids, xq, (ggml_type) t, cols, ld, rows * ld, rows * ld, pad512(cols), rows, 1, 1,
                            (cudaStream_t) stream);
     ck(cudaGetLastError(), "quantize");
 }
@@ -540,27 +540,120 @@ void quantize_scatter(const float* x, const int32_t* slot, const int32_t* src, v
         quantize(x, src, xq, t, cols, ld, tokens * k_used, stream);
         return;
     }
-    quantize_scatter_mmq_q8_1_cuda(x, slot, xq, (ggml_type) t, cols, ld, pad512(cols), tokens, tokens * k_used, k_used,
+    quantize_scatter_mmq_q8_1_cuda(x, GGML_TYPE_F32, slot, xq, (ggml_type) t, cols, ld, pad512(cols), tokens, tokens * k_used, k_used,
                                    (cudaStream_t) stream);
     ck(cudaGetLastError(), "quantize_scatter");
 }
-
 Context::Context() {
     int dev = 0;
     cudaGetDevice(&dev);
+    dev_ = dev;
     ctx_ = new ggml_backend_cuda_context(dev);
 }
-Context::~Context() { delete (ggml_backend_cuda_context*) ctx_; }
+Context::~Context() {
+    cudaFree(tile_spec_);
+    delete (ggml_backend_cuda_context*) ctx_;
+}
 
+namespace {
+// The 59b scheduler's per-tile spec, built from the expert bounds with the geometry the old expert_bounds had:
+// expert e's span [bounds[e], bounds[e+1]) becomes dense J-wide tiles {e, col_low, col_high} at absolute column
+// positions - the kernel reads ids_dst[col_low + j] and offsets y by col_low, exactly where the old kernel read
+// ids_dst[col_low + jt*J + j] and offset y by (col_low + jt*J).  Tiles past the last real one are zeroed: the
+// kernel skips col_low == col_high, so the grid can be launched with the host-computable bound
+// ceil(total_rows/J) + n without the spans being known on the host (each extra tile is one no-op block).
+__global__ void build_tile_spec_kernel(const int32_t* __restrict__ bounds, int n, int J, int ntj,
+                                       ggml_cuda_mm_id_tile_spec* __restrict__ tile_spec) {
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= ntj) return;
+    int e = 0, acc = 0;
+    for (; e < n; ++e) {
+        const int k = (bounds[e + 1] - bounds[e] + J - 1) / J;
+        if (t < acc + k) break;
+        acc += k;
+    }
+    if (e >= n) {
+        tile_spec[t] = {0, 0, 0, 0};
+        return;
+    }
+    const int col_low = bounds[e] + (t - acc) * J;
+    tile_spec[t] = {e, col_low, min(col_low + J, bounds[e + 1]), 0};
+}
+
+// The old mul_mat_q_switch_J's choice, now the host's (59b's ggml_cuda_mmq_get_J_best is static in its mmq.cu):
+// the J in 8..128 step 8 that minimises the tile count among the configs that exist for this card and fit its
+// shared memory - the same rule the old switch ran per launch, so the same J comes out for the same problem.
+int pick_J_best(int t, int64_t ncols_opt, bool fallback, int cc, size_t smpbo) {
+    int J_best = 0;
+    int ntiles_best = INT_MAX;
+    for (int J = 8; J <= 128 && ntiles_best > 1; J += 8) {
+        const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, fallback, cc, GGML_PREC_Q8);
+        if (c.type == GGML_TYPE_COUNT || mmq_get_nbytes_shared(c, cc) > smpbo) continue;
+        const int ntiles = (int) ((ncols_opt + c.J - 1) / c.J);
+        if (ntiles < ntiles_best) {
+            J_best = J;
+            ntiles_best = ntiles;
+        }
+    }
+    return J_best;
+}
+}  // namespace
 void Context::run(const Product& p, void* stream) {
     if (p.n <= 0 || p.max_rows <= 0) return;
     const ggml_type t = (ggml_type) p.type;
     const int64_t qk = type_blck((int) t), bpr = p.w_cols / qk;
-    const mmq_args a = {(const char*) p.w, t, (const int*) p.xq, p.ids, p.bounds, p.dst, p.y_scale,
-                        p.w_cols, p.w_rows, p.total_rows, bpr, p.total_rows, p.ld_dst,
-                        p.n, p.n, p.tab ? 0 : (int64_t) (p.expert_bytes / type_bytes((int) t)), 0, 0,
-                        1, 1, 0, 0, 0,
-                        p.max_rows, p.max_rows};
+    // The 59b scheduler takes the tile width, the tile count and the per-tile spec from the host (mmq_args): the
+    // J the old switch_J picked per launch, the expert bounds as dense J-wide tiles, and nchannels_y = 1 - the
+    // expert now comes from tile_spec[jt], not the grid's z axis (upstream's own MoE fill, its mmq.cu:389-395).
+    const ggml_cuda_device_info& info = ggml_cuda_info();
+    const int cc = info.devices[dev_].cc;
+    const size_t smpbo = info.devices[dev_].smpbo;
+    const bool fallback = p.w_rows % 128 != 0;
+    const int J_best = pick_J_best((int) t, p.max_rows, fallback, cc, smpbo);
+    const int64_t ntj = (p.total_rows + J_best - 1) / std::max<int64_t>(J_best, 1) + p.n;
+    if (J_best > 0) {
+        const size_t need = (size_t) ntj * sizeof(ggml_cuda_mm_id_tile_spec);
+        if (need > tile_spec_cap_) {
+            void* nb = nullptr;
+            if (cudaMalloc(&nb, need) != cudaSuccess) {
+                (void) cudaGetLastError();
+                ck(cudaMalloc(&nb, need), "tile_spec");   // (says and ends the request, as every launch failure here does)
+            }
+            cudaFree(tile_spec_);
+            tile_spec_ = nb;
+            tile_spec_cap_ = need;
+        }
+        const unsigned threads = 256;
+        build_tile_spec_kernel<<<(unsigned) ((ntj + threads - 1) / threads), threads, 0, (cudaStream_t) stream>>>(
+            p.bounds, p.n, J_best, (int) ntj, (ggml_cuda_mm_id_tile_spec*) tile_spec_);
+        ck(cudaGetLastError(), "tile_spec");
+    }
+    mmq_args a{};
+    a.x = (const char*) p.w;
+    a.type_x = t;
+    a.y = (const int*) p.xq;
+    a.ids_dst = p.ids;
+    a.tile_spec = J_best > 0 ? (const ggml_cuda_mm_id_tile_spec*) tile_spec_ : nullptr;
+    a.dst = p.dst;
+    a.y_scale = p.y_scale;
+    a.ncols_x = p.w_cols;
+    a.nrows_x = p.w_rows;
+    a.ncols_dst = p.total_rows;
+    a.stride_row_x = bpr;
+    a.ncols_y = p.total_rows;
+    a.nrows_dst = p.ld_dst;
+    a.nchannels_x = p.n;
+    a.nchannels_y = 1;
+    a.stride_channel_x = p.tab ? 0 : (int64_t) (p.expert_bytes / type_bytes((int) t));
+    a.stride_channel_y = 0;
+    a.stride_channel_dst = 0;
+    a.nsamples_x = 1;
+    a.nsamples_y = 1;
+    a.stride_sample_x = 0;
+    a.stride_sample_y = 0;
+    a.stride_sample_dst = 0;
+    a.ntj = ntj;
+    a.J_best = J_best;   // (0: no config fits - the switch's default says so and aborts, as the old one did)
     auto& ctx = *(ggml_backend_cuda_context*) ctx_;
     const cudaStream_t s = (cudaStream_t) stream;
     if (p.tab) {
@@ -584,21 +677,21 @@ void Context::run(const Product& p, void* stream) {
     }
     switch (t) {
 #ifdef SAGUARO_ORCA_Q4KS_MMQ
-        case GGML_TYPE_Q5_0: mul_mat_q_case<GGML_TYPE_Q5_0>(ctx, a, s); break;
+        case GGML_TYPE_Q5_0: mul_mat_q_case<GGML_TYPE_Q5_0, GGML_PREC_Q8>(ctx, a, s); break;
 #endif
-        case GGML_TYPE_Q2_0: mul_mat_q_case<GGML_TYPE_Q2_0>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_XXS: mul_mat_q_case<GGML_TYPE_IQ2_XXS>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_XS: mul_mat_q_case<GGML_TYPE_IQ2_XS>(ctx, a, s); break;
-        case GGML_TYPE_IQ2_S: mul_mat_q_case<GGML_TYPE_IQ2_S>(ctx, a, s); break;
-        case GGML_TYPE_IQ3_XXS: mul_mat_q_case<GGML_TYPE_IQ3_XXS>(ctx, a, s); break;
-        case GGML_TYPE_IQ3_S: mul_mat_q_case<GGML_TYPE_IQ3_S>(ctx, a, s); break;
-        case GGML_TYPE_IQ4_NL: mul_mat_q_case<GGML_TYPE_IQ4_NL>(ctx, a, s); break;
-        case GGML_TYPE_IQ4_XS: mul_mat_q_case<GGML_TYPE_IQ4_XS>(ctx, a, s); break;
-        case GGML_TYPE_Q8_0: mul_mat_q_case<GGML_TYPE_Q8_0>(ctx, a, s); break;
+        case GGML_TYPE_Q2_0: mul_mat_q_case<GGML_TYPE_Q2_0, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_XXS: mul_mat_q_case<GGML_TYPE_IQ2_XXS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_XS: mul_mat_q_case<GGML_TYPE_IQ2_XS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ2_S: mul_mat_q_case<GGML_TYPE_IQ2_S, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ3_XXS: mul_mat_q_case<GGML_TYPE_IQ3_XXS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ3_S: mul_mat_q_case<GGML_TYPE_IQ3_S, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ4_NL: mul_mat_q_case<GGML_TYPE_IQ4_NL, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_IQ4_XS: mul_mat_q_case<GGML_TYPE_IQ4_XS, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q8_0: mul_mat_q_case<GGML_TYPE_Q8_0, GGML_PREC_Q8>(ctx, a, s); break;
 #ifdef SAGUARO_MMQ_TQ
-        case GGML_TYPE_TQ2_T: mul_mat_q_case<GGML_TYPE_TQ2_T>(ctx, a, s); break;
-        case GGML_TYPE_TQK6: mul_mat_q_case<GGML_TYPE_TQK6>(ctx, a, s); break;
-        case GGML_TYPE_TQK7: mul_mat_q_case<GGML_TYPE_TQK7>(ctx, a, s); break;
+        case GGML_TYPE_TQ2_T: mul_mat_q_case<GGML_TYPE_TQ2_T, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_TQK6: mul_mat_q_case<GGML_TYPE_TQK6, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_TQK7: mul_mat_q_case<GGML_TYPE_TQK7, GGML_PREC_Q8>(ctx, a, s); break;
 #endif
 #if defined(SAGUARO_MMQ_KQUANTS) && defined(SAGUARO_KQ_DSO)
         case GGML_TYPE_Q4_K: case GGML_TYPE_Q5_K: case GGML_TYPE_Q6_K: case GGML_TYPE_Q5_1: {
@@ -610,10 +703,10 @@ void Context::run(const Product& p, void* stream) {
             break;
         }
 #elif defined(SAGUARO_MMQ_KQUANTS)
-        case GGML_TYPE_Q4_K: mul_mat_q_case<GGML_TYPE_Q4_K>(ctx, a, s); break;
-        case GGML_TYPE_Q5_K: mul_mat_q_case<GGML_TYPE_Q5_K>(ctx, a, s); break;
-        case GGML_TYPE_Q6_K: mul_mat_q_case<GGML_TYPE_Q6_K>(ctx, a, s); break;
-        case GGML_TYPE_Q5_1: mul_mat_q_case<GGML_TYPE_Q5_1>(ctx, a, s); break;
+        case GGML_TYPE_Q4_K: mul_mat_q_case<GGML_TYPE_Q4_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q5_K: mul_mat_q_case<GGML_TYPE_Q5_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q6_K: mul_mat_q_case<GGML_TYPE_Q6_K, GGML_PREC_Q8>(ctx, a, s); break;
+        case GGML_TYPE_Q5_1: mul_mat_q_case<GGML_TYPE_Q5_1, GGML_PREC_Q8>(ctx, a, s); break;
 #endif
 #if !defined(GGML_USE_HIP)   // NVFP4: CUDA only (no HIP instance, no W4A8 unit)
         case GGML_TYPE_NVFP4:
@@ -655,7 +748,7 @@ size_t overread_bytes(int t, int64_t cols) {
     const ggml_cuda_device_info& info = ggml_cuda_info();
     for (int id = 0; id < info.device_count; ++id)
         for (int J = 8; J <= 128; J += 8) {
-            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, false, info.devices[id].cc);
+            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, false, info.devices[id].cc, GGML_PREC_Q8);
             if (c.type != GGML_TYPE_COUNT) blocks = std::max<int64_t>(blocks, over(c.K_vram));
         }
     return (size_t) blocks * type_bytes((int) t);
@@ -672,9 +765,9 @@ bool whole_tiles(int t, int64_t w_rows, int n_experts) {
         const int cc = info.devices[id].cc, nsm = info.devices[id].nsm;
         const size_t smpbo = info.devices[id].smpbo;
         bool any = false, stream_k = false;
-        ggml_cuda_mmq_config c0 = ggml_cuda_mmq_get_config((ggml_type) t, 8, false, cc);
+        ggml_cuda_mmq_config c0 = ggml_cuda_mmq_get_config((ggml_type) t, 8, false, cc, GGML_PREC_Q8);
         for (int J = 8; J <= 128; J += 8) {
-            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, false, cc);
+            const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config((ggml_type) t, J, false, cc, GGML_PREC_Q8);
             if (c.type == GGML_TYPE_COUNT || mmq_get_nbytes_shared(c, cc) > smpbo) continue;
             if (!any) c0 = c;
             any = true;

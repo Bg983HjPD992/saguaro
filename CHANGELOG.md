@@ -25,13 +25,25 @@ Based on 1.2.8. Draft of what is on dev since the 1.2.8 cut.
 
 - **ggml is vendored - the engine builds with no llama.cpp download:** the pinned commit's ggml (core, the CPU
    backend, GGUF and the CUDA MMQ sources the engines compile) now lives in `third_party/ggml` at
-   `ggml-org/llama.cpp` `3cf03257f` (`VERSION.txt` records the pin and the file-list rule, `LICENSE` the MIT), so
+   `ggml-org/llama.cpp` `59b716523` (`VERSION.txt` records the pin and the file-list rule, `LICENSE` the MIT), so
    step 4 of the installer compiles straight away - step 3 no longer fetches llama.cpp's source, and llama.cpp's
    zip is fetched only later for what still reads it (`gguf-py` for the pack, `mtmd` for the picture reader, the
    Mac's ggml-metal). `-DMAYA_GGML_DIR` / `-DSAGUARO_GGML_DIR` still override with your own checkout; the trellis
    header the qfn engine kept as a second copy (`ggml-common-tq.h`, the agentionai fork's) moved into the vendored
    folder, where both engines' ggml headers now live together. `tools/vendor_ggml.py <commit|path>` re-makes the
    folder for a future pin bump and `tools/test_vendor_ggml.py` keeps folder, list and pin in step.
+- **One llama.cpp/ggml pin for every engine - `3cf03257f` -> `59b716523`:** the vendored folder is re-vendored at
+   the Mac's Qwen4 Metal engine's pin, and `setup.py`'s `LLAMA_CPP_COMMIT` (the gguf-py / mtmd / Metal-checkout
+   download) and the Metal build's message name the same commit - one pin, not two. What the bump moved under the
+   engines is in `REPORT-v2-one-ggml-pin.md`: the MMQ scheduler was restructured (`mmq_args` takes a per-tile
+   `tile_spec` and a host-chosen `J_best`, `mul_mat_q_case` gains a precision parameter, the quantizers gain a
+   source type) - both engines' MMQ call sites moved with it, the tile geometry provably the old one's (the same
+   J the old per-launch switch picked, the expert bounds as dense J-wide tiles); the fused gate/up+SwiGLU patch
+   was retired (upstream merged the idea in its own shape; the separate SwiGLU kernel runs until `run_glu` is
+   re-pointed at upstream's fusion, `glm_mmq_glu_test` the gate), the pointer-table MMQ and the trellis tq overlay
+   turn themselves off by their own gates until they are re-mirrored / re-anchored, and the two ggml-metal patches
+   no longer apply (the Mac builds as-is, `ggml_sparse_mla` off). The CPU path can move numbers (the new
+   default-on `GGML_CPU_TILED_MM` tiled matmul, softplus's `log1pf`) - the manager's identity/KL rows measure it.
 - **The release check's one tools command now runs the card tests too:** `python -m unittest discover -s tools`
    skipped `tools/card_tests/` (a folder without an `__init__.py` is not discovered since 3.11), so its 154 tests -
    the four card checks, the page smoke, the DS4 W4A8 switch, the parking tools - passed only module by module.

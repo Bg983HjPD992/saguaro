@@ -17,8 +17,13 @@ Compute Sanitizer also found destination-ID reads beyond the last partial expert
 tile. Padded shared-memory entries now receive zero instead of reading an unused
 ID. The output stores already exclude these padded columns.
 
-The changes live in `third_party/ggml/mmq-fused-swiglu.patch`, which CMake applies
-to its build-tree copy of the pinned GGML sources. Rebuild Saguaro after updating;
+The changes lived in `third_party/ggml/mmq-fused-swiglu.patch`, which CMake applied
+to its build-tree copy of the pinned GGML sources. **Retired at the 59b716523 pin:** upstream merged the fused
+product into mmq.cuh in its own shape and restructured the loaders past the patch, so it no longer applies - and
+59b's IQ1_S loader still shows the local-int byte-pointer aliasing this document's fix removed (`mmq-load-tiles.cuh`'s
+`const uint8_t * qs = (const uint8_t *) &qs_packed`), so the NVCC 13.2 / Windows miscompile risk is live again on
+that pin until the byte extraction is re-made against 59b's sources or upstream fixes it (a Windows/card-test
+follow-up, named in `REPORT-v2-one-ggml-pin.md`). Rebuild Saguaro after updating;
 editing the installed Python server alone cannot correct the native kernels.
 
 ## Measurements

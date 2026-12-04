@@ -304,7 +304,7 @@ bool GlmMetal::dflash_draft(int32_t token, int n, float p_min, int n_min, float 
         ggml_tensor* va = ggml_concat(ctx, d.ring_v[(size_t) l], ggml_cast(ctx, v, GGML_TYPE_F16), 2);
         ggml_tensor* a = ggml_flash_attn_ext(ctx, ggml_permute(ctx, q, 0, 2, 1, 3), ggml_permute(ctx, ka, 0, 2, 1, 3),
                                              ggml_permute(ctx, va, 0, 2, 1, 3), mk, scale, 0.0f, 0.0f);
-        ggml_flash_attn_ext_set_prec(a, GGML_PREC_F32);
+        ggml_prec_set_acc(a, GGML_PREC_F32);
         a = ggml_reshape_2d(ctx, a, (int64_t) d.head_dim * d.n_head, B);
         ggml_tensor* o = dconv(ctx, d, ggml_mul_mat(ctx, W("attn_output.weight"), a), dyn, W("attn_conv_base"), 1);
         x = ggml_add(ctx, o, x);

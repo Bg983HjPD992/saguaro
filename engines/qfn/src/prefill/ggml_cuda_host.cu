@@ -2,11 +2,14 @@
 // and quantize code reference, for the MMQ kernels compiled into strata_mmq without the rest of ggml-cuda.cu.
 #include "strata/core/emulate.hpp"
 #include "common.cuh"
+#include "graph.cuh"   // ggml_cuda_stream_context: the context's concurrent-stream member (59b made it a unique_ptr
+                       // built by the out-of-line constructor this file defines - ggml-cuda.cu is not compiled here)
 
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 [[noreturn]] void ggml_cuda_error(const char * stmt, const char * func, const char * file, int line, const char * msg) {
@@ -107,6 +110,9 @@ const ggml_cuda_device_info & ggml_cuda_info() {
             d.physical_device = id;
             d.physical_share_count = 1;
             d.virtual_index = 0;
+            d.type = d.integrated ? GGML_BACKEND_DEVICE_TYPE_IGPU : GGML_BACKEND_DEVICE_TYPE_GPU;
+            // (prefer_fp32_acc stays false: upstream fills it from NVML's brand for the cuBLAS math mode, which the
+            //  MMQ-only subset compiled here never reaches)
         }
         return in;
     }();
@@ -140,7 +146,79 @@ struct CachingPool : ggml_cuda_pool {
 };
 }  // namespace
 
-std::unique_ptr<ggml_cuda_pool> ggml_backend_cuda_context::new_pool_for_device(int, int) {
+#if defined(GGML_CUDA_USE_PDL)
+// (59b's quantize.cu launches through ggml_cuda_kernel_launch, which asks this - it is defined in the ggml-cuda.cu
+//  the MMQ-only subset does not compile, so the copy lives here: ggml-cuda.cu:924-987, cache included.  On the
+//  engines' sm_75/sm_61 images every kernel's ptxVersion is below 90 and this is false, as upstream's would be.)
+bool ggml_cuda_kernel_can_use_pdl(const void * kernel) {
+    static const bool env_pdl_enabled = []() {
+        const char * env = getenv("GGML_CUDA_PDL");
+        return env == nullptr || std::atoi(env) != 0;
+    }();
+    if (!env_pdl_enabled) {
+        return false;
+    }
+
+    const int device = ggml_cuda_get_device();
+
+    struct cache_key {
+        int          device;
+        const void * kernel;
+
+        bool operator==(const cache_key & other) const { return device == other.device && kernel == other.kernel; }
+    };
+
+    struct cache_key_hash {
+        static size_t hash_mix(size_t x) {
+            std::uint64_t       y = x;
+            const std::uint64_t m = 0xe9846af9b1a615d;
+
+            y ^= y >> 32;
+            y *= m;
+            y ^= y >> 32;
+            y *= m;
+            y ^= y >> 28;
+
+            return static_cast<size_t>(y);
+        }
+
+        size_t operator()(const cache_key & key) const {
+            size_t h = 42;
+            h        = hash_mix(h + key.device);
+            h        = hash_mix(h + reinterpret_cast<size_t>(key.kernel));
+            return h;
+        }
+    };
+
+    static std::mutex                                          cache_mutex;
+    static std::unordered_map<cache_key, bool, cache_key_hash> cache;
+
+    const cache_key             key = { device, kernel };
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    const auto                  it = cache.find(key);
+    if (it != cache.end()) {
+        return it->second;
+    }
+
+    cudaFuncAttributes attr = {};
+    CUDA_CHECK(cudaFuncGetAttributes(&attr, kernel));
+
+    // PDL device-side primitives are emitted only for PTX versions >= 90.
+    const bool can_use_pdl = attr.ptxVersion >= 90;
+    cache.emplace(key, can_use_pdl);
+    return can_use_pdl;
+}
+#endif // defined(GGML_CUDA_USE_PDL)
+
+// (59b's ggml-cuda.cu defines both; the MMQ-only subset compiles them here - the constructor's body is upstream's,
+//  ggml-cuda.cu:870-874, and the prompt path never touches the stream context it builds)
+ggml_backend_cuda_context::ggml_backend_cuda_context(int device) :
+    device(device),
+    name(GGML_CUDA_NAME + std::to_string(device)),
+    concurrent_stream_context(std::make_unique<ggml_cuda_stream_context>()) {
+}
+
+std::unique_ptr<ggml_cuda_pool> ggml_backend_cuda_context::new_pool_for_device(ggml_backend_cuda_context &, int, int) {
     return std::unique_ptr<ggml_cuda_pool>(new CachingPool());
 }
 

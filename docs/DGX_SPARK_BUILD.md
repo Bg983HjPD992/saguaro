@@ -57,8 +57,8 @@ for GLM-5.3-Flash; its server and dashboard grew from Strata's too.
 
 | Component | Where from | What it provides here |
 | --- | --- | --- |
-| `third_party/llama.cpp` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), MIT, **pinned at `3cf03257`** (setup.py's `LLAMA_CPP_COMMIT`) | the quantization formats (IQ2_XXS, IQ4_NL, Q2_0, ...), **ggml-cpu's dot products**, the **prompt path's MMQ kernels** (`src/prefill/` compiles a subset of ggml-cuda with them), `mtmd` for the vision encoder, and ggml's build |
-| `third_party/ggml` | the same project, MIT | a **patched copy** of llama.cpp's ggml-cuda sources, with `mmq-fused-swiglu.patch` (the fused gate/up + SwiGLU product) applied at configure time |
+| `third_party/llama.cpp` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), MIT, **pinned at `59b71652`** (setup.py's `LLAMA_CPP_COMMIT`) | the quantization formats (IQ2_XXS, IQ4_NL, Q2_0, ...), **ggml-cpu's dot products**, the **prompt path's MMQ kernels** (`src/prefill/` compiles a subset of ggml-cuda with them), `mtmd` for the vision encoder, and ggml's build |
+| `third_party/ggml` | the same project, MIT | the **vendored copy the engines build from** (ggml core + the CPU backend + GGUF + the CUDA MMQ sources, `third_party/ggml/VERSION.txt` lists them); the `mmq-fused-swiglu.patch` (the fused gate/up + SwiGLU product) that used to be applied to a build-tree copy here was retired at the 59b716523 pin - upstream merged the idea into mmq.cuh in its own shape |
 | `third_party/exllamav3` | [turboderp-org/exllamav3](https://github.com/turboderp-org/exllamav3), MIT | the EXL3 format, its codebooks, the CPU expert kernel and the tensor-core decoding of a tile |
 | `third_party/beellama.cpp` | [Anbeeld/beellama.cpp](https://github.com/Anbeeld/beellama.cpp), MIT | the DFlash2 drafter's forward pass |
 | `ref/upstream-llama.cpp/` | **llama.cpp master @ `272aad8b9`** (fetched 2026-09-30), MIT | a read-only snapshot of upstream's `glm5-next.cpp` and friends - the specification `ref/glm.py` transcribes. Documentation only: it does not compile outside llama.cpp and must not drift into `third_party/ggml` |

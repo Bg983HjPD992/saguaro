@@ -3,6 +3,12 @@
 // a gathered copy.  Included only by the per-type instance TUs (CMake: mmq_tab_instance.cu.in); moe_mmq.cu sees
 // the declarations in moe_mmq_tab.hpp.
 //
+// STALE against the 59b716523 pin: upstream restructured mmq.cuh's scheduler past this mirror (mmq_args takes a
+// per-tile tile_spec + a host-chosen J_best, mul_mat_q_case gained a prec_src1 parameter, the loaders/write_back
+// changed shape).  The fingerprint gate in engines/qfn/CMakeLists.txt (the hash below is the 3cf03257f one) keeps
+// SAGUARO_MMQ_TAB - and this file out of the build until the mirror is re-made against the new mmq.cuh
+// (REPORT-v2-one-ggml-pin.md names it as the follow-up; it is GPU-verified work).
+//
 // Mirrored from llama.cpp 3cf03257f219afbe7334045ff7c6a06ac68c627d (the fetched pin; the vendored third_party tree's
 // mmq.cuh is byte-identical to it), ggml/src/ggml-cuda/mmq.cuh:
 //   mul_mat_q          lines  953-1238  -> mul_mat_q_tab

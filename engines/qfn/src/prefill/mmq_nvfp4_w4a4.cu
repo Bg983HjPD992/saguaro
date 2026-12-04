@@ -14,10 +14,16 @@
 #define quantize_scatter_mmq_q8_1_cuda strata_w4a4_quantize_scatter_mmq_q8_1_cuda
 #define quantize_scatter_mmq_fp4_cuda strata_w4a4_quantize_scatter_mmq_fp4_cuda
 #define quantize_mmq_fp4_cuda strata_w4a4_quantize_mmq_fp4_cuda
+// (59b's quantize.cu added the small-row-count "few" family - external definitions in the quantize.cu this TU
+//  includes, so they are renamed here too, or they collide with strata_mmq's own quantize.cu.o at the link)
+#define quantize_mmq_few_nvfp4_cuda strata_w4a4_quantize_mmq_few_nvfp4_cuda
+#define quantize_mmq_few_q8_1_cuda strata_w4a4_quantize_mmq_few_q8_1_cuda
+#define quantize_mmq_few_wmma_q8_1_cuda strata_w4a4_quantize_mmq_few_wmma_q8_1_cuda
+#define quantize_mmq_few_id_q8_1_cuda strata_w4a4_quantize_mmq_few_id_q8_1_cuda
 #include "mmq.cuh"
 #include "quantize.cu"
 
-DECL_MMQ_CASE(GGML_TYPE_NVFP4);
+DECL_MMQ_CASE_W4A4(GGML_TYPE_NVFP4);
 
 namespace {
 // 1 when this unit's device code has the FP4 MMA (built for the running card's 12xa); a card without an image
@@ -43,11 +49,11 @@ bool w4a4_available() {
     return ran && h == 1;
 }
 void run_nvfp4_w4a4(ggml_backend_cuda_context& ctx, const mmq_args& a, cudaStream_t s) {
-    strata_w4a4_mul_mat_q_case<GGML_TYPE_NVFP4>(ctx, a, s);
+    strata_w4a4_mul_mat_q_case<GGML_TYPE_NVFP4, GGML_PREC_Q4>(ctx, a, s);
 }
 void quantize_nvfp4_w4a4(const float* x, const int32_t* ids, void* xq, float* yscale, bool aligned, int64_t cols,
                          int64_t ld, int64_t rows, int64_t padded, cudaStream_t s) {
-    strata_w4a4_quantize_mmq_fp4_cuda(x, ids, xq, yscale, GGML_TYPE_NVFP4, aligned, cols, ld, rows * ld, rows * ld,
+    strata_w4a4_quantize_mmq_fp4_cuda(x, GGML_TYPE_F32, ids, xq, yscale, GGML_TYPE_NVFP4, aligned, cols, ld, rows * ld, rows * ld,
                                       padded, rows, 1, 1, s);
 }
 }  // namespace strata::prefill::mmq
