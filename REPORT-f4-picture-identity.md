@@ -225,5 +225,5 @@ serve/server.py                                          |  8 +
 src/metal/qwen4/q4_metal.cpp                            | 20 ++-
 src/metal/qwen4/q4_saves.hpp                            | 64 ++++++---
 src/metal/qwen4/q4_saves_test.cpp                       | 53 ++++
-src/program/generate.cpp                                | 35 +++-
+src/program/generate.cpp                                | 58 +++++--
 ```
