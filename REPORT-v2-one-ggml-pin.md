@@ -324,8 +324,7 @@ Checks and suites (each on its own):
 12. `discover -s serve -p "test_*.py" -t .` with `CUDA_VISIBLE_DEVICES=""`: **Ran 1400, OK (skipped=16)** - v1's
     four signal flakes did not recur; nothing in serve touches ggml.
 
-## 5. GPU tests - left to the manager (per the plan: identity where the CPU path is exact - same tokens as the
-## 3cf03257f build - KL vs the old pin otherwise)
+## 5. GPU tests - left to the manager (identity where the CPU path is exact - same tokens as the 3cf03257f build - KL vs the old pin otherwise)
 
 1. **QFN (q36/qwen35) - T4 (sm_75) + P40 (sm_61, a CUDA 12.x box) + HIP (gfx906/gfx1100/gfx1201):** the MMQ prompt
    path is re-ported (§3) - the token rows first; the K-quant DSO (`libstrata_kq.so`) row; the NVFP4 rows
