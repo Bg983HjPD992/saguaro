@@ -856,6 +856,12 @@ struct Options {
     bool serve = false;
     /// The vision path: keep a per-cell (t, h, w) rotary position table so --serve can take GENI requests.
     bool vision = false;
+    /// --vision-mmproj: the picture tower file (the model's mmproj).  The server hands it to every qfn config that
+    /// has pictures (F4); the runtime driver (strata::qwen35::run, what the family switch routes a qwen35moe model
+    /// and a runtime-sized qwen4exp to) binds a saved conversation that holds pictures to its name + size.  The
+    /// compiled path's session identity does not bind it yet: the flag is accepted so a picture-enabled
+    /// compiled-geometry config starts (the pass-through is not scoped by geometry - one binary serves both paths).
+    std::string vision_mmproj;
     int adapt_swaps = 96;
     /// --serve: how many conversation checkpoints to keep between requests (0 = every request reads its whole
     /// prompt again, the v0.1.2 behaviour).  One is the GDN recurrence of the 36 layers, the QSA indexer tails and
@@ -1030,6 +1036,10 @@ void usage() {
                  "  --shared-late        A/B: shared expert after the CPU pool (default: overlapped with it)\n"
                  "  --keep-canonical     A/B: also load canonical copies of natively served tensors (more VRAM)\n"
                  "  --vision             --serve takes images too (GENI requests; embeddings from strata-vision)\n"
+                 "  --vision-mmproj PATH the picture tower file (the model's mmproj): the runtime driver (q36) binds\n"
+                 "                       a saved conversation that holds pictures to its name + size, so a tower swap\n"
+                 "                       makes those read again; this compiled path takes the flag but does not bind\n"
+                 "                       it yet\n"
                  "  --prompt-cache N     --serve: keep N conversation checkpoints between requests (default 6, ~118 MB\n"
                  "                       of RAM each; 0 = read every prompt from the start).  SAGUARO_CKPT_SPREAD (on\n"
                  "                       by default, 32768 tokens) keeps them SPREAD instead - the newest two message\n"
@@ -3269,6 +3279,7 @@ int main(int argc, char** argv) {
         else if (a == "--pcie-mode") o.pcie_mode = next("--pcie-mode");
         else if (a == "--serve") o.serve = true;
         else if (a == "--vision") o.vision = true;
+        else if (a == "--vision-mmproj") o.vision_mmproj = next("--vision-mmproj");   // F4: the tower a picture conversation is bound to (the compiled path does not bind it yet)
         else if (a == "--session-save-reclaim") o.session_save_reclaim = true;
         else if (a == "--prompt-cache") o.prompt_cache = std::max(0, std::atoi(next("--prompt-cache")));
         else if (a == "--conversation-cache-mib" || a == "--conversation-cache-slots" ||
