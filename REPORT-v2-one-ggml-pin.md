@@ -229,3 +229,161 @@ the top-level `ggml/src` file set is unchanged (18 files; ggml-hrx is a director
 FreeBSD POSIX and an icx fp-model fix - nothing our configure sets. `GGML_CUDA_CCCL_VERSION` defaults empty (the
 toolkit's CCCL, no fetch). Bumping `setup.py:29` to 59b716523 moves the gguf-py / mtmd / Metal-checkout downloads to
 the same commit - one pin everywhere; the zip URL form is unchanged (setup.py:30).
+
+## 3. What changed - the re-vendor and the build fixes (commit c1bfbf0c9, 235 files)
+
+**The folder.** `tools/vendor_ggml.py scratch/lc59` (the git-fetched 59b tree, HEAD verified) re-copied VERSION.txt's
+list: 421 files, the folder now 463, `--check` green, `tools/test_vendor_ggml.py` 10 OK (folder vs list vs
+`setup.py:29`'s pin - all 59b716523). No new list pattern was needed: `ggml-cpu/tiled/**` sits inside
+`ggml/src/ggml-cpu/**`, `mmid.cu/.cuh`, `fusion.cu`, `fp8.cu`, `batch-copy.*`, `conv3d.*` inside
+`ggml/src/ggml-cuda/**`, `ggml-hrx/` is not compiled (GGML_HRX OFF, its one includer guarded), and the iqp removal
+left no dead pattern. `ggml/src/ggml-common.h` is byte-identical across the pins - the engines' quant structs did not
+move. The fork's `ggml-common-tq.h` did not move (the tool never touches it). `mmq-fused-swiglu.patch` is deleted
+(the two ggml-metal patches stay; `*.patch` still matches them).
+
+**The pin texts.** `setup.py:29` (the gguf-py / mtmd / Metal-checkout download - now the very commit the Mac Qwen4
+engine uses: one pin, not two), `cmake/metal_backend.cmake:35`'s message, `tools/qfn/build.sh:11`'s comment.
+
+**The MMQ re-port (the semantic part, §2.4's contract).** Both engines' `Context::run` fill `mmq_args` by field:
+`expert_bounds` became a per-tile `tile_spec` built by a small kernel (`build_tile_spec_kernel`) from the device
+bounds - expert e's span becomes dense J-wide tiles `{e, col_low, col_high}` at absolute positions, which lands the
+new kernel's `ids_dst[col_low + j]` / `offset_y += col_low*bs` reads exactly where the old kernel's
+`ids_dst[col_low + jt*J + j]` / `(col_low + jt*J)*bs` were; `ntj` is the host-computable bound
+`ceil(total_rows/J) + n` with zeroed padding tiles the kernel skips (`col_low == col_high`); `J_best` by the old
+`switch_J`'s exact rule (minimise `ceil(max_rows/J)` over config-exists + shared-mem fit - identical to 59b's
+static `ggml_cuda_mmq_get_J_best`, so the same J comes out for the same problem); `nchannels_y = 1` as upstream's
+own MoE fill has it (zt comes from the spec, the z grid is one slice). `mul_mat_q_case` calls carry
+`GGML_PREC_Q8` (maya's 16 dispatches, qfn's 16 + the KQ DSO's 4; the w4a4 unit's `<NVFP4, GGML_PREC_Q4>` +
+`DECL_MMQ_CASE_W4A4`), the quantizers carry `GGML_TYPE_F32`, and the w4a4 TU renames 59b's new
+`quantize_mmq_few_*` family (a multiple definition at the link otherwise).
+
+**The host shims** (`src/prefill/ggml_cuda_host.cu`, `engines/qfn/src/prefill/ggml_cuda_host.cu`) grew what 59b
+moved out of line: the context constructor (upstream's body, ggml-cuda.cu:870-874, with graph.cuh's stream
+context), `new_pool_for_device`'s new ctx parameter, `ggml_cuda_kernel_can_use_pdl` (ggml-cuda.cu:924-987 verbatim -
+PDL is CUDA-only by construction and false on sm_75/61 anyway), and the device_info's new `type` field.
+
+**The retired fused path.** `mmq-fused-swiglu.patch` + its whole CMake copy/patch mechanism are gone; `maya_mmq`
+compiles straight from the vendored (or `-DMAYA_GGML_DIR`) ggml-cuda. `run_glu`/`glu_supported` stay as dormant
+`#if defined(MAYA_MMQ_GLU)` stubs (the define is never set; the comment in moe_mmq.cu records why and what the
+follow-up must mind), `glm_mmq_glu_test` self-skips where `glu_supported` is false, and the prompt path keeps the
+separate SwiGLU kernel. The qfn ExternalProject now builds `--target strata` alone (the DSOs ride in as
+`strata_mmq`'s dependencies), so the fingerprint gate turning the pointer table off no longer fails the build on a
+target that does not exist; `tools/qfn/build.sh`'s default follows. The trellis overlay turns itself off by its own
+signature guard (`ggml_cuda_mmq_get_nthreads` gained `prec_src1`) - trellis prompts read through the FP16 path, as
+the overlay documents. The stale 692-line mirror got a STALE header note.
+
+**The Metal windows.** `src/metal/glm_metal_dflash.cpp:307`: the removed `ggml_flash_attn_ext_set_prec` became
+`ggml_prec_set_acc`. `ggml_gated_delta_net` stays deprecated-but-called (the `_ext` is not a drop-in - 12 args with
+replay semantics - and `MAYA_WERROR` is OFF by default, so the warning cannot break the Mac build). The two
+ggml-metal patches no longer apply to 59b (verified on a full tree copy): a Mac builds as-is with the WARNING path
+(`_maya_mla OFF`; the FATAL allocator path is unreachable), so GLM Metal loses `ggml_sparse_mla` and the
+allocator free-blocks fix until they are re-made. The qfn Metal window needed no change (GGML_METAL OFF, its own
+metal-cpp kernels, the vendored ggml default, `gen_tq_lut.py --check` green).
+
+**`tools/vision/lean.cmake`**: the generated stub's template and instance lines carry the prec parameter.
+**`include/maya/hip_compat/cuda_runtime.h`**: `cudaFuncAttributes`/`cudaFuncGetAttributes` mapped (the PDL shim's
+names; dead under HIP, mapped per the tool's rule). **Words**: CHANGELOG's 1.2.9 draft (the vendoring line's pin +
+a new bullet), `docs/SETTINGS.md`'s `SAGUARO_GLM_MMQ_GLU` row retired, `docs/GLM_MMQ_CORRECTNESS.md`'s patch
+paragraph (the Windows risk named), `docs/DGX_SPARK_BUILD.md`'s two rows.
+
+## 4. Tests run, one at a time, and results (venv python 3.13, CPU only, no GPU touched)
+
+Builds (new dirs only, no network, no `MAYA_GGML_DIR`/`SAGUARO_GGML_DIR`):
+
+1. `scratch/b-cpu2`: configures (ggml 1.1.1), `--target ggml ggml-base ggml-cpu` **rc=0**.
+2. `scratch/b-cuda2` (`-DMAYA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DCMAKE_CUDA_COMPILER=cuda-13.1/bin/nvcc
+   -DSAGUARO_QFN=ON`, Release): `--target maya` **rc=0** (saguaro-glm links; the two host-shim breaks found and
+   fixed: `new_pool_for_device`'s ctx parameter, then `ggml_cuda_kernel_can_use_pdl` undefined at the link);
+   `--target saguaro-qfn` **rc=0** (saguaro-qfn + libstrata_kq.so; strata_kq_tab correctly absent - the fingerprint
+   gate's message names the new hash 1d00d9d3...; the trellis overlay's off-message names the missing anchor).
+   **sm_61 cannot compile with CUDA 13.1** (`nvcc fatal: Unsupported gpu architecture 'compute_61'` - Pascal is
+   dropped), so the pre-75 guarantee stays `check_pre75`'s, as v1 had it; a real P40 compile needs a CUDA 12.x box.
+3. Test-target compiles against the re-ported APIs: qfn's `prefill_fused_moe_test`, `prefill_fused_iq_test`,
+   `prefill_mmq_scatter_test`, `prefill_mmq_kquant_test` and maya's `glm_mmq_glu_test` (MAYA_BUILD_TESTS=ON
+   reconfigure) all **rc=0**.
+4. `g++ -fsyntax-only -std=c++17` on `src/metal/`: glm_metal.cpp, expert_pool.cpp, spec.cpp, sampler.cpp, main.cpp
+   **clean** (glm_metal.cpp carries the expected `ggml_gated_delta_net` deprecation warning); glm_metal_dflash.cpp
+   **clean** (the `ggml_prec_set_acc` fix); glm_metal_load.cpp needs macOS `mach/mach.h` - not checkable here.
+
+Checks and suites (each on its own):
+
+5. `tools/test_vendor_ggml`: **Ran 10, OK**.
+6. `tools/vendor_ggml.py --check`: **463 files, all on VERSION.txt's list (pin 59b716523f)**, rc=0.
+7. `tools/check_pre75.py`: **167 CUDA source(s), unchanged** from the baseline, rc=0.
+8. `tools/check_hip_compat.py`: **rc=0** after the two mappings (its one stderr note - a SyntaxWarning from
+   `_eval_if` on `__has_include` in ds4_main.cpp:52 - is pre-existing tool noise, caught conservatively).
+9. `tools/saguaro/rename_upstream.py --check`: **rc=0** ("nothing to rename"; one comment rephrased first - the
+   tool maps `strata_mmq`->`maya_mmq` and the comment meant QFN's target).
+10. `engines/qfn/metal/tools/gen_tq_lut.py --check`: **rc=0**.
+11. `discover -s tools -p "test_*.py"` with `CUDA_VISIBLE_DEVICES=""`: **Ran 1859** (= v1's count),
+    `FAILED (failures=2, skipped=92)` - exactly the two known ones: `test_maya_metal.test_server_environment_for_metal`
+    (this session's ambient `CUDA_VISIBLE_DEVICES=''`; **OK with `env -u CUDA_VISIBLE_DEVICES`**) and
+    `test_repo_tidy.test_no_task_files_tracked` (the force-added `FIX-REPORT.md`, `REPORT-v1-vendor-ggml.md`,
+    `REPORT-v2-one-ggml-pin.md` - the house merge convention's artifact, v1's fix-report recorded the same "tidy"
+    failure; the reports drop at the merge). v1's second flake (the p40 ctrl-c trap) did not recur.
+12. `discover -s serve -p "test_*.py" -t .` with `CUDA_VISIBLE_DEVICES=""`: **Ran 1400, OK (skipped=16)** - v1's
+    four signal flakes did not recur; nothing in serve touches ggml.
+
+## 5. GPU tests - left to the manager (per the plan: identity where the CPU path is exact - same tokens as the
+## 3cf03257f build - KL vs the old pin otherwise)
+
+1. **QFN (q36/qwen35) - T4 (sm_75) + P40 (sm_61, a CUDA 12.x box) + HIP (gfx906/gfx1100/gfx1201):** the MMQ prompt
+   path is re-ported (§3) - the token rows first; the K-quant DSO (`libstrata_kq.so`) row; the NVFP4 rows
+   (W4A8 default, W4A4 on sm_12x - the `<NVFP4, GGML_PREC_Q4>` instance). Two functional rows degrade at this pin
+   and must be measured as such, not as failures: the pointer-table MMQ (`SAGUARO_MMQ_DIRECT`) is **off** (the
+   fingerprint gate) until the mirror is re-made, and trellis (TQ2_T/TQK6/TQK7) prompts read through the **FP16
+   path** (the overlay's own guard) until it is re-anchored.
+2. **GLM (maya) - T4/P40/V100/...:** the prompt MMQ rows (re-ported); the fused SwiGLU is **off** (patch retired) -
+   prompt-speed rows measure the separate-kernel path until `run_glu` is re-pointed; `glm_mmq_glu_test` self-skips.
+   **Windows CUDA 13.2:** the `GLM_MMQ_CORRECTNESS.md` miscompile risk is live again (59b's iq1_s loader still
+   carries the local-int aliasing) - run that doc's rows before trusting a Windows build.
+3. **DS4 / MiniMax / Hy4 / Ling / Inkling (maya engines) - CUDA + HIP:** the same maya MMQ path + the CPU lanes:
+   CPU numbers can move at this pin (the new default-on `GGML_CPU_TILED_MM` tiled matmul, softplus's `log1pf`,
+   ops.cpp churn) - identity where exact, KL otherwise; `GGML_CPU_TILED_MM=0` pins the old CPU matmul path where
+   identity is required. **HIP AMD:** the stream-k rework's `multi_block_cu` (GCN/CDNA: `nsm * occupancy` blocks)
+   can overflow the engine's `kMmqSlab` on long prompts - the pool's overflow path fails the request loudly
+   (ggml_cuda_host.cu's "wanted ... MB of scratch"); watch for it on the AMD rows.
+4. **Qwen4 (Mac Metal, the qwen4 branch):** not in this tree - its engine builds against its own 59b716523 download,
+   now the very shared pin; its patches (0001-fa-sparse-gqa, 0002-lightning-indexer) are made for 59b. The branch's
+   rows run as they did; the branch's follow-up is dropping `QWEN4_METAL_LLAMA` for `setup.get_llama_cpp()` (§6.7).
+5. **GLM Metal (Mac):** ggml-metal at 59b from the checkout; both our patches fail against it - the engine runs
+   without `ggml_sparse_mla` (gather + mul_mm attention) and without the allocator free-blocks fix (the ~92K-token
+   fragmentation abort returns) until they are re-made; the `ggml_prec_set_acc` fix is syntax-checked here, the
+   `gated_delta_net` deprecation warning is expected (MAYA_WERROR off).
+6. **QFN Metal (Mac):** the metal window builds off the vendored ggml (GGML_METAL OFF, its own metal-cpp kernels);
+   `gen_tq_lut.py --check` is green here - run the build + the window's rows on a Mac.
+7. **Fresh-install walk (`./saguaro.sh` on a clean box):** step 3 asks no llama.cpp question; step 4 compiles from
+   the folder; the first pack's gguf-py and the vision mtmd now come from 59b716523; an old stamp naming a removed
+   checkout still refreshes (v1's `llama_in_stamp` path); the stamp reads `"llama": "vendored"`.
+8. **Windows CI (`.github/workflows/windows.yml`):** engines/qfn standalone with the setup's options - compile-only
+   there; this run proved the same CMake project through the ExternalProject, the box's own compile is the CI's job.
+9. **Intel/SYCL configure** (`compile_engine_intel` with the conditional flags): unchanged by this bump, still
+   unrun here (v1 left it open too).
+
+## 6. Open questions
+
+1. **Re-point `run_glu` at upstream's fusion** (the prompt-speed follow-up): `ggml_cuda_mm_fusion_args_device` +
+   `ggml_glu_op` exist and the fused loader takes `x_gate` like the old patch - but upstream's `SWIGLU_CLAMP`
+   clamps only `up` where the patch clamped the gate too, and the patch used IEEE ops + libdevice expf under
+   `-use_fast_math`; `glm_mmq_glu_test` (bit-for-bit) is the gate.
+2. **Re-make the byte-extraction fix** (IQ1_S/IQ2_S/IQ3_S) against 59b's `mmq-load-tiles.cuh` - the Windows NVCC
+   13.2 miscompile risk is live again until then (§5.2); device code that cannot be verified here was deliberately
+   not re-made blind.
+3. **Re-mirror `moe_mmq_tab.cuh`** onto 59b's scheduler (the pointer-table MMQ / `SAGUARO_MMQ_DIRECT` row) and add
+   the new region hash to `_strata_mmq_tab_known` - GPU-verified work; the stale mirror carries a STALE note.
+4. **Re-anchor the trellis tq overlay** (`strata_ggml_tq_overlay.cmake`'s anchors moved with the new mmq.cuh) and
+   port `third_party/ggml-tq`'s kernels (tq.cuh, tq-mmq-tiles.cuh) to the new load_tiles/vec_dot/write_back
+   signatures (`prec_src1`/`has_fusion`/`x_gate`) - GPU-verified work; until then trellis prompts take the FP16 path.
+5. **Re-make the two ggml-metal patches** (metal-sparse-mla, metal-allocator-free-blocks) against 59b - Mac-verified
+   work; the allocator fix's absence returns the ~92K-token fragmentation abort on GLM Metal.
+6. **sm_61**: CUDA 13.1 drops Pascal, so the P40 compile+run needs a CUDA 12.x box (`check_pre75` was this run's
+   pre-75 gate, as v1's was).
+7. **The qwen4 branch** drops `QWEN4_METAL_LLAMA` (now identical to the shared pin) in favour of
+   `setup.get_llama_cpp()` - done there, not here (the engine is not in this tree).
+8. **libllama/ggml-metal from the vendored tree**: not possible at this scope (§2.6 names what is missing); both Mac
+   engines still need the checkout/download. If "no second download" becomes a hard requirement, the folder must
+   grow llama.cpp's `src/` + `ggml-metal` (incl. the .metal shaders) and both Mac build wirings - a plan of its own.
+9. **`GGML_CPU_TILED_MM` default-on** moves CPU matmul numbers where its eligibility gate opens - measure the KL,
+   or set it to 0 for identity on the CPU lanes.
+10. The serve suite's 1400 is still not named in `docs/RELEASE-CHECKS.md` (v1's open question 5, unchanged); the
+    tools count stays 1859 (no tests added here - the re-port's verification is the card rows above).
