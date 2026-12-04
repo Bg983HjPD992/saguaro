@@ -47,6 +47,22 @@ Based on 1.2.8. Draft of what is on dev since the 1.2.8 cut.
   the window scheduler keeps that much budget per running request before it issues one, and `--kv-streaming`
   registers the host copy's rows to the same position. A `glm rows elastic:` line counts the grows. Off, the
   rows paths leave the elastic backing exactly as they found it. Card A/B owed.
+- **The batched rows, round two: the grow window, a quiet ring clock, and lines that settle whether they ran:**
+  the 4x T4 card A/B (12-03) ran the rows elastic on and lost anyway - two chats 8.4 tok/s against 18.6 off,
+  four 18.6 against 24.8 - and its log grew the contexts by exactly one position on EVERY step: where the
+  elastic budget has no room for the 256-position backing step, a grow maps exactly what the rows asked, and
+  the streamed ring's clock was re-said to every DSA layer's map with a synchronous copy on every one of those
+  grows. Now `SAGUARO_GLM_ROWS_ELASTIC_GROW` (16, beside `SAGUARO_GLM_ROWS_ELASTIC`) backs a window's positions
+  at a time - the wider ask is taken only where the budget pays for it at the moment, so it never refuses a
+  step the exact ask could back - and the ring's maps hear about the backed count only when it moves. And the
+  path is no longer silent: `glm rows: ... the batched rows path engaged` once when a batched step first binds,
+  and one start line saying why the batched decode is off (one sequence state - `--parallel 2..8` turns it on;
+  a split without `SAGUARO_GLM_SPLIT_ROWS`) - so "no rows line at all" on a card (the 9070 XT trial) is a fact
+  read off the log, not a guess. The rows still lose on the T4s for card-side reasons the host lines cannot
+  fix (see `REPORT-x7b-glm-rows-fix.md`): at two chats the default grouping puts both requests in ONE group,
+  which takes the split's cross-group pipelining away (try `SAGUARO_GLM_EVEN_GROUPS=1`), and a batched step
+  still costs more there than the single-row steps it replaces - the FUTURE-IMPROVEMENTS line (may win on
+  other cards) stays with the manager.
 
 ### Saguaro 1.2.8 (2026-12-02)
 
