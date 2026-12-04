@@ -286,6 +286,47 @@ static void test_log_roundtrip(const std::string& dir) {
     }
 }
 
+// The picture tower in the identity (F4): a conversation that HOLDS pictures carries the tower's identity (a hash of
+// the mmproj file's name + size) and is reused only by the same tower; after a swap the conversation is read again.
+// A text-only conversation carries none: it stays reusable across a tower swap.  An old version 1 file with pictures
+// (written before the tower joined the identity) has no field: it reads as before, and so does any text-only file.
+static void test_vision_identity(const std::string& dir) {
+    const auto segs = toy_segs();
+    const S::Identity no_tower{0x1111, 0x2222, 0}, t1{0x1111, 0x2222, 0xAAAAull}, t2{0x1111, 0x2222, 0xBBBBull};
+    Toy t;
+    t.feed(seq(20, 1000), 1);
+    uint64_t b = 0;
+    std::string err;
+    S::Snap pic = t.snap({});
+    pic.imgs = {{2, 4, 0x1234}, {10, 6, 0x5678}};
+    const std::string pp = dir + "/pic.q36log";
+    std::remove(pp.c_str());
+    EXPECT(S::write_base(pp, t1, segs, pic, b, err), "a picture conversation writes with its tower's identity");
+    S::Snap back;
+    EXPECT(S::read(pp, t1, segs, back, err) && back.imgs == pic.imgs && back.pos == pic.pos,
+           "the same tower reuses the picture conversation");
+    EXPECT(!S::read(pp, t2, segs, back, err) && err.find("picture tower") != std::string::npos,
+           "another tower does not reuse it: its pictures are read again");
+    EXPECT(!S::read(pp, no_tower, segs, back, err) && err.find("picture tower") != std::string::npos,
+           "and neither does an engine that was not told of a tower");
+    S::Index xi;
+    bool foreign = false;
+    EXPECT(!S::scan(pp, t2, segs, xi, err, {}, &foreign) && foreign,
+           "the wrong-tower file is foreign: the folder leaves it alone (swapping the tower back reads it again)");
+    // text-only: no picture, version 1, no tower field - reusable under any tower, and whatever the saving engine's
+    const std::string tp = dir + "/textonly.q36log";
+    std::remove(tp.c_str());
+    EXPECT(S::write_base(tp, t1, segs, t.snap({}), b, err), "a text-only conversation writes (version 1)");
+    EXPECT(S::read(tp, t2, segs, back, err) && S::read(tp, no_tower, segs, back, err),
+           "a text-only conversation is reusable across a tower swap");
+    // an old file: pictures in a version 1 record (no field): it reads as before, under any tower
+    const std::string old = dir + "/legacy.q36log";
+    std::remove(old.c_str());
+    EXPECT(S::write_base(old, t1, segs, pic, b, err, {}, {}, S::kVersion), "an old-style picture file writes");
+    EXPECT(S::read(old, t2, segs, back, err) && back.imgs == pic.imgs,
+           "an old picture file (no tower field) reads as before");
+}
+
 static void test_match() {
     const std::vector<int32_t> held = seq(30, 10);
     std::vector<S::Img> none;
@@ -402,6 +443,7 @@ int main() {
     const std::string dir = scratch();
     test_layout();
     test_log_roundtrip(dir);
+    test_vision_identity(dir);
     test_match();
     test_folder(dir);
     if (g_fail) {

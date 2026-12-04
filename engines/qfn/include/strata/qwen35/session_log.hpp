@@ -113,7 +113,12 @@ struct Snap {
 
 struct Identity {
     uint64_t model = 0, config = 0;
-    bool operator==(const Identity& o) const { return model == o.model && config == o.config; }
+    // the picture tower (the model's mmproj) this conversation was computed with: a hash of the tower file's
+    // name + size.  0: the engine was started without one (or an old file carries none).  Only a record that
+    // holds pictures (version 2) carries it; a text-only file stays version 1 and stays reusable across a tower
+    // swap, as it was before the tower became part of the identity.
+    uint64_t vision = 0;
+    bool operator==(const Identity& o) const { return model == o.model && config == o.config && vision == o.vision; }
     bool operator!=(const Identity& o) const { return !(*this == o); }
 };
 
@@ -215,6 +220,10 @@ inline void merge_points(std::vector<Point>& have, int64_t base_pos, std::vector
 
 constexpr char kMagic[8] = {'Q', '3', '6', 'S', 'L', 'O', 'G', '1'};
 constexpr uint32_t kVersion = 1;
+// version 2: a record that holds pictures carries the picture tower's identity (Identity::vision) as well, so a
+// conversation with pictures is not reused after its tower file (name + size) changed.  Version 1 (text-only, and
+// every file written before the tower joined the identity) is read as before: no picture identity.
+constexpr uint32_t kVersionPics = 2;
 constexpr uint32_t kBase = 1, kTurn = 2;
 constexpr size_t kPrefix = 8 + 4 + 4 + 8 + 8 + 8 + 8 + 8;   // magic kind version meta_bytes meta_hash pay_bytes pay_hash prefix_hash
 
@@ -277,10 +286,15 @@ inline uint32_t get32(const uint8_t* p) {
     for (int i = 0; i < 4; ++i) v |= (uint32_t) p[i] << (8 * i);
     return v;
 }
-inline std::vector<uint8_t> meta_bytes(const Identity& id, const std::vector<Seg>& segs, const Record& r) {
+/// The record's format: version 2 when it holds pictures (its identity then carries the picture tower), 1 without.
+inline uint32_t rec_version(const Record& r) { return r.imgs.empty() ? kVersion : kVersionPics; }
+inline std::vector<uint8_t> meta_bytes(const Identity& id, const std::vector<Seg>& segs, const Record& r,
+                                       uint32_t ver = 0) {
+    if (!ver) ver = rec_version(r);
     Out o;
     o.u64(id.model);
     o.u64(id.config);
+    if (ver >= kVersionPics) o.u64(id.vision);
     o.u32((uint32_t) segs.size());
     for (const Seg& s : segs) {
         o.u32(s.kind); o.u32(s.part); o.u32(s.tag); o.u32(s.rows); o.u64(s.unit); o.u32(s.per); o.u32(0);
@@ -303,12 +317,12 @@ inline std::vector<uint8_t> meta_bytes(const Identity& id, const std::vector<Seg
     }
     return std::move(o.b);
 }
-inline std::vector<uint8_t> prefix_bytes(uint32_t kind, const std::vector<uint8_t>& meta, uint64_t pay_bytes,
-                                         uint64_t pay_hash) {
+inline std::vector<uint8_t> prefix_bytes(uint32_t kind, uint32_t ver, const std::vector<uint8_t>& meta,
+                                         uint64_t pay_bytes, uint64_t pay_hash) {
     Out o;
     for (char c : kMagic) o.b.push_back((uint8_t) c);
     o.u32(kind);
-    o.u32(kVersion);
+    o.u32(ver);
     o.u64(meta.size());
     o.u64(hash64(meta.data(), meta.size(), 0x4d455441ull));
     o.u64(pay_bytes);
@@ -338,11 +352,13 @@ inline bool fsync_dir_of(const std::string& path) {
 }
 /// Writes one record at the file position; progress per 16 MiB.  false: a write failed.
 inline bool put_record(std::FILE* f, const Identity& id, const std::vector<Seg>& segs, const Record& r,
-                       const std::function<void(uint64_t, uint64_t)>& progress, uint64_t& written) {
-    const std::vector<uint8_t> meta = meta_bytes(id, segs, r);
+                       const std::function<void(uint64_t, uint64_t)>& progress, uint64_t& written,
+                       uint32_t ver = 0) {
+    if (!ver) ver = rec_version(r);
+    const std::vector<uint8_t> meta = meta_bytes(id, segs, r, ver);
     uint64_t pay = r.data_bytes;
     for (const Point& p : r.points) pay += p.small.size();
-    const std::vector<uint8_t> pre = prefix_bytes(r.kind, meta, pay, payload_hash(r));
+    const std::vector<uint8_t> pre = prefix_bytes(r.kind, ver, meta, pay, payload_hash(r));
     const uint64_t total = pre.size() + meta.size() + pay;
     uint64_t done = 0;
     auto put = [&](const uint8_t* d, size_t n) {
@@ -384,7 +400,7 @@ inline bool check_record(const Record& r, const std::vector<Seg>& segs, uint64_t
 inline bool write_base(const std::string& path, const Identity& id, const std::vector<Seg>& segs, const Snap& s,
                        uint64_t& bytes, std::string& error,
                        const std::function<void(uint64_t, uint64_t)>& progress = {},
-                       const std::function<void(const char*)>& phase = {}) {
+                       const std::function<void(const char*)>& phase = {}, uint32_t ver = 0) {
     Record r;
     r.kind = kBase;
     r.pos = s.pos;
@@ -404,7 +420,7 @@ inline bool write_base(const std::string& path, const Identity& id, const std::v
     std::FILE* f = std::fopen(tmp.c_str(), "wbx");
     if (!f) { error = "cannot create " + tmp; return false; }
     uint64_t written = 0;
-    bool ok = detail::put_record(f, id, segs, r, progress, written);
+    bool ok = detail::put_record(f, id, segs, r, progress, written, ver);
     if (ok && phase) phase("flush");
     ok = ok && std::fflush(f) == 0 && Q36L_FSYNC(Q36L_FILENO(f)) == 0;
     std::fclose(f);
@@ -423,7 +439,7 @@ inline bool write_base(const std::string& path, const Identity& id, const std::v
 /// One turn appended at `end` (the file's last good byte, from scan or the last write: whatever lies past it - a torn
 /// append - is cut first).  `end` moves past the record.
 inline bool append_turn(const std::string& path, const Identity& id, const std::vector<Seg>& segs, const Record& r,
-                        uint64_t& end, std::string& error) {
+                        uint64_t& end, std::string& error, uint32_t ver = 0) {
     uint64_t pay = r.data_bytes;
     for (const Point& p : r.points) pay += p.small.size();
     if (r.kind != kTurn || !check_record(r, segs, pay, error)) {
@@ -434,7 +450,7 @@ inline bool append_turn(const std::string& path, const Identity& id, const std::
     if (!f) { error = "cannot open " + path; return false; }
     bool ok = Q36L_TRUNC(f, end) == 0 && Q36L_SEEK(f, end, SEEK_SET) == 0;
     uint64_t written = 0;
-    ok = ok && detail::put_record(f, id, segs, r, {}, written);
+    ok = ok && detail::put_record(f, id, segs, r, {}, written, ver);
     ok = ok && std::fflush(f) == 0 && Q36L_FSYNC(Q36L_FILENO(f)) == 0;
     std::fclose(f);
     if (!ok) { error = "appending to " + path + " failed"; return false; }
@@ -486,7 +502,7 @@ inline bool walk(const std::string& path, const Identity& id, const std::vector<
         const uint32_t kind = get32(pre.data() + 8), ver = get32(pre.data() + 12);
         const uint64_t mb = get64(pre.data() + 16), mh = get64(pre.data() + 24), pb = get64(pre.data() + 32),
                        ph = get64(pre.data() + 40);
-        if (ver != kVersion) { if (!records) error = "an unsupported session log version"; break; }
+        if (ver != kVersion && ver != kVersionPics) { if (!records) error = "an unsupported session log version"; break; }
         if ((kind != kBase && kind != kTurn) || (records == 0) != (kind == kBase)) {
             if (!records) error = "the log does not start with a whole conversation";
             break;
@@ -500,8 +516,18 @@ inline bool walk(const std::string& path, const Identity& id, const std::vector<
         Identity rid;
         rid.model = in.u64();
         rid.config = in.u64();
-        if (rid != id) {
+        if (ver >= kVersionPics) rid.vision = in.u64();
+        if (rid.model != id.model || rid.config != id.config) {
             error = "saved with another model or engine";
+            if (foreign) *foreign = true;
+            good = false;
+            break;
+        }
+        // a version 2 record holds pictures: its conversation's state was computed with the tower it names; another
+        // tower's engine must read the conversation again instead of continuing it.  A version 1 record (text-only,
+        // or written before the tower joined the identity) carries none: it is reusable as before.
+        if (ver >= kVersionPics && rid.vision != id.vision) {
+            error = "saved with another picture tower";
             if (foreign) *foreign = true;
             good = false;
             break;

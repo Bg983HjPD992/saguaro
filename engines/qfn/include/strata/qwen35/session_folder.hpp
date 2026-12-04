@@ -127,6 +127,9 @@ struct Folder {
             if (!scan(path(n), id, segs, e.ix, err, lim, &foreign)) {
                 if (foreign) {
                     ++skipped;   // (another engine build, model or layout: its own engine reads it)
+                    if (err.find("picture tower") != std::string::npos)
+                        std::fprintf(stderr, "saguaro serve: session dir: %s kept, not reused: saved with another "
+                                             "picture tower (its pictures are read again)\n", n.c_str());
                 } else {
                     ++damaged;
                     std::fprintf(stderr, "saguaro serve: session dir: %s removed (%s)\n", n.c_str(), err.c_str());

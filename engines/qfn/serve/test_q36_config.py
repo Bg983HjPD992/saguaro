@@ -39,6 +39,18 @@ class Q36Config(unittest.TestCase):
         self.assertEqual(engine_args(cfg(vision=v, args=cfg()["args"] + ["--vision"])).count("--vision"), 1)
         self.assertNotIn("--vision", engine_args(cfg()))
 
+    def test_the_picture_tower_is_handed_to_the_engine(self):
+        # F4: a picture conversation's saved state is bound to the tower (the mmproj file's name + size), so a swap
+        # makes it read again instead of continuing on the old tower's pictures.  The server hands the tower's path
+        # over (--vision-mmproj) whenever the config has a vision section with a real mmproj file.
+        v = {"exe": "strata-vision", "mmproj": "/m/mmproj-F16.gguf", "model": "/m/Qwen4-35B-A3B.gguf", "gpu": False}
+        a = engine_args(cfg(vision=v, args=cfg()["args"] + ["--vision"]))
+        self.assertEqual(a[a.index("--vision-mmproj") + 1], "/m/mmproj-F16.gguf")
+        self.assertEqual(a.count("--vision-mmproj"), 1)
+        # no vision section, or a switched-off tower ("none"): nothing to bind to, no flag
+        self.assertNotIn("--vision-mmproj", engine_args(cfg()))
+        self.assertNotIn("--vision-mmproj", engine_args(cfg(vision={"exe": "strata-vision", "mmproj": "none"})))
+
     def test_an_explicit_batch_in_the_args_wins(self):
         c = cfg(parallel=4, args=cfg()["args"] + ["--batch", "2"])
         self.assertEqual(parallel_args(c, c["args"]), [])

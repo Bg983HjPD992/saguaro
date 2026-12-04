@@ -6364,6 +6364,9 @@ struct SaveOpts {
     double exit_s = 10.0;
     int64_t turn_token = 248045, tail_role = -1;   // <|im_start|>
     bool turn_point = true, msg_point = false;
+    std::string mmproj;   // --vision-mmproj: the picture tower file (the model's mmproj): a conversation that holds
+                          // pictures is bound to its name + size, so a tower swap does not leave old picture state
+                          // reusable (F4); empty: the engine was not told (picture saves carry no tower identity)
 };
 
 /// MemAvailable in MiB (-1 where the host does not say).
@@ -7076,6 +7079,27 @@ struct Serve {
             if (k.cell + k.n <= below) o.push_back({k.cell, k.n, k.hash});
         return o;
     }
+    /// The picture tower's identity for saved conversations (F4): a hash of the mmproj file's name + size (0 when
+    /// the engine was not told of one: --vision-mmproj).  A record that holds pictures carries it; after the user
+    /// swaps the tower file, those conversations are read again instead of continued on the old tower's state.
+    static uint64_t tower_ident(const std::string& path) {
+        if (path.empty()) return 0;
+        uint64_t size = 0;
+        if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+            if (Q36L_SEEK(f, 0, SEEK_END) == 0) {
+                const long long s = Q36L_TELL(f);
+                if (s > 0) size = (uint64_t) s;
+            }
+            std::fclose(f);
+        }
+        const size_t sl = path.find_last_of("/\\");
+        const std::string name = sl == std::string::npos ? path : path.substr(sl + 1);
+        SL::Hasher h(0x51364d4dull);   // "Q6MM"
+        h.update(name.data(), name.size());
+        h.update(&size, 8);
+        const uint64_t d = h.digest();
+        return d ? d : 1;
+    }
     /// The files' identity: the model file(s) this engine read, sampled once, and the state layout + backend + build.
     bool ensure_ident(std::string& err) {
         if (ident.model) return true;
@@ -7105,6 +7129,7 @@ struct Serve {
         h.update(ver, std::strlen(ver));
         ident.model = mf;
         ident.config = h.digest() | 1;
+        ident.vision = tower_ident(o.mmproj);
         return true;
     }
     std::string o_model, o_mtp;
@@ -8122,6 +8147,8 @@ int strata::qwen35::run(int argc, char** argv) {
         else if (a == "--mtp-max-t") mtp_max_t = std::atoi(next().c_str());
         else if (a == "--draft-vocab") draft_vocab = std::atoi(next().c_str());   // the MTP drafts pick among the first N token ids
         else if (a == "--vision") vision = true;                                  // pictures (GENI): the encoder is strata-vision's
+        else if (a == "--vision-mmproj") saves.mmproj = next();   // F4: the tower file a picture conversation's state
+                                                                   // is bound to (name + size): a swap re-reads it
         else if (a == "--batch" || a == "--slots") batch = std::atoi(next().c_str());   // sessions decoding together
         else if (a == "--batch-mtp") batch_mtp = true;                                  // ... each verifying an MTP proposal
         else if (a == "--expert-vram") expert_vram = std::atof(next().c_str());   // GiB for the routed experts

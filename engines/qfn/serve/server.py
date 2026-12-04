@@ -4147,6 +4147,13 @@ def engine_args(cfg: dict) -> list[str]:
             note += " and --vram-reserve-mib 700"
         print(f'[strata] the config has a "vision" section but no --vision in its args: {note} (run setup again with '
               "--vision to write them)", flush=True)
+    # F4: the tower a picture conversation's state is bound to - the engine hashes the mmproj file's name + size into
+    # the conversations it saves that hold pictures, so after a tower swap those are read again instead of continued
+    # on the old tower's pictures (a text-only save carries no tower and stays reusable across the swap).
+    if isinstance(cfg.get("vision"), dict):
+        mm = cfg["vision"].get("mmproj")
+        if isinstance(mm, str) and mm and mm != "none" and "--vision-mmproj" not in args:
+            args += ["--vision-mmproj", mm]
     if layer_split_of(cfg) and "--layer-split" not in args:
         args += ["--layer-split", layer_split_value(cfg)]
     # opt-in: an auto split runs on the first card alone when it holds every profiled expert and the KV
