@@ -524,6 +524,115 @@ static void test_beside(const std::string& root) {
     EXPECT(rd.get() && a.data == b.data && a.tokens == b.tokens && a.pos == b.pos, "read beside = read in line, byte for byte");
 }
 
+// a read back in flight keeps its file from the eviction: the cap's LRU and the age loop skip the name Folder::fetch
+// holds while SL::read runs (before, the fetched file kept its old `used` and was the prime LRU victim - a healthy
+// conversation the engine was restoring gone from the folder under cap pressure)
+static void test_fetch_protected(const std::string& root) {
+    // LRU: a is on the read back; a new save pushes the folder over its bound - the LRU would be a, but it is held: b goes
+    {
+        const std::string dir = root + "/fetchprot";
+#if !defined(_WIN32)
+        ::mkdir(dir.c_str(), 0755);
+        for (const char* n : {"/a.q36log", "/b.q36log", "/c.q36log"}) std::remove((dir + n).c_str());
+#endif
+        auto f = std::make_unique<S::Folder>();
+        f->dir = dir;
+        f->id = {0x51, 0x52};
+        f->segs = toy_segs();
+        f->max_files = 2;
+        f->open();
+        Toy t;
+        t.feed(seq(20, 1000), 1);
+        const S::Snap sn = t.snap({});
+        Toy u;
+        u.feed(seq(5, 9000), 9);
+        S::Folder::Job j;
+        j.kind = S::kBase;
+        j.name = "a.q36log";
+        j.snap = sn;
+        f->push(std::move(j));
+        S::Folder::Job j2;
+        j2.kind = S::kBase;
+        j2.name = "b.q36log";
+        j2.snap = u.snap({});
+        f->push(std::move(j2));
+        f->flush(30.0);
+        EXPECT(f->has("a.q36log", 20) && f->has("b.q36log", 5), "both conversations saved");
+        {   // (the name a fetch holds from before its settle until its read is done)
+            std::lock_guard<std::mutex> lk(f->mu);
+            f->fetching.push_back("a.q36log");
+        }
+        Toy v;
+        v.feed(seq(7, 7000), 3);
+        S::Folder::Job j3;
+        j3.kind = S::kBase;
+        j3.name = "c.q36log";
+        j3.snap = v.snap({});
+        f->push(std::move(j3));
+        f->flush(30.0);
+        EXPECT(!f->has("b.q36log", 5), "the least recently used file that is not held goes");
+        EXPECT(f->has("a.q36log", 20) && f->has("c.q36log", 7), "the file being read back stays, however old it is");
+        {
+            std::lock_guard<std::mutex> lk(f->mu);
+            f->fetching.clear();
+        }
+        S::Snap back;
+        EXPECT(f->fetch("a.q36log", back) && same(back.data, sn.data) && back.tokens == sn.tokens,
+               "and it reads back whole after");
+        f->stop(10.0);
+    }
+    // age: too old but held stays; once the read is done the age loop takes it (the protection is the hold, not a hole)
+    {
+        const std::string dir = root + "/fetchage";
+#if !defined(_WIN32)
+        ::mkdir(dir.c_str(), 0755);
+        for (const char* n : {"/a.q36log", "/b.q36log", "/d.q36log"}) std::remove((dir + n).c_str());
+#endif
+        auto f = std::make_unique<S::Folder>();
+        f->dir = dir;
+        f->id = {0x61, 0x62};
+        f->segs = toy_segs();
+        f->max_age_s = 0.5;
+        f->open();
+        Toy t;
+        t.feed(seq(20, 1000), 1);
+        S::Folder::Job j;
+        j.kind = S::kBase;
+        j.name = "a.q36log";
+        j.snap = t.snap({});
+        f->push(std::move(j));
+        f->flush(30.0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(800));   // (a passes its age)
+        {
+            std::lock_guard<std::mutex> lk(f->mu);
+            f->fetching.push_back("a.q36log");
+        }
+        Toy u;
+        u.feed(seq(3, 4000), 2);
+        S::Folder::Job j2;
+        j2.kind = S::kBase;
+        j2.name = "b.q36log";
+        j2.snap = u.snap({});
+        f->push(std::move(j2));
+        f->flush(30.0);
+        EXPECT(f->has("a.q36log", 20), "the too-old file on the read back is kept");
+        {
+            std::lock_guard<std::mutex> lk(f->mu);
+            f->fetching.clear();
+        }
+        Toy v;
+        v.feed(seq(4, 8000), 4);
+        S::Folder::Job j3;
+        j3.kind = S::kBase;
+        j3.name = "d.q36log";
+        j3.snap = v.snap({});
+        f->push(std::move(j3));
+        f->flush(30.0);
+        EXPECT(!f->has("a.q36log", 20) && f->has("d.q36log", 4), "and the age takes it once the read is done");
+        f->stop(10.0);
+    }
+}
+
 // the payload buffer (no zeroing, its own huge-page mapping when large) and the copy on several threads: the same bytes
 static void test_payload_copy() {
     const size_t n = ((size_t) 96 << 20) + 12345;   // over par_copy's 64 MiB and PayloadAlloc's 32 MiB
@@ -557,6 +666,7 @@ int main() {
     test_dir_cap();
     test_dir_cap_reeval(dir);
     test_beside(dir);
+    test_fetch_protected(dir);
     test_payload_copy();
     if (g_fail) {
         std::printf("q36_session_test: %d of %d checks FAILED\n", g_fail, g_checks);

@@ -75,6 +75,7 @@ struct Folder {
     std::condition_variable cv;
     std::deque<Job> q;
     std::string active;   // the file the writer is on
+    std::vector<std::string> fetching;   // the files a read back is on: the eviction leaves them alone until it is done
     bool quit = false;
     std::vector<Entry> ents;
     std::thread th;
@@ -219,10 +220,19 @@ struct Folder {
     }
     /// Read a conversation back (its payload hashes checked); a file that fails goes from the folder.
     bool fetch(const std::string& name, Snap& out) {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            fetching.push_back(name);   // (before the settle: an eviction between the two must not take the file either)
+        }
         settle(name);
         std::string err;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!read(path(name), id, segs, out, err, lim)) {
+        const bool ok = read(path(name), id, segs, out, err, lim);
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            fetching.erase(std::remove(fetching.begin(), fetching.end(), name), fetching.end());
+        }
+        if (!ok) {
             std::fprintf(stderr, "saguaro serve: session dir: %s could not be read back (%s): removed\n", name.c_str(), err.c_str());
             std::lock_guard<std::mutex> lk(mu);
             ents.erase(std::remove_if(ents.begin(), ents.end(), [&](const Entry& e) { return e.name == name; }), ents.end());
@@ -275,6 +285,14 @@ struct Folder {
         queued += j.snap.data.size() + j.data.size();
         q.push_back(std::move(j));
         cv.notify_all();
+    }
+    /// mu held: whether `n` is kept from eviction - a save of it queued or a read back of it going on.
+    bool held_locked(const std::string& n) const {
+        for (const Job& o : q)
+            if (o.name == n) return true;
+        for (const std::string& f : fetching)
+            if (f == n) return true;
+        return false;
     }
     void drop_locked(const std::string& name, const char* why, uint64_t bytes, uint64_t tokens) {
         ents.erase(std::remove_if(ents.begin(), ents.end(), [&](const Entry& e) { return e.name == name; }), ents.end());
@@ -347,12 +365,13 @@ struct Folder {
                     sess_note("wrote", (uint64_t) tokens, end, ms + j.capture_ms, "background");
                 else
                     sess_note("turn_saved", (uint64_t) tokens, bytes, ms + j.capture_ms, j.why.c_str());
-                // the folder's bounds: the least recently used files first (never the one just written), any too old;
+                // the folder's bounds: the least recently used files first (never the one just written, never one a save
+                // is queued for or a read back is on), any too old;
                 // the cap from the disk as it is now (space freed meanwhile is used, space taken by others given back)
                 cap_locked();
                 const double t = now_s();
                 for (size_t i = 0; i < ents.size();) {
-                    if (ents[i].name != j.name && t - ents[i].used > max_age_s) {
+                    if (ents[i].name != j.name && !held_locked(ents[i].name) && t - ents[i].used > max_age_s) {
                         const std::string n = ents[i].name;
                         drop_locked(n, "age", ents[i].ix.end, ents[i].ix.tokens.size());
                     } else {
@@ -366,9 +385,7 @@ struct Folder {
                     int lru = -1;
                     for (size_t i = 0; i < ents.size(); ++i) {
                         if (ents[i].name == j.name) continue;
-                        bool queued_here = false;
-                        for (const Job& o : q) queued_here |= o.name == ents[i].name;
-                        if (!queued_here && (lru < 0 || ents[i].used < ents[(size_t) lru].used)) lru = (int) i;
+                        if (!held_locked(ents[i].name) && (lru < 0 || ents[i].used < ents[(size_t) lru].used)) lru = (int) i;
                     }
                     if (lru < 0) break;
                     const std::string n = ents[(size_t) lru].name;
