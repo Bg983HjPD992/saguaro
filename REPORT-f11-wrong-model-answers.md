@@ -140,9 +140,14 @@ end-to-end proof on a card, when a card is free:
    break `test_swap_on_request`'s contract and needs a decision.
 4. **`/props`** accepts the served id and aliases (QFN parity) but not the config's stem, while the chat gate
    accepts the stem too - a status route vs an answer route, kept cheap (no listing read per poll).
-5. **`/models/load`'s unknown-name 404** stays llama.cpp's plain "model not found" (it names no model): it is a
-   management request, never answered *as* a model, so the rule's "404 naming the loaded model" was not applied
-   there. Say the word if it should name the loaded model too.
+5. **`/models/load`'s unknown-name 404** (review M1 - resolved, this section used to contradict the code): the
+   rule's 404 *is* applied there - the name goes through the same gate, so it is a 404 naming the loaded model
+   and logs one refusal line. The review also caught that the gate's plain error shape (a bare string in
+   `"error"`, the Ollama `/api`'s) changed this endpoint's 404 envelope from `{"error": {"message": ...}}` -
+   which its own 404s and `/models/unload`'s 404 are - so a client reading `error.message` would break. Fixed:
+   the gate keeps the plan's message (naming the loaded model) and gives `/models/load` the endpoint's own dict
+   envelope; the 409s stay the bare strings they were before F11 (they came from `_mapi_target` then, as now).
+   Pinned in `serve/test_wrong_model.py`. No open question left here.
 6. **Placeholder names in tests** ("m", "x"): ~100 call sites across 20 modules now drop the field (the rule 404s
    an unknown name - that is the point of F11). If any real client relied on being answered under a wrong or
    missing model id, it now gets the 404/409 that names the loaded model - by design, but worth one look at the
