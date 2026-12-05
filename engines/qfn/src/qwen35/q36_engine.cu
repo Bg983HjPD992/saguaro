@@ -8501,6 +8501,7 @@ struct Serve {
     /// The engine's end (QUIT, or the server's pipe closed): every queued save written (up to --session-dir-exit-s).
     int finish() {
         pipe_drain();
+        flush_saves();   // (a turn a window deferred while a fetch went on: it lands before the folder stops)
         if (folder) folder->stop(o.exit_s);
         return 0;
     }
