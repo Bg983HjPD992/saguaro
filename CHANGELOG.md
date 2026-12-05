@@ -23,6 +23,12 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
 
 Qwen4 on QFN's engine: one engine for Qwen4 and Qwen3.8-Flash-Next, with QFN's whole serving stack (in progress).
 
+**Data folder**
+- **New installs get `saguaro-data/` (lowercase):** the setup downloads to `../saguaro-data/models` beside the project.
+  An earlier `../Saguaro-data` or `../Maya-data` folder is used as it is - never renamed, moved or removed - while
+  `../saguaro-data` is not there; when more than one exists the setup uses `saguaro-data/` and says which one it is
+  (and that the others are not).  A config's `--models-dir`, or its own `models_dir`, still wins.
+
 ### Saguaro 1.2.16 (2026-12-04)
 
 Qwen4 on several GPUs keeps every conversation writing while a long prompt is read, and reads stop stalling under many chats.
