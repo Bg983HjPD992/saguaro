@@ -37,8 +37,12 @@ One gate, `_model_gate(req, path, plain, load)`, on every answer path - the thre
 - **The loaded model's own names -> served.** Its `/v1/models` id, the config's `aliases`, its config's stem
   (`:latest` / `.json` / the leading family name, case-insensitive, as the listings show them) and the model's
   own name (`match_name` against the listing; the served id and aliases via `name_key`, checked first so the
-  common case reads no config files). A request with no model (or a non-string one - the route's own validation
-  answers those) is served, as ever.
+  common case reads no config files). A request with no model - or one whose `"model"` is no string, which the
+  gate reads as no model named - is served, as ever. (Review N1: only `/v1/responses` has a model-type
+  validation of its own, and it answers those with a 400; `/v1/chat/completions`, `/v1/messages` and the Ollama
+  `/api` have none, so the loaded model answers a non-string there, as it answered every name before. The two
+  `/models` ops read a non-string the same way - no model named, so they load and unload the loaded model, as
+  an empty body does - one rule on every path; pinned in `serve/test_wrong_model.py`.)
 - **An unknown name -> 404 naming the loaded model**, on every answer path (the fault's fix: "Qwen4-35B-A3B-..."
   is now a 404 that says the server runs Qwen3.8-Flash-Next, never a silent answer from it).
 - **Another installed model -> the switch, or a 409 naming the loaded model:** pinned (F6, message unchanged in
