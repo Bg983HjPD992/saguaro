@@ -2499,6 +2499,8 @@ has reason to touch. Rows that change the model's tokens say so; the rest are ex
 | `SAGUARO_AB_Q8` (in `saguaro-qfn-qwen4`) | on | The GDN gates (`ssm_beta_alpha`) from the GGUF's own Q8_0 rows, dequantized exactly; `0` keeps the pack's BF16 copy |
 | `SAGUARO_GEO_QWEN4` | OFF | `ON` compiles QFN's own engine a second time for Qwen4-35B-A3B's sizes (`engines/qfn/include/strata/core/compiled_geo.hpp`) as `saguaro-qfn-qwen4`, in its own build folder (`tools/qfn/build.sh DIR --geo qwen4`); the file then runs on the compiled path instead of the q36 driver. It drafts with Qwen4's own MTP block on QFN's drafter: `--mtp <GGUF>` (the shard holding `blk.40`, or the quant's MTP GGUF) builds the drafter at load (its experts as Q2_0, its draft head over the first 65536 token ids; `--mtp-draft-vocab FILE` names another subset), or `--mtp DIR` reads `tools/mtp_from_gguf.py`'s folder; DFlash2 is refused. OFF builds `saguaro-qfn` exactly as before |
 
+**Measuring these switches against llama.cpp:** `tools/accuracy/vs_llamacpp.py --arch qwen4` (GitHub #4: Qwen4's KLD was never measured on the q36 driver 1.2.x ran; this is the arm for the compiled engine). Its base is the setup's compiled-path config - `saguaro-qfn-qwen4` with its `--pack` / `--native`; the tool refuses any other config, naming what is missing - and the logits dump is the Flash-Next arm's same one (`SAGUARO_LOGPOS` top-64 + `SAGUARO_DUMP_FIRST_LOGITS`, through tools/qfn/kl.py's runner). `attribution --arch qwen4` runs one arm per switch above plus `--kv fp16` against the config's int8; `--dry-run` prints every command, and the runs are a card's (the manager's).
+
 **Command-line options** (the config's `"args"`).
 
 | Option | Default | What it does |
