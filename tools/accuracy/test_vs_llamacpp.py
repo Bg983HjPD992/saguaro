@@ -14,6 +14,8 @@ pins the numbers he will read off them.
                   orders), rows come back log-softmaxed, a file whose header cannot be sniffed is refused;
   summarize     - the ALL line and its per-position buckets (a context-length effect lands in its own bucket);
   override_args - an arm's --kv replaces the config's own --kv in place; a flag it lacks is appended;
+  check_arch_cfg - --arch qwen4 accepts only the compiled-path config (the qwen4 build's binary with its
+                   --pack / --native) and refuses a Flash-Next, a 1.2.x runtime-path or a hand-written config;
   score_prompt  - the coverage floor drops padded/shifted rows, keeps true ones.
 
 Run: /opt/llm/saguaro/.venv/bin/python tools/accuracy/test_vs_llamacpp.py
@@ -295,6 +297,47 @@ class Arms(unittest.TestCase):
         with self.assertRaises(SystemExit):
             V.arms_for("qfn", "kv-nope")
         self.assertEqual(V.arms_for("mm3", "all"), [])
+
+
+class Qwen4Arms(unittest.TestCase):
+    """The Qwen4 arm (GitHub #4: Qwen4's KLD was never measured, and 1.3.0 runs Qwen4 on saguaro-qfn-qwen4,
+    the compiled QFN engine): the table carries the engine's documented answer-changing switches, and
+    --arch qwen4 runs only against the compiled-path config (the qwen4 build's binary, its pack/--native)."""
+
+    def test_arms_qwen4_carry_the_documented_switches(self):
+        by = {x["name"]: x for x in V.ARMS["qwen4"]}
+        for need in ("kv-fp16", "hc-q8-off", "ab-q8-off"):
+            self.assertIn(need, by)
+        self.assertEqual(by["kv-fp16"].get("args"), {"--kv": "fp16"})
+        self.assertEqual(by["hc-q8-off"].get("env"), {"SAGUARO_HC_Q8": "0"})
+        self.assertEqual(by["ab-q8-off"].get("env"), {"SAGUARO_AB_Q8": "0"})
+        for x in V.ARMS["qwen4"]:                       # every arm cites its switch's docs / source line
+            self.assertRegex(x["why"], r"(SETTINGS\.md|native_dense\.cpp|generate\.cpp):\d+")
+        self.assertEqual([x["name"] for x in V.arms_for("qwen4", "hc-q8-off,ab-q8-off")],
+                         ["hc-q8-off", "ab-q8-off"])
+
+    def test_check_arch_cfg(self):
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+
+        def cfg(name, exe, args):
+            p = SCRATCH / name
+            p.write_text(json.dumps({"exe": exe, "args": args}), encoding="utf-8")
+            return str(p)
+
+        good = cfg("q4-good.json", "/b/qfn-qwen4/saguaro-qfn-qwen4",
+                   ["--pack", "/m/pack-ud-q4_k_xl", "--native", "/m/model.gguf", "--kv", "int8"])
+        V.check_arch_cfg("qwen4", good)                 # the compiled-path config: accepted, nothing raised
+        V.check_arch_cfg("qfn", good)                   # other archs: the guard is not theirs
+        win = cfg("q4-good-exe.json", "/b/qfn-qwen4/saguaro-qfn-qwen4.exe",
+                  ["--pack", "/m/pack", "--native", "/m/model.gguf"])
+        V.check_arch_cfg("qwen4", win)                  # the Windows build's name (.exe) is the same binary
+        fn = cfg("q4-fn.json", "/b/qfn/saguaro-qfn", ["--pack", "/m/pack", "--native", "/m/model.gguf"])
+        rt = cfg("q4-runtime.json", "/b/qfn/saguaro-qfn", ["--native", "/m/model.gguf"])   # 1.2.x's Qwen4
+        hand = cfg("q4-hand.json", "/b/qfn-qwen4/saguaro-qfn-qwen4", ["--kv", "int8"])     # no pack / native
+        for p, need in ((fn, "saguaro-qfn-qwen4"), (rt, "--pack"), (hand, "--pack")):
+            with self.assertRaises(SystemExit) as e:
+                V.check_arch_cfg("qwen4", p)
+            self.assertIn(need, str(e.exception))
 
 
 class ScorePrompt(unittest.TestCase):

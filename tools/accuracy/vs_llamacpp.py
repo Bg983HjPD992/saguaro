@@ -38,8 +38,14 @@ and the glm/ds4 hooks are in docs/SETTINGS.md's Qwen3.8-Flash-Next tables, but S
 SAGUARO_SELECT_OLD, SAGUARO_GDN_CHUNKED(_SM75) and SAGUARO_KV_ROT / SAGUARO_KV_INT8_ROT are engine env vars
 that live only in the sources - each arm's "why" cites the file:line, not SETTINGS.md (review Medium 5).
 A suspect with no engine switch (QSA selection forced dense exists only in the offline qsa_parity --qsa-dense
-harness) is said so in the table instead of run.  QFN first; --arch glm / ds4 / mm3 are hooks whose ARMS
-tables carry the settings those engines do document, unverified here.
+harness) is said so in the table instead of run.  QFN first; --arch qwen4 is Qwen4-35B-A3B on saguaro-qfn-qwen4
+(1.3.0's only Qwen4 engine - GitHub #4's tester measured the KLD of the q36 driver Qwen4 ran on in 1.2.x, and
+this is the arm for the engine 1.3.x runs): its base is the setup's compiled-path config - the qwen4 build's
+binary, its --pack / --native (check_arch_cfg refuses any other config) - and the same logits dump the qfn arm's
+(kl.py's runner: SAGUARO_LOGPOS top-64 + SAGUARO_DUMP_FIRST_LOGITS); its arms are the compiled engine's own
+documented answer-changing switches (--kv, SAGUARO_HC_Q8 / SAGUARO_AB_Q8, docs/SETTINGS.md's path-B table),
+each verified in the source and cited file:line, never run on a card here (the manager's).  --arch glm / ds4 /
+mm3 are hooks whose ARMS tables carry the settings those engines do document, unverified here.
 
 Alignment: the engine's logpos lines carry each row's target token id; the reference .bin carries rows in
 llama.cpp's token order without ids.  compare finds the constant offset between the two position axes (the
@@ -134,6 +140,29 @@ ARMS = {
             "--qsa-dense swaps the selection for every cell (it prints cell agreement, not a KL).  Closest "
             "runtime switches, which change WHICH cells the selection keeps but never attend dense: "
             "SAGUARO_SELECT_OLD / SAGUARO_SELECT_SM75 / SAGUARO_SELECT_SIMT (the arms above)."},
+    ],
+    # Qwen4-35B-A3B on saguaro-qfn-qwen4 (1.3.0: QFN's engine compiled for Qwen4's sizes is the only Qwen4
+    # engine - CHANGELOG 1.3.0; GitHub #4's tester measured the KLD of the q36 driver Qwen4 ran on in 1.2.x,
+    # and this is the arm for the engine 1.3.x runs).  The base is the setup's compiled-path config: the
+    # qwen4 build's binary (saguaro-qfn-qwen4), its --pack / --native (check_arch_cfg refuses any other
+    # config), the same logits dump the qfn arm's (kl.py's runner: SAGUARO_LOGPOS top-64 +
+    # SAGUARO_DUMP_FIRST_LOGITS).  The arms are the engine's own documented answer-changing switches
+    # (docs/SETTINGS.md's path-B table), each verified in the source and cited file:line; never run on a
+    # card here (no GPU: the manager's).
+    "qwen4": [
+        {"name": "kv-fp16", "args": {"--kv": "fp16"},
+         "why": "the K/V cache in FP16 instead of the compiled config's int8 (the compiled config writes "
+                "--kv int8; --kv fp16|int8|q4_0|k8v4 is in docs/SETTINGS.md:2347, the parser "
+                "generate.cpp:3076) - the qfn arm's suspect 1, the same flag on the same engine source"},
+        {"name": "hc-q8-off", "env": {"SAGUARO_HC_Q8": "0"},
+         "why": "the compiled engine's own switch: the hyper-connection projections (hc_*_up, "
+                "hc_*_down_inject, output_hc_*) from the pack's BF16 copy instead of the GGUF's own Q8_0 "
+                "rows - the BF16 copy rounds them (max |err| 0.0078 on UD-Q4_K_XL, native_dense.cpp:58) - "
+                "docs/SETTINGS.md:2498, native_dense.cpp:54"},
+        {"name": "ab-q8-off", "env": {"SAGUARO_AB_Q8": "0"},
+         "why": "the GDN gates (ssm_beta_alpha, and blk.1.ple_value) from the pack's BF16 copy instead of "
+                "the GGUF's own Q8_0 rows, which the default reads dequantized exactly - docs/SETTINGS.md:2499, "
+                "native_dense.cpp:426"},
     ],
     # hooks for the families the plan says to leave ready: documented switches only, UNVERIFIED for these
     # engines (never run here); an arm with no name under "why" would not be added - extend on the card day.
@@ -682,6 +711,30 @@ def arms_for(arch: str, names: str) -> list[dict]:
     return arms
 
 
+QWEN4_EXE = "saguaro-qfn-qwen4"   # (the qwen4 build's binary: <build>/qfn-qwen4/ on Linux/AMD, build-metal/qfn-qwen4/ on a Mac)
+
+
+def check_arch_cfg(arch: str, cfg_path: str) -> None:
+    """--arch qwen4 measures Qwen4-35B-A3B on the compiled QFN engine (1.3.0's only Qwen4 engine): its own
+    binary, saguaro-qfn-qwen4, on the compiled path's flags - the setup's config carries --pack and --native.
+    Any other config (a Flash-Next one - the same --pack / --native on saguaro-qfn - a 1.2.x runtime-path
+    Qwen4 config, or a hand-written config without them) would measure an engine the qwen4 arms do not
+    describe, so it is refused here, not silently scored."""
+    if arch != "qwen4":
+        return
+    cfg = json.loads(pathlib.Path(cfg_path).read_text(encoding="utf-8"))
+    exe = pathlib.Path(str(cfg.get("exe") or "")).stem
+    args = [str(x) for x in (cfg.get("args") or [])]
+    why = []
+    if exe != QWEN4_EXE:
+        why.append(f"exe {exe or '(none)'} is not {QWEN4_EXE} (the qwen4 build's binary)")
+    why += [f"args carry no {flag} (the compiled path's flags)"
+            for flag in ("--pack", "--native") if flag not in args]
+    if why:
+        raise SystemExit("vs_llamacpp: --arch qwen4 needs the setup's Qwen4 compiled-path config "
+                         "(saguaro-qwen4-<model>-<quant>.json): " + "; ".join(why))
+
+
 def run_arm(cfg_path: str, set_path: str, out_dir: str, arm: dict, dry: bool, env_extra: list) -> None:
     """One Saguaro arm over the whole set, through tools/qfn/kl.py's runner (READY wait, GEN of every prompt,
     logpos line-count check, meta.json).  The arm's engine args go in kl.py's trailing --arg list, AFTER its
@@ -729,6 +782,7 @@ def run_arm(cfg_path: str, set_path: str, out_dir: str, arm: dict, dry: bool, en
 
 def cmd_run(a) -> int:
     """One Saguaro arm (or, with --arm, one named attribution arm's switches) over the whole set."""
+    check_arch_cfg(a.arch, a.config)
     arm = {"name": pathlib.Path(a.out).name}
     if a.arm:
         arm = arms_for(a.arch, a.arm)[0]
@@ -863,6 +917,7 @@ def cmd_attribution(a) -> int:
     """One Saguaro run per suspect switch against one reference (the GitHub #1 table read by suspect), each
     arm's switches named in docs/SETTINGS.md; --dry-run prints every command instead of touching a GPU.
     Suspects with no engine switch are SAID, not run; a repack arm gets its tools/iq_pack.py step printed."""
+    check_arch_cfg(a.arch, a.config)
     arms = arms_for(a.arch, a.arms)
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -941,7 +996,8 @@ def main(argv=None) -> int:
     p.add_argument("--config", required=True, help="the engine config (kl.py format)")
     p.add_argument("--out", required=True)
     p.add_argument("--arm", help="an attribution arm name to apply (see attribution)")
-    p.add_argument("--arch", default="qfn")
+    p.add_argument("--arch", default="qfn",
+                   help="qfn / qwen4 (filled) / glm / ds4 / mm3 (hooks); qwen4 needs the compiled-path config")
     p.add_argument("--env", action="append", help="extra K=V into the engine's env (repeatable)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true")
     p.set_defaults(fn=cmd_run)
@@ -967,7 +1023,7 @@ def main(argv=None) -> int:
     p.add_argument("--ref", required=True, help="the ref folder (for the compare at the end)")
     p.add_argument("--config", required=True, help="the base engine config (what the setup wrote)")
     p.add_argument("--out", required=True)
-    p.add_argument("--arch", default="qfn", help="qfn (filled) / glm / ds4 / mm3 (hooks)")
+    p.add_argument("--arch", default="qfn", help="qfn / qwen4 (filled) / glm / ds4 / mm3 (hooks)")
     p.add_argument("--arms", default="all", help="comma list of arm names, or all")
     p.add_argument("--env", action="append", help="extra K=V for every arm's engine (repeatable)")
     p.add_argument("--min-cov", dest="min_cov", type=float, default=0.9)
