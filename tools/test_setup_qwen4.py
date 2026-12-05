@@ -560,15 +560,23 @@ class Setup(unittest.TestCase):
 
     def test_two_p40s_picker_feeds_the_split(self):
         """issue #4 end to end at the config: the picker (choose_qwen4_gpus) hands both Tesla P40s to the config
-        writer, which splits the layers (--split-gpus 2) and says so - the layout --gpus 0,1 gave, now the
-        --yes / interactive default's own."""
+        writer, which splits the layers across them - the compiled path's own "layer_split" key (the engine takes it
+        as --layer-split; --split-gpus was the removed runtime driver's) and says which it took - the layout
+        --gpus 0,1 gave, now the --yes / interactive default's own."""
         said = io.StringIO()
-        cards = maya.choose_gpus(args(yes=True), self.P40S, maya.QF.MIN_CC, "qwen4")
+        with contextlib.redirect_stdout(said):
+            cards = maya.choose_gpus(args(yes=True), self.P40S, maya.QF.MIN_CC, "qwen4")
         self.assertEqual([g["index"] for g in cards], [0, 1])
+        self.assertIn("GPU 0 (Tesla P40, 24 GB) + GPU 1 (Tesla P40, 24 GB)", said.getvalue())
+        self.assertIn("recommended", said.getvalue())
         _, cfg, _ = self.write("35b-a3b", "ud-q4_k_xl", 2, gpus=cards, out=said)
         self.assertEqual(cfg["gpu"], [0, 1])
-        self.assertEqual(cfg["args"][cfg["args"].index("--split-gpus") + 1], "2")
-        self.assertIn("Qwen4-35B-A3B on 2 GPUs", said.getvalue())
+        self.assertNotIn("--split-gpus", cfg["args"])   # (the removed runtime driver's flag: the compiled engine
+                                                        #  splits with the config's "layer_split" key, as --layer-split)
+        self.assertEqual(cfg["layer_split"], "22")      # (the second card's first layer: 40 layers + the measured
+                                                        #  4.5-layer head, half each by VRAM - Q4F.layer_split)
+        self.assertIn("--trim-stage-weights", cfg["args"])   # (the split's pipelined reads: QF.plan's split args)
+        self.assertIn("--prefill-pipe", cfg["args"])
 
     def test_parallel_default_from_ram(self):
         """issue #2: a 2x T4 split with 252 GB of RAM and no --parallel got one answer at a time; now 8."""
