@@ -10274,10 +10274,12 @@ def set_up_qfn(a, prev: dict) -> Path | None:
 
 
 # ------------------------------------------------------------------------------------------------ Qwen4 on saguaro-qfn
-# The Qwen4 family (tools/qwen4/models.json, tools/qwen4_fit.py) on QFN's engine: the qwen4exp graph.  No GGUF is
-# published, so the files are made on this PC from Qwen's own repo (tools/qwen4_dayone.py: download, convert with
-# llama.cpp PR 33626, quantize); a GGUF of the user's own (--gguf-dir) is used in place.  Pictures on the runtime path: unsloth's
-# mmproj-F16 (a qwen3vl_merger tower) read by vision-qfn, its rows into the driver (GENI).  The config is QFN's family with the model in its installer record (qwen4_model / quant).
+# The Qwen4 family (tools/qwen4/models.json, tools/qwen4_fit.py) on QFN's engine compiled for the model's sizes: the
+# qwen4exp graph, saguaro-qfn-qwen4 - the compiled path is the only one (the q36 runtime driver is gone).  Unsloth's
+# GGUFs are published (Qwen4-35B-A3B); a model the catalog has not released yet is made on this PC from Qwen's own
+# repo (tools/qwen4_dayone.py: download, convert with llama.cpp PR 33626, quantize); a GGUF of the user's own
+# (--gguf-dir) is used in place.  Pictures: unsloth's mmproj-F16 (a qwen3vl_merger tower) read by vision-qfn, its rows
+# into the driver (GENI).  The config is QFN's family with the model in its installer record (qwen4_model / quant).
 QWEN4_DAYONE = ROOT / "tools" / "qwen4_dayone.py"
 
 
@@ -10286,8 +10288,7 @@ def qwen4_about() -> str:
     return ("Qwen's Qwen4-35B-A3B (MoE, 3B active a token, plus a 20B n-gram table kept in RAM) on saguaro-qfn, in "
             "unsloth's GGUFs (UD-IQ1_M 22 GB to UD-Q8_K_XL 62 GB with the table; UD-Q4_K_XL, 36 GB, the default): one "
             "GPU - the experts that do not fit computed on the CPU (UD-IQ2_XXS fits a 16 GB card whole); NVIDIA and "
-            "AMD on Linux; thinking levels, tool calls and pictures, up to a 1M context. Qwen4-27B (dense) "
-            "and a Flash-sized Qwen4 when released. Released: " + (", ".join(rel) if rel else "none yet") + ".")
+            "AMD on Linux; thinking levels, tool calls and pictures, up to a 1M context. Released: " + (", ".join(rel) if rel else "none yet") + ".")
 
 
 def qwen4_choice(a, prev: dict, cards: list, ram: float, backend: str) -> tuple:
@@ -10588,15 +10589,14 @@ def write_config_qwen4(a, pc: dict, meta: dict, m: str, q: str, files: list, pac
     hip = pc.get("backend") == "hip"
     e = Q4F.model(m)
     dense = e["kind"] != "moe"
-    path = "compiled"
     cfg_path = CN.locate(ROOT, f"{Q.config_stem('qwen4', f'{m}-{q}')}{'-hip' if hip else ''}")
     old = read_json(cfg_path) or (prev if Q.qwen4_key(prev or {}) else {})
     var = install_state(d, old)
     (var / "sessions").mkdir(parents=True, exist_ok=True)
     named = bool(getattr(a, "gpu", None) is not None or getattr(a, "gpus", None))   # (--gpu / --gpus: as given)
-    one = Q4F.max_cards(m, path) == 1
+    one = Q4F.max_cards(m) == 1
     cards = pc["gpus"][:1] if one and named else Q4F.best_cards(pc["gpus"], 1) if one else \
-        pc["gpus"][:Q4F.max_cards(m, path)]
+        pc["gpus"][:Q4F.max_cards(m)]
     if len(cards) < len(pc["gpus"]):
         if len(cards) == 1:
             g = cards[0]
@@ -10645,7 +10645,7 @@ def write_config_qwen4(a, pc: dict, meta: dict, m: str, q: str, files: list, pac
     par = getattr(a, "parallel", None) or old.get("parallel")
     if not par:   # (every expert in VRAM batches well: Q4F.default_parallel)
         where = Q4F.fit(m, q, [c.get("vram_gb", 0) for c in cards], mem_gb()[0],
-                        backend=pc.get("backend") or "cuda", ctx=ctx, path=path).get("where")
+                        backend=pc.get("backend") or "cuda", ctx=ctx).get("where")
         par = Q4F.default_parallel(where, mem_gb()[0], dense) if len(cards) > 1 else 1
     # pictures as Qwen3.8-Flash-Next's (write_config_qfn): the elastic reader, lent room by the batch slots or,
     # on one NVIDIA card at parallel 1, by a --vram-elastic expert cache; neither path: text only
@@ -10688,7 +10688,7 @@ def write_config_qwen4(a, pc: dict, meta: dict, m: str, q: str, files: list, pac
         ok(f"pictures: ON - {Path(cvision['exe']).name} with {mmproj.name}; it starts when the first picture arrives, "
            f"on {cvision['elastic_mib']} MiB the engine lends it" + (" (--vram-elastic)" if cvram_elastic else ""))
     cfg["log"] = str(cfg_path.with_suffix(".log"))
-    cfg["installer"] = {**inst, "quant": e["quants"][q]["type"], "qwen4_path": path,
+    cfg["installer"] = {**inst, "quant": e["quants"][q]["type"], "qwen4_path": "compiled",
                         **({"qwen4_engine": QFN_QWEN4_TARGET} if exe == qfn_qwen4_exe() else {}),
                         **({"drafter": str(drafter)} if drafter is not None else {}),
                         **({"mmproj": str(mmproj)} if mmproj is not None else {}),
@@ -10754,7 +10754,7 @@ def set_up_qwen4(a, prev: dict) -> Path | None:
         fail(f"{Q4F.model(m)['name']} has no compiled build for this PC's cards (saguaro-qfn-qwen4)",
              "Qwen4-35B-A3B on NVIDIA (Pascal or newer), AMD or a Mac")
     ctx_cards = [g["vram_gb"] for g in Q4F.best_cards(pc["gpus"], Q4F.max_cards(m))]
-    rec = Q4F.default_context(m, ctx_cards, path="compiled", quant=q, ram_gb=ram)
+    rec = Q4F.default_context(m, ctx_cards, quant=q, ram_gb=ram)
     ctx = choose_context(a, prev_ctx, cat["contexts"], rec)
     ok(f"context: {context_label(ctx)}" + (" (recommended)" if ctx == rec else ""))
     models = models_folder(a, inst)
@@ -13064,8 +13064,8 @@ def model_option(a) -> str | None:
     if hit is None:
         return (f"--model {a.model}: not a model Saguaro knows - one of " + ", ".join(named_quants()) +
                 f", {DS4}, {MM3}, {HY4}, {ERNIE} (on saguaro-ds4: Maya-XS / -S / -M), cyber-frost = {QFN_SHOWN} CYBER-FROST quant, "
-                f"{Q.IK2_IDS[0]} = {IK2_SHOWN}, {LING_MODEL_NAME} = {LING_SHOWN}, qwen4-35b-a3b / qwen4-27b = "
-                f"{QWEN4} (once released), or a "
+                f"{Q.IK2_IDS[0]} = {IK2_SHOWN}, {LING_MODEL_NAME} = {LING_SHOWN}, qwen4-35b-a3b = "
+                f"{QWEN4}, or a "
                 "GLM-5.3-Flash download: " + ", ".join(MODELS))
     family, key = hit
     if family == "glm":
