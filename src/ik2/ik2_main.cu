@@ -28,6 +28,9 @@
 #include "ik2_kernels.cuh"
 #include "ik2_lane.hpp"
 #include "ik2_off.cuh"
+#ifdef SAGUARO_IK2_PASCAL
+#include "ik2_pascal.cuh"   // (Pascal's token-path kernels: the verify window's rows' attention in one pass, bl37)
+#endif
 #include "ik2_tier.hpp"  // (the VRAM tier's order: upstream v1.1.85, two_setup's cand-sort)
 #include "ik2_plan.hpp"   // (the load-time sizing decision as helpers: the committed start step vs the ceiling)
 #include "ik2_vmm.hpp"    // (P125o a2 / a3: the elastic K / V as an address range with chunks of VRAM behind it)
@@ -7779,7 +7782,33 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
                 }
                 if (!toks) die("the block path: the tokens' attention was not launched");
             }
-            for (int t = 0; t < T && !toks; ++t) {
+            // (SAGUARO_IK2_ATTN_ROWS=1 on a Pascal GPU: the window's rows' attention in one pass - each key's K and V
+            //  read once for all the rows that may see it (k::pascal::attn_gqa_rows_kernel, bl37); the per-row loop
+            //  below otherwise - R above 4, the FP8 / Q4 caches, the MMA path, the switch off, or the scratch too
+            //  small for the rows' partials)
+#ifdef SAGUARO_IK2_PASCAL
+            const bool rows_attn = !toks && !mma && !g_kv_q4 && !g_kv_fp8 && T <= 4 && k::pascal::attn_rows_on() &&
+                                   (size_t) T * c.H * P * 130 <= W.lg_cap;
+#else
+            const bool rows_attn = false;
+#endif
+            if (rows_attn) {
+                // (every row's K and V into the cache first: the one pass reads keys across the rows, so a row's
+                //  kernel reads no key another row has not written yet)
+                for (int t = 0; t < T; ++t)
+                    k::prep_qkv_r_f16_at(q_p + (size_t) t * q_ld, Ly.q_clip, W.kconv + (size_t) t * KD, Ly.kc,
+                                         W.vconv + (size_t) t * KD, Ly.vc, r_p + (size_t) t * r_ld, Ly.r_clip, c.H, c.KV,
+                                         c.D, c.d_rel, c.qk_clip, c.rel_clip, c.eps, W.pos + t, !Ly.sliding, c.alpha,
+                                         c.n_floor, wcap, nullptr, g_s, Ly.sink16, W.xq + (size_t) t * C, C,
+                                         W.sink + (size_t) t * c.H);
+                k::attn_decode_rows_f16(q_p, q_ld, r_p, r_ld, W.sink, Ly.kc, Ly.vc, Ly.sliding ? Ly.kv_cap : 0, c.H,
+                                        c.KV, W.pos, P, qk_scale, Ly.rel_proj, c.d_rel, extent, window, T, W.lg, W.o,
+                                        g_s);
+                for (int t = 0; t < T; ++t)
+                    k::gate_mul_f16(W.o + (size_t) t * HD, gate_p + (size_t) t * gate_ld, (size_t) HD,
+                                    W.x16 + (size_t) t * HD, true, g_s);
+            }
+            for (int t = 0; t < T && !toks && !rows_attn; ++t) {
                 float *qt = q_p + (size_t) t * q_ld, *rt = r_p + (size_t) t * r_ld, *ot = W.o + (size_t) t * HD;
                 const float* gt = gate_p + (size_t) t * gate_ld;
                 const int* pt = W.pos + t;
