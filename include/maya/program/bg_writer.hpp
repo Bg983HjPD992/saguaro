@@ -131,14 +131,21 @@ public:
 
     /// Queue `job` to be written after Options::delay_s.  A queued job of the same key is replaced by this
     /// one ("never written twice", session_dir.cpp:230).  False when the write fn is empty, the writer is
-    /// being destroyed, or the job's bytes would pass max_held_bytes - in the last case the caller writes
-    /// synchronously, as today (no RAM blow-up).
+    /// being destroyed, or the job's bytes would pass max_held_bytes - counted AFTER the replaced job's bytes
+    /// give way, so a re-submit of an already-queued key is refused only when the post-replacement hold
+    /// would pass the cap.  In the refused case the caller writes synchronously, as today (no RAM blow-up).
     bool submit(Job job) {
         if (!job.write) return false;
         {
             std::lock_guard<std::mutex> lk(mu_);
             if (stop_) return false;
-            if (o_.max_held_bytes != 0 && held_ + job.bytes > o_.max_held_bytes) {
+            // the cap counts held_ AFTER this key's queued job(s) are replaced: a re-submit of an
+            // already-queued key fits when the replaced bytes give way (cap 1000, key queued at 800,
+            // re-submit 300: held becomes 300, not 1100 - the old check refused it and forced a sync write)
+            uint64_t replaced = 0;
+            for (const Pending& p : jobs_)
+                if (p.job.key == job.key) replaced += p.job.bytes;
+            if (o_.max_held_bytes != 0 && held_ - replaced + job.bytes > o_.max_held_bytes) {
                 say_locked("bg write refused: " + std::to_string(job.bytes) + " bytes would pass the held cap " +
                            std::to_string(o_.max_held_bytes) + " (key " + std::to_string(job.key) + ")");
                 return false;

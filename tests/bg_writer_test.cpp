@@ -333,6 +333,37 @@ int main() {
         assert(w.state(14) == State::yes);
     }
 
+    // 13. the cap counts held_ AFTER the replaced job's bytes give way: a re-submit of an already-queued
+    //     key is accepted when the post-replacement hold fits, even though the raw sum would pass the cap
+    //     (cap 1000, key queued at 800, re-submit 300: held becomes 300 - the old order refused it and
+    //     forced an unnecessary synchronous write on the re-save path under memory pressure)
+    {
+        BgWriter::Options o;
+        o.delay_s = 60.0;   // the job stays queued until urged, so the replace happens while it is held
+        o.max_held_bytes = 1000;
+        Lines lines;
+        o.say = [&lines](const std::string& s) { lines(s); };
+        BgWriter w(std::move(o));
+        std::atomic<int> runs{0};
+        auto bump = [&](const std::atomic<bool>&) {
+            ++runs;
+            return true;
+        };
+        assert(w.submit(make_job(1, 800, bump)));
+        assert(w.held_bytes() == 800);
+        assert(w.submit(make_job(1, 300, bump)));   // 800 + 300 > 1000 raw, but after replacement: 300
+        assert(w.held_bytes() == 300);
+        assert(w.state(1) == State::queued);
+        assert(lines.count_with("refused") == 0);
+        assert(!w.submit(make_job(2, 900, bump)));   // 300 + 900 > 1000 even after no replacement: refused
+        assert(w.held_bytes() == 300);
+        assert(lines.count_with("refused") == 1);
+        assert(w.urge(1) == 1);
+        assert(within(2.0, [&] { return w.state(1) == State::yes; }));
+        assert(w.held_bytes() == 0);
+        assert(runs.load() == 1);
+    }
+
     std::printf("bg_writer_test: OK\n");
     return 0;
 }
