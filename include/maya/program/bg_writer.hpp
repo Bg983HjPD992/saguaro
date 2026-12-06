@@ -37,11 +37,18 @@
 //   * ONE writer thread, started by the constructor.  `write` runs on it, never on the caller's.
 //   * `done` runs on the WRITER thread: an engine that sets it must only touch its own bookkeeping there,
 //     under its own mutex (the writer holds this one while it calls, so `done` must not call back into the
-//     BgWriter - dead lock).  An engine whose slot tables are serve-thread-only (DS4, IK2, Hy4 are) leaves
-//     `done` empty and polls `drain_done` from its serve thread instead.
+//     BgWriter - dead lock).  The symmetric hazard: any engine mutex taken inside `done` deadlocks (AB-BA)
+//     against a serve thread that holds that same mutex across ANY BgWriter call - state/claim/held_bytes/
+//     flush_until/drain_done all take mu_ - so the rule for an engine mutex used in `done` is: the serve
+//     thread never holds it across a BgWriter call.  An engine whose slot tables are serve-thread-only
+//     (DS4, IK2, Hy4 are) leaves `done` empty and polls `drain_done` from its serve thread instead, which
+//     sidesteps both hazards.
 //   * `say` may fire on the writer thread or a caller's thread, with the writer's lock held, like QFN's log
 //     (session_dir.hpp:149 "Called with the folder's lock held"): it must be thread-safe and must not call
 //     back into the BgWriter - dead lock.
+//   * `say` and `done` must not throw: an exception escaping either on the writer thread is std::terminate
+//     (only the write fn is caught - a throwing write fn is a failed write, never a dead writer).  QFN's
+//     log/event carry the same exposure (session_dir.hpp:144,150).
 //   * A cancelled write (claim or drop_queued asked for it and the write fn saw the flag) reports NOTHING:
 //     no `done`, no drained Result - the caller of claim() already knows from its return, and a late report
 //     for a key the engine has moved on would corrupt its tables.  A write that finished on its own - ok or
@@ -105,8 +112,9 @@ public:
         /// own budgets decide, as QFN's max_bytes 0 leaves it to the disk, session_dir.hpp:125).
         uint64_t max_held_bytes = 0;
         /// One log line per event (a refusal, a flush, a drop, a cancelled write), as QFN's log.  May fire on
-        /// the writer thread or a caller's thread, with the writer's lock held: it must be thread-safe and
-        /// must not call back into the BgWriter.
+        /// the writer thread or a caller's thread, with the writer's lock held: it must be thread-safe, must
+        /// not call back into the BgWriter, and must not throw (an exception escaping it on the writer
+        /// thread is std::terminate).
         std::function<void(const std::string&)> say;
     };
 
