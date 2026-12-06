@@ -191,3 +191,134 @@ them. The measured Pascal rows are consistent: 3x P100 + 64 GB RAM = 112 GB >= M
 17.3 (docs/SPEEDS.md:8). The fleet's P40 box (2x Xeon E5-2697 v2, saguaro.py:1292's 2026-11-23
 batch) runs QFN daily and has never run GLM - `SAGUARO_GLM_SPLIT_LOG=1` plus one decode run is the
 first measurement anyone has.
+
+## 3. Ranked port list, the card batch, and what only a P40 can answer
+
+Each brief is PLAN-sized (3-6 h, one file area, exactness pinned, test named). Ranked by expected
+P40 tok/s per hour of work. All four carry the owner rule's shape: per-device gating, identity-gated
+A/B on the card, no behaviour change anywhere else.
+
+**P1 - GLM routed-expert decode <- QFN's mode-8 expert layout.** Files: src/kernels/cuda/glm_fast.cu
+(`moe_gate_up_kernel` / `moe_down_kernel`, the dw\<T\>/Dec group); reference engines/qfn/src/kernels/
+cuda/iq_kernels.cu:5790-5812 - `exp_mode()` turns mode 8 on by default for sm_60/61/70: the grid and
+the group's activations staged in shared memory with SwiGLU + q8_1 fused, **measured on a Tesla P40
+with the very IQ types Maya uses**: IQ3_S 390 -> 255 us, IQ3_XXS 345 -> 252, IQ2_S 290 -> 238,
+IQ4_XS 328 -> 261 (1.3-1.5x), bitwise equal, `SAGUARO_SM61_TABLE=0` reverts. Kernel: the decode
+expert GEMV pair. Why first: experts are 24-34% of a decode token and the only compute-heavy part
+that is pure dp4a; QFN's numbers are on-card, same quant types, same fused-SwiGLU+q8_1 shape.
+Exactness: mode 8 is bitwise by construction (QFN pins it with mmvq_il_parity / native_expert
+parity; GLM's contract is glm_moe_rows_test + the fast-vs-reference check in glm_pack_test on the
+real pack) - same dot expressions and per-lane walk, the change is grid/staging layout. Test:
+`glm_moe_rows_test` (ctest), glm_pack_test fast-vs-reference on the real pack (card), identity-gated
+A/B (p40_sweep.sh pattern) with the group's hash checked.
+
+**P2 - Extend the cc-6.0 Q6_K load kernel + GU staging to sm_61.** Files: src/kernels/cuda/
+glm_fast.cu - `p100_mv_mode` (:2071-2090, gate `major == 6 && minor == 0`), `gu_stage_mode`
+(:2058-2068, same gate), `mv_q6_p100_kernel` (:2000+, the kernel itself; its comment :1957-1968
+carries the P100 measurements). Kernel: the one-column Q6_K GEMV - KDA q/k/v/wo, MLA q_a/q_b/o,
+shared expert, dense FFN, head: **6.40 GB of the 7.28 GB dense weights (88%)**, including the single
+biggest read (head 154880x4096). Why: the generic kernel is load-bound (P100: 135-150 GB/s of 732;
+head 3466 us vs 2362 with the p100 kernel, gate/up 106 -> 79 us) and the fix is a load-pattern
+change - coalesced 53-word block loads + shuffle broadcast - that does not depend on the chip
+lacking dp4a. The gate is chip-specific but the kernel is not. Exactness: bitwise by construction -
+the kernel makes "dot_q6_K's calls in row_dot's order with the same ints and floats (DecW\<14\>),
+so every row's sum is mv_kernel_t's bit for bit" (:1963-1966); the GLMF_SM60 integer rewrites are
+also bitwise (:295-298). Test: card A/B (`SAGUARO_GLM_MV_P100=1` on 6.1 after the gate widens,
+identity gate + clock-state rule), glm_mv_bench. Caveat: open question 1 (GP102 SIMD intrinsics)
+must be settled by SASS first - if they are emulated on 6.1 too, the gate widens to `< 700` and this
+brief grows to include the sign table.
+
+**P3 - Prefill projections <- QFN's SAGUARO_DENSE_F32 route.** Files: src/core/glm_prefill.cu
+(`hgemm_q` :2236-2280, `cublasGemmEx` CUDA_R_16F / COMPUTE_32F / TENSOR_OP); reference
+engines/qfn/src/prefill/gemm.cu:855-950 - on Pascal cuBLAS's FP16-operand GEMM falls to SIMT
+`maxwell_sgemm_fp16` kernels at **4.3-7.6 TFLOPS and picks the slow one for most chunk sizes**
+(measured on this exact card, cuBLAS 12.4.5.8), while `cublasSgemm` on FP32 copies runs **8.4-9.8
+TFLOPS for every T from 512**; QFN's route widens both operands to FP32 and is bitwise for the
+shapes/sizes taken (gemm_f32_parity: 5,201 chunk sizes on a P40), already in QFN's Pascal env
+(tools/qfn_fit.py:129 `PASCAL_ENV`). Why: the dense GEMM is 76.9 TFLOP per 4096 chunk = ~55-65% of
+chunk GPU time (section 1b) -> ~1.5-2x on the dominant prompt cost. Exactness: keep the FP16 call
+below the taken sizes (cuBLAS switches kernel family there - same guard rule as QFN). Test: port
+gemm_f32_parity's shape guard into the GLM tree; card A/B + identity gate + an 8K read.
+
+**P4 - A GLM Pascal defaults table + setup env (the QFN pattern).** Files: saguaro.py's GLM config
+writer vs tools/qfn_fit.py:129 and engines/qfn/src/core/nv_defaults.cpp's empty `mj == 6 && mn == 1`
+entry; docs/TUNING.md:132 ("SAGUARO_SM61_DEFAULTS' table is empty"). What: GLM's setup writes
+nothing for sm_6x today - `SAGUARO_Q8_SM60` / `SAGUARO_MTP_Q8_SM60` / `SAGUARO_DENSE_F32` are
+QFN-only (verified: no src/ or saguaro.py reader) - so a P40 GLM config silently gets generic
+kernels. After P1-P3 land, the sweep (P5) decides the table; until then the setup's line should say
+"honest state: no Pascal defaults" the way VALIDATED_CC does (saguaro.py:130-131). Exactness:
+env-only; identity gate per switch. Test: a test_qfn_fit.py-style unit for the GLM writer + the
+card sweep.
+
+**P5 - Measure-then-encode: a P40 row-mapping table for GLM's mv()/moe shapes.** Files: the pattern
+is engines/qfn/src/kernels/cuda/native_mmvq.cu:3339-3358 (`kIlRows_60`/`kIlRows_61` per-shape
+rows-per-warp tables + `sm61_table_on` :3556, on by default on 6.1, `SAGUARO_SM61_TABLE` reverts);
+GLM side: glm_fast.cu's MV_ROWS / warps-per-block mapping, which has no per-arch table. What: a
+p40_sweep.sh-style sweep over the decode shapes (24576x4096, 16384x1536, 154880x4096, expert
+groups) fills one table, exactly as QFN's was filled for the P40. Exactness: rows-per-warp is a
+launch-mapping change - bitwise if the per-row sum order is kept (QFN's IL kernels are "bitwise
+equal to native_mmvq's", mmvq_il_parity). Test: the sweep + a parity bench.
+
+**P6 - (low) Prompt-attention F32 kernel.** Measure first: `mla_attn_kernel` (glm_batch.cu:700) is
+estimated at ~3-5% of a chunk (6.0 TFLOP F32); tune only if the profiler disagrees. There is no TC
+kernel to port - no engine runs tensor-core attention on Pascal (QFN, DS4 and Ling all run F32 on
+6.x), so this is tuning, not a port.
+
+### The card batch (Paul's P40 - everything a GPU needs; none of it runnable here)
+
+0. Build saguaro-glm for sm_61 with **CUDA 12.x** (CUDA 13 dropped Pascal: saguaro.py:1945,
+   2004-2005), nice -n 19; `tools/check_pre75.py` as the build gate.
+1. ctest -R glm on the build: glm_moe_rows_test, glm_rows_kernels_test, glm_rows_attn_test,
+   glm_layer_graph_test, glm_lat8_test, glm_memory_test, glm_split_devices_test,
+   glm_pack_graph_test, glm_mv_bench, glm_mv_nt_test, glm_mmq_glu_test, glm_prefill_probe,
+   glm_dflash_test; parity: glm_dsa/ffn/hc/kda/kv_stream/layer_parity, dsa_topk_parity; and
+   dp4a_sm60_test - which must compile but must NOT be taken on 6.1 (it pins the P100 vmad path).
+2. MMQ sm_61 check: the mmq-instance-iq2_xxs/iq2_xs/iq2_s/iq3_xxs/iq3_s/iq4_xs/q2_k/q3_k/q4_k/q5_k/
+   q6_k objects (CMakeLists.txt:2194) compile for sm_61 and glm_mmq_glu_test passes on the card -
+   the resident-expert prompt path depends on it and the checkout is fetched, not vendored.
+3. One solo decode + 8K read (SPEEDS.md methodology: median of three greedy 256-token answers):
+   `./saguaro.sh --bench` with **Maya-S24 and Maya-S-v2** (Maya-L only if the box has the RAM),
+   0/8K/30K context, `SAGUARO_GLM_SPLIT_LOG=1` recorded; p40_sweep.sh's identity-gate hash on three
+   fixed greedy prompts. This is the first GLM-on-P40 measurement in the repo's history.
+4. SAGUARO_GLM_SCORE quality gate (KL vs the reference dump) on the card's answers.
+5. After P1-P3 land: A/B each with the identity gate (p40_sweep.sh pattern, PAIRS >= 5, same-clock-
+   state rule), then fill the GLM Pascal env table (P4) from what survived.
+6. SASS check (cuobjdump on the sm_61 build, CUDA 12.x): dp4a native (expected), and
+   vsub4/vcmpne4/vsubss4 native on GP102 - the open question behind P2's gate rationale.
+
+### Open questions (only the card / a sm_61 toolchain can answer)
+
+1. Are GP102's SIMD video intrinsics (vsub4/vcmpne4/vsubss4) native on sm_61? The `< 610` gate
+   implies yes; SASS check owed (batch item 6). If they are emulated on 6.1 too, GLMF_SM60's gate
+   widens to `< 700` and P2 grows to include the sign table.
+2. The P40's generic Q6_K rate (P100: 135-150 GB/s of 732) - unknown; P2's A/B measures it.
+3. MMQ's sm_61 support for the IQ types (checkout fetched at build time, not vendored) - batch 2.
+4. Real decode tok/s on 1x P40 + 32 GB (SSD-bound estimate 1-2.5) and 2x P40 + 128 GB (dense-bound
+   estimate 14-20) - batch 3 settles both.
+5. Do QFN's mode-8 P40 numbers transfer to GLM's fused moe_gate_up/moe_down shapes (GLM fuses
+   SwiGLU+q8_1 like mode 8, but the group/grid shapes differ)? P1's A/B.
+6. The plan lists glmd_batch.cu/glmd_dec.cu as GLM fallbacks; they are Ling-only (section 1c). Does
+   the owner's P40-first-class rule extend to Ling-on-P40, whose runtime check a2 section 5 / L5
+   still owes?
+7. Maya-S24 - the 24 GB-card quant, the natural P40 candidate - has never run on a P40 either; the
+   batch should carry it beside Maya-S-v2.
+8. MTP drafting on P40: the drafter's GEMVs take the dp4a kernels below sm_80 (saguaro.py:2586) and
+   drafting is on by default - include a drafting on/off A/B in the batch.
+
+### Tests run, files changed, discrepancies
+
+- Tests: none, per the plan ("report only"). The analysis is CPU-only: scratch/bl25_bytes.py
+  (recipes x block sizes x launch shapes; its storage column reproduces the measured 96.5 GB exactly)
+  and reads of the tree at 770f26a73. No builds (CUDA 13.1 cannot target sm_61 - disclosed above),
+  no GPU, no sub-agents, nothing outside the worktree.
+- Files changed: this report only (three commits, one per deliverable). scratch/bl25_bytes.py and
+  scratch/REPORT-a2-parity-127.md exist but are scratch/, uncommitted.
+- Discrepancies found and handled, disclosed: (a) the plan's "REPORT-bl25.md, NOT committed" vs the
+  task's "write and commit REPORT-bl25-glm-sm61-audit.md" - task won, committed force-added past the
+  shared exclude (house way for task reports); (b) the plan's a2 source (../a2-engine-parity-refresh/
+  REPORT-a2.md) is outside the worktree - the in-history copy at ea56ad97d was extracted to scratch/
+  instead, and its GLM sm_61 cell ("tuned sm_61 path (P40)") is QFN's, not GLM's; (c) the plan's
+  fallback list over-attributes glmd_batch/glmd_dec to GLM (they are Ling-only); (d) two plan line
+  citations drifted (TUNING.md:158 -> :132, saguaro.py:128-130 -> :130-131) - current numbers used;
+  (e) scratch/bl25_bytes.py's printed "tok/s ceiling" line is off by 1000x - the ms values are
+  correct and the ceilings quoted here (29.8 / 34.6 tok/s ideal) are 1000/ms.
