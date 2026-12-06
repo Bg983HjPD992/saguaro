@@ -137,3 +137,57 @@ model; GLM's P40 read has never been measured.
   optimizations on P40 - two of which (the Q6_K load kernel, GU staging) are load-pattern fixes that
   do not depend on the chip lacking dp4a (P2), and one of which (the IQ sign table) P40 genuinely
   does not need because GP102's SIMD intrinsics are native (open question 1).
+
+## 2. VRAM fit: can a P40 box actually hold GLM, and what would it cost
+
+**Planner mechanics** (src/core/glm_model.cu `glm_search_bounds` :1745-1830 + `load_pack`): the
+expert pool is split evenly across cards (every layer gets the same slot count on every GPU); each
+card's room = free VRAM - its share of the dense weights and the 32K state - the head/draft on the
+last card - scratch - reserve, where the reserve is 1024 MiB on an all-Pascal headless box
+(saguaro.py `gpu_reserve_mib` :1281-1296). The CPU lane computes whatever VRAM does not hold. The
+engine runs happily with a partial pool - the question is the tok/s price. Coverage across repeated
+requests follows the Strata curve 1-(1-f)^3 (docs/GLM5-FLASH.md); a first pass over a fresh session
+is ~random routing.
+
+**Storage** (scratch/bl25_bytes.py; measured rows from bench/results/):
+
+| quant | routed experts | NextN | rest (dense + 32K state) | total | measured |
+|---|---|---|---|---|---|
+| Maya-L | 144.1 GB | 3.8 GB | 7.8 GB | 155.7 GB | 156.3 GB (MAYA-L.md) |
+| Maya-S-v2 | 86.0 GB | 2.6 GB | 7.8 GB | 96.5 GB | **96.5 GB (MAYA-S-V2.md)** |
+| Maya-S24 | 86.0 GB (same experts) | 2.6 GB | ~5.4 GB (Q4_K attn/shared) | ~94 GB | unmeasured |
+
+State at 32K context (latency cache + KDA S + ik + pools) is ~0.75 GB and rides with the dense part.
+
+**1x P40 (24 GiB = 25.8 GB) + 32 GB RAM - plainly: no.**
+VRAM+RAM totals 58 GB against 96.5 GB of weights (S-v2) / 156.3 GB (L). Walking the planner:
+25.8 - 1.0 reserve - ~1.5 scratch -> ~23.3 GB usable; minus dense 7.3 GB (S24: ~5.9) and state
+0.75 GB -> expert pool ~15 GB = **17% of S-v2's experts, 10% of Maya-L's**; the ~28 GB RAM tier
+brings S-v2 to ~50% (S24 ~52%), Maya-L to ~30%. The remainder lives on the SSD. Per token a decode
+step reads 2.39 GB of experts (S-v2) / 4.00 GB (L); at a first-pass miss rate of 1-f that is
+~1.2 GB (S-v2) / ~2.8 GB (L) from the SSD every token -> at a realistic 1.5-3 GB/s NVMe,
+**~1-2.5 tok/s for Maya-S-v2 and ~0.5-1.5 tok/s for Maya-L**. A warm cache over repeated queries
+helps (Strata: S-v2's 50% coverage -> 87.5% effective after three draws -> ~0.3 GB/token from SSD
+-> ~5-10 tok/s best case), but that is a benchmark scenario, not a chat. For scale, the same card
+runs Qwen3.8-Flash-Next at 411 tok/s read (docs/SPEEDS.md:12). The engine will *run* - the planner
+supports partial pools and the CPU lane - but the honest verdict for a P40 desktop is: **SSD
+streaming at single-digit tok/s, not viable as a chat engine; a streaming demo at best.** Maya-S was
+designed for exactly this squeeze ("runs from 32 GB of RAM, the rest streamed from the SSD",
+docs/QUANT-PLAN.md:7) - that note predates the P40-first-class rule and was never priced against a
+347 GB/s card with 88% of its dense bytes on the slow generic kernel.
+
+**2x P40 (48 GiB = 51.5 GB) + 32 GB RAM - borderline, offline only.**
+Dense splits to ~3.7 GB/card -> pool ~2x18 = 36 GB = 42% of S-v2's experts; +28 GB RAM -> ~75%;
+SSD 25% -> ~0.6 GB/token -> first pass ~2.5-5 tok/s, warm ~8-15. Usable for batch/offline, not chat.
+
+**2x P40 + 128 GB RAM - everything resident, decode becomes dense-bound.**
+51.5 + 128 = 179.5 GB > 156.3 (Maya-L fits too). Per token: ~1.0-1.5 GB from the VRAM pool
+(~3-4 ms) + the rest from the RAM tier (the E5-2697v2 box's 8-channel DDR3 reads ~50-60 GB/s ->
+~25-60 ms, overlappable with the CPU lane) + the dense floor of ~45-55 ms at the generic Q6_K rate
+(section 1a) -> estimates **~14-20 tok/s (S-v2), ~8-12 (Maya-L)**, before any of the section-3
+ports. These are the planner's own model (host_read_bps :1708), unmeasured - the card batch settles
+them. The measured Pascal rows are consistent: 3x P100 + 64 GB RAM = 112 GB >= Maya-S24's ~94 GB
+(everything resident) ran at 17.9 tok/s (docs/BENCHMARKS.md:131); 4x T4 + 256 GB ran Maya-L at
+17.3 (docs/SPEEDS.md:8). The fleet's P40 box (2x Xeon E5-2697 v2, saguaro.py:1292's 2026-11-23
+batch) runs QFN daily and has never run GLM - `SAGUARO_GLM_SPLIT_LOG=1` plus one decode run is the
+first measurement anyone has.
