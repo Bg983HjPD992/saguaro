@@ -2,8 +2,9 @@
 
 Plan: ./PLAN-up-basalt-1207.md - Ken's 12-07 upstream intake survey of jesdga95/basalt ("check upstream repos for
 anything relevant to bring in, and their open PRs for ideas"). REPORT ONLY: no code changed, nothing built, no GPU
-touched, no path outside this worktree read or written. This report is the whole deliverable; it is committed alone
-(force-added past the shared REPORT-*.md exclude, the house way), named-path, no attribution lines.
+touched, no path outside this worktree read or written (one `find /` listing slip, disclosed under Sources). This
+report is the whole deliverable; it is committed alone (force-added past the shared REPORT-*.md exclude, the house
+way), named-path, no attribution lines.
 
 ## What this is
 
