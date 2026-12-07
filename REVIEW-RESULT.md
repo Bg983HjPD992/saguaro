@@ -1,155 +1,152 @@
-# REVIEW-RESULT — burst-a (SAGUARO_BURST_EDIT, step A)
+# REVIEW-RESULT-burst-b-attn
 
-**Verdict: MERGE-WITH-NITS**
+MERGE
 
-Reviewed `git diff ec20e9978deed217b5602e1de33542f3ea129880..HEAD` (HEAD `9a29e74d1`, branch
-`saguaro/q1-burst-a`) against `PLAN-burst-a.md` and `REPORT-burst-a.md`. The change is correct, gated
-behind `SAGUARO_BURST_EDIT` (default 0), byte-identical while off, and genuinely exercised by the
-off-card unit tests, which I rebuilt from the current source and ran. No blocking finding. The only
-items are one report-wording nit and one known, accepted artifact of the house workflow (the tracked
-report tripping `tools/test_repo_tidy.py`), detailed below.
+`git diff ec20e9978deed217b5602e1de33542f3ea129880..HEAD` (HEAD `6f5f37497`) reviewed against
+`PLAN-burst-b-attn.md` and `REPORT-burst-b-attn.md`. Verdict: **MERGE** - no HIGH/MEDIUM/LOW defect;
+three immaterial observations below.
 
-Scope of the diff (9 files): the forward cursor + re-lock in the suffix drafter
-(`engines/qfn/include/strata/spec/suffix_drafter.hpp`, `engines/qfn/src/spec/suffix_drafter.cpp`), the
-streak trigger in `DraftPolicy` (`engines/qfn/include/strata/spec/draft_policy.hpp`,
-`engines/qfn/src/spec/draft_policy.cpp`), the engine wiring (`engines/qfn/src/program/generate.cpp`),
-the two off-card unit tests, the NEUTRAL classification in `tools/test_repeatable_switches.py`, and the
-report. No kernel changes; `--spec` stays capped at 8.
+## Scope
+
+The range contains two groups:
+
+- **burst-a's commits** (`1cdf7c574`, `4d4a0e9b4`, `3df835f9a`, `9a29e74d1`, `96d3d11ec`) - the code
+  diff plus its report and its review result. Already reviewed in the tracked `REVIEW-RESULT.md`
+  (commit `96d3d11ec`, verdict MERGE-WITH-NITS on HEAD `9a29e74d1`); not re-reviewed here beyond the
+  ancestor check the plan requires ("merge saguaro/q1-burst-a first" - `96d3d11ec` is an ancestor of
+  HEAD, confirmed in `git log`).
+- **The three new burst-b commits** - the subject of this review:
+  - `da6425d52` - `docs/design/burst-b.md` alone (+417),
+  - `b39dd6d03` - the same doc's geometry correction (+49 -40),
+  - `6f5f37497` - `REPORT-burst-b-attn.md` alone (+162).
+
+The plan is INVESTIGATE + DESIGN, doc-only, "commit the doc only". No code, no build, no engine.
+
+## Checks
+
+### 1. Commit hygiene and the generated-file rule
+
+- `git show --stat` on each new commit: `da6425d52` and `b39dd6d03` touch `docs/design/burst-b.md`
+  alone; `6f5f37497` touches `REPORT-burst-b-attn.md` alone. Named-path commits, doc-only, as the
+  plan says.
+- Author/committer Ken Sanislo only; no Co-Authored-By / Claude-Session / Assisted-by lines in any
+  of the three commits.
+- `serve/qfn_engine.py`: `git log ec20e9978..HEAD -- serve/qfn_engine.py` is empty - untouched
+  anywhere in the range; the generated-file rule is not engaged.
+- The report-vs-plan tension ("never commit REPORT/PLAN files" vs the run brief's "until the report
+  is committed") is disclosed at REPORT:36-38 and follows the house pattern recorded in
+  `96d3d11ec` and `005f6d00f` (force-add past the ambient exclude). Accepted.
+
+### 2. Feature-OFF behaviour, locks, threads, stdout
+
+No code changed in the reviewed commits, so every runtime path is byte-identical by construction -
+trivially satisfied. No locks, threads or stdout writes introduced (there is no code).
+
+### 3. The investigation's citations - all verified in this tree
+
+Every load-bearing `file:line` in the doc and report was read at the cited location:
+
+- **The per-row finding (§1)**: `grid = dim3(n_chunks, n_head_kv, n_q)` at
+  `engines/qfn/src/kernels/cuda/qsa_decode_attn.cu:1034`; the per-row argument offsets (q/ids/step/
+  part_acc/part_m/part_l) at `:163-168`; `load8` K scoring at `:247`/`:265`; `qsa_decode_attn_batch`
+  defined at `:1129`; the Turing `attn_chunk_q8_v3_kernel` at `:374`; `qsa_decode_attn_batch_rows` at
+  `:1205` with its per-row loop at `:1234-1240` (the doc's "removes launch overhead but still reads
+  per row" is exact - the rows form calls the same batch kernel per row). The per-row independence of
+  selections: `idx_select` at `engines/qfn/src/core/verify.cpp:1882-1886` (`qsa_block_scores` +
+  `qsa_block_topk` writing `sel_` strided by `cap_` per row); the shared pooled-key tiled GEMM
+  (`block_scores_simt_kernel`, `qsa_select.cu:734`) reading `idx_pooled` (`layer.hpp:269`), not the
+  K/V cache - the doc's two clarifications are correct and keep the finding from being over-read.
+- **Geometry (post-fix)**: `qwen4_35b_a3b()` at `geometry.hpp:86-106` (n_embd 2048, 40 layers,
+  n_head 16, n_head_kv 2, n_expert 256, 8 used, n_ff 512); `geo::Shape<true>` at
+  `kernel_geo.hpp:14-41` with `kQsaLayers = kLayers / 4` → **10 QSA / 30 GDN** and `kG = 16/2 = 8`;
+  the shape-shared `kHC 4 / kNKV 2 / kHD 256` at `compiled_geo.hpp:35-40`; the `idx_block 4` /
+  `idx_top_k 2048` defaults at `geometry.hpp:46-47` that Qwen4 does not override. The Flash-Next
+  struct defaults (`geometry.hpp:25-59`, 2560/48/24/512) are correctly identified as *not* the
+  shipped shape - the `b39dd6d03` correction is real and its new figures are the ones the source
+  supports.
+- **Selection width (§2)**: `qsa_selection_width` at `qsa.hpp:133-136` = `min(n_kv, idx_top_k +
+  idx_block - 1)` = 2051 for any n_kv ≥ 2051; `max_blocks_ = max_cells/idx_block + 2` at
+  `verify.cpp:870`.
+- **The design's change sites (§3, §6)**: `kVerifyMaxT = 8` (`verify_kernels.hpp:21`) and the
+  `Verifier::init` check (`verify.cpp:837`, which also checks `cpu::MAXT`); `MAX_T = kVerifyMaxT`
+  template (`verify_kernels.cu:93`); `MAXT = 8` (`cpu/expert.hpp:142`); `kPartK = 8` with the
+  "window holds at most kVerifyMaxT (8) rows" comment (`splitk.hpp:41-43`); the multi-column banner
+  "ncols = 2..8" (`native_mmvq.cu:823`) and the exact-multi contract (`native_mmvq.hpp:29-34`,
+  default on) and the il 2..4 cap (`:186-190`); `exec_[2][9]`/`exec_nr_[2][9]` (`verify.hpp:678-679`),
+  `batch_graph_bytes()` (`:252-254`), `instantiate_evicting` (`:518-521`), the capture-all comment
+  (`:348`); `capture(int T)` (`verify.cpp:2748`); `kMaxT = 8` (`draft_policy.hpp:25`), `burst_active()`
+  (`:91`), `kShape` (`draft_policy.cpp:13`), the ctor clamp (`:29-30`), `observe` (`:154`),
+  `observe_chain` (`:261`); the engine caps `o.spec = std::min(o.spec + 2, 8)` and the chain cap
+  (`generate.cpp:4021`, `:4029`), `SuffixDrafter(..., 64, ...)` (`:14578`), `policy(S)` (`:14579`);
+  the T-strided buffers and the carve list (`verify.cpp:873`, `:1023-1052`, `:1278`), `xq_`/`sh_xq_`
+  already T-column (`:1030-1031`), the `nm`/`mm` multi-column lambdas (`:1589-1606`), the
+  `qsa_decode_attn_batch` call sites (`:2114` solo). Every citation landed.
+
+### 4. The measurement - arithmetic re-derived independently
+
+Recomputed with `python3 -c` in this worktree; all figures in doc §2/§4 and the report match:
+
+- per row per QSA layer: 2051 × 2048 B = 4,200,448 B = 4.006 MiB;
+- whole window (10 layers): T=8/16/32/64 → 320.47 / 640.94 MiB / 1.25 / 2.50 GiB, T=64 exact
+  2,688,286,720 B - the doc's table and its "exact bytes" line are right;
+- arena per-token sum of the doc's own table terms: 3,093,448 B ≈ 2.95 MiB (the report's
+  3,093,420 differs by 28 B inside the table's rounded "~18,432"/"~29,600" terms - immaterial);
+  T=8/16/32/64 → 23.6 / 47.2 / 94.4 / 188.8 MiB ≈ the doc's 24/47/94/189; delta T=8→64 = 165.2 MiB;
+- `attn_scratch_` term: (33×16×258 + 64) × 4 = 545,152 B, matching `verify.cpp:871`'s
+  `qsa_decode_attn_scratch_floats(cap_, s)` at cap 2051;
+- KV cache 10 × 100000 × 2048 B = 1.907 GiB; pooled keys 10 layers × 25002 × 128 × 4 B = 122.1 MiB;
+- dense contrast: 100000 × 2048 / 4,200,448 ≈ 48.8 ≈ the doc's "~48×";
+- the 8 KB query tile (G=8 × HD=256 floats) in §3.7 is right for Qwen4.
+
+### 5. The geometry-error disclosure
+
+The report's self-disclosure (REPORT:31-34, open question 7) is accurate: `da6425d52`'s message
+carries the pre-fix Flash-Next-derived figures (12 QSA layers, 385 MiB…), the fix commit `b39dd6d03`
+supersedes them, and no history was rewritten. Honest and complete.
+
+### 6. The unread survey
+
+Verified independently: `git log --all -S "SURVEY-QFN"` matches only commit messages that mention it,
+and `git log --all --diff-filter=A` shows no `SURVEY-QFN*` file was ever added to this repo. The
+plan's "copy it in" was impossible under the run rules and the absence is real, not an excuse -
+consistent with the burst-a and burst-replay records. The design proceeding from the plan's own
+enumeration plus the code is the right call, and it is flagged (REPORT open question 1).
+
+### 7. Outside paths and secrets
+
+The only outside path referenced anywhere in the new files is the plan's own `/data/llm/logs/...`
+citation (not accessed) and the report's description of the ambient git exclude (a description of
+house practice, not a read). No secrets, no keys, no tokens in the diff.
+
+### 8. Tests
+
+The plan names no test module ("Commit the doc only") and the reviewed commits change no code, so
+there was nothing to run - the coder ran none, which is correct. I ran none either. No GPU, no engine,
+no build, nothing outside this worktree read, listed or written.
 
 ## Findings by severity
 
-### HIGH — none.
+**HIGH / MEDIUM / LOW: none.**
 
-### MEDIUM — none.
+Observations (immaterial, no action required):
 
-### LOW — none that are defects.
+1. `docs/design/burst-b.md:154-155` cites `native_mmvq.hpp:15-19` for "ncols 2..8", but that contract
+   line reads "1..8"; the 2..8 bound is the kernel banner at `native_mmvq.cu:823` (also cited). The
+   claim is right (multi-column implies ≥2, and the kernels cover up to 8); only the citation pairing
+   is loose.
+2. `REPORT-burst-b-attn.md:116`'s "3,093,420 B" per-token arena vs the doc table's terms summing to
+   ≈3,093,448 B - both round to 2.95 MiB and the gap sits inside the table's own "~" terms.
+3. `docs/design/burst-b.md:373`'s "≈ 122 MiB" pooled keys is the ×10-QSA-layer figure
+   (12.2 MiB/layer × 10); the doc does not spell the ×10 out, though the number is correct.
 
-### NIT
+Note, not a defect: the review range's code content (burst-a's `generate.cpp`, `draft_policy*`,
+`suffix_drafter*`, tests, `tools/test_repeatable_switches.py`) was reviewed and accepted in
+`96d3d11ec`; this review's subject is the three new doc/report commits.
 
-1. **The streak's "full window" is the policy's cap (`o.spec`), not a hardcoded `kVerifyMaxT`; the
-   report's "8 rows" is config-dependent.** `DraftPolicy::observe` counts a full window as
-   `lookup && t >= max_t_` (`engines/qfn/src/spec/draft_policy.cpp:166`), where `max_t_` is the
-   constructor argument. The engine builds the policy with `policy(S)` / `policy(o.spec)`
-   (`engines/qfn/src/program/generate.cpp:14579`, `:27590`, `S = o.spec` at `:14567`), and `o.spec`
-   defaults to 0 (`engines/qfn/src/program/generate.cpp:821`, plain decode — the spec/lookup path is
-   off, so the feature does not run) and reaches 8 only via `o.spec = std::min(o.spec + 2, 8)` with
-   `--spec >= 6` (`engines/qfn/src/program/generate.cpp:4019-4021`). The implementation's cap-relative
-   choice is sound and tested ("full = the policy's own cap", `engines/qfn/src/spec/draft_policy_test.cpp`
-   burst block), and greedy output is identical on vs off regardless, so this is not a correctness
-   issue. But `REPORT-burst-a.md:31` ("the policy's cap, 8 rows / kVerifyMaxT in the engine's
-   construction") and the plan's "full 8-row lookup windows" hold only for a production config whose
-   `--spec` lands `o.spec` at 8; the report's open question 3 (`REPORT-burst-a.md:146-149`) half-acks
-   this. Worth one clarifying clause; non-blocking.
+## GPU tests left to the manager
 
-## Notes (not defects, recorded for transparency)
-
-1. **The tools suite's `test_no_task_files_tracked` fails on the final committed state — a known,
-   accepted artifact, not a defect in the change.** `REPORT-burst-a.md` is tracked, and
-   `tools/test_repo_tidy.py:12,16-22` flags any tracked `REPORT-/REVIEW-/PLAN-/FIX-REPORT/CARD-*.md`.
-   The base `ec20e9978` passed this test (no tracked task files). This is the established house way:
-   task reports are force-added past the ambient exclude "per the run instructions," and prior commits
-   record that this "flags tools/test_repo_tidy.py" (`ab7ec6f63`, `7615c3b9e`, `9b3de928d`); a
-   `REVIEW-RESULT.md` is likewise force-added past the shared exclude (`9c9192e63`, exclude line 42 —
-   this file is committed the same way). The merge drops task files ("drop them at the merge",
-   `tools/test_repo_tidy.py:2,22`). Consequently `REPORT-burst-a.md:99-100`'s "full suite re-run: Ran
-   2371 tests - OK" reflects the code state *before* the report commit; on the final tree the single
-   tools-suite failure is this repo-tidy guard. I re-ran the suite and confirmed that is the only
-   failure. No action owed by the coder.
-
-2. **The design source was unreadable, as disclosed.** `SURVEY-QFN.md` lives outside the worktree and
-   was left unread (`REPORT-burst-a.md:40-47`, open question 1); the implementation follows the plan's
-   own description (the +16 bonus, the 512-token window, the back-to-back-full-window streak) with the
-   constants matching the plan. If the survey pinned different candidate semantics the constants would
-   still be the plan's. Disclosed limitation, not a defect.
-
-## Checks performed (the brief's list), with what I found
-
-- **Correctness.** `SuffixDrafter::propose` (`engines/qfn/src/spec/suffix_drafter.cpp:74-92`): the
-  re-lock bonus (`+kRelockBonus`) is applied only when `relock = burst_edit_ && burst_active_`, the
-  candidate is a real match (`len >= min_match_`, and `min_match_ >= 3` per the constructor at
-  `suffix_drafter.cpp:19`, so a hash collision or bigram can never win on it), `cursor_ >= 0`, and the
-  candidate end `p` is strictly past the cursor and within `kRelockWindow` (512). Selection stays
-  most-recent-first on ties (`score > best_score` strict). The cursor follows each real lock only while
-  the switch is on (`suffix_drafter.cpp:92`, after the `best_len < min_match_` early return), and
-  `reset()`/switch-off disarm it (`suffix_drafter.cpp:31`, `suffix_drafter.hpp:55`). A match 16+ longer
-  still outranks the bonus (not a veto). `DraftPolicy`'s streak (`draft_policy.cpp:166`, reset on a
-  chained window at `:263`) and `burst_active()` (`draft_policy.hpp:91`) are as described. The engine
-  raises the drafter's gate from `policy.burst_active()` at all three solo propose sites — serial
-  (`generate.cpp:25562`), pipelined `pick_lookup` (`generate.cpp:25091`, the follow-up `3df835f9a`, so
-  a pipelined request cannot inherit a stale gate), and standalone spec loop (`generate.cpp:27757`) —
-  and reads the switch at both single-sequence constructions (`generate.cpp:14585-14586`,
-  `:27593-27594`). The batch/slot path is untouched. No correctness bug found.
-
-- **Feature OFF byte-identical.** With the switch off, `relock` is false so `score == len` for every
-  candidate and `best_score` tracks `best_len` exactly — the selection is identical to the pre-change
-  `len > best_len` loop, and `cursor_` is never written (`suffix_drafter.cpp:92` is guarded by
-  `burst_edit_`). `observe`'s streak update is guarded by `burst_edit_` (`draft_policy.cpp:166`), and
-  `policy.burst_active()` is false, so the per-round `sfx.set_burst_active(false)` is a no-op. The
-  unit tests confirm gate-down == switch-off byte-identity and randomized gate-down identity
-  (`suffix_drafter_test.cpp` burst block). Confirmed.
-
-- **Locks / threads / stdout interleaving.** The change adds no locks and no stdout writes. `sfx` and
-  `policy` are touched only on the serve/spec loop's main thread; the concurrent adaptive tier
-  (`adapt()`, `generate.cpp:13259` and `:27439`, spawned at `:25075`/`:25830`/`:27868`) never references
-  `sfx` or `policy` (verified by reading both bodies), so there is no data race and no nested acquire of
-  a non-reentrant lock. `SuffixDrafter`/`DraftPolicy` remain single-threaded, as before. No new stdout
-  line-interleaving risk (the `SAGUARO_SPEC_TRACE` "T a sfx ms" line the report cites for the card A/B
-  is pre-existing and untouched).
-
-- **Generated file `serve/qfn_engine.py`.** Not in the diff (untouched), so nothing was hand-edited
-  past a generator. In this worktree the file declares itself the source ("This file is the source:
-  edit it directly", `serve/qfn_engine.py:1-3`), and the brief's generator paths
-  (`engines/qfn/serve/server.py`, `tools/saguaro/extract_qfn_engine.py`) do not exist here. The serve
-  layer builds the engine's environment generically (`env = dict(os.environ)`, `serve/qfn_engine.py:4052`,
-  `:4284`), so `SAGUARO_BURST_EDIT` reaches the engine with no serve-layer change; the only
-  switch-classification surface is `tools/test_repeatable_switches.py`, which the diff updates. No
-  re-extract owed.
-
-- **Tests really exercise the change.** They do, and are not vacuous. I rebuilt both spec unit tests
-  from the current source (`g++ -std=c++20`, the `strata_spec` sources) and ran them:
-  `suffix_drafter_test` **OK** and `draft_policy_test` **PASS** — the re-lock takes the unchanged text
-  past the edit, the 512/513 window edge, a match 16+ longer still wins, `reset()`/switch-off disarm,
-  randomized gate-down identity + re-lock soundness over edited histories; the streak's arming and its
-  three endings, "full" relative to the policy's cap, no counting without the switch; and the on/off
-  greedy-identity simulation over edit-shaped / copy / novel corpora, with the re-lock armed on 13 of the
-  copy corpus's 24 rounds (so the identity check is meaningful). `tools.test_repeatable_switches`
-  (the module the step-4 commit touches): **5 tests OK** — `SAGUARO_BURST_EDIT` is in NEUTRAL
-  (`tools/test_repeatable_switches.py:125`), correctly placed alphabetically and consistent with the
-  other spec A/B arms (`SAGUARO_SPEC_COST` at `:618`), and it is read by the tree so both the
-  classified and not-stale guards pass.
-
-- **No paths outside the repo, no secrets.** The functional diff (the 8 non-report files) contains no
-  absolute/outside paths and no credential-like strings (strict grep over added lines). The only
-  outside paths in the diff are in `REPORT-burst-a.md`'s prose as boundary disclosures — the unread
-  survey path, the `/usr/local/cuda` toolchain the build invoked, and the `/opt/llm/saguaro/.venv`
-  python (`REPORT-burst-a.md:152-156`) — which is appropriate, not a violation. The two new `getenv`
-  reads are `SAGUARO_BURST_EDIT` only (`generate.cpp:14585`, `:27593`).
-
-## Test runs (CPU-only, one at a time; no GPU touched)
-
-- `suffix_drafter_test` — rebuilt from current source, **OK**.
-- `draft_policy_test` — rebuilt from current source, **PASS** (burst block green; copy corpus 13/24 armed).
-- `python -m unittest tools.test_repeatable_switches` — **5 tests OK**.
-- `python -m unittest discover -s tools -p "test_*.py"` — **Ran 2371, 1 failure**
-  (`test_repo_tidy.test_no_task_files_tracked`, the known artifact above; skipped=33). This is the only
-  failure.
-- `python -m unittest discover -s serve -p "test_*.py" -t .` — **Ran 1749, OK (skipped=24)**, matching
-  the report. (The `ResourceWarning`s from `serve/telemetry.py` are pre-existing noise, exit 0.)
-- `generate.cpp` compile: I removed the build tree's `generate.cpp.o` and recompiled it from the current
-  source via the CMake makefile (`scratch/build-burst-a-sm75`): **compiles clean**; the sole warning is
-  the pre-existing unused-variable at `engines/qfn/src/program/generate.cpp:17541`, which the report
-  notes predates the branch. (This recompilation landed in the gitignored `scratch/` build tree.)
-
-I ran none of the GPU work and no engine binary: the card A/B the plan leaves to the manager stands as
-`REPORT-burst-a.md:106-127` lists it — (1) greedy identity on the card, `SAGUARO_BURST_EDIT=0` vs `=1`
-(the `T` lines must match token for token), and (2) the `SAGUARO_SPEC_TRACE` speed A/B on edit-heavy
-work — reusing or rebuilding `scratch/build-burst-a-sm75/saguaro-qfn`. House card rules apply.
-
-## Bottom line
-
-The burst-edit step A is a clean, switch-gated, default-off addition: the re-lock only reorders which
-lookup window is drafted and the verify pass is exact, so greedy tokens are identical on vs off (the
-design's contract, unit-tested off-card and not vacuous); the off path is byte-identical; no new
-locks/threads/stdout; the generated serve file is correctly untouched; and the switch is classified.
-Mergeable. The nit (the cap-relative "full window" vs the report's "8 rows") and the repo-tidy artifact
-(the tracked report, the house way) are noted above; neither blocks the merge.
+**None for this step** - the change is documentation only; nothing on a card can regress. The card
+work the doc itself lists for *when step B is implemented* (doc §7; REPORT:125-138): bitwise parity
+of the future multi-query kernel across all four KV modes and both bodies, wide-window greedy
+identity, the AIMD speed A/B plus the union-savings measurement, and the T=64 VRAM check against
+`batch_graph_bytes()`. None is runnable today.
