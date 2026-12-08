@@ -640,6 +640,23 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
     Gain: pages are placed, not hunted: no `move_pages` per restore; a same-node parked segment reads without crossing
     sockets. The live halves are the manager's to measure.
     Exact: the bytes never move once resident - placement only decides where untouched pages land.
+19. **The chunked GDN prefill reaches RDNA4 (the port of Strata's gfx12 WMMA kernels) - unmeasured on our cards.**
+    Where: `gdn_wmma12.inc` in `engines/qfn/src/prefill/` (byte-identical to Strata's
+    `engine/src/prefill/gdn_wmma12.inc` at `b5d5ea929`, the commit that took the WMMA GDN scan on by default on
+    gfx11/gfx12 in q4lite; the gfx12 fragment layout - 8 halves a lane, the accumulator's row `8*hi+v`, an
+    accumulator is the next product's B operand, the LDS-only barrier `s_wait_dscnt` + `s_barrier`), included by
+    `kernels.cu` after the gfx11 chunked kernels, and `gdn_rec_wmma()` in the same file extended the way
+    Strata's extends it (the gfx12 device flag, `kGdnW12MinT` = 64 with Strata's R9700 figures in its comment,
+    the `<false>` / `<LB, false>` launches); the card test `tests/hip/gdn_chunked.cpp` takes gfx12 in its device
+    gate. Switch and default: `SAGUARO_GDN_CHUNKED=1`, off - the gfx11 path's own opt-in (a numerics-changing
+    path stays opt-in per the switch rule; Strata's length-gated ON-by-default for unset + 30K-token chunks was
+    NOT taken), and the barrier A/B `SAGUARO_GDN_W12_LB=1`, on, same bits either way.
+    Gain: not yet measured - the manager's card batch (the `hip_gdn_chunked*` ctest targets, the KL gate, the
+    `--bench` A/B) on the RX 9070 XT (gfx1201); Strata's own gfx1201 figures are the `kGdnW12MinT` comment's
+    (layer recurrence 1.7-2.5x, prompt +1.7..+10.1 %, KL 0.0025 mean / 0.0381 max). Answer-changing when on
+    (FP16 operands, the same class as the gfx11 path and item 11's); off is the exact line, bit for bit. Not
+    taken with it: the conv-fused gfx12 entry (Strata's `gdn_fused_impl` + `gdn_wmma12f.inc` - the include is
+    not in the object store; a follow-up).
 
 ## serve + web
 
