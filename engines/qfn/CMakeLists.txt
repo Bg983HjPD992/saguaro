@@ -2349,6 +2349,7 @@ if(SAGUARO_NATIVE_EXPERTS)
       message(FATAL_ERROR "The selected GGML source is missing the ggml-cuda MMQ sources: ${_strata_mmq}")
     endif()
     # Aurora: moe_fused.cu's gfx11 and moe_fused_iq.cu's gfx11 / gfx12 WMMA kernels for the prompt experts (opt-in SAGUARO_PF_FUSED=1)
+    # i8_dir.cu: the trunk's register-direct int8 WMMA GEMM (opt-in SAGUARO_PF_I8=1, the port of Strata f2fb0fef8)
     set(_strata_mmq_sources
       src/prefill/moe_mmq.cu
       src/prefill/moe_fused.cu
@@ -2356,6 +2357,7 @@ if(SAGUARO_NATIVE_EXPERTS)
       src/prefill/moe_fused_iq_qwen4.cu
       src/prefill/moe_f16_kq.cu
       src/prefill/moe_f16_kq_qwen4.cu
+      src/prefill/i8_dir.cu
       src/prefill/ggml_cuda_host.cu
       "${_strata_quantize_cu}")
     if(SAGUARO_MMQ_KQUANTS)
@@ -2376,7 +2378,7 @@ if(SAGUARO_NATIVE_EXPERTS)
     set_source_files_properties(${_strata_mmq_sources} PROPERTIES LANGUAGE HIP)
     # moe_fused.cu is Strata's own CUDA-shaped source: it takes the HIP compat headers, ggml's MMQ sources do not
     set_source_files_properties(src/prefill/moe_fused.cu src/prefill/moe_fused_iq.cu src/prefill/moe_f16_kq.cu
-                                src/prefill/moe_fused_iq_qwen4.cu src/prefill/moe_f16_kq_qwen4.cu
+                                src/prefill/moe_fused_iq_qwen4.cu src/prefill/moe_f16_kq_qwen4.cu src/prefill/i8_dir.cu
                                 PROPERTIES INCLUDE_DIRECTORIES "${SAGUARO_HIP_COMPAT_INCLUDE_DIR}")
     add_library(strata_mmq STATIC ${_strata_mmq_sources})
     target_include_directories(strata_mmq

@@ -6,6 +6,7 @@
 #include "strata/program/repeatable.hpp"
 #if defined(SAGUARO_PREFILL_MMQ) && defined(__HIPCC__)
 #include "strata/prefill/moe_mmq.hpp"
+#include "strata/prefill/i8_dir.hpp"
 #endif
 
 #ifdef SAGUARO_USE_HIP
@@ -1598,6 +1599,15 @@ void Gemm::f16_inplace(const uint16_t* X, const uint16_t* W, float* Y, int64_t T
 
 void Gemm::native(const uint16_t* X, int ggml_type, const void* W_blocks, float* Y, int64_t T, int64_t N, int64_t K,
                   int64_t ldy, float beta, int64_t ldx) {
+#if defined(SAGUARO_PREFILL_MMQ) && defined(__HIPCC__)
+    // SAGUARO_PF_I8=1 (the port of Strata f2fb0fef8's register-direct int8 trunk GEMM, i8_dir.hpp): the prompt
+    // projections as an int8 WMMA GEMM on the gfx11 / gfx12 matrix cores - a new numerics arm (int8 activations,
+    // int8 weights), opt-in, default off; when it is on it takes the call before the FP16 WMMA / BLAS products and
+    // before dense MMQ.  beta 0 and an unpadded X only (the kernel has no beta and reads X at stride K).
+    if (beta == 0.0f && (ldx == 0 || ldx == K) &&
+        strata::prefill::i8_dir::gemm(X, ggml_type, W_blocks, Y, T, N, K, ldy, stream_))
+        return;
+#endif
 #ifdef SAGUARO_USE_HIP
     // S23 (opt-in SAGUARO_PF_PAD=1, with SAGUARO_PF_GEMM=1 on chunks of SAGUARO_PF_SWITCH_MIN_T+ tokens): the weight
     // dequantized into the scratch with row stride K + 64 halves, so no 4 KB-multiple stride camps on the memory
