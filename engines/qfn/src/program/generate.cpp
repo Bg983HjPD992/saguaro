@@ -9631,6 +9631,23 @@ int main(int argc, char** argv) {
     // profile's hottest experts the GPU does not hold.  Run on a quiet device (as kvg_ensure's `quiesce`).
     auto kvg_trim = [&](int64_t cells, int64_t hold) -> bool {   // `hold`: the cells a parked conversation could need
         if (!kvg.on) return true;
+#if defined(SAGUARO_USE_HIP)
+        // Strata #7884 (Niko1221/Strata's q4lite, commit 34b21d389, ported by hand): this trim hands the chunks the
+        // K/V took from the expert cache back and re-maps them into the cache's VMM range, refilled with a
+        // host-to-device copy; on the ROCm 7.10-7.13 runtimes (the hip-rx6000 / hip-rx9070 packages, the public
+        // 7.10 / 7.12 gfx103X runtimes) the first device operation after that re-map faults ("forward: ids H2D: an
+        // illegal memory access") - the request after any context that grew the K/V dies and serve gives up after
+        // three restarts.  On HIP the grown chunks now STAY mapped as K/V: nothing is handed back, nothing is
+        // re-mapped under the experts, the next grow finds them already mapped, and the experts the K/V took stay
+        // out of the cache (read from the RAM tier; bounded by the largest context used, not by the number of
+        // requests).  SAGUARO_KV_GROW_KEEP=0 restores the hand-back (a runtime without the fault).  CUDA builds are
+        // unchanged: the block is HIP-only.  Exact - no arithmetic moves, only which chunks stay mapped where.
+        static const bool keep = [] {
+            const char* v = std::getenv("SAGUARO_KV_GROW_KEEP");
+            return !(v != nullptr && v[0] == '0');
+        }();
+        if (keep) return true;
+#endif
         // #1128: a parked conversation comes back through kvg_ensure's grow, so a K/V that fell to a short request's
         // size is grown again (its experts shuffled again) after every short request in between: the K/V keeps the
         // longest parked conversation's cells while it is parked
