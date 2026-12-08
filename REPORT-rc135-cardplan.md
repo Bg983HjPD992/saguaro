@@ -167,6 +167,13 @@ only on Paul's box), `TP_SAVE_TOK`/`SIZE`/`PARK_TIMEOUT` (bl5), `MINP`-family kn
 6. Check 17 (the tools suite as the rc gate) is not a driver: the tools suite runs on the manager's side
    per the report's own words ("re-run it on the manager's side if the card batch changes any tool input");
    no driver changes a tool input.
+7. Check 14 (docs-sweep-1 / gate-macos-build) has no driver either - correct, and now said so (the
+   round-2 review's N5: neither the report nor RUN.md said it, leaving the 0-17 coverage accounting
+   open): it is docs-only / release-gate-only - no card check; on the Mac side, `tools/check_non_linux.py`
+   (on the `saguaro/int-135` ref, the gate-macos-build tool - not in this tree) green on a Mac checkout
+   and macos.yml green on push (the int-135 report's item 14, quoted).  With items 6 and 7 the coverage
+   closes: checks 0-13 and 15-16 are the drivers' modes, 14 is docs-only, 17 is the tools suite,
+   manager-side.
 
 ## Checks run here (CPU-only, repo root, /opt/llm/saguaro/.venv/bin/python)
 
