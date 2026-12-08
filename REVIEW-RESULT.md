@@ -1,191 +1,199 @@
-# REVIEW-RESULT int-135e - MERGE-WITH-NITS
+# REVIEW-RESULT audit-135 - MERGE-WITH-NITS
 
-The last 1.3.5 merge round reviewed over ec20e9978..HEAD (263 commits, 116 files), read-only per
-REVIEW-BRIEF.md, this file the one write (force-added past the shared info/exclude that names it -
-line 42 - the house way; test_repo_tidy reads it with REPORT-int-135e.md as a tracked-fail until the
-next merge drops both, the 93a436141 / cdbbb08c7 pattern). The round's own work is 6b22f4d10..HEAD
-(4 commits: the q1-win-builtins merge 25a93f077, the base's report drop 93a436141, the CHANGELOG
-line 578138dfc, the report efeab06e9); the base ec20e9978..6b22f4d10 is the 135d tree reviewed in
-two prior passes (ef4f9d10a FIX-FIRST, 6b22f4d10 MERGE-WITH-NITS, both in history) and is re-verified
-here only for the brief's cross-cutting checks and the report's claims about it. One nit (N1, the
-duplicate clang-cl flags the pending branch's N2 fix already rewrites - zero behaviour, not owed
-before merge); the rest INFO. Nothing blocks.
+The range ec20e9978..HEAD (267 commits, 118 files, +11146/-476) reviewed against PLAN-audit-135.md and
+REPORT-audit-135.md, read-only per REVIEW-BRIEF.md; this file is the one write (it replaces the int-135e
+review's content, which stands in history at de15649af - the file is tracked, so a plain named-path add
+updates it, the 846034be8 precedent; its exclude pattern sits at info/exclude line 42, confirmed via
+`git check-ignore --no-index`, the file itself never read - the shared gitdir lives outside this
+worktree). The integration portion (ec20e9978..de15649af, 264 commits) was reviewed in two prior passes
+(135d: ef4f9d10a FIX-FIRST then 6b22f4d10 MERGE-WITH-NITS; int-135e: de15649af MERGE-WITH-NITS - all in
+history) and is re-checked here only for the brief's cross-cutting items and the report's claims about it.
+The unreviewed delta is de15649af..HEAD - 3 commits: 5172c5b1f (the stall-gate int cast, the tip of
+saguaro/q1-int-135e), 3ef10e6cd (the SETTINGS.md fix), d67773733 (the report) - checked in depth below,
+with the report's five items and its topology table re-verified claim by claim. One carried nit (N1, the
+pending branch's clang-cl de-duplication - untouched by this delta); the rest INFO. Nothing blocks.
 
-## The round's work, checked with file:line
+## The delta, checked with file:line
 
-1. **Base.** 6b22f4d10 verified an ancestor of HEAD and the 135d reviewed tip (REVIEW-RESULT round 2
-   at that commit); ec20e9978..6b22f4d10 is the 135d tree, untouched by this round (the round's
-   diff-vs-parent1 is the six win-builtins files and nothing else).
-2. **Merge 25a93f077 (saguaro/q1-win-builtins, 8 commits 6dd0709d7..f9e3469ec).** Both sides kept,
-   verified per side: vs parent1 (6b22f4d10) the merge adds only the Windows content - CMakeLists.txt
-   (NOMINMAX :17-21, the clang-cl/MSVC split :1877-1891, the closing per-file flag block :2779-2797),
-   session_log.cpp's two _WIN32 stubs (:59-71), expert.cpp's VLA-to-vector (:589/:597/:618),
-   native_hadamard_test.cpp's bitset popcount (:287), qsa_select.cu's qsa_ctz64 (:23, used :2130),
-   moe_mmq_tab.cuh's _MSC_VER guard (:61-70); vs parent2 (f9e3469ec) it adds only the 1.3.5 tree
-   (the ple_auto / kv_resident_elastic / slot_takeover / solo_in_place / kv_elastic_vram / stall_watch /
-   eidle_park registrations, the expert_parity EXISTS guard). The predicted CMakeLists conflict did not
-   materialise; the Windows blocks are byte-identical to the branch parent (no diff hunk touches them),
-   and the four pure-branch files (expert.cpp, native_hadamard_test.cpp, qsa_select.cu,
-   moe_mmq_tab.cuh) were untouched by 1.3.5 (ec20e9978..6b22f4d10 diff empty for all four), so
-   branch-side-as-is loses nothing. session_log.cpp is the one real two-sided merge and both sides are
-   present: the stubs (:59-71) beside the 1.3.5 CKPT_LIVE_REUSE work (the live_reuse lambda in
-   save_core, vs-parent2 diff). The stub signatures match the header declarations exactly
-   (session_log.hpp:80-89; the header's only 1.3.5 change is the checkpoint_live_reuse field, not a
-   signature), all six header-declared functions have _WIN32 stubs, and the save_turn stub follows the
-   file's own pattern (st->error = SessionError::invalid, as session_log_save/read do :45/:51).
-   The POSIX side is byte-identical (the vs-parent1 diff is +13 stub lines only).
-3. **The source fixes are behaviour-preserving.** expert.cpp: every xq/ff use converted (indexing
-   unchanged, .data() at the two pointer uses :595/:618), same computation, the scalar reference path
-   only; native_hadamard_test.cpp: bitset<32>::count parity equals __builtin_popcount for the
-   non-negative r & c of the FWHT check (:287); qsa_select.cu: qsa_ctz64 returns the same count as
-   __builtin_ctzll for every v >= 1 and the call site guarantees nc >= 1 a power of two (:2129-2130),
-   host-side logging only; moe_mmq_tab.cuh: the guard skips the two signature static_asserts under
-   _MSC_VER only (:61-70) and the comment's claim checks out - the configure fingerprint (SHA-256 of
-   the mirrored mmq.cuh region, CMakeLists.txt:2197-2223, the hash at :2214 and the known-hash gate at
-   :2219) still gates the feature on every build, and
-   the file's third static_assert (:119) is plain arithmetic, MSVC-safe, unguarded correctly.
-4. **CMakeLists.txt logic.** NOMINMAX under WIN32 after project() covers every target below it
-   (:17-21); the clang-cl split keeps cl's branch (:1883-1886) and GCC's (:1887-1891) byte-identical -
-   on Linux neither MSVC condition is ever true, so the Linux configure path is unchanged. The closing
-   block (:2779-2797): the AVX512-before-AVX2-before-AVX match order is correct (the "/arch:AVX"
-   substring can only be reached last), `if(NOT _o) continue()` skips every file without a /arch:
-   property (the test files, pool, probe - native_hadamard_test.cpp included), the properties are set
-   above the block (configure order holds), and the AVX512 flag set it appends is exactly the GCC
-   branch's iq_avx512 set (:2006-2007 vs the block's ten /clang: flags - verified flag for flag, as
-   9b59a886c's message claims). The 1.3.5 tree added no cpu/*.cpp kernel file in the range, so the
-   glob covers the same file set the VM build proved.
-5. **93a436141** drops exactly the base's three task files (FIX-REPORT.md, REPORT-int-135d.md,
-   REVIEW-RESULT.md - 581 deletions, nothing else). **578138dfc** adds the plan's line verbatim
-   (CHANGELOG.md:27, house format - bold lead + description - in the 1.3.5 section beside the other
-   Windows line; the doc pins that read the CHANGELOG ran green in the tools suite). **efeab06e9** is
-   the report file and nothing else.
-6. **q1-win-setup-clangcl PENDING - the git-only reading verified.** The plan's STATUS.md check lives
-   outside the worktree (the report discloses it was not read - correct under the run's rule); via git:
-   the branch tip e5162a623 is its own FIX-REPORT, the three fix commits (30d8b6866 F1, 521ebfea4 N1,
-   0f2d299b3 N2) sit below it, `git log 30d8b6866..saguaro/q1-win-setup-clangcl --grep=REVIEW-RESULT`
-   is empty, and the branch tree tracks no REVIEW-RESULT.md - the fixed tip has not passed review, so
-   the plan's fallback (list as pending) is right. The report's merge-overlap note stands: the pending
-   branch's N2 rewrites the very closing clang-cl block this round merged (see N1 below).
-7. **Commit hygiene, whole range.** Single author (Ken Sanislo) across all 263 commits; zero
-   attribution trailers (the one grep hit, 2f2ee357c, is the prose "generated with reasoning" in a
-   message body, no trailer); this round's four commits are each named-path and match their messages.
-
-## The brief's checks
-
-- **Correctness bugs:** none found in the round's diff (the six files above, site by site).
-- **Feature OFF / Linux byte-identical:** the round adds no runtime switch - every change is build
-  portability. On Linux: the CMake Windows blocks never fire (WIN32 / MSVC conditions), session_log's
-  POSIX side is byte-identical, and the four source changes are semantically identical (N3 above). The
-  proof ran: the CUDA build into the NEW dir scratch/build-int-135e-qfn (nice -n 19 per the report;
-  log rc 0, binary 108,769,040 B - the report's figure exactly - built 09:19, after the 09:10 merge
-  commit, never run), build-engine.log with 0 errors and no warning line in any of the six files
-  (verified by grep); the only host warnings are the two known pre-existing ones
-  (verify.cpp:3778 unused f, generate.cpp:18259 unused w) and the known nvcc remarks (fused_gr.cu
-  #177-D, iq_kernels.cu / native_mmvq.cu #128-D et al). The 1.3.5 range adds no __builtin to
-  engines/qfn/src or include (scan: zero added lines), and the runtime gate cpu_avx512_ok
-  (expert_layout.cpp:42-72) is unchanged across the whole range.
-- **Locks / threads / stdout:** nothing new - no mutex, no thread, no new output line in the round's
-  diff; the stubs are pure, qsa's stderr line keeps its single-fprintf shape.
-- **Generated file:** serve/qfn_engine.py untouched this round (6b22f4d10..HEAD diff empty); the rule
-  is moot as the 135d reviews found - the file is its own source (its header :3), the generator and
-  engines/qfn/serve were deleted before the base (3b064de7d), tools/saguaro/extract_qfn_engine.py
-  absent. The range's 49+/9- in qfn_engine.py are direct source edits of the 135d tree, reviewed there.
-- **Tests that exercise the change:** the Linux compile is the exercise on the Linux side (above);
-  tools/test_win_syntax_check.py ran inside the tools suite (11 ok, the live check skipped -
-  :120 skipUnless SAGUARO_WIN_SYNTAX); the C++ unit modules (expert_parity, native_hadamard_test,
-  prefill_mmq_tab_test) need a tests-on build and the plan names none - they ride the manager's list,
-  as in 135d. The Windows side of every change is untestable here and is the manager's (below).
-- **win_syntax_check over the merged tree (the plan's item):** cannot run in this worktree - verified
-  myself: no clang/clang++/xwin on PATH, no xwin splat dir under scratch/ or anywhere in the tree, the
-  module's live check skips without SAGUARO_WIN_SYNTAX. The report's disclosure and deferral are the
-  right call under the no-outside-paths rule; the live pass rides the manager.
-- **No outside-repo paths, no secrets:** the round's diff carries no absolute path or secret in any
-  code file; the only path-like strings are in the report's prose (the plan's STATUS.md path quoted
-  from the plan, the build's nvcc path, the disclosed not-read note). The range's scan stands as the
-  135d review left it (the card harness's host-protocol files, the venv interpreter in docstrings, the
-  isdir-guarded dmtp legacy folder; the fake hf_secret_value fixture).
+1. **5172c5b1f - stall gate (tools/card_tests/stall_gate_run.py:69).** The bug is real and the fix is
+   right. Pre-fix, `need_chars * scale` is a float (`scale = target_tokens / n`, :68; `need_chars =
+   target_tokens * 4`, :63), `float // int` stays float, and `_FILLER * float` raises - I reproduced the
+   pre-fix line's TypeError ("can't multiply sequence by non-int of type 'float'") and swept the fixed
+   line against the intended truncation over 20,000 random (target, n) pairs: 0 mismatches, the slice
+   length exactly `int(need_chars * scale)` every time (scratch/review-stallgate-check.txt). The identity
+   `int(x) // L == int(x // L)` holds for every reachable input (x >= 0; the branch is guarded by
+   `n > 0`, :67, and target_tokens > 0), so the repeat count is what the line meant. The changed line
+   sits inside the second-sizing-pass branch (:67-72, taken only when the first measurement is off by
+   >10%), so the common path is byte-identical, and the first pass (:64) is integer arithmetic,
+   untouched. Card-harness only - no engine or server file, no switch, no new output line or lock; the
+   commit's "voided the run's big-prompt step" matches the crash site. This commit post-dates the
+   int-135e review (its parent is de15649af, 10:40 vs 10:21) - it is new-since-last-review code,
+   reviewed here; it is the saguaro/q1-int-135e tip (verified), so the report's base choice stands. The
+   live big-prompt step rides the next stall-gate card run (the manager's list, below).
+2. **3ef10e6cd - docs/SETTINGS.md +4/-0.** Every element verified. Placement: SAGUARO_SLOT_TAKEOVER at
+   docs/SETTINGS.md:2273 (after SLOT_ADMIT_CHUNK :2272), SAGUARO_BURST_EDIT at :2282 (after SOLO_IN_PLACE
+   :2281), SAGUARO_KV_ELASTIC_VRAM at :2292 and SAGUARO_KV_RESIDENT_ELASTIC at :2293 (after
+   KV_VRAM_ELASTIC :2291) - the report's claimed lines exactly; each row the table's 3-cell format, no
+   existing row touched (numstat 4/0). Defaults and descriptions against source, all exact: BUDGET 1 /
+   QUEUE 4 (slot_takeover.hpp:21-25 budget_from_env_text, :32-41 queue_cap_from_env_text, "past the cap
+   the serial copy runs" :35-36); KV_ELASTIC_VRAM off ("unset, empty or 0: off - the resident window
+   stays --kv-resident", kv_elastic_vram.hpp:43-46), STEP 8192 (:52-61), LOG_S 5 with 0-every-change
+   (:144-147), "off until the card A/B" (:26); KV_RESIDENT_ELASTIC off with the one-line fallback
+   (generate.cpp:6258-6284 - the --kv-resident / serve-mode / VMM reasons verbatim), STEP 8192 / MAX 0
+   (kv_resident_elastic.hpp:15-16, :37, :42-54), "byte for byte" quoted from docs/design/kv-vram-elastic.md:94;
+   BURST_EDIT 0-off (generate.cpp:15004/:28922 - only `=1` arms it), +16 within 512
+   (suffix_drafter.hpp:51-52, kRelockBonus/kRelockWindow), the streak semantics (draft_policy.hpp:81-90,
+   kBurstStreak=2) and the verify-exact/reorders-only claims (draft_policy.hpp:86-87,
+   suffix_drafter.hpp:49-51), unit-tested off-card (draft_policy_test.cpp:9). The test counts are exact:
+   55 `check(` call sites in kv_resident_elastic_test.cpp and 34 in tests/program/kv_elastic_vram_test.cpp
+   (56/35 occurrences minus each definition); both registered (engines/qfn/CMakeLists.txt:231-233,
+   :519-521). The rows cannot break tools/test_settings_doc.py - I read the test: its checks are one-way
+   (serve//saguaro.py reads -> documented, :134-147; ENGINE_CHECKED -> documented, :159-161; TEST_ONLY
+   still read, :149-157; no reverse "every row is read" check), so four additive rows for engine-side
+   switches fail nothing; the report's AST replication (scratch/audit135/settings_doc_check.py) is
+   faithful (same regexes, the lists parsed from the AST, the module not executed). The Qwen4 section
+   does reference this table (docs/SETTINGS.md:2588 heading, :2594 "every row ... applies as it is") -
+   exact. The 21-token enumeration I reproduced independently (git grep over the code files at HEAD vs
+   v1.3.4): exactly the report's 21 (scratch/review-new-tokens.txt), the 10 "already documented" all
+   present, SAGUARO_WIN_SYNTAX correctly excluded - read only by tools/test_win_syntax_check.py:120,126
+   and tools/win_syntax_check.py:27, the live check skipping without it (:120 skipUnless). The judgment
+   call (the report's open question 2) is sound: the four families are user-facing opt-ins the CHANGELOG
+   names (CHANGELOG.md:30/:31/:32/:45) whose documented siblings sit in the same table, the rows track
+   the CHANGELOG's own wording, and the commit is additive and self-contained.
+3. **d67773733 - the report file itself.** No code; its claims are re-checked below.
 
 ## The report's claims, re-checked
 
-Build: log and binary size match (above). Tools run: scratch/tools-suite.log - Ran 2491, errors=0,
-failures=3 (test_setup_tui x2 + test_p40_sweep_disk x1, the Ctrl-C timing kinds the report names),
-skipped=22, 410 s; the run predates the report commit, so test_repo_tidy's green is consistent. Serve
-run: scratch/serve-suite.log - Ran 1795, errors=2 (the two p.wait(15) TimeoutExpired in test_load_crash
-+ test_starting, the kinds named), skipped=24, 625 s. The "effective 0 errors" framing is fair once
-the isolated re-runs (25/13, 42) are credited - and my own re-runs below show the flakes not
-recurring. The report's three open questions are all accurate as stated (the STATUS.md reading,
-q1-win-docs-135 unmerged, the VM build not re-run on the merged tree).
+- **Topology (the report's disclosure section).** All five refs resolve exactly as tabulated:
+  saguaro/q1-int-135 = ec20e9978, 135b = 0cf19f656, 135c = 89f6d6ffc, 135d = d047c29e0, 135e =
+  5172c5b1f. 135d is NOT an ancestor of 135e, but stall_gate_run.py lands at blob 9425c946d at both tips
+  and at 076175bcb (pre-fix) at de15649af - "subsumes 135d's only unique change" verified. ec20e9978
+  pre-integration verified: the four named switches absent (git grep at the root) and the 1.3.5 CHANGELOG
+  section carries only the Windows line (git show ec20e9978:CHANGELOG.md). The audit branch's chain is
+  linear de15649af -> 5172c5b1f -> 3ef10e6cd -> d67773733, and ec20e9978 stays reachable via
+  saguaro/q1-int-135. The force-add disclosure is exact: the exclude pattern for REPORT-audit-135.md sits
+  at info/exclude line 865 (`git check-ignore --no-index` - the report's "line 865" correct; REVIEW-RESULT.md
+  at :42, REVIEW-BRIEF.md at :41, PLAN-audit-135.md at :864, opencode.json at :30, scratch/ at
+  .gitignore:22). Hygiene: single author (Ken Sanislo) across all 267 commits, zero attribution trailers
+  in any commit body, and each of the three audit-era commits a named-path single-file commit matching
+  its message.
+- **Item 1 (conflict markers) - CLEAN, re-verified.** My own scan at HEAD: 0 hits for ^<<<<<<<,
+  ^>>>>>>>, ^||||||| or a standalone ^={7}$ line anywhere tracked; the ======= hits are C++ comment
+  dividers (spot: layer.hpp:110); ref/ is tracked exactly as listed (glm.py, ling.py, load.py,
+  upstream-llama.cpp/README.md). (The report's gitignored-files enumeration is incomplete - N6.)
+- **Item 2 (CMake duplicates) - verified.** 17 CMake files (count matches); the three cited duplicate
+  sites are all pre-existing at v1.3.4: qsa_select_bench (v1.3.4 :706/:717 -> HEAD :737/:748, the HIP
+  vs CUDA branches), pool_affinity_test (:2536/:2540 -> :2583/:2587, if(WIN32) vs elseif Linux),
+  maya_mmq (:2372/:2423 -> :2385/:2436 with elseif(MAYA_PREFILL_MMQ) at :2413); the external-project
+  note CMakeLists.txt:2548-2551 is verbatim ("its targets share names with this project's, so it builds
+  as an external project").
+- **Item 4 (CHANGELOG completeness) - the mapping is complete; the count is off by the root (N2).** The
+  merge subjects at v1.3.4..HEAD yield 41 branch names including the range's own root merge "Merge
+  Saguaro 1.3.4 back into dev" (the report's scratch/audit135/merge_branches.txt lists it truncated as
+  "Saguaro"); the integration branches are 40 and every one is mapped: 26 carry a CHANGELOG line (the
+  report's citations spot-verified - :24, :26, :27, :30, :31, :32, :37, :40, :41, :42, :43, :44, :45, :46
+  all present and matching the mapped branch) and 14 carry none, each with a reason matching the merge
+  subject's own words (burst-replay / card-prompt-reserve "carries no product change", ci-gpuless-1 /
+  win2-ci CI, gate-prod-stop / harness-flock harness, gguf-reader-clash test-only, lowmem-docs-check /
+  speeds-mac-mtp / win-docs-135 docs-only, win2-tools / win2-crosscheck-all / win2-drafter-audit
+  tooling, win2-hy4 Windows-tier-internal - the tier is unreleased, so no user ever sees the broken
+  state). No missing CHANGELOG item.
+- **Item 5 (default changes) - verified.** SAGUARO_ELASTIC_IDLE_FAST_S is called out in all three places
+  (CHANGELOG.md:24 "defaults to 0 again", docs/SETTINGS.md:2289 "Off by default since 1.3.5", the
+  engine's own comment per the 135d review); --ple-io (CHANGELOG.md:37, docs/SETTINGS.md:2475 "auto
+  (since 1.3.5; direct before)") and Qwen4's --spec-min-p (CHANGELOG.md:44, with the migration
+  migrate_qwen4_spec_min_p at saguaro.py:14167, called :4006/:6559) likewise.
+- **Item 3's one prose slip (N4):** "the CHANGELOG names the four parents and three of the companions
+  with their defaults" - the CHANGELOG gives defaults for two companions only (SAGUARO_SLOT_TAKEOVER_BUDGET
+  1 and _QUEUE 4, CHANGELOG.md:45); :31 names _STEP without a default. The added rows themselves carry
+  every default correctly (all verified against source above), so the fix is unaffected.
 
-## Tests I ran (CPU-only, CUDA_VISIBLE_DEVICES empty, nice -n 19, one at a time)
+## The brief's checks
 
-- **tools suite, full** (`python -m unittest discover -s tools -p "test_*.py"`): Ran 2491, errors=0,
-  failures=1, skipped=22, 352 s (scratch/review-tools-suite.log). The single failure is
-  test_repo_tidy with bad == ['REPORT-int-135e.md'] - the disclosed house state (the report is tracked
-  until the next merge drops it; committing this review adds it to the set too). No load-flakes this
-  run. test_win_syntax_check's module green inside it (live check skipped).
-- **serve suite, full** (`python -m unittest discover -s serve -p "test_*.py" -t .`): Ran 1795, OK,
-  errors=0, failures=0, skipped=24, rc 0, 615 s (scratch/review-serve-suite.log) - the coder's two
-  load-flakes did not recur; effective state 0 errors, matching the report.
-- Not run: the CUDA rebuild (the coder's build of the merged tree stands - log and binary verified
-  above, rebuilding adds nothing the log does not show), win_syntax_check (cannot - above), any GPU or
-  engine binary (never run), the C++ unit modules (the plan names none).
+- **Correctness bugs:** none in the delta (the stall-gate fix by reproduction + sweep, the doc rows
+  against source). The integration portion stands as the two prior passes left it.
+- **Feature OFF / byte-identical paths:** the delta adds no runtime behaviour change - 3ef10e6cd and
+  d67773733 are docs-only, and 5172c5b1f changes one line inside a branch that previously always raised
+  (the non-second-pass path byte-identical; no switch, no engine or server file - the de15649af..HEAD
+  diff is exactly the three files). The range's switch defaults were re-verified site by site in the
+  135d/int-135e reviews (cited there with file:line) and are untouched by the delta (no file under
+  engines/ or serve/ changed since de15649af).
+- **Locks / threads / stdout:** nothing new in the delta (no C++, no server code; the harness change adds
+  no output line and no lock). The integration's lock/thread structure (the takeover worker's single
+  in_mu acquire, the ending block worker-free, PleTable::mu recursive, the ckpt-usage counters
+  serve-thread-only - all cited in the 135d review) is untouched here.
+- **Generated file:** serve/qfn_engine.py untouched in the delta; the range's 49+/9- are direct source
+  edits of the 135d tree, reviewed there (the int-135e pass verified them). The rule is moot in this
+  tree as both prior passes found - the file's own header (serve/qfn_engine.py:3) reads "This file is
+  the source: edit it directly", tools/saguaro/extract_qfn_engine.py does not exist (the directory holds
+  the rename/migrate tools), engines/qfn/serve does not exist - so the engine/server+extractor workflow
+  has no counterpart here, and nothing in the range violates the rule.
+- **Tests that exercise the change:** PLAN-audit-135.md names no test module, so none was run - the
+  coder ran none (disclosed) and I ran none either. The delta is docs + card harness: the settings-doc
+  logic is verified by reading the real test (one-way coverage - the additive rows break nothing), and
+  the stall-gate fix by the reproduction/sweep above; its live exercise rides the next stall-gate card
+  run. The two new pure headers' unit modules (kv_resident_elastic_test, kv_elastic_vram_test) need a
+  tests-on build and ride the manager's list, as the integration's C++ modules do.
+- **No outside-repo paths, no secrets:** the de15649af..HEAD diff scanned - no absolute path (/tmp,
+  /data, /home, /opt, /proc, /root, C:\) and no secret-like string in any of the three files; the
+  report's prose cites in-repo paths only. The range scan stands as the 135d/int-135e reviews left it
+  (the card harness's host-protocol files, the isdir-guarded dmtp legacy folder, the fake
+  hf_secret_value fixture).
 
 ## Findings by severity
 
-- **N1 (LOW, nit, not owed before merge):** the closing clang-cl block (engines/qfn/CMakeLists.txt:
-  2779-2797) re-appends the flags the P6 block (:1877-1882) already named for expert.cpp and
-  q2_avx2.cpp (-mavx512vnni, -mavx512vbmi, -mf16c, -mfma said twice). Clang accepts the duplicates and
-  the net flag set per file is correct - the pending branch's own N2 commit (0f2d299b3) says exactly
-  this - and the pending branch's FIX-REPORT pins the de-duplicated shape with a test that runs the
-  real append loop under `cmake -P`. The duplication is the win-builtins branch's own content (VM-proven
-  with it), faithfully kept by the merge; when q1-win-setup-clangcl merges, keep the N2 de-duplicated
-  block (the report's PENDING entry already says so). No action owed on this tree.
-- **N2 (INFO):** the closing block gives every /arch:AVX512 file under clang-cl the full iq_avx512 set
-  (:2787-2789) - a superset of what the GCC branch names for tq_avx512.cpp specifically (F/BW/VL/
-  VNNI/VBMI, no DQ/VPOPCNTDQ/BMI2, :2013-2014). The exposure would need clang-cl's instruction
-  selection to emit a VPOPCNTDQ instruction in a file whose source names none (hand-written intrinsics
-  kernels; BMI2 and DQ are present on every AVX-512 CPU anyway), and cpu_avx512_ok (:42-72, unchanged)
-  does not check VPOPCNTDQ - but the GCC branch already compiles iq_avx512/nvfp4_avx512 with
-  -mavx512vpopcntdq -mbmi2 under the same gate with no reported illegal instruction, so this extends
-  an existing, proven pattern Windows-only. The Windows run list below is where it would surface.
-- **N3 (INFO, prose only):** REPORT-int-135e.md:67-68's "the 17535 site shifted by the 1.3.5 drift"
-  and the H1 fix commit's "generate.cpp:18258" are off by one against the tree: the unused-w warning
-  sits at generate.cpp:18259 and generate.cpp is unchanged between ea7da4e78 and HEAD (diff empty), so
-  the 18258 figure was already imprecise when published. The tree is right; the same class as the
-  disclosed 694-vs-690 slip (135d's N5). Nothing to fix.
-- **N4 (INFO, disclosed house state):** test_repo_tidy is red at HEAD on the tracked REPORT-int-135e.md
-  (my run: the only tools failure), and this review's commit joins it until the next merge drops both
-  (93a436141's pattern). Expected; the next merge round drops them.
-- **N5 (INFO):** two plan items were not runnable in this worktree and are disclosed as such - the
-  win_syntax_check live pass (no xwin splat / clang 18+ reachable - verified) and the plan's
-  STATUS.md check for q1-win-setup-clangcl (outside the worktree; the git-only fallback reading is
-  correct, N6-of-the-report's open question 1 stands: if the manager's STATUS says the branch passed,
-  merge it next, keeping the N2 de-duplicated clang-cl block).
+- **N1 (LOW, carried from the int-135e review, untouched by this delta, not owed before merge):** the
+  closing clang-cl block (engines/qfn/CMakeLists.txt:2779-2797) re-appends the four flags the P6 block
+  (:1877-1882) already names for expert.cpp/q2_avx2.cpp; clang accepts the duplicates and the net flag
+  set is right, and the pending q1-win-setup-clangcl's N2 (0f2d299b3) pins the de-duplicated shape - keep
+  it when that branch merges. Verified untouched by this delta (engines/qfn/CMakeLists.txt is not in
+  de15649af..HEAD).
+- **N2 (INFO, report prose):** item 4's "41 distinct merged branch names" counts the range's root merge
+  ("Merge Saguaro 1.3.4 back into dev", listed as "Saguaro" in scratch/audit135/merge_branches.txt); the
+  integration branches are 40 and the mapping is complete (26 with lines + 14 without).
+- **N3 (INFO, disclosure gap):** test_repo_tidy is red at HEAD - its regex (tools/test_repo_tidy.py:13)
+  matches the three tracked task files (REPORT-audit-135.md, REPORT-int-135e.md, REVIEW-RESULT.md;
+  nothing under scratch/ is tracked, PLAN-audit-135.md/REVIEW-BRIEF.md/opencode.json are untracked). The
+  disclosed house state - the next merge drops them (93a436141's pattern), as the int-135e review
+  predicted - but REPORT-audit-135.md's open question 5 discloses the force-add without this
+  consequence. No action owed.
+- **N4 (INFO, report prose):** item 3's "three of the companions with their defaults" - the CHANGELOG
+  gives defaults for two companions only (SAGUARO_SLOT_TAKEOVER_BUDGET 1 and _QUEUE 4, CHANGELOG.md:45);
+  the fix itself is fully accurate (every default verified against source above).
+- **N5 (INFO, follow-up, not owed):** the four new families are documented but not in
+  tools/test_settings_doc.py's ENGINE_CHECKED (:92-104), so nothing guards their rows - the coverage
+  checks are one-way and a future row drop would pass silently. Adding the four parents is a one-line
+  test change for a future task; out of this audit's "fix only docs/CHANGELOG gaps" scope.
+- **N6 (INFO, report prose):** item 1's "The only gitignored files are PLAN-audit-135.md and
+  opencode.json" omits scratch/ (.gitignore:22 - the report treats it separately as the analysis
+  artefacts) and REVIEW-BRIEF.md (info/exclude:41 - this review phase's brief, not an integration
+  artefact). The intent holds: no integration artefact hides behind an ignore.
 
 ## GPU / Windows tests left to the manager (nothing here ran a GPU)
 
-1. The real Windows build on the mortar win11 VM over the MERGED tree (the win-builtins branch proved
-   its own tip, not this merge - the report's open question 3), and windows.yml's CI on a push: the
-   merged engines/qfn Windows blocks, the session_log stubs and the session_dir.cpp MSVC arm (135d's
-   H2) included.
-2. win_syntax_check live over the merged tree (xwin splat + clang 18+) - the report's item 3.
-3. q1-win-setup-clangcl once it passes review: the real-PC stock build with the clang-cl pick (F1's
-   end-to-end), --check with and without LLVM, the pre-Turing regression, and its own list - plus the
-   N2 de-duplicated block landing with it (N1 above).
-4. The 135d report's consolidated card list stands (every branch's card runs, the real HIP build, the
-   C++ unit modules under a tests-on build - expert_parity / native_hadamard_test / prefill_mmq_tab_test
-   would exercise this round's kernel-side changes at run time, the build only compiled them - and the
-   engine binary, including H1's card-run re-verification before the SAGUARO_SLOT_TAKEOVER default flip).
-5. The fixed-tree CUDA rebuild superseded: scratch/build-int-135e-qfn (this round's tip, 0 errors) is
-   the binary to run when the cards are free; running it is the manager's.
+1. The stall-gate harness's big-prompt step on the next stall-gate card run (tools/card_tests/
+   stall_gate.sh) - 5172c5b1f's fix is verified by reproduction and inspection only; the live pass is
+   the card's.
+2. The integration's standing list (the 135d/int-135e reviews) unchanged: the Windows VM build over the
+   merged tree + windows.yml, win_syntax_check live over the merged tree, q1-win-setup-clangcl's list
+   once it passes review (with the N2 de-duplicated clang-cl block landing with it), the 135d
+   consolidated card list including H1's card-run re-verification before the SAGUARO_SLOT_TAKEOVER
+   default flip, the C++ unit modules under a tests-on build (expert_parity / native_hadamard_test /
+   prefill_mmq_tab_test - and kv_resident_elastic_test / kv_elastic_vram_test now join them, exercising
+   the two new pure headers at run time), and running the scratch/build-int-135e-qfn binary (built at
+   the int-135e tip, never run).
+3. This audit adds nothing GPU-specific: the docs fix exercises no code, and the harness fix rides
+   item 1.
 
 ## Process notes
 
-Read-only review: the only write is this file (scratch/review-tools-suite.log and
-scratch/review-serve-suite.log are the run outputs, gitignored under scratch/); no code edited, no
-other file committed, no git stash, no sub-agents. No GPU of any kind: no CUDA/HIP test binary, no
-engine run, no nvidia-smi; both suites CPU-only with CUDA_VISIBLE_DEVICES empty, one at a time, nice
--n 19. No path outside the worktree read, listed or written (one harness refusal on /proc/loadavg -
-the check was dropped, load not measured; the two suite runs carry their own wall times). Named-path
-commit of this file only (force-added past the shared exclude that names it, the house way), no
-attribution lines.
+Read-only review: the only write is this file (scratch/review-tokens-*.txt, scratch/review-new-tokens.txt,
+scratch/review-merge-subjects.txt and scratch/review-stallgate-check.txt are my verification artefacts,
+under scratch/ and gitignored there). No test module run - PLAN-audit-135.md names none - verification
+was git/grep, reading the real tests (test_settings_doc.py, test_repo_tidy.py), and one scratch
+arithmetic sweep. No GPU of any kind: no CUDA/HIP test binary, no engine build or run, no nvidia-smi.
+No path outside the worktree read, listed or written - the shared gitdir is outside this worktree
+(git rev-parse --git-dir), so the shared info/exclude was queried only through `git check-ignore`
+(including --no-index for the tracked files), never read; the report's own scratch artefacts under
+scratch/audit135/ were read inside the worktree. Named-path commit of this file only, no attribution
+lines.
