@@ -11027,6 +11027,13 @@ struct Model::Impl {
         const char* v = saguaro_env("DS4_ELASTIC_TAKE");
         return v == nullptr || std::atoi(v) != 0;
     }
+    // kv-priority (Ken 12-07, RULE memory: context-wins-over-caches): on unless =0, as DS4_ELASTIC_TAKE's - a
+    // growing conversation's K/V takes from every evictable cache before the take stops (QFN's kv-priority is
+    // unconditional there; the default is its)
+    static bool kv_priority_env() {
+        const char* v = saguaro_env("DS4_KV_PRIORITY");
+        return v == nullptr || std::atoi(v) != 0;
+    }
     static size_t el_env_mb(const char* name, double dflt) {
         const char* v = saguaro_env(name);
         return (size_t) ((v != nullptr && std::atof(v) >= 0 ? std::atof(v) : dflt) * 1048576.0);
@@ -11291,6 +11298,42 @@ struct Model::Impl {
         return rs;
     }
     size_t el_ram_ok = 0, el_ram_bad = 0;   // (DS4_CHECK_ELASTIC: matrices compared)
+    // kv-priority: the serve loop's evictable-consumer walk, installed by serve() (Model::set_kv_relief) - the
+    // parked conversations first under pressure (they are on disk), QFN's set_host_relief hook's twin.  Null:
+    // no slots kept, or the walk is the model's own alone.
+    std::function<uint64_t(uint64_t)> kv_relief;
+    // kv-priority (Ken 12-07, RULE memory: context-wins-over-caches): the host RAM a take's pinned pages need comes
+    // from the EVICTABLE consumers in order of cheapest to refetch, down to their floors - never by stopping a
+    // growing conversation's K/V while a cache could still give way (QFN's kv-priority relief, REPORT-kv-priority
+    // step 2a, at ds4's seam).  The walk: the serve loop's hook first - the parked conversations, spilled to the
+    // folder (they are on disk; writing slots never claimed, pinned parks never above their pool) - then the RAM
+    // expert store's chunks (shrink, bounded by the ask; the experts re-read from the model's files), then this
+    // process's file pages (a hint: the OS decides).  The drafter's blocks stay whole (small; el_layers_ok's note)
+    // - there is nothing to take from them at runtime.  Returns the bytes it counted giving back (the page cache's
+    // are the OS's to count).
+    uint64_t el_kv_relief(uint64_t want) {
+        if (want == 0) return 0;
+        uint64_t got = 0;
+        if (kv_relief) got += kv_relief(want - got);
+        if (got < want && store != nullptr) {
+            const size_t cb = store->chunk_bytes();
+            if (cb > 0) {
+                const size_t done = store->relieve((size_t) ((want - got + cb - 1) / cb));
+                if (done > 0) {
+                    got += (uint64_t) done * cb;
+                    std::fprintf(stderr, "saguaro ds4: elastic: KV priority: the RAM expert tier gives %zu chunk(s) "
+                                         "(%.0f MB) back to a growing conversation's K/V (its experts re-read from "
+                                         "the model's files)\n", done, (double) ((uint64_t) done * cb) / 1048576.0);
+                }
+            }
+        }
+        os::drop_cached(pk.maps, pk.fds);
+        if (got > 0)
+            std::fprintf(stderr, "saguaro ds4: elastic: KV priority: the evictable caches gave %.0f MB back to a "
+                                 "growing conversation's K/V (the page cache's pages dropped too - a hint: the OS "
+                                 "decides); the take retries\n", (double) got / 1048576.0);
+        return got;
+    }
     // card di gives the pool up to n granules of its tail (the cards quiet); the granules given
     size_t el_take(size_t di, size_t n, const char* why) {
         if (di >= elt.size() || !elt[di].on || n == 0 || elt[di].lo < elt[di].floor + el->gran) return 0;
@@ -11316,7 +11359,15 @@ struct Model::Impl {
                 if (t.spg.size() < (t.top - t.floor) / G) t.spg.resize((t.top - t.floor) / G, nullptr);
                 if (t.spg[gi] == nullptr) {
                     std::string e1;
-                    if (!halloc(t.spg[gi], G, e1)) {
+                    if (!halloc(t.spg[gi], G, e1) && kv_priority_env()) {
+                        // kv-priority: the host RAM the pinned page needs comes from the evictable caches first
+                        // (context wins over caches) - the pin is asked once more after the walk, whether the walk
+                        // counted bytes or only dropped the page cache's (the OS may yet have RAM to give)
+                        el_kv_relief(G);
+                        e1.clear();
+                        halloc(t.spg[gi], G, e1);
+                    }
+                    if (t.spg[gi] == nullptr) {
                         std::fprintf(stderr, "saguaro ds4: elastic: CUDA%d: no pinned page for a granule (%s) - the take stops\n",
                                      d.id, e1.c_str());
                         break;
@@ -27673,6 +27724,7 @@ std::vector<std::string> Model::info_lines() const { return p_->info_lines(); }
 std::vector<std::string> Model::vram_live_fp() const { return p_->vram_live_fp(); }
 // (PLAN-context-panel) the serve loop's parked-conversation bytes, for the VRAM lines' `parked=` field
 void Model::set_parked_bytes(uint64_t bytes) { p_->parked_bytes.store(bytes); }
+void Model::set_kv_relief(std::function<uint64_t(uint64_t)> f) { p_->kv_relief = std::move(f); }
 Model::Tiers Model::tiers() const {
     const Impl& m = *p_;
     Tiers t;

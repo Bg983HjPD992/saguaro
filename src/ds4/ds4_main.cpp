@@ -1381,6 +1381,42 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         slot_drain();     // (bl11: the writes' results that already ended commit here, as the plan asks - after
                           //  each slot_put, and at the top of each request (prompt_begin))
     };
+    // kv-priority (Ken 12-07 RULE memory: context-wins-over-caches; SAGUARO_DS4_KV_PRIORITY, on unless =0): a
+    // growing conversation's K/V takes from every evictable cache before a request is refused or truncated - and
+    // the parked conversations go first under pressure: they are on disk (a spill writes the conversation to the
+    // folder, its RAM copy goes, and it comes back from the folder when it is needed - a speed penalty only;
+    // QFN's kv-priority relief walks the PLE row cache before the expert tier, REPORT-kv-priority step 2a).  The
+    // hook the model's elastic take calls when its pinned host page cannot be had (ds4_model.cu's el_kv_relief,
+    // which asks here first, then the RAM expert tier and the page cache).  The writing slots are never touched -
+    // a pinned write's RAM copy stays counted until its result drains (the pool's own rule: pinned parks never
+    // above their pool, SAGUARO_DS4_SLOT_RAM_GB).
+    if (std::getenv("SAGUARO_DS4_KV_PRIORITY") == nullptr || std::atoi(std::getenv("SAGUARO_DS4_KV_PRIORITY")) != 0)
+        m.set_kv_relief([&](uint64_t want) -> uint64_t {
+            uint64_t got = 0;
+            if (!slot_keep) return 0;   // (nothing kept: nothing parked to give)
+            slot_drain();   // (the writes that finished: their RAM copies go with the commit)
+            while (got < want) {
+                size_t i = slot_table.lru_ram();   // (the least recently used; writing slots are skipped)
+                if (i == SIZE_MAX) break;
+                const uint64_t before = slot_table.ram_bytes();
+                const uint64_t bytes = slot_table.slots()[i].data != nullptr ? slot_table.slots()[i].data->size() : 0;
+                if (slot_write_sync(i))
+                    note("a parked conversation goes to the folder for a growing conversation's K/V (KV priority): " +
+                         gb(bytes) + " back to the pool");
+                else {
+                    slot_drop(i);   // (not written - no room even after the folder's LRU went: gone, as the cap loop's is)
+                    note("a parked conversation could not be written for a growing conversation's K/V (KV priority): "
+                         "it is dropped, read from token 0 when it comes back");
+                }
+                got += before - slot_table.ram_bytes();
+            }
+            return got;
+        });
+    // (the hook's home is serve()'s locals: it goes with them - QFN's HostReliefScope pattern, generate.cpp:7547)
+    struct KvReliefScope {
+        maya::ds4::Model& m;
+        ~KvReliefScope() { m.set_kv_relief(nullptr); }
+    } kv_relief_scope{m};
     // the kept conversation this prompt shares the most of - past `floor` tokens, what the model itself can go back
     // to - back in the model: the tokens it covers (0: none).  A conversation the prompt continues whole comes back
     // whole (`whole`); one it leaves part way - a retried prompt, a history the client renders again without the

@@ -173,6 +173,9 @@ public:
     }
 
     size_t slot_bytes() const { return slot_bytes_; }
+    /// One chunk's bytes - the unit watch() gives back and shrink() takes (kv-priority's relief asks the store by
+    /// bytes: src/ds4/ds4_model.cu's el_kv_relief)
+    size_t chunk_bytes() const { return chunk_slots_ * slot_bytes_; }
     size_t slots_max() const { return nmax_; }
     size_t slots_now() const {   // (allocated)
         std::lock_guard<std::mutex> lk(mu_);
@@ -503,6 +506,15 @@ public:
                 lk.lock();
             }
         });
+    }
+
+    /// kv-priority (Ken 12-07 RULE memory: context-wins-over-caches): the elastic take's host-RAM relief asks for
+    /// chunks back by the count - watch()'s own shrink, under the lock, asked from the serve thread between turns;
+    /// returns the chunks given back.  0 before init() (nothing held).
+    size_t relieve(size_t want_chunks) {
+        if (slot_bytes_ == 0) return 0;
+        std::lock_guard<std::mutex> lk(mu_);
+        return shrink(want_chunks);
     }
 
 private:

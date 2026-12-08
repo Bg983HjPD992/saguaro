@@ -456,6 +456,12 @@ public:
     /// publishes them whenever it parks, takes back, spills to disk or drops one, and the VRAM lines carry the
     /// figure (`parked=`) for the Monitor's Context panel (which counts what is parked apart from what is in a slot).
     void set_parked_bytes(uint64_t bytes);
+    /// kv-priority (Ken 12-07 RULE memory: context-wins-over-caches; SAGUARO_DS4_KV_PRIORITY, on unless =0): the
+    /// serve loop's evictable-consumer walk a growing conversation's K/V takes from when the take's pinned host page
+    /// cannot be had - QFN's set_host_relief pattern (its relief walks the PLE row cache before the expert tier).
+    /// The walk calls it first (parked conversations - they are on disk), then the store and the page cache are the
+    /// model's own; it returns the bytes the walk counted giving back.  Between turns only (the take's quiet cards).
+    void set_kv_relief(std::function<uint64_t(uint64_t)> f);
     /// Where the main thread and each device's thread of a run of chunks are (any thread may ask; the serve watchdog's
     /// report of a request that stopped moving).
     std::string where() const;
