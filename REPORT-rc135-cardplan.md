@@ -78,7 +78,11 @@ production command issued (the window prints every action as WOULD under --dry-r
 
 Two house tools the drivers delegate to live on the `saguaro/int-135` ref, not dev (`minp_sweep.sh`,
 `k4c_glm_start_batch.sh`): a dev checkout says so and stops (the delegate's refusal names the ref). The
-same for `tools/ik2/kl.py` and `tools/card_tests/p100_kl.py` - the KL modes check and point.
+same for `tools/card_tests/p100_kl.py` - the KL mode checks and points.  `tools/ik2/kl.py` is NOT one of
+them - the round-2 review's N4 corrected this paragraph: it is on dev and byte-identical to the int-135
+version (`git diff saguaro/int-135 HEAD -- tools/ik2/kl.py` is empty; dev's own history touches it:
+`c5debadec`, `fa4a8ba20`), so bl37b's KL check passes on either checkout; the driver's refusal text
+repeated the wrong claim and is corrected with it.
 
 ## Review fixes (REVIEW-RESULT.md - the local review's FIX-FIRST items, all fixed here)
 
