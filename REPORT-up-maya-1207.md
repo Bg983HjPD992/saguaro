@@ -280,7 +280,9 @@ decode; verify tp+parallel) · #1564 LATER (ssd-cache conditional) · #1563 IDEA
 #1380 LATER · #1360 MARK · #1354 LATER · #1339 N/A (helper) · #1246 LATER · #1245 N/A (mixed rig) · #1243 MARK ·
 #1194 LATER (11-24 near-miss: KL-check first) · #1162/#1158/#1157 N/A (NVLink) · #1141 N/A (GEN format) ·
 #1119 LATER · #1045 **T10-7** · #1034/#1033/#1032/#1031/#1003/#1002/#967/#959/#904/#821 N/A (helper cluster;
-11-24 stacked chains moot without a helper) · #1029 LATER · #933 IDEA · #931 LATER/IDEA (MXFP4 pre-AVX2 — host
+11-24 stacked chains moot without a helper) · #1029 LATER · #985 LATER (abliterated conversations kept as
+slots and shared starts too, taken back only with the same projection; cf. #1277 conversation slots) ·
+#933 IDEA · #931 LATER/IDEA (MXFP4 pre-AVX2 — host
 class matches, quant not served) · #867 MARK · #812 MARK · #712 LATER (§4).
 
 **IK2 (18):** #1571 N/A (single AMD card) · #1537 LATER (EXL3 packs, big, NVIDIA-only) · #1528 N/A (Windows) ·
