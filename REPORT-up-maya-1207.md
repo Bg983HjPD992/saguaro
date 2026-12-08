@@ -49,11 +49,12 @@ re-graded down with reasons (§4).
 
 - **Main tree** (`src/`, `include/`, `serve/`, `tools/`, `docs/`): MIT — portable with NOTICE credit. All PORT
   candidates below live here.
-- **`engines/qwen4moe`** (exists only on `origin/main`; the whole 211-commit area, releases v1.2.0-v1.2.5,
-  plus its 13 open PRs): **"Project Maya Attribution License 1.0"** (`docs/qwen4moe/LICENSE`, introduced by
+- **qwen4moe** (the upstream engine; on `origin/main` it lives at `src/qwen4moe/`, with `docs/qwen4moe/` and
+  `tests/qwen4moe/` — an earlier draft's path `engines/qwen4moe` never existed there; the whole 211-commit
+  area, releases v1.2.0-v1.2.5, plus its 13 open PRs): **"Project Maya Attribution License 1.0"** (`docs/qwen4moe/LICENSE`, introduced by
   `4aee8fed7` "the engine's own licence …, --licence, contributor terms"). It requires prominent attribution in
   README/website/About/`--version`/release notes and carries contributor terms — code porting would drag those
-  obligations into our tree. **Verdict: IDEA-only. No code from `engines/qwen4moe` is ported.** This blocks the
+  obligations into our tree. **Verdict: IDEA-only. No code from the qwen4moe engine is ported.** This blocks the
   largest single area upstream has added since our base. Our QFN already serves Qwen4-35B-A3B (97.9 tok/s 2x T4,
   108.6 9070 XT with drafting, 70.0 P40, 62.0 Mac), so the ideas feed QFN, not a new engine (§5, §6).
 - **External PR authors** (Maxrio9, yeze, vdkcf, pepuscz, cobra91, oscarlius, meteorite6, …): upstream's
@@ -208,7 +209,8 @@ moves — no action owed. (If an Arc card ever joins the fleet, revisit #1519's 
   SAGUARO_IK2_LEND (ik2_main.cu:5612/6484) and run IK2 TP on 2x T4; check whether lend/streaming is wired for
   the split (Q6). `1ecc6bb4b` Hy4 TP thread-safety is in the hy4 group but lands the same way.
 - LATER: the **RDNA HIP kernel set** (`d5f94bc20`, `1f6789d82`, `06b3a0a81`, `03657457a`, `5b1c3395e`,
-  `8e4b419ed`, `a0a5d83f5`, `bc4ddbfeb` — all "the generic rows to the bit"): targets IQ1_S/IQ2_XXS/NVFP4/Q8_0
+  `8e4b419ed`, `a0a5d83f5` — "the generic rows to the bit"; `bc4ddbfeb` is a read-rate test for the dense
+  products, `ik2_rdna_pf_test`/IK2_RP_DENSE, not a kernel row): targets IQ1_S/IQ2_XXS/NVFP4/Q8_0
   paths; our 9070 XT IK2 row is UD-Q4_K_XL, so expert kernels mostly miss — but `a0a5d83f5` (drafter Q8_0
   products) may apply if our DSpark drafter pack is Q8_0 (Q9). The **lane-parity cluster** (`e3161035d`,
   `180ebe40c`, `a9132b27d`, `d16c7f7a1`, `9a80ef01c`, `fbec109ea` — CPU-lane sizing under load) as one batch;
