@@ -184,3 +184,200 @@ first-real-run checks in the manager's hands:
 Bottom line: H1, H2, M1-M3 and nits L1-L10 fixed; L11 recorded as the observation it is; the drivers'
 untracked-by-design state preserved; the report's two claims corrected (`b2ce68002`); verification
 CPU-only; the GPU list above is the manager's.
+
+---
+
+# Round 2 - REVIEW-RESULT.md's second pass (verdict FIX-FIRST: M-A + M-B, five nits - all fixed)
+
+The second review pass cleared round 1 in full (H1/H2/M1-M3/L1-L11 verified fixed, the fix round's record
+called honest) and found two NEW MEDIUM items on real-run paths the dry runs cannot reach - each
+contradicting an explicit claim the report/RUN.md make - plus five nits.  Its two claims about M-A/M-B
+were re-checked against the code before fixing (both accurate: the old rocm branch parsed
+positionally, and `mode_ple`'s two failure paths set `ok = False` without a verdict line), and both
+contradictions are now gone.  Same commit structure as round 1: the nine drivers, `common.py`, `RUN.md`
+and the test stay untracked BY DESIGN (the plan's "not in git"; `.gitignore:22`; the review verified the
+untracked state as correct), so the driver fixes carry no commits of their own.  The committed record is
+four commits: the two report corrections the review named (`ac1f8f108` N4, `6d8e1bf7d` N5), the report's
+round-2 note (`c694f7e28`), and this file.  No GPU anything in this run either: no CUDA/HIP binary, no
+engine, no nvidia-smi, no rocm-smi - the rocm parse is unit-tested over synthetic shapes, not a live
+query.  No attribution lines.
+
+## M-A - the VRAM fail-fast could not work on mortar - FIXED
+
+`scratch/rc135-cardplan/common.py`, `vram_held`'s rocm-smi branch: it parsed `rocm-smi --showmeminfo vram
+--csv` positionally (skip the first field, take the first two numeric columns, `nums[0] > nums[1] / 2`,
+docstring "the gate's awk shape, in python") and matched NONE of the three parses the repo ships for the
+same invocation - `tools/card_tests/mortar_pressure.sh:172-181` (mortar's own sampler: long CSV, the
+metric NAME in field 2, the value in field 3), `saguaro/q1-int-135b:tools/release_gate.py`'s
+`_vram_block` awk (wide CSV: the header NAMES the columns), `tools/card_tests/elastic_start.py:89-93`
+(`--json`: the names are the keys).  Re-checked against the old code before fixing: under the long shape
+its `nums[0]` was the line's index column, so the comparison was `0 > value/2` for every line - never
+true, the guard NEVER FIRED on the four mortar modes (ik2 ab/hipcompile/rdna, glm ab); under a wide
+total-first shape it inverted (`total > used/2` true for any usage) and EVERY mortar mode was refused at
+window entry.  The claims it contradicted: RUN.md's "The VRAM fail-fast refuses a card another process
+holds mostly" and the two mortar drivers' "the VRAM fail-fast (rocm-smi answers)".
+
+Fix, the review's own shape ("parse by metric name ... or take `--json` ... print the RAW rocm-smi output
+in the fail-fast message ... make the first mortar window confirm it"):
+
+- `common.py`: the rocm branch now parses BY METRIC NAME - `rocm_csv_held` handles both CSV shapes (the
+  wide one by header name: the `/Used/`+`/Memory/` column is used, another `/Memory/` column total -
+  release_gate's awk in python; the long one by the metric names in field 2 / values in field 3 -
+  mortar_pressure's shape), and `rocm_json_held` handles `--json` (elastic_start's keys, plus the total
+  key for the comparison).  The metric names and the bytes unit are the three parses' shared facts
+  (`ROCM_TOTAL_NAMES` / `ROCM_USED_NAMES` at the parse); no value is trusted except by a name that says
+  what it is.  The nvidia-smi branch is unchanged (it was already the gate's awk shape: `used >
+  total/2`).
+- `vram_held` now returns `(held, raw)` - the raw smi output the parse read - and `vram_check` prints it
+  beside the held lines, so the box sees the shape the parse saw; `holder_start`'s call site takes the
+  tuple.  The compute-apps query is wrapped in `try/except (OSError, SubprocessError)`: on mortar there
+  is no nvidia-smi to query, and the old form would have died with a FileNotFoundError BEFORE the
+  fail-fast message - the fail path itself could not complete on the box M-A is about.
+- RUN.md's fail-fast bullet and the two mortar drivers' docstrings carry the first-window instruction:
+  confirm the parsed shape against the printed raw output before trusting the guard on that box.  The
+  true CSV shape cannot be settled from this worktree (no AMD box - the review's own words), which is
+  exactly why the parse is name-based and the raw output printed rather than guessed.
+
+Verification: `test_review_fixes.py::test_rocm_vram_parse_is_by_name` drives the REAL parse functions
+over all three shapes, clear and held (the wide header-name shape, mortar_pressure's long shape,
+elastic_start's `--json` - a clear card clear, a ~58%-used card held, both CSV shapes and the JSON).  No
+GPU query was run anywhere: the shapes are the repo's own tools' encodings, fed synthetically.  The dry
+runs cannot show the path (dry prints one generic line - the review's note) and are unchanged by it.  The
+first REAL mortar window is the manager's (listed at the end).
+
+## M-B - mode_ple could end rc=1 with a PASS line last - FIXED
+
+`scratch/rc135-cardplan/drv_qfn_t4.py`, `mode_ple`: the ple_reader ctest failure and the SHARD2
+real-table failure set `ok = False` WITHOUT printing a FAIL line; the mode then ran the engine A/B, which
+printed its OWN verdict ("PASS: the greedy tokens match ..." when the tokens match), and the mode
+returned `rc if ok else 1`.  A run whose ctest failed but whose A/B tokens matched therefore ended with
+`PASS: ...` as the last line printed and exit code 1 - a false-pass signal on the interface the house
+reads (the one PASS/FAIL line, cardrun.verdict's shape; RUN.md's "Every mode ends with one PASS/FAIL
+line").  The exit code was always correct, so automation was safe; the human-visible verdict was not.
+Re-checked: every other composite mode ends with a combined verdict (q5_0, rdna, bl37b, holder, ep, arms,
+tp, kernels) - ple was the only exception, exactly as the review says.
+
+Fix, the review's prescription ("end the mode with a combined `C.verdict(ok and rc == 0, ...)` line (and
+print a FAIL line for the ctest/SHARD2 failures, as the other modes do)"):
+
+- the ctest failure now prints `FAIL: the ple_reader ctest failed - the output above; the mode's verdict
+  carries it` (stderr, the mode's existing FAIL-line shape);
+- the SHARD2 failure prints the same kind of line naming the real-table check - and its `C.run` is
+  wrapped for the review's N3 (a missing `ple_reader_test` binary used to die as a FileNotFoundError
+  traceback; now `FAIL: ple_reader_test --gguf could not run: ...` + `ok = False`);
+- the mode ends with `C.verdict(ok and rc == 0, "bs1p4's PLE reader: the ple_reader ctests (+ the real
+  table when SHARD2= was set) and the engine A/B on the direct IO path")` - bl37b's combined shape - and
+  the dry run ends with the same combined line ("dry run - the ple plan printed", bl37b's dry shape).
+  The A/B's own verdict line still prints before it; the LAST line is the mode's, and it always agrees
+  with the exit code.
+- RUN.md's convention line made precise: every mode ends with its PASS/FAIL line as the LAST line - a
+  composite mode's own combined verdict last, any sub-check's lines before it.
+
+Verification: `test_review_fixes.py::test_ple_ends_on_its_own_verdict` drives the REAL `mode_ple` with
+`serve_arm`/`measure_arm`/`ctest_has`/`run_ctest`/`need_build` faked (no GPU, no server, no card): the
+failed-ctest + matching-A/B scenario - the review's exact false-pass case - ends rc 1 with the mode's own
+FAIL line LAST (asserted on the captured output's verdict lines) and the ctest failure naming itself.
+The dry output `dry/qfn_t4-ple.out` legitimately changed (the one added combined-verdict line); the
+check-6 first-real-run note (a failing ctest must end the mode with a FAIL line) is the manager's.
+
+## Nits (all five fixed; none was declined)
+
+- **N1 - FIXED.** `common.py`'s `run_switch_ab`: `need` is now THE FLAG ITSELF (the review: the old form
+  was a human sentence whose FIRST WORD got tested through a one-iteration `any(need.split()[0] in args
+  for _ in [0])` - dead weight that would silently test the wrong token for a future caller whose
+  sentence starts with a non-flag word).  The explanation moved to a new `need_why` parameter, carried
+  into the refusal message and the dry precondition line; the only caller (`drv_qfn_t4.py`'s kvelastic
+  mode) passes `need="--kv-resident"` + `need_why="in the config's args: ..."`.  The substring match
+  semantics (`need not in args`) are unchanged.  The kvelastic dry output legitimately changed (the
+  precondition line now names the flag first).
+- **N2 - FIXED.** `common.py`: a new `exe_check` checks `exe_for`'s WHOLE resolution - the flag, the
+  `DEV_EXE=`/`INT_EXE=` env, then the config's own exe (a folder gets the config's exe name looked up in
+  it) - and refuses early naming the path and the fix.  `run_ab` now checks both resolved exes up front
+  (the old check looked only at `a.dev_exe`/`a.int_exe`, so a bad env path skipped it and surfaced later
+  as a CardServer start failure - the review's words); `run_switch_ab` checks the int exe up front (it
+  had no check at all); `serve_arm` carries a backstop for the modes that serve an arm directly (rdna,
+  arms, ds4's load, bl37b's on arm - the review's "switch/rdna/arms modes").  Disclosed scope note: the
+  resolved-path check also covers the config's own exe fallback, which the old flags-only check skipped
+  entirely - a missing fallback exe now refuses early instead of failing at server start.  RUN.md's
+  exe-check bullet updated (it still says "inside the window", per L8 - the timing is unchanged; only the
+  coverage grew).
+- **N3 - FIXED (all four paths).** The review: uncaught `TimeoutExpired`/`FileNotFoundError` tracebacks
+  on slow-box paths instead of the house's FAIL line ("shape, not safety" - the window still restores).
+  `drv_qfn_p100.py` mode_kernels (KERNEL_TIMEOUT) and mode_kl (KL_RUN_TIMEOUT): each `subprocess.run`
+  wrapped - kernels records the failure and continues to the combined verdict, kl returns the verdict
+  immediately naming the arm; `drv_mm3_t4.py` mode_tp (PARK_TIMEOUT): wrapped - FAIL line + `ok = False`,
+  the log entry records `rc: null`, the combined verdict follows; `drv_qfn_t4.py`'s missing
+  `ple_reader_test`: wrapped inside M-B's SHARD2 block (above).
+- **N4 - FIXED (both halves).** The review: the report's claim that `tools/ik2/kl.py` "live[s] on the
+  `saguaro/int-135` ref, not dev" is wrong - it is on dev and byte-identical.  Re-verified before
+  fixing: `git diff saguaro/int-135 HEAD -- tools/ik2/kl.py` empty; dev's own history touches it
+  (`c5debadec`, `fa4a8ba20`); `p100_kl.py`, `minp_sweep.sh`, `k4c_glm_start_batch.sh` are the ref-only
+  three (absent from dev, present on the ref - the report's sentence about THEM stands).  The report's
+  paragraph is corrected (committed `ac1f8f108`); `drv_ik2_p40.py`'s refusal text repeated the claim and
+  is corrected in the driver (untracked): the tool "ships on dev and on the saguaro/int-135 ref,
+  byte-identical".  The driver's behaviour is unchanged either way (its `is_file` check passes on dev) -
+  only the claim was wrong, and it misinformed the manager about where the tool lives.
+- **N5 - FIXED.** Check 14 (docs-sweep-1 / gate-macos-build) has no driver - correct - but neither the
+  report nor RUN.md said so.  The report's open question 7 now discloses it (docs-only /
+  release-gate-only - no card check; Mac-side `tools/check_non_linux.py` - verified on the
+  `saguaro/int-135` ref, NOT in this tree - green on a Mac checkout, and macos.yml green on push; the
+  int-135 report's item 14 quoted), closing the 0-17 coverage accounting with item 6 (check 17, the
+  tools suite, manager-side): checks 0-13 and 15-16 are the drivers' modes, 14 docs-only, 17
+  manager-side.  Committed `6d8e1bf7d`; RUN.md's order section carries the same line (untracked).
+
+## The dry outputs that changed (and why) - the other 28 are byte-identical
+
+- `dry/qfn_t4-ple.out`: one added line - M-B's combined dry verdict ("PASS: dry run - the ple plan
+  printed", bl37b's dry shape).
+- `dry/qfn_t4-kvelastic.out`: the precondition line - N1 (the flag first, then the explanation).
+Both are the fixes' own legitimate output changes; the `dry/` baselines were updated with them and the
+re-run diffs clean.  Everything else - including all mortar modes (M-A's path is real-mode only; dry
+prints the one generic vram line) and bl37b's by-design refusal - is byte-identical to round 1's.
+
+## Verification (CPU-only; no GPU anything)
+
+- `python -m py_compile` over `common.py` + the nine drivers + the test file: rc=0 (re-run after the
+  final code state).
+- The 30 dry runs re-run ONE AT A TIME (`scratch/rc135-cardplan/dry-recheck.sh`, the same harness the
+  review used): 29 rc=0 ending in their PASS line + `ik2_t4 bl37b` rc=1 BY DESIGN (the loud Pascal-only
+  refusal); `diff -rq dry/ dry-recheck/` clean after the two baseline updates above; no `out/` folder
+  exists afterwards (dry writes nothing); no test-status files left.
+- `scratch/rc135-cardplan/test_review_fixes.py`: ALL OK - now five tests.  Round 1's three re-run
+  unchanged (H1's verdict both cases, M1's claim release, M2's main() sweep - all through the real
+  functions); two added for this round: `test_rocm_vram_parse_is_by_name` (M-A: the real parse functions
+  over all three house shapes, clear + held) and `test_ple_ends_on_its_own_verdict` (M-B: the real
+  mode_ple's verdict path, the review's exact false-pass scenario, fakes only for
+  serve_arm/measure_arm/ctest_has/run_ctest/need_build).
+- `tools/test_repo_tidy.py`: red over EXACTLY the three tracked task files - `FIX-REPORT.md`,
+  `REPORT-rc135-cardplan.md`, `REVIEW-RESULT.md` (the last committed at `4b0c43e74` after the review was
+  written, which predicted it would "join the same list") - the disclosed house pattern; the merge
+  commit drops all THREE and re-runs the tools suite after the drop.
+- Ref checks behind the fixes (all read-only, inside the worktree's git): `mortar_pressure.sh:172-181`
+  and `elastic_start.py:89-93` (the parse shapes), `saguaro/q1-int-135b:tools/release_gate.py`'s
+  `_vram_block` (the awk shape), the int-135 report's item 14 + `check_non_linux.py`'s ref-only state
+  (N5), `tools/ik2/kl.py`'s dev presence + empty diff vs the ref + its dev history (N4).
+
+## GPU runs left to the manager (none were run here)
+
+Everything in `scratch/rc135-cardplan/RUN.md`'s order - the 30 real modes, each one window: mangonel
+(qfn ab/holder/kvelastic/q5_0/spec/ple/minp/repeatable, ik2 ab/lane - bl37b refuses there by design, mm3
+ab/tp, ds4 ab/ep), mortar (ik2 hipcompile/rdna/ab, glm k4c/ab), Paul's P40 (qfn ab/compile, ik2
+compile/bl37b/ab), the P100 host (qfn build/kernels/kl/serve/arms).  The first-real-run checks now in
+the manager's hands, from both fix rounds:
+
+- **mortar's first window** - M-A: confirm the rocm-smi CSV shape on the box against the RAW output the
+  fixed fail-fast prints (the metric names the parse reads) before trusting the VRAM guard there.
+- **check 6 (qfn_t4 ple)** - M-B: a failing ple_reader ctest must now end the mode with a FAIL line, not
+  a PASS line (the unit test covers the logic; the real run is the card's first exercise of it).
+- **check 2 (qfn_t4 kvelastic)** - H1's gate is real-mode only: a missing borrow line must FAIL the run.
+- **check 11 (glm k4c)** - H2's fix: the driver claims nothing, the batch script stops saguaro, proves
+  the 58 granules and removes its own line.
+- **Paul's modes** - M3's per-arm GPU-1 recheck fires a real query per arm; M1 makes his AWAY (254)
+  leave no CLAIM line.
+
+Bottom line: M-A and M-B fixed exactly as the review prescribed (name-based rocm parse + raw output +
+first-window confirmation; mode_ple's combined verdict + named sub-check failures), all five nits fixed
+(N4/N5's report halves committed at `ac1f8f108`/`6d8e1bf7d`, the driver halves untracked by design), the
+two dry outputs that legitimately changed updated, every CPU-only check re-run green (py_compile, the 30
+dry runs one at a time, the five-test unit file ALL OK, the tidy red over exactly the three task files),
+the GPU list above is the manager's, and the merge drops the three task files.
