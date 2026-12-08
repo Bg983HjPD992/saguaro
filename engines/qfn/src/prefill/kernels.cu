@@ -1662,6 +1662,13 @@ constexpr int GW_VPK = HV / HK;    // value heads per key head: the prep's waves
 constexpr int GW_KP = S + 8;       // the scan's padded FP16 k / q rows
 constexpr int GW_AHEAD = 3;        // the scan warms the cache this many chunks ahead
 constexpr int64_t kGdnWmmaMin = 64;   // SAGUARO_GDN_CHUNKED=1 takes prompt chunks of this many tokens and more
+// gfx12: the chunked kernels are faster than the sequential ones at every call length from 64 tokens up (1.7x to 2.5x on the
+// layer), but the prompt-speed gain depends on the prompt (Strata's own R9700 measurement, IQ3_S: +3.9% at 4K, +5.0% at 8K,
+// +6.9% at 16K, +10.1% at 32K; their final gate with the start at 64 measured +1.7% to +3.2% at 1-3K, +3.5% at 4K, +4.7% at
+// 16K, +6.1% at 32K, KL 0.0025 mean / 0.0381 max, 55 of 61 tasks, a 30-minute soak clean).  So gfx12 takes it from the same
+// 64 tokens as gfx11.  (Their length-gated ON-by-default for unset + 30K-token chunks is NOT taken here: the switch rule
+// keeps a numerics-changing path opt-in; see docs/DIVERGENCE.md.)
+constexpr int64_t kGdnW12MinT = kGdnWmmaMin;
 typedef _Float16 gw_h16 __attribute__((ext_vector_type(16)));
 typedef _Float16 gw_h8 __attribute__((ext_vector_type(8)));
 typedef _Float16 gw_h2 __attribute__((ext_vector_type(2)));
@@ -1951,7 +1958,8 @@ __global__ void __launch_bounds__(GW_NW * 32) gdn_wmma_scan_kernel(float* __rest
 #pragma unroll
         for (int v = 0; v < 8; ++v) state[(size_t) (16 * j + 2 * v + hi) * rs + (size_t) vh * S + col] = s[j][v];
 }
-// The opt-in chunked recurrence on gfx11 (SAGUARO_GDN_CHUNKED=1): false (nothing launched) on another part.  y, the
+#include "gdn_wmma12.inc"
+// The opt-in chunked recurrence on gfx11 and gfx12 (SAGUARO_GDN_CHUNKED=1): false (nothing launched) on another part.  y, the
 // FP32 scratch of the other kernels (T x 6144 floats), holds T and P (1 KB per chunk and value head: T x 3 KB).
 bool gdn_rec_wmma(float* state, const float* h, const float* gate, const float* beta, const float* z, const float* gamma,
                   float eps, float* y, uint16_t* y16, int64_t T, cudaStream_t s, int64_t ld16) {
@@ -1959,18 +1967,33 @@ bool gdn_rec_wmma(float* state, const float* h, const float* gate, const float* 
     // A layer-split worker can change devices: a process-wide answer for the first card can launch a trapping
     // gfx11 kernel on a later gfx12 card.  Cache only the current thread's last device, as properties are not cheap.
     static thread_local int last_device = -1;
-    static thread_local bool gfx11 = false;
+    static thread_local bool gfx11 = false, gfx12 = false;
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) return false;
     if (dev != last_device) {
         cudaDeviceProp p{};
         if (cudaGetDeviceProperties(&p, dev) != cudaSuccess) return false;
         gfx11 = strata::kernels::gfx_arch_is_gfx11_wmma(p.gcnArchName);
+        gfx12 = strata::kernels::gfx_arch_is_gfx12_wmma(p.gcnArchName);
         last_device = dev;
     }
-    if (!gfx11) return false;
+    if (!gfx11 && !gfx12) return false;
+    if (gfx12 && T < kGdnW12MinT) return false;
     const int64_t nch = (T + GW_CK - 1) / GW_CK;
     _Float16* tp = reinterpret_cast<_Float16*>(y);
+    if (gfx12) {
+        gdn_w12_prep_kernel<false><<<dim3(HK, (unsigned) nch), 32 * GW_VPK, 0, s>>>(h, nullptr, gate, beta, tp, T);
+        // The LDS-only barrier variant (s_wait_dscnt + s_barrier instead of __syncthreads): a measurement A/B,
+        // the same bits either way (as upstream's STRATA_GDN_W12_LB).
+        static const bool lb = [] { const char* v = std::getenv("SAGUARO_GDN_W12_LB"); return v == nullptr || std::atoi(v) != 0; }();
+        if (lb)
+            gdn_w12_scan_kernel<true, false><<<HV, GW_NW * 32, 0, s>>>(state, h, nullptr, gate, beta, z, gamma,
+                                                                       reinterpret_cast<const unsigned*>(tp), eps, y16, T, ld16);
+        else
+            gdn_w12_scan_kernel<false, false><<<HV, GW_NW * 32, 0, s>>>(state, h, nullptr, gate, beta, z, gamma,
+                                                                        reinterpret_cast<const unsigned*>(tp), eps, y16, T, ld16);
+        return true;
+    }
     gdn_wmma_prep_kernel<<<dim3(HK, (unsigned) nch), 32 * GW_VPK, 0, s>>>(h, gate, beta, tp, T);
     gdn_wmma_scan_kernel<<<HV, GW_NW * 32, 0, s>>>(state, h, gate, beta, z, gamma, reinterpret_cast<const unsigned*>(tp),
                                                    eps, y16, T, ld16);
@@ -2661,8 +2684,8 @@ void gdn_recurrence_variant(int variant, float* state, const float* h, const flo
     static const bool serial = std::getenv("SAGUARO_GDN_REC_HEADS") != nullptr;   // the one-block-per-head kernel (A/B)
 #if defined(__HIPCC__)
     if (variant == 0 || variant == 1) {
-        // SAGUARO_GDN_CHUNKED=1 (opt-in): the chunked recurrence on the gfx11 matrix cores, FP16 operands (other bits;
-        // a shorter chunk or another part takes the kernels below)
+        // SAGUARO_GDN_CHUNKED=1 (opt-in): the chunked recurrence on the gfx11 / gfx12 matrix cores, FP16 operands (other
+        // bits; a shorter chunk or another part takes the kernels below)
         static const bool chunked = [] { const char* v = std::getenv("SAGUARO_GDN_CHUNKED"); return v != nullptr && std::atoi(v) != 0; }();
         if (chunked && !serial && gdn_rec_wmma(state, h, gate, beta, z, gamma, eps, y, y16, T, (cudaStream_t) stream, ld16)) {
             check("gdn_recurrence (chunked, WMMA)");
