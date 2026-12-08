@@ -176,8 +176,9 @@ the loop guard) touches `serve/` (MIT) but is Qwen4-output-specific — IDEA for
   `#1479`-line prof detail.
 - N/A: `085da60bd` DSA 32/16-pool score kernel (99/117 KB smem — T4/P40 have 64 KB); `a9a2ac8de` VBMI2 CPUID
   (no AVX-512); `93e784fea` + `#1339` + the pepuscz helper cluster (`#821`-`#1034` chain, 11-24: stacked
-  chains) — no lead+helper GPU shape in the fleet; `fd85515d0`/`ca3b3992b`/`f1539db44` DS4_PROF internals;
-  `f804d8d1f`-style Windows host passes.
+  chains) — no lead+helper GPU shape in the fleet; `fd85515d0`/`ca3b3992b`/`f1539db44` DS4_PROF internals.
+  (No Windows host passes exist in this group; an earlier draft mis-cited `f804d8d1f` here — that commit is a
+  qwen4moe NVIDIA-only gate, `src/qwen4moe/gpu/q4g_backend.cu`.)
 
 ### intel-arc — 46 commits — N/A (no Intel Arc hardware)
 SYCL/XMX kernels, WSL2 setup, Arc GLM/Hy4/IK2 ports. The "source pass" line-number commits follow shared-file
@@ -231,7 +232,7 @@ moves — no action owed. (If an Arc card ever joins the fleet, revisit #1519's 
 ### other — 26 commits — mostly N/A / MARK
 - MARK: the Maxrio9 merge commits for #1441 (part), #1443, #1493, #1382 (`1f12126ae`).
 - N/A: the Ampere sm_86 wave (`1dc22b597`, `cb670a1ea`, `9ac12d4ae`, `1e3f26978` — no Ampere cards); version
-  bumps (`2d9c3e5d4` and friends).
+  bumps (`2d9c3e5d8` and friends).
 - LATER/IDEA: `35da3da15` token-usage page (observability, IDEA); `ad39d2003` (#1514 merge — MARK via ik2).
 
 ### docs-meta — 7 — N/A (versions, README rows, DGX_SPARK — hardware we do not have)
