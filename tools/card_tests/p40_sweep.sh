@@ -146,8 +146,12 @@
 # 12-02 run from Paul's install left 189 GB of session folders inside it).  Every arm's and every warm pass's
 # session folder is removed the moment that arm's server stops, and all of them on the EXIT path (Ctrl-C included):
 # only the logs, the test configs and runs.jsonl stay.  Before the first server starts, the filesystem under --out
-# must be able to hold every arm's session folder at once (the config's own session folder sizes one arm, 20 GB when
-# the config does not say) - one STOP line otherwise; and the run ends by printing the bytes its folder holds.
+# must be able to hold every arm's session folder at once, and ONE arm's size is READ, not assumed: the config's own
+# session folder when it holds files (its biggest single file is one conversation's slot), else the config's context
+# x the model's K/V per token (the full-attention layers' K and V rows of one token at the GGUF's own element size,
+# 2x for the token ids and the metadata); only when neither reads does the flat 20 GB stand, and then the line says
+# it assumed one - issue #4's 1.3.4 run met 40 arms x 20 GB = 800 GB against 383 GB free on a fresh install and the
+# sweep never started.  One STOP line when the room is not there; and the run ends by printing its folder's bytes.
 # The live box's config, log and sessions are only read.
 # The cards are the config's own `gpu` (the server passes it as CUDA_VISIBLE_DEVICES with CUDA_DEVICE_ORDER=PCI_BUS_ID,
 # so they are nvidia-smi's numbers): every card must be one nvidia-smi calls a P40 (ALLOW_OTHER_GPU=1 for another
@@ -792,7 +796,8 @@ PY
 session_size_estimate() {   # the bytes ONE arm's session folder can hold, read from the config's OWN session
                             # folder: its biggest single file is one conversation's slot, the shape one arm
                             # writes.  Nonzero exit (and no number) when the config names no session folder,
-                            # it cannot be read, or it holds nothing - the caller then uses 20 GB
+                            # it cannot be read, or it holds nothing - the caller then tries the model's own
+                            # K/V (session_size_model) before it falls back to a flat figure
     "$PYTHON" - "$CFG_SRC" <<'PY'
 import json, os, sys
 try:
@@ -822,6 +827,77 @@ for root, _dirs, files in os.walk(sess):
 if best <= 0:
     sys.exit(1)
 print(best)
+PY
+}
+
+session_size_model() {   # the bytes ONE arm's session folder can hold, worked out from the config's OWN context
+                         # and the model's K/V per token: the full-attention layers' K and V projection rows of
+                         # one token at the GGUF's own element size, over the biggest context the sweep reads.
+                         # Issue #4's 1.3.4 run met a fresh install whose session folder was empty, so the disk
+                         # gate was left with its flat 20 GB a run - 40 arms x 20 GB = 800 GB against 383 GB
+                         # free - and the sweep never started.  Prints "<bytes> <how it was worked out>";
+                         # nonzero exit (and no number) when the config names no context, no model GGUF that
+                         # reads, or no K/V rows in it - the caller then falls back to the flat figure and SAYS
+                         # it assumed one.  The K/V rows are the GGUF's own attn_k / attn_v (Qwen4's spelling,
+                         # and the synthetic models' too); a fused attn_qkv carries Q as well, so counting it
+                         # whole is an over-estimate and the line says so.
+    "$PYTHON" - "$CFG_SRC" "$MAXCTX" <<'PY'
+import json, os, sys
+sys.path.insert(0, "tools")
+try:
+    import gguf_reader
+except Exception:
+    sys.exit(1)
+try:
+    cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(1)
+args = list(cfg.get("args") or [])
+ctx = 0
+for flag in ("--max-context", "--ctx"):
+    if flag in args:
+        try:
+            ctx = max(ctx, int(args[args.index(flag) + 1]))
+        except (ValueError, IndexError):
+            pass
+try:
+    ctx = max(ctx, int(sys.argv[2]))          # the biggest context the sweep reads bounds it either way
+except ValueError:
+    pass
+if ctx <= 0:
+    sys.exit(1)
+model = None
+for flag in ("--native", "--model", "--gguf"):     # the GGUF's flag differs by engine (--native: QFN/Qwen4)
+    if flag in args:
+        p = args[args.index(flag) + 1]
+        if not os.path.isabs(p):
+            p = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), p)
+        if os.path.isfile(p):
+            model = p
+            break
+if model is None:
+    sys.exit(1)
+try:
+    g = gguf_reader.GGUFFile(model)
+except Exception:
+    sys.exit(1)
+KV = (".attn_k.weight", ".attn_v.weight", ".attn_qkv.weight")
+rows = per_tok = 0.0
+fused = False
+for t in g.tensors:
+    if not t.name.endswith(KV):
+        continue
+    rows += t.shape[0]
+    fused = fused or t.name.endswith(".attn_qkv.weight")
+    b = t.expected_bytes()
+    if b is not None and t.elements:
+        per_tok += t.shape[0] * (b / t.elements)
+if rows <= 0 or per_tok <= 0:
+    sys.exit(1)
+print("%d %d tokens x %.0f B of K/V a token (the model's own K/V rows at their GGUF dtype), 2x for the token "
+      "ids, the metadata and a second conversation%s"
+      % (int(ctx * per_tok * 2), ctx, per_tok,
+         " - a fused attn_qkv carries Q too, so this is an over-estimate" if fused else ""))
 PY
 }
 
@@ -921,15 +997,33 @@ for s in "${SW[@]}"; do printf '  %s\n' "$s"; done
 
 # ---- the disk gate (12-02: the sweep filled an install and then the box to 99%): before anything starts, the ----
 # ---- filesystem under --out must be able to hold EVERY arm's session folder at once - the worst case the ----
-# ---- per-arm cleanup above is meant to never reach, so a box that cannot hold it never starts the sweep at all
-PER_SESSION=$(session_size_estimate) || PER_SESSION=""
-if [ -n "$PER_SESSION" ]; then
-    WHY="$TOTAL arms x $PER_SESSION bytes (the config's own session folder)"
-else
+# ---- per-arm cleanup above is meant to never reach, so a box that cannot hold it never starts the sweep at all.
+# ---- ONE arm's size is READ, not assumed (session_size_of below): the config's own session folder when it ----
+# ---- holds files, else the config's context x the model's K/V per token; only when neither reads does the ----
+# ---- flat 20 GB stand, and then the line says it assumed one (issue #4's 1.3.4 run: 40 x 20 GB = 800 GB ----
+# ---- against 383 GB free on a fresh install, and the sweep never started).
+session_size_of() {   # PER_SESSION and WHY: the bytes ONE arm's session folder can hold, read not assumed.
+                      # Nonzero only when even the flat figure cannot be set, which it always can - the point
+                      # is that WHY says which of the three worked out, so the operator can judge the number
+    PER_SESSION=$(session_size_estimate) || PER_SESSION=""
+    if [ -n "$PER_SESSION" ]; then
+        WHY="the config's own session folder's biggest file, one conversation's slot"
+        return 0
+    fi
+    local model_sess
+    model_sess=$(session_size_model) || model_sess=""
+    if [ -n "$model_sess" ]; then
+        PER_SESSION=${model_sess%% *}
+        WHY=${model_sess#* }
+        return 0
+    fi
     PER_SESSION=$(( 20 * 1024 * 1024 * 1024 ))
-    WHY="$TOTAL arms x 20 GB (the config's session size is unknown)"
-fi
+    WHY="ASSUMED 20 GB a run: the config's session folder holds no files and its model's K/V per token could not be read"
+}
+
+session_size_of
 mkdir -p "$DIR" || fail "cannot write $DIR"
+echo "disk: one arm's session folder is $PER_SESSION bytes ($WHY); $TOTAL arms = $(( TOTAL * PER_SESSION )) bytes"
 space_gate "$DIR" "$(( TOTAL * PER_SESSION ))" "$WHY" || exit 1
 
 # ---- the card guard: the config's own gpu - ONE card, or a SPLIT of sm_6x cards (issue #4's 2x P40).  Every card ----
