@@ -13,11 +13,14 @@ see §1) upstream added **453 commits** and carries **224 open PRs** (158 new/up
 66 unchanged). The single biggest area — the `maya-qwen4moe` engine, 211 commits — is under the **Project Maya
 Attribution License 1.0**, so it is IDEA-only for us (§2). Of the rest: ~30 items are ALREADY-HAVE (verified in
 our tree, §7), a handful are NOT-APPLICABLE (their arch: P100/MI200/Arc/NVLink/multi-AMD/helper-GPU/Windows/
-AVX-512), and the actionable remainder is ranked below. The top five are all new since 11-24: DS4_LAYER_YIELD
-(#1390, concurrent-serving TTFT -90%), Ling top-k (#1521, exact, +18% sampled decode), HY4_LEND (#1432, +34/63%
-decode on sm_75 cards in exactly our Hy4 shape), the GLM hc3 deadlock fix (#1545, a hang on our DFlash2 config),
-and DS4 decode graphs (#1590). Five 11-24 carry-overs keep their slots (#1231, #630, #1045, #1166, #941); two
-11-24 items are re-graded down with reasons (§4).
+AVX-512), and the actionable remainder is ranked below. Five items new since 11-24 make the top ten:
+DS4_LAYER_YIELD (#1390, concurrent-serving TTFT -90%), Ling top-k (#1521, exact, +18% sampled decode),
+HY4_LEND (#1432, +34/63% decode on sm_75 cards in exactly our Hy4 shape), the GLM hc3 deadlock fix (#1545, a
+hang on our DFlash2 config), and DS4 decode graphs (#1590). Five 11-24 carry-overs hold slots (#960, #630,
+#1045, #1166, #941): #960 is promoted from runner-up into slot 5 when #1231 is discharged as ALREADY-HAVE —
+upstream merged the fused DSA indexer (`5ad020ece`) on 11-29, before this survey's base, and our tree has
+carried it since the u90 intake, gated sm_80+/non-ROCm and inert on our fleet (§7); two 11-24 items are
+re-graded down with reasons (§4).
 
 ## 1. Scope, inputs, method — deviations from the plan
 
@@ -68,7 +71,7 @@ the manager's (§8). "Exact" = same tokens by construction or by upstream's veri
 | 2 | **#1521** Ling sampler top-k in one pass (1 commit) | new | sampled decode +18% (7900 XTX); identical distribution and tokens, verified in 10,800 host cases | Ling sampled on 9070 XT / 4x T4 / P40 | yes | XS-S | low |
 | 3 | **#1432** HY4_LEND | new | idle prompt arena lends its room to routed experts between prompts: decode +34% / +63% on 2x Quadro RTX 5000 (sm_75), Hy4 Maya-S IQ2_S, 13% of experts in VRAM | 4x T4 Hy4 = the same shape (most experts on the CPU lane) | yes by default (residency, not math — verify) | M | med |
 | 4 | **#1545** GLM hc3 cooperative-launch deadlock fix | new | kills the hc3 grid-barrier deadlock (29/32 blocks resident on the drafter card) → permanent 100% spin + host hang in draft_finish; fixes #1447 | GLM DFlash2 ON is our config (4x T4 + Mac CUDA side); hc3_kernel/grid_barrier are ours (src/kernels/cuda/glm_fast.cu) | correctness fix (same intended tokens) | M | med |
-| 5 | **#1231** GLM DSA indexer fused (11-24 TAKE #1) | carry | score+select fused over all SMs, same cells: 500K ctx 23.8→31.2 tok/s (+31%) | GLM long-context on 4x T4; our window path is heavily diverged — port carefully (11-24 said so too) | yes | M | med-high |
+| 5 | **#960** GLM keep-paid-experts: DEMOTE/ADMIT=all (11-24 TAKE) | carry | every expert the tiers already paid for is kept, so a spilled GLM-5.3 reads less from the SSD: decode +21%, the same bits | GLM spilled decode on 4x T4 / 9070 XT; unported — no `GLM_DEMOTE` in our tree; small host-side change | yes (same bits) | S-M | low-med |
 | 6 | **#630** GLM route-in-one-pass (11-24 TAKE #2) | carry | decode route in one pass: 3 block barriers not 9 (ROUTE_ONE): route -24%, decode -0.35%, bit-exact on every GLM card | all GLM cards | yes | S-M | med |
 | 7 | **#1045** DS4 RAM store: per-expert size-class slots (11-24 TAKE #5) | carry | +24% experts in the same RAM (11,700 vs 9,430 in 114 GB), decode +10%, prompt +12%, answers unchanged | DS4 --ssd-cache **iff our deployments use it** (Q3); 4x T4 (256 GB) and 9070 XT (96 GB) both stream | yes | M | med |
 | 8 | **#1166** GLM prompt-lookup drafts (MAYA_GLM_LOOKUP, 11-24 TAKE #8) | carry | suffix-index drafts beside DFlash2's 7-token block, up to 15 slots; agent text repeats itself; big agent-decode win | GLM DFlash2 on 4x T4; the suffix drafter is already in our tree (src/mm3/mm3_main.cpp, src/program/generate.cpp) | yes (all drafts verified) | M | med |
@@ -91,10 +94,14 @@ Notes per item:
    `draft_finish → cudaStreamSynchronize`. Cooperative launch (`cudaLaunchCooperativeKernel`) guarantees
    co-residency; check occupancy on T4 (2x T4 TP GLM runs the drafter beside decode) and remember Mac Metal is
    unaffected (CUDA-only path). Pair with #1474 (role stop) as one GLM correctness batch.
-5. **#1231** — carry-over, still the single biggest exact long-context GLM gain in the set. The 11-24 triage's
-   warning stands: our GLM window/fast-state code is the most heavily modified area in the tree.
+5. **#960** — carry-over (11-24 TAKE), promoted from runner-up when **#1231** was discharged as ALREADY-HAVE:
+   upstream merged the fused DSA indexer (`5ad020ece`, 11-29) before this survey's base and our tree has
+   carried it since the u90 intake — wired, `SAGUARO_GLM_DSA_INDEXER` default-ON, but gated sm_80+/non-ROCm,
+   hence inert on our whole fleet (§7). If the long-context gain is still wanted on sm_75, the indexer needs a
+   new retarget (its kernels are sm_80+ cp.async/mma based) — new kernel work with its own measurement plan,
+   LATER rather than a top-10 port.
 6. **#630** — carry-over, bit-exact on every GLM card, small host-side change; depends only on already-merged
-   upstream work. Do in the same GLM batch as #1231/#960.
+   upstream work. Do in the same GLM batch as #960.
 7. **#1045** — carry-over. **Conditional on Q3** (do our DS4 deployments run `--ssd-cache`? repo configs are
    deployment-generated; `serve/` shows no ssd-cache key). If yes, this is arguably #3: +24% cache capacity on
    exactly the machines that stream experts. Replaces the two older store PRs (#897/#963, superseded per 11-24).
@@ -107,8 +114,7 @@ Notes per item:
     server pause test). The SSD-slot half is off by default and may contain conversation data — keep it off in
     our deployments, take the PAUSE-prefix half first. Manager needs a Mac batch (§8).
 
-**Runner-up (swap-in order):** #960 (GLM DEMOTE/ADMIT=all, +21% spilled decode, small, exact — arguably top-5
-on effort-to-value; do with the GLM batch), #1222 (Hy4 HY4_PSTREAM, prompt 1.3-1.8x on VRAM-short Hy4 — our
+**Runner-up (swap-in order):** #1222 (Hy4 HY4_PSTREAM, prompt 1.3-1.8x on VRAM-short Hy4 — our
 4x T4 Hy4), #1414 (MM3 chunks pipelined over the layer split, "the same logits"; our MM3 4x T4 reads one GPU at
 a time — swap in for #941 if the Mac batch is deferred), #1219 (IK2 six block types, UD-IQ3_XXS on 16 GB T4),
 #1024 (pinned-host 2 MB huge pages, fixes AMD compaction stalls, large), #1474 (GLM role-token stop — cheap
@@ -126,9 +132,13 @@ avoid mid-session prefix rereads), #1280 (Hy4 copy drafts), #1277/#1374 (session
 - **#712 (DS4 Q5_K IMMA) — was TAKE #3, now LATER.** Opt-in and bit-identical, but it only helps **Q5_K GGUF
   packs**; our measured DS4 rows are GSQ-RCO IQ2_XS and no Q5_K DS4 pack is offered (no Q5_K row in
   docs/MODELS.md or the quant tables). Re-grade if we ever offer DS4 Q5_K.
-- **#1045, #1166, #1231, #630, #941** — carry into the top 10 above (still open, still unported, still the best
-  of their areas). **#960, #1222, #1219, #1024** — remain TAKE per 11-24; listed as runner-ups, not re-ranked
-  against the new evidence.
+- **#1231 — discharged as ALREADY-HAVE, out of the top 10.** Upstream merged the fused DSA indexer
+  (`5ad020ece`, 2026-11-29) before the survey base `aad6b12c5`, so it is not in the 453-commit range and not
+  an open PR; it has been in our tree since the u90 wholesale intake — wired but gated sm_80+/non-ROCm, inert
+  on our fleet (§7 ledger). Not a port; an sm_75 retarget of the indexer would be new kernel work (LATER).
+- **#1045, #1166, #630, #941** — carry into the top 10 above (still open, still unported, still the best of
+  their areas); **#960** is promoted from runner-up into #1231's slot. **#1222, #1219, #1024** — remain TAKE
+  per 11-24; listed as runner-ups, not re-ranked against the new evidence.
 - New since 11-24 that change the picture: **#1390, #1521, #1432, #1545, #1590** (all top-10), #1578 (turned out
   ALREADY-HAVE — our tree already carries the sm_70 WMMA guards), #1571/#1468 (multi-AMD — N/A, single card).
 
@@ -339,6 +349,7 @@ MARK (glm_dense_mv.cuh:3; note upstream gates it sm_80+, so it is inert on T4/P4
 | #1243 DS4 W4A8 on AMD (RDNA4) | m126 merge `3d974a558` (`2291ed190`) |
 | #1204 AVX1 IQ rows | `src/kernels/cpu/iq_avx1.cpp` + `ds4_iq_cpu.cpp` (DIVERGENCE GLM #3) |
 | #1413 GLM dense one-token GEMV | `src/kernels/cuda/glm_dense_mv.cuh:3` (SAGUARO_GLM_DENSE_MV; sm_80+-gated as ported) |
+| #1231 GLM DSA indexer fused (`5ad020ece`, merged 11-29 pre-base, taken in via u90) | `src/kernels/cuda/glm_dsa_indexer.cuh`; `gf::dsa_indexer` at `src/kernels/cuda/glm_fast.cu:6385` (per-device sm_80+ check, non-ROCm; `SAGUARO_GLM_DSA_INDEXER` default-ON, :6388-6390); callers `src/core/glm_fast_path.cu:7804-7806`, `src/core/glm_window.cu:530-532`; decl `include/maya/kernels/glm_fast.hpp:196-197`; inert on the fleet (T4 sm_75, P40 sm_61, gfx1201 HIP-excluded) — CHANGELOG.md:1484-1487 |
 | #1417 pool idle-spin clock | pr-take-3 merge `c5fcf5f39` |
 | #1412 markup rejection | pr-take-3 `c5fcf5f39`; `serve/frontend.py` |
 | #1443 GLM dflash fuse + graphs | `src/core/glm_dflash.cu:147,890` |
@@ -368,7 +379,7 @@ MARK (glm_dense_mv.cuh:3; note upstream gates it sm_80+, so it is inert on T4/P4
   graphs on/off bit-identical + speed (#1590); the DS4 exact-knob cluster as one batch (HC_MSN, ROUTER_ROWS
   pair, KV_ONE, FIN_FOLD, ROUTE_WARP/X_EARLY/PUB_FOLD, AR_POST/LATE_POST); DS4 store size classes if ssd-cache
   is on (#1045); HY4_LEND A/B on the Maya-S IQ2_S config (#1432); GLM: hc3 deadlock stress with DFlash2 ON
-  (long decode + cancel storm), #1231/#630/#960 GLM batch, #1166 lookup on repeat-heavy agent text; MM3 32K
+  (long decode + cancel storm), #630/#960 GLM batch, #1166 lookup on repeat-heavy agent text; MM3 32K
   prompt pipelined-vs-not (#1414); Ling top-k same-tokens + speed (#1521).
 - **RX 9070 XT (gfx1201, HIP):** DS4 knob cluster re-measured (ATTN_PF is XTX-tuned); IK2 RDNA drafter Q8_0
   kernels if the drafter pack is Q8_0 (Q9); DS4 vision staging (#1400); #1580 retiming fixes.
