@@ -887,7 +887,7 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
     add_executable(expert_cache_slot_guard_test tests/core/expert_cache_slot_guard_test.cpp)
     target_link_libraries(expert_cache_slot_guard_test PRIVATE strata_engine)
     add_test(NAME expert_cache_slot_guard_test COMMAND expert_cache_slot_guard_test)
-    set_tests_properties(expert_cache_slot_guard_test PROPERTIES TIMEOUT 60)
+    set_tests_properties(expert_cache_slot_guard_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     # the window dispatch's exit hygiene: job_of reset on every return, and a plan branch without a residency table
     add_executable(expert_dispatch_test tests/core/expert_dispatch_test.cpp)
     target_link_libraries(expert_dispatch_test PRIVATE strata_engine)
