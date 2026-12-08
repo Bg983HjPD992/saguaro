@@ -16,7 +16,12 @@
 #                                                                    # (a sweep run from an install wrote 189 GB into
 #                                                                    # it on 12-02); an --out inside a tree that has a
 #                                                                    # saguaro-*.json next to saguaro.py is refused
-#                                                                    # unless --out-inside
+#                                                                    # unless --out-inside.  HOME is not always in
+#                                                                    # the environment (systemd-run, a service
+#                                                                    # unit): the default then falls back to the
+#                                                                    # passwd entry's home folder, and with no
+#                                                                    # HOME and no XDG_CACHE_HOME it says so and
+#                                                                    # asks for --out DIR
 #   CFG=... ./tools/card_tests/p40_sweep.sh --warm                   # a throwaway FULL pass of the arm's own config
 #                                                                    # immediately before EVERY measured run: night 2
 #                                                                    # showed a run's speed state comes from what the
@@ -176,7 +181,11 @@ cd "$ROOT_DIR" || exit 1
 # the run's folder lives OUTSIDE the tree the script runs from: a sweep run from an install wrote 189 GB of
 # session folders into engines/qfn/p40-sweep and took the box to 99% (12-02).  --out moves it, --out-inside
 # allows an --out inside an install anyway; resume and --report-only then name the folder the plan printed.
-OUT=${XDG_CACHE_HOME:-$HOME/.cache}/saguaro-sweep/$(date -u +%Y%m%d-%H%M%S)
+# The default is worked out AFTER the arguments are read (default_out below), because HOME is not always in
+# the environment: systemd-run and a service unit start a command with no HOME at all, and `set -u` turned
+# that into "HOME: unbound variable" on the line that built this default (issue #4's comment, 1.3.4).
+OUT=""
+OUT_WANTED=0
 OUT_INSIDE=${OUT_INSIDE:-0}
 PAIRS=${PAIRS:-5}
 PORT=${PORT:-8091}
@@ -199,9 +208,30 @@ DRY=0
 REPORT_ONLY=0
 CHECK_ONLY=0
 ONLY=""
+
+default_out() {   # OUT := the default run folder, ${XDG_CACHE_HOME:-$HOME/.cache}/saguaro-sweep/<time>.  HOME is
+                  # not always in the environment: systemd-run and a service unit start a command with no HOME at
+                  # all, and `set -u` turned that into "HOME: unbound variable" on the line that built this
+                  # default (issue #4's comment, 1.3.4).  So fall back to the passwd entry's own home folder, and
+                  # when even that is unknown - XDG_CACHE_HOME unset too - say so and ask for --out DIR rather
+                  # than guessing a path under "/"
+    local h=${HOME:-}
+    if [ -z "${XDG_CACHE_HOME:-}" ] && [ -z "$h" ]; then
+        h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)
+        [ -n "$h" ] || h=$(awk -F: -v u="$(id -u)" '$3 == u { print $6; exit }' /etc/passwd 2>/dev/null)
+        [ -n "$h" ] && echo "NOTE: HOME is not set in this environment (systemd-run?); using the passwd entry's $h"
+    fi
+    if [ -z "${XDG_CACHE_HOME:-}" ] && [ -z "$h" ]; then
+        echo "STOP: HOME is not set and the passwd entry has no home folder, so the default run folder cannot be"
+        echo "      worked out: name it with --out DIR, or set XDG_CACHE_HOME"
+        return 1
+    fi
+    OUT=${XDG_CACHE_HOME:-$h/.cache}/saguaro-sweep/$(date -u +%Y%m%d-%H%M%S)
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out) OUT=${2:?--out wants a folder}; shift 2 ;;
+        --out) OUT=${2:?--out wants a folder}; OUT_WANTED=1; shift 2 ;;
         --out-inside) OUT_INSIDE=1; shift ;;
         --only) ONLY=${2:?--only wants NAME[=value](,NAME[=value]...)}; shift 2 ;;
         --pairs) PAIRS=${2:?--pairs wants a number}; shift 2 ;;
@@ -213,6 +243,9 @@ while [ $# -gt 0 ]; do
         *) echo "unknown argument: $1 (see the header)"; exit 1 ;;
     esac
 done
+if [ "$OUT_WANTED" != 1 ]; then      # no --out: the default, which is the one thing that needs HOME
+    default_out || exit 1
+fi
 case "$OUT" in ""|.|..) echo "--out wants a dedicated folder, not '$OUT'"; exit 1 ;; esac
 
 is_install_tree() {   # saguaro.py with a saguaro-*.json beside it: that is an install - the tree Paul's box
