@@ -12,7 +12,7 @@ the inputs were reconstructed locally and the deviation is recorded here:
 
 - Fresh read-only clone of `https://github.com/simplexai-labs/PolyStrata` into `scratch/polystrata`
   (HEAD `c297bf19c`, 2026-12-06). All upstream hashes/subjects/diffs below come from this clone.
-- `scratch/simplexai-labs_PolyStrata.commits.txt` — 75 commits since 2026-12-02
+- `scratch/simplexai-labs_PolyStrata.commits.txt` — 76 commits since 2026-12-02
   (`hash|date|author|subject`), via `git log --since=2026-12-02 --pretty=...`.
 - `scratch/simplexai-labs_PolyStrata.prs.txt` — 48 open PRs
   (`gh pr list -R simplexai-labs/PolyStrata --state open --limit 300 --json ...`).
@@ -195,7 +195,7 @@ RX 9070 XT + Qwen4 data that exists and the only Flash-Next MTP-on-RDNA3 numbers
 Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason) · **P** = PORT (see
 §2 number) · **I** = IDEA (borrow the approach even if not portable as-is).
 
-### 3.1 Commits (75, since 2026-12-02)
+### 3.1 Commits (76, since 2026-12-02)
 
 | Hash | Subject (short) | Class | Note / our anchor |
 | --- | --- | --- | --- |
@@ -246,8 +246,10 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `a5063ce43` | QSA prompt 8-head from registers (same bits) | P2-compare | our `qsa_prompt_attn.cu` is shape-specialized (`qsa_prompt_attn_qwen4.cu` = 3-line `SAGUARO_KGEO_QWEN4` spec) |
 | `3e717f596` | 8-head QSA parity test | I | test pattern |
 | `757cbdabe` | Metal short4/TG-LUT decode GEMV | I | Metal compare |
+| `7ad625e40` | poly.11 rdna2 bench RX 6700 XT, Qwen4/Qwen3.6 64K vs poly.10 | I | evidence; cited in §2's cheap-intake row, row added so every window commit is classified |
 | `d12660328` | bench 10 models RX 6700 XT | I | evidence |
 | `9cc168693` | bench BasinKV RX 6700 XT 128K/262K | I | evidence for P3 |
+| `5c04b6554` | TUI CI hipBLASLt expectation + Windows timing/isolation flakes | NA | their TUI/CI |
 | `7cef9524a` | poly.11 red-team P1s | audit | racecheck pattern; their specific bugs NA |
 | `7f66d6e33` | docs settings-register | NA | their docs |
 | `b7255beab` | poly.11 quick fixes (UMA, custom-gguf, bell, logit_bias, ABI) | NA/audit | we have logit_bias; note UMA guard + bell-sync classes |
