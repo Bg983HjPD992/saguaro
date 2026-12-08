@@ -7,35 +7,46 @@
 # WHAT THE TASK FOUND (the code reading behind this script - REPORT-i4-mmq-direct-verify.md):
 #   * decode's draft-verify windows never take the MMQ-direct path.  The verify window's and the MTP drafter's
 #     experts run on the grouped kernels over the cache slots' heads (engines/qfn/src/core/verify.cpp:2344-2357
-#     native_expert_grouped / moe_grouped_s2, mtp.cpp:1294); MMQ's Context::run has exactly three call sites and
-#     all three are the prompt engine's (prefill.cpp:2215/5438/5450); SAGUARO_MMQ_DIRECT is read once
-#     (direct_mode(), moe_mmq.cu:710) and nothing on the decode side reads it.  The 5/5 identity gate agrees.
-#   * what =1/=2 DO cost decode is the expert cache, not arithmetic: the pointer-table MMQ's two libraries
+#     native_expert_grouped / moe_grouped_s2, mtp.cpp:1294), and neither file launches MMQ; no MMQ Context::run
+#     call site is on the decode side - they are the prompt engine's (seven in prefill.cpp's chunk walk /
+#     layer-split stage paths: :2215/:5438/:5450/:5517/:5528/:5782/:5811, and gemm.cu:1565's HIP-only
+#     native_mmq behind the separate SAGUARO_DENSE_MMQ switch) plus the bench/parity harnesses; SAGUARO_MMQ_DIRECT
+#     is read once (direct_mode(), moe_mmq.cu:710) and nothing on the decode side reads it.  The 5/5 identity
+#     gate agrees.
+#   * what =1 costs decode is the expert cache, not arithmetic: the pointer-table MMQ's two libraries
 #     (strata_kq + strata_kq_tab) are opened on every GPU before the expert cache is sized
-#     (mmq_kq_loader.cpp:73-107/145, via tab_fits inside mmq_plan(), first built during the startup sizing -
-#     generate.cpp:5703/7644, before the caches open at 7841/8066), and their device code is EAGER VRAM every
-#     model would lose (CMakeLists.txt:104-112: ~36-38 MiB a GPU for the nine instances).  The =0 arm on a Q8_0
-#     model opens NEITHER library, so the sweep's =0-vs-=1 A/B compared two DIFFERENT cache sizes: the on arm's
-#     decode streams experts it would have held, which is the -4 %.  =2 (the guard layout with today's gather)
-#     opens the same libraries - mmq_kq_loader.cpp:70-72 says so on purpose - so it is the cache-fair reference.
+#     (mmq_kq_loader.cpp:73-107/145, via tab_fits inside mmq_plan() - a =1-only caller - first built during the
+#     startup sizing - generate.cpp:5703/7644, before the caches open at 7841/8066), and their device code is
+#     EAGER VRAM every model would lose (engines/qfn/CMakeLists.txt:104-112: ~36-38 MiB a GPU for the nine
+#     instances).  The =0 arm on a Q8_0 model opens NEITHER library, so the sweep's =0-vs-=1 A/B compared two
+#     DIFFERENT cache sizes: the on arm's decode streams experts it would have held, which is the -4 %.  =2 is
+#     the cache-fair reference ONLY on a model that asks the K-quant format (there kq_ok() -> available() opens
+#     both libraries with or without the switch); on a no-K-quant model (Q8_0 included) =2 opens neither -
+#     tab_fits is called only at =1 - so the =2 arm sizes the SAME cache as =0 and the =0-vs-=1 cache lines are
+#     the mechanism's evidence there (the summary below flags that case).
 #
 # WHAT THIS SCRIPT RUNS: p40_sweep.sh with TWO rows against the switch's documented off value (=0):
 #     SAGUARO_MMQ_DIRECT=1   (the pointer table: read win + cache cost)
-#     SAGUARO_MMQ_DIRECT=2   (the guard + the libraries, gather arithmetic: cache cost only)
+#     SAGUARO_MMQ_DIRECT=2   (the guard + the gather: a cache-fair control on a K-quant model, on a no-K-quant
+#                             one a =0 repeat plus the 256 B/slot guard - ~0.008 % of a slot; the summary flags
+#                             which this box is)
 #   measuring dec@0 and dec@8K and the 8K read (CONTEXTS="0 8192", READ_CTX=8192; the 30K context is dropped -
 #   it was the SIGN-SPLIT column and it dominates the wall time), plus the sweep's own NOISE arm, identity gate
 #   and card-state pairing.  After the table it prints a per-arm summary taken from each run's engine log: the
 #   library/guard/direct-layer lines and the expert cache's slot count per card - the mechanism's evidence.
 #
-#   THE VERDICT THE TABLE GIVES:
-#     * =2 row's decode delta ~= =1 row's decode delta (both ~ -4 %), and =2 row's read delta ~= 0:
-#       the decode loss is the cache the libraries cost, the read win is the arithmetic.  The switch is exact
-#       either way; on THIS box the trade is real and the sm_61 table stays without it (nv_defaults.cpp's
-#       mj == 6 && mn == 1 entry) unless the read win is wanted at the decode cost.
-#     * =2 row's decode delta ~= 0 while =1 row's is ~ -4 %: the cache theory is wrong - stop and re-read
-#       (the identity gate should still be identical; a DIFFERS row ends the question on its own).
-#     * =1 and =2 arms' cache lines differ from each other: the arms did not size the same cache (a library
-#       failed to open on one arm - its log line says which); rerun those pairs before trusting the row.
+#   THE VERDICT THE TABLE GIVES (the CACHE lines are the mechanism's evidence):
+#     * =1 arm's cache smaller than =0's (the libraries' device code), =1's decode delta ~ -4 % and its read
+#       delta ~ +6 %: the decode loss is the cache the libraries cost, the read win is the arithmetic.  On a
+#       K-quant model the =2 row confirms it (=2's cache = =1's < =0's, =2's decode delta ~= =1's, read ~= 0);
+#       on a no-K-quant model =2 sizes the SAME cache as =0 and says nothing - the summary flags that.  The
+#       switch is exact either way; on THIS box the trade is real and the sm_61 table stays without it
+#       (nv_defaults.cpp's mj == 6 && mn == 1 entry) unless the read win is wanted at the decode cost.
+#     * =1 and =0 arms' cache lines EQUAL while their decode deltas differ: the cache theory is wrong - stop
+#       and re-read (the identity gate should still be identical; a DIFFERS row ends the question on its own).
+#     * =1 and =2 arms' cache lines differ from each other on a K-quant model: the arms did not size the same
+#       cache (a library failed to open on one arm - its log line says which); rerun those pairs before
+#       trusting the row.
 #
 #   CFG=/path/to/saguaro-qwen4-2xp40.json ./scratch/i4-mmq-direct-verify/run.sh
 #   CFG=... PAIRS=3 ./scratch/i4-mmq-direct-verify/run.sh --warm        # p40_sweep.sh's flags pass through:
@@ -43,8 +54,9 @@
 #   CFG=... ./scratch/i4-mmq-direct-verify/run.sh --check-only             # --lock-clocks/--report-only/
 #                                                                            # --dry-run/--check-only
 #   Env: SPECS (default "SAGUARO_MMQ_DIRECT=1,SAGUARO_MMQ_DIRECT=2"), CONTEXTS (default "0 8192"), READ_CTX
-#   (default 8192); everything p40_sweep.sh reads passes through (PAIRS, PORT, PYTHON, SWAP_URL, IDLE_OK,
-#   ALLOW_OTHER_GPU, FRESH, TABLE, QFN_BUILD, READY_S, DECODE, OUT_INSIDE).
+#   (default 8192), OUT (the run's folder, same as --out); everything p40_sweep.sh reads passes through
+#   (PAIRS, PORT, PYTHON, SWAP_URL, IDLE_OK, ALLOW_OTHER_GPU, FRESH, TABLE, QFN_BUILD, READY_S, DECODE,
+#   OUT_INSIDE).
 #
 # Host class: P40 sm_61, the config's own `gpu` list (the split is the unit under measurement - p40_sweep.sh's
 # card guard checks every card).  The script changes nothing on the card itself (p40_sweep.sh: nvidia-smi is
@@ -67,30 +79,41 @@ export CONTEXTS=${CONTEXTS:-"0 8192"}
 export READ_CTX=${READ_CTX:-8192}
 
 # --out is taken out of the arguments so the summary below knows the folder; everything else passes through.
+# The OUT env var is honored the same way (a caller that exports it gets the same folder the sweep writes to).
 # The default mirrors p40_sweep.sh's (HOME-safe: a systemd-run unit has none), so a run this script starts is
 # always in a folder this script can find again.
 OUT=${OUT:-}
+OUT_SET=0
 ARGS=()
 DRY=0; REPORT_ONLY=0; CHECK_ONLY=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out) OUT=${2:?--out wants a folder}; ARGS+=("$1" "$2"); shift 2 ;;
+        --out) OUT=${2:?--out wants a folder}; OUT_SET=1; ARGS+=("$1" "$2"); shift 2 ;;
         --dry-run) DRY=1; ARGS+=("$1"); shift ;;
         --report-only) REPORT_ONLY=1; ARGS+=("$1"); shift ;;
         --check-only) CHECK_ONLY=1; ARGS+=("$1"); shift ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done
-if [ -z "$OUT" ]; then
+if [ "$OUT_SET" = 0 ] && [ -n "$OUT" ]; then
+    ARGS+=(--out "$OUT")
+    OUT_SET=1
+fi
+if [ "$REPORT_ONLY" = 1 ] && [ "$OUT_SET" = 0 ]; then
+    echo "FAIL: --report-only needs --out DIR (or OUT=DIR) naming the finished run's folder - without one the" >&2
+    echo "      script would compute a fresh empty folder and the sweep would find no runs.jsonl to summarise" >&2
+    exit 1
+fi
+if [ "$OUT_SET" = 0 ]; then
     OUT=${XDG_CACHE_HOME:-${HOME:-/var/tmp}/.cache}/saguaro-sweep/i4-mmq-$(date -u +%Y%m%d-%H%M%S)
     ARGS+=(--out "$OUT")
 fi
 
 echo "== i4-mmq-direct-verify: the SAGUARO_MMQ_DIRECT verdict on the split"
 echo "   rows: $SPECS   (each against its documented off value 0)   contexts: $CONTEXTS   read: $READ_CTX"
-echo "   the =1 row is the sweep's original A/B (arithmetic + cache cost); the =2 row is the cache cost alone"
-echo "   (the same libraries, the gather arithmetic) - the decode delta they SHARE is the cache, the read delta"
-echo "   =1 alone has is the arithmetic"
+echo "   the =1 row is the sweep's original A/B (arithmetic + cache cost); the =2 row is the cache-fair control"
+echo "   on a model that asks the K-quant format - on a no-K-quant model (Q8_0 included) =2 opens no libraries"
+echo "   and sizes the same cache as =0, so the =0-vs-=1 cache lines are the evidence (the summary flags it)"
 echo "   out: $OUT"
 
 bash "$SWEEP" --only "$SPECS" ${ARGS[@]+"${ARGS[@]}"}
@@ -164,6 +187,10 @@ groups = OrderedDict()
 for r in runs:
     groups.setdefault((r["val"], r["arm"]), []).append(r)
 
+# the cache's slot counts per card: the VARIES flag and the =2-vs-=0 check below compare THESE, so one run
+# logging the cache in the other line's format (or a different GiB rounding) cannot flag a varying cache alone
+sig = lambda cs: tuple(sorted(n for _, n, _ in cs))        # noqa: E731
+
 print()
 print("== the cache and the switch, per arm (the mechanism's evidence: the on arms' cache vs the off arms')")
 bad = False
@@ -175,7 +202,7 @@ for (val, arm), rs in groups.items():
     else:
         lib = "none"
     caches = rs[0]["caches"]
-    vary = any(r["caches"] != caches for r in rs[1:])
+    vary = any(sig(r["caches"]) != sig(caches) for r in rs[1:])
     cs = ", ".join("CUDA%s %s slots (%s GiB)" % (c, n, g) for c, n, g in caches) or "(no cache line)"
     print("  SAGUARO_MMQ_DIRECT=%-8s %-3s arm, %d run(s): libraries %s | guard %s | direct %s | cache %s%s"
           % (val, arm, len(rs), lib, rs[0]["guard"], rs[0]["direct"], cs,
@@ -188,13 +215,24 @@ for (val, arm), rs in groups.items():
                   % (r["pair"], r["tile"]))
     if vary or rs[0]["libfail"]:
         bad = True
+# =2 opened no library and sized the same cache as the =0 arm: this model asks no K-quant format (tab_fits, the
+# open_lib trigger, is a =1-only caller), so the =2 A/B is void on it - not a failure, nothing flagged.  The
+# sweep's arms are named off/on for every spec, so the =0 arm's runs sit in the ("0", "off") group.
+r2, r0 = groups.get(("2", "on")), groups.get(("0", "off"))
+if r2 and r0 and not any(r["lib"] for r in r2) and sig(r2[0]["caches"]) == sig(r0[0]["caches"]):
+    print("  SAGUARO_MMQ_DIRECT=2 on arm: no libraries opened and the same cache as the =0 arm - this")
+    print("    model asks no K-quant format, so =2 adds nothing over =0 here (the =2 A/B is void on it):")
+    print("    read the =1-vs-=0 cache lines instead.  (On a K-quant model =2 opens the libraries and IS")
+    print("    the cache-fair reference.)")
 print()
 print("  read the rows against the table above:")
-print("    =1 and =2 arms the SAME cache size, both smaller than the =0 arm's by the libraries' device code, and")
-print("    the =2 row's decode delta ~= the =1 row's: the decode loss is the cache the libraries cost, the read")
-print("    win is the arithmetic - exact either way, and the trade is the box's to make.")
-print("    =2 row's decode delta ~= 0 while =1 row's is not: the cache theory is wrong - stop and re-read the")
-print("    engine's decode path before trusting either row (the identity gate should still read identical).")
+print("    the mechanism's evidence is the CACHE lines: =1's smaller than =0's by the libraries' device code,")
+print("    with =1's decode delta ~ -4 % and its read delta ~ +6 % - the decode loss is the cache the libraries")
+print("    cost, the read win is the arithmetic: exact either way, and the trade is the box's to make.")
+print("    =1 and =0 arms' cache lines EQUAL while their decode deltas differ: the cache theory is wrong - stop")
+print("    and re-read the engine's decode path (the identity gate should still read identical).")
+print("    on a K-quant model the =2 row confirms it (=2's cache = =1's < =0's, decode delta ~= =1's, read")
+print("    delta ~= 0); on a no-K-quant model =2 sizes = =0's and says nothing (flagged above).")
 sys.exit(1 if bad else 0)
 PY
 SUM_RC=$?
