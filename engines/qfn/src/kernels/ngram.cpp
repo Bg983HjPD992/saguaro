@@ -407,11 +407,17 @@ bool PleTable::open(const std::string& gguf_path, std::string& err, const PleIoO
             for (unsigned t = 0; t < threads; ++t) pool.emplace_back(touch);
             for (auto& t : pool) t.join();
         }
-        if (mlock((const void*) a0, a1 - a0) == 0) {
+        // The hardened platform lock (basalt 203be122): chunked, so a refusal leaves the exact locked size, and the
+        // soft locked-memory limit is raised to the hard one when it stops a chunk - a systemd-default small soft
+        // limit no longer strands the table. What a partial lock got stays locked (close()'s unmap releases it);
+        // the note names the limit and the fix when the hard limit is the one hit.
+        const strata::platform::LockResult lr = strata::platform::lock_resident((void*) a0, a1 - a0);
+        if (lr.ok && lr.locked_bytes >= a1 - a0) {
             impl_->locked = true;
         } else {
-            std::fprintf(stderr, "saguaro: PLE table mlock failed (%s; raise `ulimit -l`): its pages stay faulted in "
-                                 "but may be reclaimed\n", std::strerror(errno));
+            std::fprintf(stderr, "saguaro: PLE table lock failed (%s): its pages stay faulted in "
+                                 "but may be reclaimed\n",
+                         lr.note.c_str());
         }
 #endif
     }
