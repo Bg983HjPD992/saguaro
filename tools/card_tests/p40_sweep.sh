@@ -176,7 +176,9 @@ cd "$ROOT_DIR" || exit 1
 # the run's folder lives OUTSIDE the tree the script runs from: a sweep run from an install wrote 189 GB of
 # session folders into engines/qfn/p40-sweep and took the box to 99% (12-02).  --out moves it, --out-inside
 # allows an --out inside an install anyway; resume and --report-only then name the folder the plan printed.
-OUT=${XDG_CACHE_HOME:-$HOME/.cache}/saguaro-sweep/$(date -u +%Y%m%d-%H%M%S)
+# ${HOME:-/var/tmp}: a systemd-run unit has no HOME, and under `set -u` a bare $HOME stopped the script here
+# before --out was ever read (issue #4's comment on 1.3.4).
+OUT=${XDG_CACHE_HOME:-${HOME:-/var/tmp}/.cache}/saguaro-sweep/$(date -u +%Y%m%d-%H%M%S)
 OUT_INSIDE=${OUT_INSIDE:-0}
 PAIRS=${PAIRS:-5}
 PORT=${PORT:-8091}
