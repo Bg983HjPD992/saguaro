@@ -94,7 +94,8 @@ Notes per item:
 4. **#1545** — a hang is worse than slow: the deadlock pins a card at 100% util and wedges the host in
    `draft_finish → cudaStreamSynchronize`. Cooperative launch (`cudaLaunchCooperativeKernel`) guarantees
    co-residency; check occupancy on T4 (2x T4 TP GLM runs the drafter beside decode) and remember Mac Metal is
-   unaffected (CUDA-only path). Pair with #1474 (role stop) as one GLM correctness batch.
+    unaffected (CUDA-only path). Pair with #1474 (role stop — merged upstream in-range; port from the merged
+    commits, not a PR diff) as one GLM correctness batch.
 5. **#960** — carry-over (11-24 TAKE), promoted from runner-up when **#1231** was discharged as ALREADY-HAVE:
    upstream merged the fused DSA indexer (`5ad020ece`, 11-29) before this survey's base and our tree has
    carried it since the u90 intake — wired, `SAGUARO_GLM_DSA_INDEXER` default-ON, but gated sm_80+/non-ROCm,
@@ -119,7 +120,9 @@ Notes per item:
 4x T4 Hy4), #1414 (MM3 chunks pipelined over the layer split, "the same logits"; our MM3 4x T4 reads one GPU at
 a time — swap in for #941 if the Mac batch is deferred), #1219 (IK2 six block types, UD-IQ3_XXS on 16 GB T4),
 #1024 (pinned-host 2 MB huge pages, fixes AMD compaction stalls, large), #1474 (GLM role-token stop — cheap
-correctness gap: `154826` appears nowhere in our tree; pair with #1545), #1580 (DS4 lane-retiming fixes, ssd-cache
+correctness gap: `154826` appears nowhere in our tree; pair with #1545; note upstream **merged** #1474 inside
+this survey's range on 12-03 — `ee43d2617`/`99285227e`/`c85e8ae19`, opt-in `MAYA_GLM_ROLE_STOP=1` — so the port
+source is those merged commits, not an open-PR diff, and the PR itself reads closed), #1580 (DS4 lane-retiming fixes, ssd-cache
 conditional), #1560 (DS4 vision F32/split-MLP mmproj acceptance, XS), the DS4 knob cluster (§5), #1526 (serve:
 avoid mid-session prefix rereads), #1280 (Hy4 copy drafts), #1277/#1374 (session-persistence family — pick one).
 
@@ -192,7 +195,8 @@ moves — no action owed. (If an Arc card ever joins the fleet, revisit #1519's 
   `d191c05e9` picture-checkpoint img hash; `436607492` markup rejection (#1412); `7b98d28fb` BatchSlot ring
   (#1441, part).
 - PORT: #1545, #1166, #1474 (role-token stop — `154826` is absent from our tree; `154828` appears only in the
-  snapshot-position code, generate.cpp:2350).
+  snapshot-position code, generate.cpp:2350; upstream merged #1474 in-range 12-03 — `99285227e`, opt-in
+  MAYA_GLM_ROLE_STOP=1 — so port from the merged commits, not a PR diff).
 - LATER: `74c4d7388` answer reserve (#1476); `bf5914fa4` MULTI_HOST_SNAP; `d2f48667e` mma64 prefill attention
   (verify sm_75 WMMA relevance); `93c480431`/`0f65c1a9e` 16-slot verify scratch (#1402, VRAM cost on 16 GB T4);
   `300556a3a` WIN_KDA_FUSED (#1425); `db580c03d` small-row BF16 GEMV + hc3 Sinkhorn overlap (#1445 — BF16
