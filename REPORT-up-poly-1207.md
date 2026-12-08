@@ -254,7 +254,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `4b1adf73f` | bench RX 9070 XT (gfx1201) Qwen4+BasinKV | I | **our card**; 505K, 8/8 NIAH, 76-87 tok/s, flat 13.7-14.3 GB |
 | `d8ba367bb` | bench A5000 16GB DFlash2 vs MTP vs none | I | evidence; drafter selection |
 | `ef3f90eab` | 2-bit MTP draft head (STRATA_QWEN4_DRAFT_HEAD2) | **P6** | |
-| `0794bc505` | --ple-direct (direct PLE reader + reserve exclusion) | AH+I | we are the origin: `engines/qfn/src/ngram/ple_reader.cpp`, `ngram.cpp:345 PleIo::Direct`, `:37 g_ple_prefetch=true`; I: `direct_file_bytes` reserve exclusion |
+| `0794bc505` | --ple-direct (direct PLE reader + reserve exclusion) | AH+I | we have the pieces but are not the origin: `engines/qfn/src/ngram/ple_reader.cpp`, `ngram.cpp:345 PleIo::Direct`, `:37 g_ple_prefetch=true` all entered with the Strata import `4f780fe71` (2026-11-18, present at import; QFN descends from Strata, `NOTICE.md:3-4,7`), and their Direct reader predates ours (their `01529aaa8` 2026-09-24; `0794bc505` body: "the Direct reader the Flash Next engine uses", "PR #440's"); I: `direct_file_bytes` reserve exclusion |
 | `f7768f0a1` | decode regression fix (VRAM deadband, Win32, worker spin) | audit/NA | deadband/rate-limit pattern; Win32 parts NA |
 | `f076926ea` | shared vision projectors above local GGUF dir | I | setup dedup; minor |
 | `25c777690` | Qwen4 native unrotated NVFP4-G16 KV (--kv nvfp4) | NA | SM80+ CUDA only; fleet is sm_75/sm_61/gfx1201/Metal; they refuse non-CUDA and pre-SM80. Revisit if fleet gains Ampere+ |
@@ -312,7 +312,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | 499 | metal-16gb-balanced-budget | NA/I | our Mac is 32GB M2 Max; compare |
 | 475 | qwen4-metal-decode-fusion | I | Metal compare |
 | 474 | metal-shared-event-doorbell | I | Metal compare |
-| 473 | qwen4-metal-ple-direct | AH/I | we are the origin; Metal compare |
+| 473 | qwen4-metal-ple-direct | AH/I | not our origin: the direct PLE reader entered with the Strata import (`4f780fe71`, 2026-11-18) and upstream's predates it (`01529aaa8` 2026-09-24 / PR #440); Metal compare |
 | 465 | feat/qwen4-ple-read-ahead | AH | `ngram.cpp:37 g_ple_prefetch=true` (on by default) |
 | 460 | feat/metal-gpu-dynamic-pruning | I | answer-changing; Metal-only |
 | 459 | metal-apple9-sme2-prefill | NA | M2 Max has no SME2 (that's M4+); hardware |
