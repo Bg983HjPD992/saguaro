@@ -138,6 +138,42 @@ note on H1: dry runs exercise the plumbing, not the grading logic).
   while IT drives Paul's box over ssh; the driver runs on Paul's own box with no ssh, the idle check
   partially covers it, and this report never claimed otherwise - nothing to change).
 
+### Round 2 (REVIEW-RESULT.md's second pass over the fix round - verdict FIX-FIRST on two MEDIUMs + five nits, all fixed)
+
+The review's second pass found two MEDIUM items on real-run paths the dry runs cannot reach, each
+contradicting an explicit claim, plus five nits.  All are fixed; as in round 1 the drivers stay untracked
+BY DESIGN, so the driver fixes carry no commits of their own - `FIX-REPORT.md`'s round-2 section is the
+record, and the two report-side fixes are committed (N4, N5 below and in open question 7).
+
+- **M-A - mortar's VRAM fail-fast could not work** (`common.py`'s `vram_held`): its rocm-smi branch
+  parsed positionally and matched none of the three parses the repo ships for the same invocation
+  (`mortar_pressure.sh`'s long CSV - the name in field 2, the value in field 3; `release_gate.py`'s
+  header-name awk; `elastic_start.py`'s `--json`).  Under mortar's own sampler's shape the comparison was
+  `0 > value/2` for every line - never true, so the guard NEVER fired on the four mortar modes; under a
+  wide total-first shape it inverted (`total > used/2`) and refused every mortar mode at entry.  The
+  parse now goes by the metric NAME - both CSV shapes and `--json` - `vram_held` returns the raw smi
+  output beside the held lines, and the fail-fast message prints it, so the first mortar window confirms
+  the shape on the box (RUN.md and the two mortar drivers' docstrings say so; the compute-apps query is
+  wrapped - on mortar there is no nvidia-smi to query, and the old form would have died on that before
+  the fail-fast message).  The true CSV shape cannot be settled from this worktree (no AMD box) - which
+  is why the parse is name-based and the raw output is printed, not guessed.  Unit-tested:
+  `test_review_fixes.py`'s rocm parse test drives the real parse functions over all three shapes.
+- **M-B - mode_ple could end rc=1 with a PASS line last** (`drv_qfn_t4.py`): the ple_reader ctest and
+  SHARD2 failures set `ok = False` without a FAIL line, the A/B below printed its OWN PASS, and the mode
+  returned `rc if ok else 1` - a run whose ctest failed but whose A/B tokens matched ended on a PASS line
+  with exit code 1, against the house's one-PASS/FAIL-line convention (RUN.md).  Every sub-check failure
+  now names itself, and the mode ends with its own combined verdict (bl37b's shape); the dry run prints
+  the same combined line.  Unit-tested: the failed-ctest + matching-A/B scenario ends rc 1 with the
+  mode's FAIL line last.
+- **N1-N5**: the switch A/B's `need` is the flag itself (the explanation moved to `need_why`; the
+  one-iteration `any()` over the sentence's first word is gone); the exe existence check now resolves
+  through `exe_for`'s WHOLE shape (the flag, the `DEV_EXE=`/`INT_EXE=` env, then the config's own exe) -
+  `run_ab` and `run_switch_ab` check up front, `serve_arm` backstops the modes that serve an arm
+  directly; the four slow-box subprocess paths (the P100 kernels/KL timeouts, park_beside's timeout, a
+  missing `ple_reader_test`) end in the house's FAIL line instead of a traceback; the `tools/ik2/kl.py`
+  ref claim is corrected (N4 - it is on dev, byte-identical); check 14's docs-only shape is disclosed
+  (N5 - open question 7).
+
 ## Left for the manager (the plan: "DO NOT RUN them - the manager runs them")
 
 Every GPU run: the 30 modes' real executions on the four boxes, in RUN.md's order. The knobs that size a
@@ -178,13 +214,17 @@ only on Paul's box), `TP_SAVE_TOK`/`SIZE`/`PARK_TIMEOUT` (bl5), `MINP`-family kn
 ## Checks run here (CPU-only, repo root, /opt/llm/saguaro/.venv/bin/python)
 
 - `python -m py_compile` over common.py + the nine drivers + test_review_fixes.py: rc=0 (re-run after
-  the review fixes).
-- The 30 dry runs (above) - re-run after the review fixes; the `dry/` outputs are the post-fix ones
-  (29 rc=0 + ik2_t4 bl37b's by-design refusal), and no `out/` folder exists after them.
+  the review fixes; re-run again after the round-2 fixes).
+- The 30 dry runs (above) - re-run after the review fixes and again after the round-2 fixes; the `dry/`
+  outputs are the post-round-2 ones (29 rc=0 + ik2_t4 bl37b's by-design refusal; the two that
+  legitimately changed in round 2 - ple's combined verdict line (M-B), kvelastic's precondition line
+  (N1) - are updated, the other 28 byte-identical), and no `out/` folder exists after them.
 - `test_review_fixes.py` (CPU-only, added with the fixes; no GPU, no server, no card - the window's
   status files live under scratch/ and are removed after): the switch A/B verdict gates on the ON arm's
   log line, both cases (H1); a failed window entry releases the CLAIM line (M1); `main()` sweeps a
-  mode's leftover servers and propagates its failure (M2).
+  mode's leftover servers and propagates its failure (M2).  Round 2 added two more, re-run ALL OK: the
+  rocm-smi VRAM parse by metric name over all three house shapes (M-A) and mode_ple's verdict path -
+  the failed-ctest + matching-A/B scenario ends rc 1 with the mode's own FAIL line last (M-B).
 - `tools/test_repo_tidy.py`'s TASK regex: the drivers stay untracked under `scratch/` (gitignored), so
   the module's rules are untouched for them - verified by `git status --porcelain` staying empty after the
   runs.  The module IS red over THIS report, though, tracked as it is on the task branch (the house
