@@ -9,6 +9,7 @@
 #include <cstring>
 #else
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -163,36 +164,64 @@ void advise_willneed(const void*, uint64_t) {}
 void advise_willneed(int, uint64_t, uint64_t) {}
 #else
 namespace {
-/// The soft RLIMIT_MEMLOCK as `ulimit -l` shows it (KiB / GiB; "unlimited"), for the failure notes: an mlock
-/// that fails under this limit should say the limit it hit rather than only "raise ulimit -l".
-std::string memlock_limit_text() {
-    struct rlimit rl;
-    if (getrlimit(RLIMIT_MEMLOCK, &rl) != 0) return "unknown";
-    if (rl.rlim_cur == RLIM_INFINITY) return "unlimited";
-    char buf[64];
-    const uint64_t b = (uint64_t) rl.rlim_cur;
-    if (b >= (1ull << 30)) { std::snprintf(buf, sizeof buf, "%.2f GiB", (double) b / 1073741824.0); return buf; }
-    std::snprintf(buf, sizeof buf, "%llu KiB", (unsigned long long) (b >> 10));
-    return buf;
+/// basalt 203be122: the soft locked-memory limit is raised to the hard one the first time a lock stops with
+/// ENOMEM/EPERM, as other servers do; only a hard limit below the region needs the user. True when it was raised.
+bool raise_memlock_to_hard() {
+    struct rlimit rl {};
+    if (getrlimit(RLIMIT_MEMLOCK, &rl) != 0) return false;
+    if (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur >= rl.rlim_max) return false;
+    rl.rlim_cur = rl.rlim_max;
+    return setrlimit(RLIMIT_MEMLOCK, &rl) == 0;
 }
-std::string gib_text(uint64_t bytes) {
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%.2f GiB", (double) bytes / 1073741824.0);
-    return buf;
+/// The limit clause of a stopped lock's note: the soft and hard RLIMIT_MEMLOCK and the exact fix, when the refusal
+/// was the locked-memory limit and the soft one is finite; empty for any other errno or an unlimited soft limit.
+std::string memlock_fix_note(int err, uint64_t want_bytes) {
+    if (err != ENOMEM && err != EPERM) return {};
+    struct rlimit rl {};
+    if (getrlimit(RLIMIT_MEMLOCK, &rl) != 0 || rl.rlim_cur == RLIM_INFINITY) return {};
+    const auto mib = [](rlim_t v) {
+        return v == RLIM_INFINITY ? std::string("unlimited")
+                                  : std::to_string((unsigned long long) (v >> 20)) + " MiB";
+    };
+    return "the locked-memory limit is " + mib(rl.rlim_cur) + " (hard " + mib(rl.rlim_max) +
+           "); set it to at least " + std::to_string((unsigned long long) (want_bytes >> 20)) +
+           " MiB plus the engine's other locks: `ulimit -l unlimited`, systemd LimitMEMLOCK=infinity, or memlock in "
+           "/etc/security/limits.conf";
+}
+/// What a stopped lock says: how much of the region it locked, then the limit and the fix, or the errno.
+std::string mlock_stop_note(uint64_t locked, uint64_t want, int err) {
+    std::string note = "mlock locked " + std::to_string((unsigned long long) (locked >> 20)) + " of " +
+                       std::to_string((unsigned long long) (want >> 20)) + " MiB: ";
+    const std::string fix = memlock_fix_note(err, want);
+    note += fix.empty() ? std::string(std::strerror(err)) : fix;
+    return note;
 }
 }  // namespace
 
 LockResult lock_resident(void* p, uint64_t bytes) {
     LockResult r;
     if (p == nullptr || bytes == 0) { r.note = "nothing to lock"; return r; }
-    if (mlock(p, bytes) != 0) {
-        r.note = "mlock failed (raise ulimit -l): the limit it hit is " + memlock_limit_text() +
-                 ", all " + gib_text(bytes) + " stay pageable";
-        return r;
+    // Chunked, so a refusal leaves the exact locked size. The soft locked-memory limit is raised to the hard one the
+    // first time it stops a chunk, as other servers do; only a hard limit below the region needs the user.
+    const uint64_t chunk = 256ull << 20;
+    bool raised = false;
+    for (uint64_t off = 0; off < bytes; off += chunk) {
+        const uint64_t n = bytes - off < chunk ? bytes - off : chunk;
+        int rc = mlock((uint8_t*) p + off, (size_t) n);
+        if (rc != 0 && (errno == ENOMEM || errno == EPERM) && !raised) {
+            raised = true;
+            if (raise_memlock_to_hard()) rc = mlock((uint8_t*) p + off, (size_t) n);
+        }
+        if (rc != 0) {
+            const int err = errno;
+            r.ok = off > 0;   // what it did lock stays locked; the rest of the region is merely pageable
+            r.note = mlock_stop_note(r.locked_bytes, bytes, err);
+            return r;
+        }
+        r.locked_bytes = off + n;
     }
     r.ok = true;
-    r.locked_bytes = bytes;
-    r.note = "mlock";
+    r.note = raised ? "mlock, soft limit raised to the hard limit" : "mlock";
     return r;
 }
 
@@ -200,19 +229,33 @@ LockResult lock_resident_ranges(const std::vector<std::pair<void*, uint64_t>>& r
     LockResult r;
     uint64_t total = 0;
     for (const auto& g : regions) total += g.second;
+    if (total == 0) { r.note = "nothing to lock"; return r; }
+    // The same chunked lock with the one raise, across the regions: a refusal leaves the exact locked size.
+    const uint64_t chunk = 256ull << 20;
+    bool raised = false;
     for (const auto& g : regions) {
         if (g.first == nullptr || g.second == 0) continue;
-        if (mlock(g.first, g.second) != 0) {
-            r.note = "mlock failed (raise ulimit -l): the limit it hit is " + memlock_limit_text() + ", " +
-                     gib_text(total > r.locked_bytes ? total - r.locked_bytes : total) + " of " +
-                     gib_text(total) + " stay pageable";
-            r.ok = r.locked_bytes > 0;
-            return r;
+        uint8_t* base = (uint8_t*) g.first;
+        for (uint64_t off = 0; off < g.second; off += chunk) {
+            const uint64_t n = g.second - off < chunk ? g.second - off : chunk;
+            int rc = mlock(base + off, (size_t) n);
+            if (rc != 0 && (errno == ENOMEM || errno == EPERM) && !raised) {
+                raised = true;
+                if (raise_memlock_to_hard()) rc = mlock(base + off, (size_t) n);
+            }
+            if (rc != 0) {
+                const int err = errno;
+                r.ok = r.locked_bytes > 0;
+                r.note = mlock_stop_note(r.locked_bytes, total, err);
+                return r;
+            }
+            r.locked_bytes += n;
         }
-        r.locked_bytes += g.second;
     }
     r.ok = r.locked_bytes > 0;
-    r.note = r.ok ? "mlock of " + std::to_string(regions.size()) + " regions" : "nothing to lock";
+    r.note = !r.ok ? "nothing to lock"
+                   : "mlock of " + std::to_string(regions.size()) + " regions" +
+                           (raised ? ", soft limit raised to the hard limit" : "");
     return r;
 }
 
