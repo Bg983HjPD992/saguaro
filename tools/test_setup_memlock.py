@@ -34,7 +34,7 @@ class UnitText(unittest.TestCase):
     def test_the_section_says_why(self):
         sec = self.section()
         self.assertIn("Memory-lock limit.", sec)             # (the docs say so, not only the unit)
-        self.assertIn("mlock failed (raise ulimit -l)", sec)  # (the line the user sees without it)
+        self.assertIn("names the limit and the fix", sec)     # (the engine's note names the limit and the fix)
         self.assertGreaterEqual(sec.count("LimitMEMLOCK=infinity"), 2)   # (the unit AND the bullet)
 
 

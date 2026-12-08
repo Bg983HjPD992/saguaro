@@ -46,8 +46,9 @@ speed lines; nothing is sent anywhere by itself. The engine's own log is `saguar
   be swapped out. ...". Beside a plan that pins more RAM, the setup says the same with its own numbers: "this PC's
   memory-lock limit (`ulimit -l`) is 8 GiB, under the 71 GB pinned RAM tier this plan sets: the engine pins at most
   about 8 GiB of it and reads the rest from the SSD, silently (fewer experts close, slow answers). ...". In the
-  engine log the same limit shows as `mlock failed (raise ulimit -l): the limit it hit is 8 GiB, 71.00 GiB stay
-  pageable`. Raise it: a `"<user> - memlock unlimited"` line in `/etc/security/limits.conf`, then log out and in,
+  engine log the same limit shows in the lock's note, which names the limit and the fix: `mlock locked 8192 of 71680
+  MiB: the locked-memory limit is 8192 MiB (hard 8192 MiB); set it to at least 71680 MiB plus the engine's other
+  locks ...`. Raise it: a `"<user> - memlock unlimited"` line in `/etc/security/limits.conf`, then log out and in,
   or `LimitMEMLOCK=infinity` in the unit ([SETUP.md](SETUP.md#running-saguaro-as-a-systemd-service)).
 - **`VRAM follows use: OFF` / `VRAM follows use: FELL BACK` on a Qwen3.8 start:** the engine normally keeps a
   conversation's card-side context state in growable pieces and fills them as the conversation grows

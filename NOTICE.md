@@ -17,4 +17,11 @@ Strata contributors - https://github.com/Niko1221/Strata). Strata's packs on Hug
 Qwen4-35B-A3B prompts are tokenized with Qwen's own chat encoder, serve/qwen4_encoding.py (encoding_qwen4.py from
 Qwen/Qwen4-35B-A3B; Copyright Qwen, Apache License 2.0 - LICENSE.qwen4), kept unchanged but for its header.
 
+The page-locked holds - the RAM expert tier, the pinned arenas and the --ple-io ram n-gram table - follow basalt's
+locked-memory hardening (jesdga95/basalt 203be122 - lock_resident mlocks in 256 MiB chunks so a refusal leaves the
+exact locked size, raises the soft RLIMIT_MEMLOCK to the hard one the first time it stops and retries, and the note it
+leaves names the limit, the bytes locked and the fix; MIT License, Copyright (c) 2026 Jesús Gulfo): engines/qfn's
+src/platform/memory.cpp and src/platform/memory.cpp, the n-gram table's lock in engines/qfn's src/kernels/ngram.cpp,
+and both platform_memory_test modules.
+
 Names kept for compatibility: MAYA_* / STRATA_* settings, the engines' file names, session formats and version strings.
