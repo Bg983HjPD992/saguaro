@@ -1,6 +1,6 @@
 # FIX-REPORT - i4-mmq-direct-verify: REVIEW-RESULT findings fixed
 
-Five named-path commits on top of `cdb93d8ec`, one per fix site (no attribution lines, no `git add -A`):
+Six named-path commits on top of `cdb93d8ec`, one per fix site (no attribution lines, no `git add -A`):
 
 | Commit | What it fixes | Files |
 |---|---|---|
@@ -8,7 +8,8 @@ Five named-path commits on top of `cdb93d8ec`, one per fix site (no attribution 
 | `b3f605447` | finding 1 (HIGH), the docs row | `docs/SETTINGS.md` |
 | `528d4adc8` | findings 1-7, the card script | `scratch/i4-mmq-direct-verify/run.sh` |
 | `b665f466f` | finding 1 residue: the general cost sentence in `direct_mode()`'s comment | `engines/qfn/include/strata/prefill/moe_mmq.hpp` |
-| `1e085208a` | findings 1, 2, 6 + the shifted loader line citations | `REPORT-i4-mmq-direct-verify.md` |
+| `1e085208a` | findings 1, 2, 6 + the report's shifted loader line citations | `REPORT-i4-mmq-direct-verify.md` |
+| `a5ff1ebf8` | finding 1's citation accuracy: the card script header's loader line numbers | `scratch/i4-mmq-direct-verify/run.sh` |
 
 ## Finding -> what changed
 
@@ -44,10 +45,12 @@ the switch.
   review's suggested fix (b); the `=2` row was kept rather than dropped - it is still the cache-fair control on
   a K-quant model, and the flag tells the manager which box he is on). The refutation rule is now: `=1` and
   `=0` cache lines EQUAL while their decode deltas differ -> the cache theory is wrong, stop and re-read.
-- `1e085208a` - `REPORT-i4-mmq-direct-verify.md`: section 4's mechanism item (the `=1`/`=2` -> `tab_fits`
+- `1e085208a` + `a5ff1ebf8` - `REPORT-i4-mmq-direct-verify.md`: section 4's mechanism item (the `=1`/`=2` -> `tab_fits`
   claim, wrong for `=2` under EVERY model), the "Why `=2` is the reference" paragraph (retitled "What `=2` can
   and cannot serve as", with the correction disclosed), the magnitude/refutation paragraph, section 5's
-  commit descriptions and verdict rules, the plan-status table row, and open questions 1-2.
+  commit descriptions and verdict rules, the plan-status table row, and open questions 1-2. Both also refresh
+  the `mmq_kq_loader.cpp` line citations the comment-fix commits shifted (the report's `:145`/`:109-147`/`:70-76`
+  -> `:152`/`:116-154`/`:70-78`; the card script header's `:73-107/145` -> `:80-114/152`).
 
 ### 2 (MEDIUM) - "exactly three call sites" undercounts
 
