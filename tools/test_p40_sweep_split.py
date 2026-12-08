@@ -71,8 +71,13 @@ def card_state(sm="1531", mem="3615"):
             "clocks_throttle_reasons.active": "0x0000000000000000"}
 
 
-def split_card_state(c0, c1):
-    return {k: {"0": card_state(*c0), "1": card_state(*c1)} for k in ("before", "during", "after")}
+def split_card_state(c0, c1, after=None):
+    """one split state: every card at (sm, mem).  `after` overrides the END-OF-RUN sample alone - the one that
+    used to pair and is now recorded and printed but never compared (issue #4's 1.3.4 run caught samples at the
+    card's idle clocks between runs, and that sample follows the run's last, shortest work)."""
+    st = {k: {"0": card_state(*c0), "1": card_state(*c1)} for k in ("before", "warm", "during")}
+    st["after"] = {"0": card_state(*(after or c0)), "1": card_state(*(after or c1))}
+    return st
 
 
 def fake_smi(bin_dir, names, caps=None):
@@ -235,14 +240,45 @@ class SplitTest(unittest.TestCase):
         self.assertTrue(line.startswith("card 0: "), line)
         self.assertIn(" | card 1: ", line)
 
-    def test_run_sig_drifts_when_one_card_moves_between_the_hot_samples(self):
+    def test_run_sig_drifts_when_one_card_moves_between_the_loaded_samples(self):
         steady = {"gpu_state": split_card_state(("1531", "3615"), ("1531", "3615"))}
         self.assertFalse(gs.run_sig(steady).startswith("DRIFT"))
         drifted = {"gpu_state": {"before": {"0": card_state(), "1": card_state()},
-                                 "during": {"0": card_state(), "1": card_state()},
+                                 "warm": {"0": card_state(), "1": card_state()},
+                                 "during": {"0": card_state(), "1": card_state(mem="2500")},
                                  "after": {"0": card_state(), "1": card_state(mem="2500")}}}
         self.assertTrue(gs.run_sig(drifted).startswith("DRIFT"))
         self.assertIn("card1[", gs.run_sig(drifted))
+
+    def test_an_idle_end_of_run_sample_no_longer_drops_a_pair(self):
+        """issue #4's 1.3.4 run (2x P40, Qwen4 Q8_0): its table dropped 2 of 5 pairs as drift and marked three
+        switches SIGN-SPLIT, and the tester's note says samples caught a card at its IDLE clocks (sm=544
+        mem=405) between runs.  The end-of-run sample is the one most likely to catch them - it follows the
+        run's last, shortest work - so it is recorded and printed but no longer pairs: a drift drop now means
+        the card really moved between two LOADED samples."""
+        idle = card_state(sm="544", mem="405")
+        r = {"gpu_state": {"before": idle, "warm": card_state(), "during": card_state(), "after": idle}}
+        sig = gs.run_sig(r)
+        self.assertFalse(sig.startswith("DRIFT"), sig)
+        self.assertIn("sm=1531", sig)
+        self.assertNotIn("544", sig)
+
+    def test_a_record_with_no_loaded_sample_falls_back_to_before(self):
+        """an older line (or a run whose loaded samples both failed) still reads: its "before" sample is the
+        state, marked as such by the table rather than dropped."""
+        r = {"gpu_state": {"before": card_state(), "during": None, "after": None}}
+        self.assertIn("sm=1531", gs.run_sig(r))
+        self.assertIsNone(gs.run_sig({"gpu_state": {"before": None, "during": None, "after": None}}))
+
+    def test_the_sweep_samples_the_card_after_its_warm_up_request(self):
+        """the run's own code: the sample the pairing reads is taken once the model is loaded and has answered
+        (measure()'s card_warm, right after the warm-up request), not only before the server starts."""
+        src = script_text()
+        self.assertIn("card_warm = card_sample()", src)
+        self.assertIn('"warm": card_warm', src)
+        self.assertLess(src.index('ask("P40 sweep warm-up.", 16)'), src.index("card_warm = card_sample()"))
+        self.assertIn('for k in ("before", "warm", "during", "after")', src)   # the report prints all four
+        self.assertEqual(gs.HOT_SAMPLES, ("warm", "during"))
 
     # ---- the table on a split runs.jsonl ----------------------------------------------------------------------
     def rec(self, name, sw, pair, arm, dec0, state):
@@ -257,7 +293,8 @@ class SplitTest(unittest.TestCase):
         out.mkdir(parents=True, exist_ok=True)
         steady = split_card_state(("1531", "3615"), ("1531", "3615"))
         drifted_on = {"before": {"0": card_state(), "1": card_state()},
-                      "during": {"0": card_state(), "1": card_state()},
+                      "warm": {"0": card_state(), "1": card_state()},
+                      "during": {"0": card_state(), "1": card_state(mem="2500")},
                       "after": {"0": card_state(), "1": card_state(mem="2500")}}
         recs = [self.rec("t", "NOISE", 1, "off", 20.0, steady),
                 self.rec("t", "NOISE", 1, "on", 20.0, steady),
@@ -278,6 +315,7 @@ class SplitTest(unittest.TestCase):
         self.assertIn("DRIFT", text)
         self.assertIn("card 0:", text)                       # the per-run lines name every card of the split
         self.assertIn("card 1:", text)
+        self.assertIn("warm: card 0:", text)                 # ... and the sample the pairing reads is printed
         self.assertIn("-i 0", text)                          # the lock hint: one line per card, its own clocks
         self.assertIn("-i 1", text)
         self.assertIn("3615,3615", text)

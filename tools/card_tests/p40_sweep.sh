@@ -34,8 +34,9 @@
 #
 # A SPLIT config (a layer split, "gpu": [0, 1] - issue #4's 2x P40 running Qwen4 Q8_0) sweeps the split as the unit
 # under measurement: every card of the config's own gpu list is checked (each a P40, each compute capability 6.x -
-# ALLOW_OTHER_GPU=1 for another sm_6x box), every run samples EVERY card's state before / during / after itself, a
-# pair counts only when every card of both runs shares its state (the per-card clock checks, kept per card), and the
+# ALLOW_OTHER_GPU=1 for another sm_6x box), every run samples EVERY card's state before itself, after its
+# warm-up request, with its measured requests done and at its end, a pair counts only when every card of both runs
+# shares its state (the per-card clock checks, kept per card), and the
 # table is ONE table for the config - not one per card.  --lock-clocks and the lock hint address every card.  See
 # docs/TUNING.md ("Several cards (a layer split)") for how a 2x P40 box runs it.
 #
@@ -57,8 +58,9 @@
 # 21.25 tok/s: the card ran the sweep in TWO clock states and with PAIRS=2 that swing was every "result"
 # (FUSE_DECODE -47%, FUSE_WAIT +27%) while the NOISE arm claimed +-4%.  So every run records the card's own state in
 # runs.jsonl (tools/card_tests/p40_gpu_state.py: sm/mem clocks, the maximum clocks, pstate, power draw and limit,
-# temperature and clocks_throttle_reasons.*, sampled before its server starts, once with the measured requests done
-# and once at the end of the run), and the table only compares runs that measured in the same state: a delta is the
+# temperature and clocks_throttle_reasons.*, sampled before its server starts, once after the warm-up request, once
+# with the measured requests done and once at the end of the run), and the table only compares runs that measured in
+# the same state: a delta is the
 # mean of the pair deltas over same-state pairs, the pairs it had to drop are printed with both states quoted, the
 # noise floor is the NOISE arm's own worst same-state pair, a switch that won on some same-state pairs and lost on
 # others is marked SIGN-SPLIT, and every run's state is printed with a state letter.  The sweep never changes the
@@ -88,6 +90,17 @@
 # 12/22 split - the engine's placement/kernel path changes with the run's host-memory situation in a way runs.jsonl
 # cannot pin down (it records no engine-log path): an open question for the engine, and the identity gate keeps
 # refusing to vouch for those rows either way.
+#
+# Issue #4's 1.3.4 run (2x P40 split, Qwen4 Q8_0) is why the state samples moved.  Its table dropped 2 of 5 pairs as
+# drift and marked three switches SIGN-SPLIT on dec@30K, and the tester's own note says some "before" samples caught
+# a card at its IDLE clocks (sm=544 mem=405) between runs.  A sample of a card that is not working says nothing
+# about the state the run's figures belong to, so the run now takes one MORE sample right after its warm-up request
+# - the card once the model is loaded and has answered - and the pairing signature (p40_gpu_state.HOT_SAMPLES) is
+# built from the two samples taken while the engine is loaded and has just answered: that one and the one after the
+# measured requests.  The end-of-run sample is still recorded and printed but no longer pairs, because it follows
+# the run's last, shortest work and is the one most likely to catch the idle clocks; the card-at-rest "before"
+# sample stays as context and never pairs either.  A drift drop now means the card really moved between two loaded
+# samples, and a SIGN-SPLIT is no longer fed by a sample of a resting card.
 #
 # The switches: TWO lists, and the config's own model picks one (installer.family "qwen4" or a model_name naming
 # Qwen4 -> the Qwen4 list; the Flash-Next list otherwise - SWITCHES= or --only still overrides).  Every arm sets
@@ -158,7 +171,7 @@
 # sm_6x box) and answer as compute capability 6.x, so a sweep - one card or a split - is all-sm_6x.  A second GPU
 # is never selected, measured or touched: the config's own gpu list is the whole sweep's world, and a split's
 # sessions, engines and figures are the SPLIT's (the table is per config, not per card).
-# nvidia-smi is READ - the card guard, and three state samples per run - and WRITTEN only by --lock-clocks, which is
+# nvidia-smi is READ - the card guard, and four state samples per run - and WRITTEN only by --lock-clocks, which is
 # opt-in, needs root, and gives the clocks back with -rgc/-rmc when the sweep ends: without that flag the sweep
 # changes nothing on the card, whatever its table concludes.
 #
@@ -631,7 +644,8 @@ else:
                     letter = "drift" if s.startswith("DRIFT") else info[sw]["letters"].get(s, "?")
                 print("  %-26s pair %-10s %-3s state %s speed %s  %s"
                       % (sw, str(p), str(r.get("arm")), letter, r.get("_spd") or "-",
-                         " | ".join("%s: %s" % (k, gs.fmt_state(st.get(k))) for k in ("before", "during", "after"))))
+                         " | ".join("%s: %s" % (k, gs.fmt_state(st.get(k)))
+                                    for k in ("before", "warm", "during", "after"))))
     if not seen:
         print("  (no card state in these lines: they were written before the sweep recorded one. Every delta above is "
               "then whatever state the two runs happened to be in - re-run the sweep to get a vouchable table.)")
@@ -706,7 +720,7 @@ for r in runs:
 maxc = {}
 for r in runs:
     st = r.get("gpu_state") or {}
-    for k in ("during", "after", "before"):
+    for k in ("warm", "during", "after", "before"):
         s = st.get(k)
         if not isinstance(s, dict):
             continue
@@ -983,8 +997,10 @@ else
     printf 'cards (the config'"'"'s gpu, nvidia-smi numbers): %s\n' "$CFG_GPU"
 fi
 printf 'card state: each run records the card (sm/mem clocks, max clocks, pstate, power draw and limit, temperature,\n'
-printf '  throttle reasons) before, during and after itself, and a delta is taken only over pairs whose two runs share\n'
-printf '  a clock state.  Speed state: a sweep whose dec_0 splits into a fast and a slow cluster (night 2: the host-\n'
+printf '  throttle reasons) before itself, after its warm-up request, with its measured requests done and at its\n'
+printf '  end; a delta is taken only over pairs whose two runs share the state of the two LOADED samples (the\n'
+printf '  warm-up and the measured ones), so a card caught at its idle clocks cannot drop a pair.  Speed state: a\n'
+printf '  sweep whose dec_0 splits into a fast and a slow cluster (night 2: the host-\n'
 printf '  side page-cache alternation, invisible to the card) is paired within its cluster too, and the report flags\n'
 printf '  a sequence-position correlation.  Nothing about the card is touched unless --lock-clocks is given.\n'
 printf 'warm-ups: %s throwaway full pass(es) (--warm: %s)   clock lock: %s\n' \
@@ -1306,7 +1322,8 @@ PY
 }
 
 measure() {   # measure <switch> <pair> <arm> <card-state-before> [record=1]: warm-up, the measured requests, the
-              # identity probes; the card's own state before / during / after (EVERY card of a split); one jsonl
+              # identity probes; the card's own state before / after the warm-up / during / after (EVERY card of a split);
+              # one jsonl
               # line.  record=0 runs the SAME requests and writes NOTHING - it is a --warm pass (night 2: only a
               # full pass through the request sequence reorders the page cache the way a measured run does; a
               # 16-token touch does not)
@@ -1378,6 +1395,13 @@ def wait_summary(off, what, limit=1800):
 fig = {}
 ask("P40 sweep warm-up.", 16)                    # the first launches, the routers' first reads
 wait_summary(0, "warm-up")                       # its own line, before the measured requests' offsets
+card_warm = card_sample()      # the card once the model is loaded and has answered one request: the state the
+                               # run starts in, and the first of the two the pairing signature is built from
+                               # (p40_gpu_state.HOT_SAMPLES).  Issue #4's 1.3.4 run caught samples at the
+                               # card's idle clocks (sm=544 mem=405) between runs, and an end-of-run sample
+                               # taken after the run's last, shortest work can catch the same idle state -
+                               # either one in the signature turns a real switch into a drift drop or a
+                               # SIGN-SPLIT, so the signature reads the two loaded samples and no other.
 time.sleep(2)
 # a twin that never fired measures the OFF path and prints a quiet off==on row, so the on arm of these three must see
 # the engine name the switch in its log (a typo in the switch name, or for SAGUARO_SM61_Q8ROWS1 a model whose Q8_0
@@ -1422,7 +1446,7 @@ except Exception:
 line = {"switch": sw, "pair": int(pair), "arm": arm, "fig": fig, "gate": gate,
         "ident": hashlib.sha256("\n".join(ids).encode()).hexdigest()[:16],
         "gpu": f"{gpu}:{gname}",
-        "gpu_state": {"before": state_before, "during": card_during, "after": card_after},
+        "gpu_state": {"before": state_before, "warm": card_warm, "during": card_during, "after": card_after},
         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 if record == "1":
     with open(runs_path, "a", encoding="utf-8") as f:
@@ -1432,6 +1456,7 @@ else:
     print("   warm pass done (its figures and its ident are NOT recorded): "
           + "  ".join(f"{k}={v}" for k, v in sorted(fig.items())))
 if gs is not None:
+    print("   card warm:   " + gs.fmt_state(card_warm))
     print("   card during: " + gs.fmt_state(card_during))
     print("   card after:  " + gs.fmt_state(card_after))
 PY

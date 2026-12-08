@@ -37,9 +37,14 @@ THROTTLE_PREFIX = "clocks_throttle_reasons."
 # the fields that DEFINE a clock state; power.draw and temperature.gpu are recorded but never compared, because they
 # move continuously and say nothing the clocks and the throttle reasons do not already say
 SIG_KEYS = ("clocks.sm", "clocks.mem", "clocks.max.sm", "clocks.max.mem", "performance_state", "power.limit")
-# what a sample of a run is taken from: the two taken while the engine was up (the measured figures belong to that
-# state); the "before" sample is the card at rest, whose idle clocks never match a hot one
-HOT_SAMPLES = ("during", "after")
+# what a sample of a run is taken from: the two taken while the engine is LOADED and has just answered a
+# request - the warm-up pass (the card once the model is up and working) and the measured requests (the state
+# the run's figures belong to).  The end-of-run sample is recorded and printed but is NOT part of the
+# signature: it follows the run's last, shortest work, so it is the one most likely to catch the card's idle
+# clocks - issue #4's 1.3.4 run caught samples at sm=544 mem=405 between runs, and an idle sample in the
+# signature turns a real switch into a drift drop or a SIGN-SPLIT.  The "before" sample is the card at rest,
+# before the server starts: context, never a state to pair on.
+HOT_SAMPLES = ("warm", "during")
 BLANKS = ("", "n/a", "n.a.", "not supported", "not available", "unsupported", "null", "none")
 SHORT = {"clocks.sm": "sm", "clocks.mem": "mem", "clocks.max.sm": "maxsm", "clocks.max.mem": "maxmem",
          "power.draw": "draw", "power.limit": "limit", "temperature.gpu": "temp", "performance_state": "pstate"}
@@ -149,9 +154,11 @@ def state_sig(st):
 
 
 def run_sig(r):
-    """the clock state a RUNS.JSONL record measured in: the state of its hot samples, "DRIFT ..." when the two hot
-    samples of one run disagree (that run measured neither state), and None when it recorded no card state at all -
-    a line written before the sweep recorded it, which the table then marks unrecorded instead of trusting."""
+    """the clock state a RUNS.JSONL record measured in: the state of its hot samples - the ones taken while the
+    engine was loaded and had just answered a request (HOT_SAMPLES) - "DRIFT ..." when those disagree (that run
+    measured neither state), and None when it recorded no card state at all - a line written before the sweep
+    recorded it, which the table then marks unrecorded instead of trusting.  A record with no hot sample (an
+    older line, or a run whose hot samples both failed) falls back to its "before" sample."""
     st = (r or {}).get("gpu_state") or {}
     hot = [x for x in (state_sig(st.get(k)) for k in HOT_SAMPLES) if x]
     if not hot:
