@@ -546,3 +546,152 @@ CPU-only check re-run green (py_compile, the six-test unit file ALL OK, the 30 d
 the tidy red over exactly the three task files); the drivers' untracked-by-design state preserved (no
 commits of their own - this file is the record, as in rounds 1-2); the GPU list above is the manager's;
 the merge drops the three task files and re-runs the tools suite after the drop.
+
+---
+
+# Round 4 - REVIEW-RESULT.md's fourth pass (verdict FIX-FIRST: M-2 + two observations - M-2 fixed, O1 decided and recorded, O2 noted)
+
+The fourth review pass cleared round 3 in full (M-1 + N-1..N-4 re-verified at the code sites, the 30 dry
+runs re-executed one at a time byte-identical, the six unit tests re-read against the code they cover) and
+found ONE NEW MEDIUM on a real-run path the dry runs cannot reach - M-2, the window's clock unlock being a
+dry-run no-op - plus two observations, none blocking (O1 the entry lock's fail-fast, O2 the unit file read
+not run).  M-2 is fixed here, O1 is decided and recorded, O2 is noted.  Same commit structure as rounds
+1-3: the nine drivers, `common.py`, `RUN.md`, the fakes and the test file stay under
+`scratch/rc135-cardplan/`, untracked BY DESIGN (the plan's "not in git"; `.gitignore:22 scratch/`;
+`tools/test_repo_tidy.py`'s `^scratch/` rule - force-adding them would break all three, as every round's
+section said), so the fix carries NO commit of its own and the committed record is this file - the review's
+bottom line prescribes exactly this shape ("Fix that (and O1 at the coder's discretion), re-run the
+CPU-only checks above, and this is a MERGE").  No GPU anything in this run either: no CUDA/HIP binary, no
+engine, no nvidia-smi, no rocm-smi - the M-2 path is unit-tested with the clock command faked, never a live
+`llm-gpu-clocks`.  No attribution lines.
+
+## M-2 - the window's clock unlock never ran - FIXED
+
+`scratch/rc135-cardplan/common.py`, BOTH unlock sites - `Window.__exit__` (`:348`) and `Window.__enter__`'s
+failed-entry cleanup (`:334`, M1's fix had copied `__exit__`'s shape "exactly" - carrying the same line
+into the second site): `run(shlex.split(cmd) + ["unlock"], True, "unlock the clocks")` passed `True` in
+`run`'s DRY position (`run`'s second positional parameter IS `dry`, `common.py:102`).  So with the
+manager's documented knob (`RUN.md`'s `LOCK_CLOCKS=1`) EVERY REAL window locked the clocks at entry - the
+real call at `:320`, `self.dry` False - and at exit printed "[dry] WOULD RUN (unlock the clocks):
+sudo -n llm-gpu-clocks unlock" and ran NOTHING, then set `clock_locked = False` regardless: the clocks
+stayed locked on the box after the window (mangonel's llama-swap, mortar's saguaro service and Paul's
+pinned Qwen4 all then running on locked clocks), and the next window's entry lock (`check=True`, `:320`)
+could fail on the already-locked clocks and abort it at entry.  The bug contradicted four explicit claims -
+the Window docstring's "exit ALWAYS restores (the trap's promise - however the run ends, pass, fail or
+AWAY)" (`common.py:119-121`), the module header's "the window protocol is win4.sh's" (`:14`), this file's
+round-1 M1 entry ("the cleanup mirrors `__exit__` exactly (win4.sh's EXIT-trap promise, d80033229's
+precedent)" - the `__exit__` it mirrors did not unlock either), and the code's own "# never fatal" comment
+(`check=False`'s meaning - the literal `True` landed in the dry position) - and both house shapes the
+module mirrors give the clocks back FOR REAL: win4.sh's EXIT-trap `unlock_clocks()` runs `$cmd unlock` in
+its cleanup (only `DRY=1` skips; d80033229:175-180, the trap at `:76`), and p40_sweep.sh "gives the clocks
+back with -rgc/-rmc when the sweep ends" (`:153`, `:693`, `unlock_clocks` at `:1046`), per card, whatever
+the lock took.  It survived four passes for the same reason M-1 survived three: no dry run ever reaches
+the line (`LOCK_CLOCKS` is unset in every dry run - re-verified this round: no dry output mentions clocks -
+and even set, a dry window's `clock_locked` stays False (`:321`), so the unlock line is dry-unreachable in
+both directions), and no unit test entered `__exit__` with `clock_locked` True.  Bounded: opt-in knob only
+(default 0), no false PASS, no measurement corrupted, the leak recoverable by hand.
+
+Fix, the review's two words at BOTH sites: `run(shlex.split(cmd) + ["unlock"], self.dry, "unlock the
+clocks", check=False)` - `self.dry`, not `True` (a dry window keeps its print; a real window runs it), and
+`check=False` for the comment's own "never fatal" (a failed unlock's rc cannot raise and kill the window's
+cleanup).  Both sites now carry the identical line; the round-1 M1 entry's "the cleanup mirrors `__exit__`
+exactly" is true of the code again.  The except-path site is defensive (nothing in `__enter__` between
+`clock_locked = not self.dry` and `return self` can raise, so it is unreachable via `__enter__` alone
+today) - it carries the same fix so a future entry step cannot inherit the bug the way M1's copy did.
+
+Verification, the unit test the clock path has never had:
+`test_review_fixes.py::test_window_clock_unlock_runs_for_real` drives the REAL `Window.__exit__` on a
+real (dry=False) window with `clock_locked = True` and `WIN_CLOCK_CMD` faked with a recording script under
+`scratch/` (no GPU, no card, no sudo, no systemctl) and asserts on the CALL, not the message (the shape
+M-1's test established - the review's lesson): the fake command REALLY runs with `unlock` (the old `True`
+fails this assertion - the script never executes), `clock_locked` resets to False, `__exit__` returns
+False, and no "WOULD RUN" line prints in a real window.  Disclosed like the review's own O2: the test was
+VERIFIED BY READING + `py_compile` this round, NOT run - the plan names no test module (its only named
+test activity is "Dry-run each driver (--dry-run) only") and this run's constraint permits only the
+plan-named test modules; the six prior tests are unchanged.  The first-real-run check is the manager's
+(listed at the end).  `RUN.md`'s `LOCK_CLOCKS=1` line now says the window gives the clocks back at exit
+(the manager-facing contract; untracked with the drivers).
+
+## Observations (both recorded; one decided, one noted)
+
+- **O1 - KEPT as fail-fast, decided and recorded.** The entry clock lock stays `check=True` (`:320`): a
+  failed `sudo -n llm-gpu-clocks lock` raises and the window dies at entry (M1's cleanup releases the
+  claim + production - fail-safe), where win4.sh continues unlocked ("the clock lock failed - the run is
+  NOT clock-locked", d80033229:172) and p40_sweep.sh likewise ("the sweep runs unlocked", `:1028`).  The
+  review called fail-fast defensible and left it to the coder; the decision: `LOCK_CLOCKS=1` is the
+  manager's explicit opt-in for clock-stable, comparable measurement - silently continuing unlocked would
+  produce numbers nobody asked for and silently poison the comparability the knob exists for - and the
+  abort only bites when the knob is set AND sudo fails.  The review's own re-run case (the previous window
+  leaving the clocks locked, making the next entry lock fail on them) is M-2's leak: the unlock fix above
+  removes its source, which is why the fix is the unlock, not the lock.
+- **O2 - noted, applied here too.** The review read the six unit tests rather than running them under the
+  plan-named-only constraint; this round's seventh (M-2's) follows the same shape and is disclosed the
+  same way above (read + `py_compile`, not run).  If the manager's merge pass runs the file, all seven
+  should be green: the six re-read green by the review this round, the seventh's logic re-read at the code
+  sites above.
+
+## The dry outputs: all 30 byte-identical
+
+The fix sits on a real-mode-only path: a dry window's `clock_locked` never becomes True (`:321`), and with
+`LOCK_CLOCKS` unset - as in every baseline dry run - the knob's block is never entered at all, so neither
+the lock nor the unlock line can appear; the `dry/` baselines are untouched, no baseline update (as rounds
+3).  Re-verified: an extra dry run with `LOCK_CLOCKS=1` set (`drv_qfn_t4 ab`, `scratch/rc135-cardplan/
+lockclocks-dry.out`) exits rc=0 with the lock's WOULD RUN line and no unlock attempted (a dry window's
+`clock_locked` stays False) - the knob's dry path is intact after the edit.  No `out/` folder exists
+afterwards (dry writes nothing); no test-status files left.
+
+## Verification (CPU-only; no GPU anything)
+
+- `python -m py_compile` over `common.py` + the nine drivers + the test file (eleven files): rc=0.
+- The 30 dry runs re-run ONE AT A TIME into `scratch/rc135-cardplan/dry-round5/` (the same harness shape
+  as `dry-recheck.sh`): 29 rc=0 each containing its PASS line + `ik2_t4 bl37b` rc=1 BY DESIGN (the loud
+  Pascal-only refusal, its message the last line); `diff -rq dry/ dry-round5/` clean - byte-identical, no
+  baseline update needed; no dry output mentions clocks (grep rc=1 - the review's verification re-run).
+- The extra `LOCK_CLOCKS=1` dry run above.
+- `test_review_fixes.py`: NOT run this round - the plan names no test module, and this run's constraint
+  permits only the plan-named test modules (the review's O2's constraint, applied here too); the new test
+  is `py_compile`d and verified by reading (M-2's entry above), the six prior tests untouched.
+- `tools/test_repo_tidy.py`: not run (same constraint); its red is unchanged in substance - the drivers
+  stay untracked (the `^scratch/` rule) and the set of tracked task files is unchanged (this file, the
+  report, the review's file): the merge commit drops all THREE and re-runs the tools suite after the
+  drop, so the red is not a surprise.
+
+## GPU runs left to the manager (none were run here)
+
+Everything in `scratch/rc135-cardplan/RUN.md`'s order - the 30 real modes, each one window: mangonel
+(qfn ab/holder/kvelastic/q5_0/spec/ple/minp/repeatable, ik2 ab/lane - bl37b refuses there by design, mm3
+ab/tp, ds4 ab/ep), mortar (ik2 hipcompile/rdna/ab, glm k4c/ab), Paul's P40 (qfn ab/compile, ik2
+compile/bl37b/ab), the P100 host (qfn build/kernels/kl/serve/arms).  The first-real-run checks now in the
+manager's hands, from all four rounds, M-2's first:
+
+- **M-2's first-real-run check - NEW this round**: the first `LOCK_CLOCKS=1` window on any box must END
+  with a REAL clock unlock - win4.sh's "clocks restored" shape, never a "[dry] WOULD RUN (unlock the
+  clocks)" line at the exit - and the box's clocks must be unlocked afterwards.  Until this fix, expect
+  the clocks to stay locked after EVERY such window, and the next window's entry lock to possibly abort
+  on the already-locked clocks (O1's fail-fast).
+- **Paul's modes (M-1)** - the recheck's second stop must be a REAL stop: the first window where GPU 1
+  shows >1024 MiB at an arm recheck must print the stop line, kill the production pid, and either proceed
+  (cleared) or AWAY (still held).  A "(dry) would stop" line inside a real window is the bug's signature.
+- **mortar's first window (M-A + N-3)** - confirm the rocm-smi CSV shape on the box against the RAW
+  output the fail-fast prints: it prints on EVERY real window (guard fired or not, shape recognised or
+  not), so the check works even on a clear card; and a NOTE prints when no smi tool answers.
+- **check 2 (qfn_t4 kvelastic) (H1)** - the grading path's first card run: a missing borrow line must
+  FAIL the run (rc 1), not pass.
+- **check 11 (glm k4c) (H2)** - the driver claims nothing, the batch script stops saguaro, proves the 58
+  granules and removes its own line; watch for the deadlock's absence.
+- **check 6 (qfn_t4 ple) (M-B)** - a failing ple_reader ctest must end the mode with a FAIL line, not a
+  PASS line.
+- **Paul's AWAY (M1)** - his designed exit 254 leaves no CLAIM line (unit-tested; observable only on his
+  box).
+- **N-4's paths** are real-run-only by nature (a dead request mid-measurement): if one fires on any box,
+  its shape is the FAIL line (the wrapper's or the mode's), never a traceback.
+
+Bottom line: M-2 fixed with the review's two words at BOTH sites the review named (`self.dry` +
+`check=False`) AND the unit test the clock path has never had (a real `Window.__exit__`, the clock command
+faked, asserted on the call - the shape M-1's test established; read + `py_compile`, not run, under the
+plan-named-only test constraint - disclosed like the review's O2); O1 kept as fail-fast, decided and
+recorded with its reason (the manager's opt-in knob; M-2's fix removes the re-run case's source); the 30
+dry outputs re-run byte-identical one at a time, the `LOCK_CLOCKS=1` dry path re-checked; the drivers'
+untracked-by-design state preserved (no commits of their own - this file is the record, as in rounds
+1-3); the GPU list above is the manager's, M-2's check first; the merge drops the three task files and
+re-runs the tools suite after the drop.
