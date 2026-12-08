@@ -15,7 +15,7 @@
 #     gate agrees.
 #   * what =1 costs decode is the expert cache, not arithmetic: the pointer-table MMQ's two libraries
 #     (strata_kq + strata_kq_tab) are opened on every GPU before the expert cache is sized
-#     (mmq_kq_loader.cpp:73-107/145, via tab_fits inside mmq_plan() - a =1-only caller - first built during the
+#     (mmq_kq_loader.cpp:80-114/152, via tab_fits inside mmq_plan() - a =1-only caller - first built during the
 #     startup sizing - generate.cpp:5703/7644, before the caches open at 7841/8066), and their device code is
 #     EAGER VRAM every model would lose (engines/qfn/CMakeLists.txt:104-112: ~36-38 MiB a GPU for the nine
 #     instances).  The =0 arm on a Q8_0 model opens NEITHER library, so the sweep's =0-vs-=1 A/B compared two
