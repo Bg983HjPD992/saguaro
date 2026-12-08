@@ -39,8 +39,10 @@ context, 8/8 NIAH PASS, 76-87 tok/s decode, 578-2409 tok/s prompt, VRAM flat 13.
 ## 1. License
 
 PolyStrata is **MIT** (`LICENSE`: "Copyright (c) 2026 Niko1221 and the Strata contributors /
-VecSzn and the PolyStrata contributors"). MIT is portable with NOTICE credit; `NOTICE.md` already
-credits PolyStrata for the X13 ports, so the credit channel exists. Per-file notes:
+VecSzn and the PolyStrata contributors"). MIT is portable with NOTICE credit. Note: dev's `NOTICE.md`
+does **not** yet credit PolyStrata (0 matches) - the credit lives on the **unmerged** X13 branch
+(`saguaro/q1-x13-qfn-poly-gains` `NOTICE.md:12-15`, as §4 notes); a port should add it the house way
+(NOTICE.md entry + the file header, as X13 did). Per-file notes:
 
 - Several upstream kernels are themselves llama.cpp-derived and stay MIT with attribution
   (e.g. `gdn_mma.cu` HIP body "from llama.cpp PR #29353"; `native_qsa_score.cu`/`native_qsa_indexer.cu`
@@ -403,5 +405,5 @@ pinning, batch-mtp, cache-bias routing, pipelined staging, multi-row AVX2, kerne
 **fusion set (P1)**, **tiled QSA (P2)**, **BasinKV (P3)**, the two **HIP GDN** items (**P4/P5**),
 **draft-head acceleration (P6)**, and the staging **gather (P9)** — with the **9070 XT + BasinKV**
 benchmark (`4b1adf73f`) as the strongest single piece of evidence, because it is on our exact GPU.
-Nothing in the window is license-blocked; everything portable is MIT with NOTICE credit already
-established for PolyStrata in `NOTICE.md`.
+Nothing in the window is license-blocked; everything portable is MIT, and the credit pattern exists on
+the unmerged X13 branch (its `NOTICE.md:12-15` credits PolyStrata) - a port adds it the house way.
