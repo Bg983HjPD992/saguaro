@@ -17,4 +17,12 @@ Strata contributors - https://github.com/Niko1221/Strata). Strata's packs on Hug
 Qwen4-35B-A3B prompts are tokenized with Qwen's own chat encoder, serve/qwen4_encoding.py (encoding_qwen4.py from
 Qwen/Qwen4-35B-A3B; Copyright Qwen, Apache License 2.0 - LICENSE.qwen4), kept unchanged but for its header.
 
+PLE reader worker/collect concurrency (engines/qfn/src/ngram/ple_reader.cpp, the new
+engines/qfn/include/strata/core/spin_wait.hpp and engines/qfn/src/ngram/ple_reader_concurrency_test.cpp):
+ported from Basalt (https://github.com/jesdga95/basalt, MIT License, Copyright (c) 2026 Jesús Gulfo),
+commit cce2964d - the I/O worker moves queued jobs into slots under the lock and submits the reads without
+it, so an issue or collect never waits out the submissions; collect spins on a completion counter for up to
+2 ms before it sleeps on the condition variable; the companion concurrency test. The spin wait is Basalt's
+SpinWait; the relax hint follows this tree's host_gate_spin.
+
 Names kept for compatibility: MAYA_* / STRATA_* settings, the engines' file names, session formats and version strings.
