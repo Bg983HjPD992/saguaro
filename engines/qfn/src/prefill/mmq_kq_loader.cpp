@@ -69,7 +69,11 @@ void* open_path(const std::string& path) {
 
 // SAGUARO_MMQ_DIRECT=1: the pointer-table instances for these types, started on every GPU now (before the expert
 // cache is sized, like strata_kq's); without them the resident K-quant experts keep the gather.  =2 (the gathering
-// reference) opens it too, so both arms size the same cache and only the arithmetic path differs.
+// reference) opens it too, so both arms size the same cache and only the arithmetic path differs.  The =0 arm opens
+// neither library (a model with no K-quant format never asks strata_kq, and direct_mode() == 0 never gets here), so
+// its cache is sized with the VRAM these two's device code would have taken: a =0-vs-=1 A/B measures that cache
+// beside the arithmetic (issue #4's 2x P40 Qwen4 Q8_0 sweep: =1 read +6.4 % and decode -4 % - the decode half is
+// this cache cost, the verify windows running the grouped kernels over the cache slots, never MMQ).
 void open_tab(Lib& L, int n_dev) {
     const std::string path = own_folder() + STRATA_KQ_TAB_LIB_NAME;
     void* h = open_path(path);

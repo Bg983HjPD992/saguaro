@@ -186,6 +186,15 @@ constexpr size_t kSlotGuard = 256;
 bool whole_tiles(int ggml_type, int64_t w_rows, int n_experts);
 /// SAGUARO_MMQ_DIRECT, read once: 0 (default) today's gather; 1 the guard layout and resident experts read in
 /// place; 2 the guard layout with today's gather (the bitwise A/B reference).  0 whenever !tab_built().
+/// The switch's arithmetic is the prompt read's alone: decode's verify windows and the MTP drafter run their
+/// experts on the grouped kernels over the cache slots' heads (verify.cpp's native_expert_grouped /
+/// moe_grouped_s2, mtp.cpp), never MMQ - gathered or direct - so no window ever takes this path.  What =1/=2
+/// cost decode is the expert cache, not a code path: the guard below (the blobs stay where decode reads them)
+/// and the two kq libraries' device code, opened on every GPU before the cache is sized (mmq_kq_loader.cpp) -
+/// VRAM the =0 arm never spends (a model with no K-quant format opens neither library otherwise), so a
+/// =0-vs-=1 A/B measures the cache's slots beside the arithmetic; =2, opening the same libraries, is the
+/// cache-fair reference for it (issue #4's 2x P40 Qwen4 Q8_0 sweep, 1.3.4: =1 read +6.4 % and decode -4 % in
+/// every pair - the decode half is the cache cost the =2 arm measures, the verify windows taking no part).
 int direct_mode();
 /// kSlotGuard when direct_mode() != 0, else 0 (no CUDA call).
 size_t direct_slot_guard();
