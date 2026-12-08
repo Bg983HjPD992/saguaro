@@ -1,7 +1,8 @@
 # Saguaro 1.3.5 - draft release notes
 
-A plain-words draft of the 1.3.5 release notes for users. Sources: the CHANGELOG's 1.3.5 section
-(branch `saguaro/q1-int-135b`) and the 12-07 work-queue entries. Items that are not merged yet are
+A plain-words draft of the 1.3.5 release notes for users. Source: the CHANGELOG's 1.3.5 section
+(branch `saguaro/q1-int-135b`). The 12-07 work-queue entries the plan also names live outside this
+worktree and were not readable here; the task's REPORT says so. Items that are not merged yet are
 marked **pending**. Every figure below is one the CHANGELOG carries; none is invented.
 
 ## What you get
