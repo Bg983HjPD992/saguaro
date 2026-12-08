@@ -381,3 +381,168 @@ first-window confirmation; mode_ple's combined verdict + named sub-check failure
 two dry outputs that legitimately changed updated, every CPU-only check re-run green (py_compile, the 30
 dry runs one at a time, the five-test unit file ALL OK, the tidy red over exactly the three task files),
 the GPU list above is the manager's, and the merge drops the three task files.
+
+---
+
+# Round 3 - REVIEW-RESULT.md's third pass (verdict FIX-FIRST: M-1 + four nits - all fixed)
+
+The third review pass cleared rounds 1 AND 2 in full (every finding re-verified at the code sites, the
+fix rounds' records called honest, the 30 dry runs and the five unit tests re-run green) and found ONE
+NEW MEDIUM on a real-run path the dry runs cannot reach - M-1, Paul's GPU-1 recheck's "stop once more"
+being a dry-run no-op - plus four nits (N-1..N-4, "none blocking").  All five are fixed here.  Same
+commit structure as rounds 1-2: the nine drivers, `common.py`, `RUN.md`, the fakes and the test file
+stay under `scratch/rc135-cardplan/`, untracked BY DESIGN (the plan's "not in git"; `.gitignore:22
+scratch/`; `tools/test_repo_tidy.py`'s `^scratch/` rule - force-adding them would break all three, as
+this file's round-1 section said), so the driver fixes carry NO commits of their own and every fix of
+this round is in those untracked files; the committed record is this file.  The review's own bottom line
+prescribes exactly this shape ("Fix that (and the nits at the coder's discretion), re-run the CPU-only
+checks above, and this is a MERGE").  No GPU anything in this run either: no CUDA/HIP binary, no engine,
+no nvidia-smi, no rocm-smi - the M-1 path is unit-tested with the GPU query and the stop faked, not a
+live query.  No attribution lines.
+
+## M-1 - Paul's GPU-1 recheck's "stop once more" never stopped - FIXED
+
+`scratch/rc135-cardplan/common.py`, `paul_gpu1_recheck`: the recovery path called `p40_stop(True)` - and
+`p40_stop`'s ONLY parameter IS `dry` - so on Paul's box, when GPU 1 showed over `PAUL_VRAM_MIB` (1024
+MiB) at an arm recheck (llama-swap having reloaded production for an in-flight request after the entry
+stop), the "stopping it once more" line printed, then `p40_stop(True)` printed "(dry) would stop ONLY
+the production Qwen4 server process ..." and killed NOTHING: the recheck re-read GPU 1, the reloaded
+production still held its VRAM, and the run ended AWAY (254) with "still shows {used} MiB after one more
+stop" - a stop that never happened.  The gate the driver mirrors does the real thing
+(`saguaro/q1-int-135b:tools/release_gate.py`'s `_paul_recheck` runs `p40_stop || true` between its two
+GPU-1 checks and proceeds when the second is clear); the driver's claim was to mirror that block, and it
+contradicted four explicit claims (`drv_qfn_p40.py:16`, `RUN.md`'s Paul line, this file's round-1 M3
+entry, `REPORT-rc135-cardplan.md:37-39`) and the driver's own present-tense messages.  It survived three
+passes because every check that could catch it read the dry branch's MESSAGE, not the call - and no unit
+test touched `paul_gpu1_recheck` at all.
+
+Fix, the review's one word: `p40_stop(dry)` - past the dry branch (which returns before the recheck's
+real path), `dry` is False, so this is the REAL stop: the shape `stop_production`'s `p40_stop(self.dry)`
+and the gate's `p40_stop || true` use.  The four claims describe the intended behaviour and are true of
+the code now; no document needed changing.
+
+Verification, the unit test this path has never had:
+`test_review_fixes.py::test_paul_gpu1_recheck_stops_for_real` drives the REAL `paul_gpu1_recheck` with
+`paul_gpu1_used`/`p40_stop` faked (no GPU, no server, no card) and asserts on the CALL, not the message
+(the review's lesson): over threshold -> the second stop is called with `dry=False` (a REAL stop - the
+old `True` fails this assertion) -> GPU 1 cleared -> the recheck PROCEEDS (no exit); still over ->
+`SystemExit` with `AWAY_RC` (254); the dry branch stays a plan print (it queries nothing and stops
+nothing).  The first-REAL-run check is the manager's (listed at the end): on Paul's box the second stop
+must be a real one - a "(dry) would stop" line inside a real window is the bug's signature.
+
+## Nits (all four fixed; none declined)
+
+- **N-1 - FIXED (both modes).** `drv_qfn_t4.py`: `mode_holder` phase B and `mode_repeatable` build the
+  `CardServer` DIRECTLY - `serve_arm`'s N2 backstop does not cover them - so a bad `INT_EXE=` surfaced as
+  a `wait_ready` RuntimeError traceback, not an early refusal (N2's own rationale verbatim; phase A
+  already converts the same failure into a FAIL line).  Each got the review's "one `exe_check` call":
+  `C.exe_check(cr, a, cfg, "int-exe", "int-135")` before the `CardServer` build (phase B's sits after
+  the dry branch's return, repeatable's after its dry return - both real-mode only, the dry outputs
+  untouched).  RUN.md's exe-check bullet updated (the coverage grew; the timing is unchanged, per L8/N2).
+- **N-2 - FIXED.** `drv_qfn_p100.py` `mode_kl`: the `p100_kl.py` `is_file` check moved from AFTER the
+  three generate runs to BEFORE them (next to the `saguaro-qfn` check, before the `out/` mkdir) - on a dev
+  checkout (the tool is int-135-ref-only) the manager used to lose the three 15-25-min runs (RUN.md's own
+  figure) before the refusal; the delegated tools check up front (`common.py`'s `delegate`), so this does
+  too.  The dry branch returns before both checks - the dry output is unchanged.  The report's "the KL
+  mode checks and points" (`REPORT-rc135-cardplan.md:80-81`) was true and stays true; its timing is now
+  up front, which is where the sentence reads.
+- **N-3 - FIXED (all three parts).** `common.py`:
+  (a) `vram_check` now prints the RAW smi output when the guard does NOT fire either - whenever smi
+  answered and nothing was called held - so an unencoded shape (or a held card the parse did not
+  recognise, M-A's failure mode one shape deeper) is visible at the FIRST window, not only when the
+  guard fires; RUN.md's first-mortar-window shape check therefore works even on a clear card.  And when
+  NO smi tool answered, the gate's NOTE line prints ("a NOTE, not a verdict" - the docstring's own rule,
+  which was previously silent).  Disclosed choice: the raw prints on every real window with a smi answer
+  (a superset of the review's "whenever the parse matched nothing"), because distinguishing "parsed, all
+  clear" from "matched no shape" would change the parse functions' contract (they return `[]` for both,
+  and the M-A unit test pins that API) for a few lines of once-per-window stderr - the superset serves
+  the nit's stated purpose ("surface an unencoded shape at the first window either way") with no contract
+  churn.
+  (b) The wide-shape total column is now the LAST non-Used `/Memory/` column - the gate's awk takes the
+  last; the first diverged from it under 3+ Memory columns (identical on the expected two-column shape;
+  the M-A unit test's shapes are unchanged and green).
+  (c) The metric-names comment block above `ROCM_TOTAL_NAMES` now says "the LAST /Memory/ column is
+  total".
+- **N-4 - FIXED (all four named paths + the fifth call site they share).** The ask-failure paths
+  (`cardrun.ask` raises `RuntimeError` on HTTP, `URLError` - an `OSError` - on connection) used to
+  propagate as tracebacks; each now ends in the house's FAIL line ("shape, not safety" - the window
+  still restores, the rc was already correct):
+  - `measure_arm`'s loops - fixed AT the function, as a wrapper: the body moved to `_measure_arm` and the
+    public `measure_arm` catches `(RuntimeError, OSError)` and re-raises `SystemExit("FAIL: the <arm>
+    arm's measurement died: ...")` - the house's FAIL line as a clean stop (no traceback, rc 1), the
+    window restoring and `main()`'s sweep stopping the arm's server.  This is `two_chat`'s L2 shape (the
+    accepted round-1 precedent for a request dying mid-measurement).  The wrapper covers EVERY caller -
+    `run_ab`, `run_switch_ab`, AND `drv_ik2_amd.py`'s rdna mode (`drv_ik2_amd.py:149` calls
+    `measure_arm` directly - a fifth site the review's list did not name; the list's "measure_arm's
+    loops" IS this code).  Disclosed choice: on this path the mode's combined verdict does not print (the
+    run stops mid-way, as L2's SystemExit always did); the alternative - catching at each caller,
+    continuing to the other arm, ending on the mode's verdict - would touch `run_ab`/`run_switch_ab`'s
+    grading logic (H1's gate, the review's most-tested code) for a shape nit.  The H1/M-B unit tests
+    replace `measure_arm` wholesale and are unaffected (re-run green).
+  - `mode_repeatable` (`drv_qfn_t4.py`): an `except (RuntimeError, OSError)` clause on the existing
+    try - FAIL line + `verdict(False)` as the mode's last line (a failed start/wait_ready converts too,
+    consistent with holder phase A's RuntimeError catch).
+  - `mode_ep` (`drv_ds4_t4.py`): the answer request (`model_id` + `ask_greedy` + `answer_of`) wrapped -
+    FAIL line + `ok = False`; the EP line's verdict above stands and the mode's own combined verdict
+    stays the LAST line.
+  - bl37b's on-arm loop (`drv_ik2_p40.py`): `model_id` + the three-prompt loop wrapped - FAIL line +
+    `ok = False`; the KL (the mode's actual gate, its own server) still runs and the combined verdict
+    ends the mode.
+
+## The dry outputs: all 30 byte-identical
+
+Every fix of this round sits on a real-mode-only path (M-1 past the recheck's dry branch; N-1/N-2 after
+the modes' dry returns; N-3 inside `vram_check`, which dry skips with one line; N-4 around requests that
+dry never makes), so the `dry/` baselines are untouched - the re-run diffs clean with no baseline update
+(this round, unlike round 2's two legitimate changes).  No `out/` folder exists afterwards (dry writes
+nothing); no test-status files left.
+
+## Verification (CPU-only; no GPU anything)
+
+- `python -m py_compile` over `common.py` + the nine drivers + the test file: rc=0.
+- `scratch/rc135-cardplan/test_review_fixes.py`: ALL OK - now SIX tests.  Rounds 1-2's five re-run green
+  unchanged (H1's verdict both cases, M-A's rocm parse over all three shapes, M-B's ple verdict path,
+  M1's claim release, M2's main() sweep); one added for this round: `test_paul_gpu1_recheck_stops_for_real`
+  (M-1 above - the real `paul_gpu1_recheck`, the GPU query and the stop faked, asserted on the call).
+- The 30 dry runs re-run ONE AT A TIME (`scratch/rc135-cardplan/dry-recheck.sh`, the same harness the
+  review used): 29 rc=0 ending in their PASS line + `ik2_t4 bl37b` rc=1 BY DESIGN (the loud Pascal-only
+  refusal); `diff -rq dry/ dry-recheck/` clean - byte-identical, no baseline update needed.
+- `tools/test_repo_tidy.py`: red over EXACTLY the three tracked task files - `FIX-REPORT.md`,
+  `REPORT-rc135-cardplan.md`, `REVIEW-RESULT.md` (its TASK regex) - the disclosed house pattern,
+  unchanged by this round; the merge commit drops all THREE and re-runs the tools suite after the drop,
+  so the red is not a surprise.
+
+## GPU runs left to the manager (none were run here)
+
+Everything in `scratch/rc135-cardplan/RUN.md`'s order - the 30 real modes, each one window: mangonel
+(qfn ab/holder/kvelastic/q5_0/spec/ple/minp/repeatable, ik2 ab/lane - bl37b refuses there by design, mm3
+ab/tp, ds4 ab/ep), mortar (ik2 hipcompile/rdna/ab, glm k4c/ab), Paul's P40 (qfn ab/compile, ik2
+compile/bl37b/ab), the P100 host (qfn build/kernels/kl/serve/arms).  The first-real-run checks now in
+the manager's hands, from all three rounds:
+
+- **Paul's modes (M-1, this round)** - the recheck's second stop must be a REAL stop: the first window
+  where GPU 1 shows >1024 MiB at an arm recheck must print the stop line, kill the production pid, and
+  either proceed (cleared) or AWAY (still held).  A "(dry) would stop" line inside a real window is the
+  bug's signature.
+- **mortar's first window (M-A + N-3)** - confirm the rocm-smi CSV shape on the box against the RAW
+  output the fail-fast prints: with N-3 it prints on EVERY real window (guard fired or not, shape
+  recognised or not), so the check works even on a clear card; and a NOTE prints when no smi tool
+  answers.
+- **check 2 (qfn_t4 kvelastic) (H1)** - the grading path's first card run: a missing borrow line must
+  FAIL the run (rc 1), not pass.
+- **check 11 (glm k4c) (H2)** - the driver claims nothing, the batch script stops saguaro, proves the 58
+  granules and removes its own line; watch for the deadlock's absence.
+- **check 6 (qfn_t4 ple) (M-B)** - a failing ple_reader ctest must end the mode with a FAIL line, not a
+  PASS line.
+- **Paul's AWAY (M1)** - his designed exit 254 leaves no CLAIM line (unit-tested; observable only on his
+  box).
+- **N-4's paths** are real-run-only by nature (a dead request mid-measurement): if one fires on any box,
+  its shape is now the FAIL line (the wrapper's or the mode's), never a traceback.
+
+Bottom line: M-1 fixed with the one-word call the review prescribed AND the unit test the path has never
+had (asserted on the call, not the message - the blind spot that let it through three passes); all four
+nits fixed (N-3's raw-output superset and N-4's wrapper shape disclosed as choices above); every
+CPU-only check re-run green (py_compile, the six-test unit file ALL OK, the 30 dry runs byte-identical,
+the tidy red over exactly the three task files); the drivers' untracked-by-design state preserved (no
+commits of their own - this file is the record, as in rounds 1-2); the GPU list above is the manager's;
+the merge drops the three task files and re-runs the tools suite after the drop.
