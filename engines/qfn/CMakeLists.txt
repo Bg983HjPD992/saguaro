@@ -1614,6 +1614,16 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
   add_test(NAME ple_reader_stress COMMAND ple_reader_stress_test)
   set_tests_properties(ple_reader_stress PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
+  # basalt cce2964d's companion: the reader under several issuing and collecting threads at once - the worker's
+  # submit-outside-lock and collect's spin - with the keep-alive and injected delays, closing with tickets in
+  # flight. CPU and a temp file only; the assertions are counters and generous bounds, not latencies.
+  add_executable(ple_reader_concurrency_test src/ngram/ple_reader_concurrency_test.cpp
+                 src/ngram/ple_reader.cpp src/platform/direct_file.cpp)
+  target_include_directories(ple_reader_concurrency_test PRIVATE include)
+  target_link_libraries(ple_reader_concurrency_test PRIVATE Threads::Threads)
+  add_test(NAME ple_reader_concurrency COMMAND ple_reader_concurrency_test)
+  set_tests_properties(ple_reader_concurrency PROPERTIES TIMEOUT 300)
+
   # The GPU test runs ON THE TARGET PC. `--selftest` allocates
   # and writes real VRAM, so a machine without a device fails this test rather than skipping it silently -
   # which is correct: an engine that targets one GPU should not report a pass for having no GPU.
