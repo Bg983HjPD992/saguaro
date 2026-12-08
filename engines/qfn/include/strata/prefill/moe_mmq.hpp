@@ -188,16 +188,17 @@ bool whole_tiles(int ggml_type, int64_t w_rows, int n_experts);
 /// place; 2 the guard layout with today's gather (the bitwise A/B reference).  0 whenever !tab_built().
 /// The switch's arithmetic is the prompt read's alone: decode's verify windows and the MTP drafter run their
 /// experts on the grouped kernels over the cache slots' heads (verify.cpp's native_expert_grouped /
-/// moe_grouped_s2, mtp.cpp), never MMQ - gathered or direct - so no window ever takes this path.  What =1/=2
-/// cost decode is the expert cache, not a code path: the guard below (the blobs stay where decode reads them)
-/// and the two kq libraries' device code, opened on every GPU before the cache is sized (mmq_kq_loader.cpp) -
-/// VRAM the =0 arm never spends (a model with no K-quant format opens neither library otherwise), so a
-/// =0-vs-=1 A/B measures the cache's slots beside the arithmetic (issue #4's 2x P40 Qwen4 Q8_0 sweep, 1.3.4:
-/// =1 read +6.4 % and decode -4 % in every pair).  =2 is the cache-fair reference ONLY where the model asks
-/// strata_kq (a K-quant format): there kq_ok() -> available() opens both libraries with or without the
-/// switch, so =1 and =2 size the same cache.  On a no-K-quant model (Q8_0 included) =2 opens NEITHER library
-/// - tab_fits is called only at =1 (prefill.cpp's direct block) and supported()'s other cases never reach
-/// kq_ok() - so the =2 arm sizes the same cache as =0 and the =0-vs-=1 cache lines are the evidence there.
+/// moe_grouped_s2, mtp.cpp), never MMQ - gathered or direct - so no window ever takes this path.  What =1 costs
+/// decode (and what =2 costs on a model that asks K-quant) is the expert cache, not a code path: the guard below
+/// (the blobs stay where decode reads them) and the two kq libraries' device code, opened on every GPU before the
+/// cache is sized (mmq_kq_loader.cpp) - VRAM the =0 arm never spends (a model with no K-quant format opens
+/// neither library otherwise), so a =0-vs-=1 A/B measures the cache's slots beside the arithmetic (issue #4's
+/// 2x P40 Qwen4 Q8_0 sweep, 1.3.4: =1 read +6.4 % and decode -4 % in every pair).  =2 is the cache-fair
+/// reference ONLY where the model asks strata_kq (a K-quant format): there kq_ok() -> available() opens both
+/// libraries with or without the switch, so =1 and =2 size the same cache.  On a no-K-quant model (Q8_0
+/// included) =2 opens NEITHER library - tab_fits is called only at =1 (prefill.cpp's direct block) and
+/// supported()'s other cases never reach kq_ok() - so the =2 arm sizes the same cache as =0 and the
+/// =0-vs-=1 cache lines are the evidence there.
 int direct_mode();
 /// kSlotGuard when direct_mode() != 0, else 0 (no CUDA call).
 size_t direct_slot_guard();
