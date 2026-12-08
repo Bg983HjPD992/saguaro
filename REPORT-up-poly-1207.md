@@ -33,7 +33,7 @@ worker pinning, batch-mtp, cache-bias routing, pipelined expert staging, multi-r
 kernels, kernel row tables), **them fixing defects in shared code**, and **a handful of genuinely
 new capabilities** worth porting. The single most valuable upstream artifact for us is a benchmark
 on *our* card: `4b1adf73f` — RX 9070 XT (gfx1201), Qwen4-35B-A3B UD-IQ4_XS + BasinKV, 8K→505K
-context, 8/8 NIAH PASS, 76-87 tok/s decode, 578-2409 tok/s prompt, VRAM flat 13.7-14.3 GB
+context, 8/8 NIAH PASS, MTP decode 76-87 tok/s at 32K-505K (sweep 54.3-86.9), 578-2409 tok/s prompt, VRAM flat 13.7-14.3 GB
 (`scratch/polystrata/docs/bench-results/2026-12-04-community-rx-9070-xt-qwen4-35b-a3b-ud-iq4-xs/README.md`).
 
 ## 1. License
@@ -95,7 +95,7 @@ Risk/effort: **M, 8-16 h**; low (kernel-local, exact, has a reference bit-test).
 What it gives: opt-in sparse KV offload (hot slab + block selection) that holds 128K-505K context
 on 16 GB cards with flat VRAM. **Numerics-changing** (sparse block selection changes attention) →
 opt-in + KL/NIAH gate. Engine: QFN, CUDA + HIP (Metal door via PR `500` if wanted).
-Evidence: **RX 9070 XT (our card)** 505K context, 8/8 NIAH PASS, 76-87 tok/s decode, VRAM flat
+Evidence: **RX 9070 XT (our card)** 505K context, 8/8 NIAH PASS, MTP decode 76-87 tok/s at 32K-505K (sweep 54.3-86.9), VRAM flat
 13.7-14.3 GB (`4b1adf73f`); M4 64K batch-4 3.28× vs q8_0; RX 6700 XT 262K (`9cc168693`).
 Why: this is the one genuinely new long-context capability in the window, and the only one with a
 measurement on our exact GPU. PR `557` (`--basinkv-qsa`) selects blocks with the model's own trained
@@ -108,8 +108,10 @@ known; answer-changing policy gate needed).
 ### 4. HIP chunked GDN MMA prefill for RDNA3/RDNA4 — PR `519`
 What it gives: `STRATA_GDN_MMA=1` chunked GDN MMA prefill for gfx11/gfx12. **Numerics-changing**
 (prefill MMA vs chunked SIMT) → opt-in + KL gate. Engine: QFN, HIP, gfx1201.
-Evidence: their policy test; house precedent n4/X13 measured GDN MMA at KL 0.00014, top-token diff
-1/20. GDN is 30 of 40 Qwen4 layers; on RDNA4 the GDN prompt path currently falls back.
+Evidence: their policy test; the KL 0.00014 / top-token 1/20 figures are PolyStrata's own, recorded in
+the n4 roadmap (`ROADMAP-polystrata.md:227-230` on `saguaro/q1-n4-polystrata-models`) from upstream's
+data - X13 compared gdn_mma without measuring it (`e90cb2478`: "compared, not duplicated"). GDN is 30 of
+40 Qwen4 layers; on RDNA4 the GDN prompt path currently falls back.
 Why: our only AMD card is gfx1201, and AMD = CUDA is first-class; we already ported GDN chunk to
 sm_75 FP16 TC (`engines/qfn/src/prefill/gdn_chunk_sm75.cuh`, x6's work), so the pattern exists.
 Risk/effort: **M, 16-24 h**; medium (WMMA body port to our HIP build; `hip_unsloth_wmma.hpp`
@@ -155,8 +157,9 @@ Risk/effort: **S-M, 8-16 h**; low.
 
 ### 8. batch-mtp sizing audit + shared-prefix KV — PRs `570`, `545`
 What it gives: (a) audit our `--batch-mtp` / `SAGUARO_BATCH_MTP` / `SAGUARO_PIPED_MTP`
-(`engines/qfn/src/program/generate.cpp:837,3372`) against their buffer-sizing bug classes
-(`at_rows`/`step_h_`/`moe_card` scratch when `card_rows > buf_rows`); (b) their automatic
+(`engines/qfn/src/program/generate.cpp:837,3372` batch-mtp; `:6271,6275` `SAGUARO_PIPED_MTP`) against
+their buffer-sizing bug classes (`at_rows`/`step_h_`/`moe_card` scratch when `card_rows > buf_rows`);
+(b) their automatic
 shared-prefix KV LRU + atomic `warm_start` under batch, and the `_system_turn_end`
 **multi-system-turn** fix (Qwen4 tool markup). We already have `--batch-mtp`, piped MTP, and
 pinned-prefix conversations + frontend prefix reuse. **Exact** (buffer sizing + prefix boundary;
@@ -237,7 +240,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `dd319e05b` | hipBLASLt gfx1101 table | NA | card we don't own; we have `engines/qfn/src/prefill/hipblaslt_tuning.hpp` mechanism |
 | `4578ed9a6` | --custom-gguf MTP sidecar | I | setup convenience; we warn + run without drafting |
 | `3137bc98b` | reasoning_effort xhigh (Qwen3.8) | NA | Flash-Next runs Qwen's own template - levels xhigh/high/low/off (`tools/qwen4/chat_template.jinja:99-100`, `docs/MODELS.md:452-453`), xhigh its default (`tools/maya_quants.py:48-50`; upstream's 3137bc98b body: "xhigh is that template's own default level"); Qwen4 encoding already has xhigh (`serve/qwen4_encoding.py:127`). The no_think/low/high/max at `serve/frontend.py:84-85` is Hy4-flash's template, not Flash-Next's |
-| `c721c9836` | IQ4_XS four-row AVX2 | AH | `engines/qfn/src/kernels/cpu/iq_avx2.cpp:13` multi-token `row_dot`; compare their 4-row decode pattern |
+| `c721c9836` | IQ4_XS four-row AVX2 | AH | `engines/qfn/src/kernels/cpu/iq_avx2_rows.inl:82` multi-token `row_dot` (included at `iq_avx2.cpp:374,380`); compare their 4-row decode pattern |
 | `0d32efd40` | IQ4_XS/Q4_K multi-activation-row AVX2 | AH | same |
 | `26971b106` | NVFP4 four-row AVX2 | AH | we ship NVFP4 weights (Inkling-2 experts layers 0-39, `docs/INKLING2.md:27`) and NVFP4 CPU kernels (`src/ik2/ik2_cpu.hpp:41-42 nvfp4_rows`, `src/ik2/ik2_lane.cpp:585-586` `nvfp4_512`/`nvfp4_256`); compare their 4-row/AVX-VNNI shape against our `nvfp4_256`/`nvfp4_512` |
 | `de0fe5b9f` | Metal QSA simdgroup_matrix (10× 4K prefill) | I | Metal compare; our Metal `qsa*.metal` exists |
@@ -257,7 +260,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `b7255beab` | poly.11 quick fixes (UMA, custom-gguf, bell, logit_bias, ABI) | NA/audit | we have logit_bias; note UMA guard + bell-sync classes |
 | `e2a2ab0ff` | docs bench index | I | evidence |
 | `a70c1009a` | bench RX 7900 XTX Flash-Next ISTA/Coder/Uncensored MTP | I | evidence; MTP +46-53% decode (RAM experts), 32K prefill −14% |
-| `4b1adf73f` | bench RX 9070 XT (gfx1201) Qwen4+BasinKV | I | **our card**; 505K, 8/8 NIAH, 76-87 tok/s, flat 13.7-14.3 GB |
+| `4b1adf73f` | bench RX 9070 XT (gfx1201) Qwen4+BasinKV | I | **our card**; 505K, 8/8 NIAH, MTP decode 76-87 at 32K-505K (sweep 54.3-86.9), flat 13.7-14.3 GB |
 | `d8ba367bb` | bench A5000 16GB DFlash2 vs MTP vs none | I | evidence; drafter selection |
 | `ef3f90eab` | 2-bit MTP draft head (STRATA_QWEN4_DRAFT_HEAD2) | **P6** | |
 | `0794bc505` | --ple-direct (direct PLE reader + reserve exclusion) | AH+I | we have the pieces but are not the origin: `engines/qfn/src/ngram/ple_reader.cpp`, `ngram.cpp:345 PleIo::Direct`, `:37 g_ple_prefetch=true` all entered with the Strata import `4f780fe71` (2026-11-18, present at import; QFN descends from Strata, `NOTICE.md:3-4,7`), and their Direct reader predates ours (their `01529aaa8` 2026-09-24; `0794bc505` body: "the Direct reader the Flash Next engine uses", "PR #440's"); I: `direct_file_bytes` reserve exclusion |
@@ -268,7 +271,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `868ca4edf` | Inkling2 BasinKV prefill + stream/VMM hazards | audit/NA | settle-before-read, mirror-sync, lent-clear-per-map classes for our VMM/stager paths |
 | `c3af557be` | metal_compat host __float2half exponent bug | NA | no `cuda_fp16.h` shim in `engines/qfn/metal/include/metal_compat/`; note test pattern |
 | `461eeedf3` | poly.12 RC red-team P0/P1 | audit | racecheck list for manager |
-| `b0dfd3792` | catch inline malformed <tool_call> (ToolMarkupHold) | AH+I | `serve/frontend.py:984,1523` partial-tag scanning; compare `dead_markup_tail` case |
+| `b0dfd3792` | catch inline malformed <tool_call> (ToolMarkupHold) | AH+I | `serve/frontend.py:984` tag scanning inside parameter values, `:1521-1526` partial-value `raw_decode` in `_stream`; compare `dead_markup_tail` case |
 | `9fb8d0ce0` | 106K curated draft vocab + Q4_0 draft LM head | **P6** | |
 | `cf69a8b0b` | pageable fallback for h_res_ + lock_loop guards | NA | Windows WDDM; note exception-safety pattern |
 | `10196c5c9` | std::map in dflash2 JsonVal (GCC 11.4) | NA | no `JsonVal` in our dflash2 |
@@ -283,7 +286,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | PR | Branch / subject (short) | Class | Note |
 | --- | --- | --- | --- |
 | 571 | qwen4-iq2-s-gfx1102 bench | I | evidence (512K, MTP depth) |
-| 570 | feat/qwen4-batch-mtp | **P8**+AH | we have `--batch-mtp`/`SAGUARO_PIPED_MTP` (`generate.cpp:837,3372`); audit their `at_rows`/`step_h_`/`moe_card` sizing bug classes |
+| 570 | feat/qwen4-batch-mtp | **P8**+AH | we have `--batch-mtp`/`SAGUARO_PIPED_MTP` (`generate.cpp:837,3372`; PIPED at `:6271,6275`); audit their `at_rows`/`step_h_`/`moe_card` sizing bug classes |
 | 569 | feat/basinkv-batch | **P3** | multi-seq sparse KV, Metal + CUDA/HIP |
 | 564 | feat/qwen4-lora-setup | NA | we offer no LoRA; depends on 523 |
 | 563 | feat/qwen4-qsa-prompt-tiled | **P2** | tiled QSA indexer + coalesced top-k, same bits |
@@ -371,7 +374,7 @@ nothing is forgotten):
   prefill timing on T4 and 9070 XT.
 - **P3 (BasinKV):** KL gate vs dense KV + NIAH pass at 128K/256K/505K on 9070 XT; HIP UVA
   (`cudaHostGetDevicePointer`) check; VRAM-flat confirmation.
-- **P4 (GDN MMA HIP):** KL gate (house precedent 0.00014) + top-token diff on gfx1201; prompt timing.
+- **P4 (GDN MMA HIP):** KL gate (their 0.00014, recorded in the n4 roadmap) + top-token diff on gfx1201; prompt timing.
 - **P5 (GDN scan pairs):** bitwise-same MD5 vs current scan on gfx1201 + scan timing.
 - **P6 (draft head):** MTP acceptance on EN/RU/JA + verify-window diff disclosure on 9070 XT/T4.
 - **P7 (defect audit):** racecheck (compute-sanitizer) on the df2 head reduction + the 16B slot path on
