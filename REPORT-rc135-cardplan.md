@@ -2,8 +2,9 @@
 
 Task: `PLAN-rc135-cardplan.md` (Ken 12-08). Role: coder. Base: `saguaro/dev` tip `ec20e9978` (1.3.4 merged
 back; VERSION 1.3.5-dev). No GPU anything: no CUDA/HIP test binary was run, no engine run, no nvidia-smi;
-every check here is a `--dry-run` (30 of them, all printed under `scratch/rc135-cardplan/dry/`). No
-attribution lines. The drivers and this report's folder are NOT in git except this report itself (the
+every check here is a `--dry-run` (30 of them, printed under `scratch/rc135-cardplan/dry/`) plus
+CPU-only unit tests of the paths dry runs cannot reach (`test_review_fixes.py`, with the review fixes
+below). No attribution lines. The drivers and this report's folder are NOT in git except this report itself (the
 plan: the drivers are not in git; the report is force-added past the shared `info/exclude` that names it -
 the house way, as int-135 did).
 
@@ -41,7 +42,8 @@ covers. If the manager's copy differs, the knobs (below) are where a difference 
   difference - cardrun's exe lesson; warm-up, solo, 2 chats, the 32K read, the greedy-token match, the
   tok/s table reported never decided), the switch A/B (`run_switch_ab`: the off arm's value EXPLICIT,
   never unset - p40_sweep's rule; the on arm's log must carry the switch's own line - a switch that never
-  took effect FAILS, it does not pose as a measured result), the ctest guards (a test that is not in the
+  took effect FAILS, it does not pose as a measured result.  The local review found this verdict checked
+  the OFF arm's key and so could not fail - fixed to check the on arm; see Review fixes), the ctest guards (a test that is not in the
   build FAILS loudly - the glm-hc3 review's N1), the holder start/stop (`HOLDER_CMD=` names the rc-vram
   box's CLI - the plan names the path, not the invocation), the Pascal-tier compile check, the KL/acceptance
   helpers, and the driver main (the house's argument shape: mode, config, `--port` 8091-8099, `--out`,
@@ -57,7 +59,7 @@ covers. If the manager's copy differs, the knobs (below) are where a difference 
 | `drv_ik2_p40.py` | saguaro-ik2 / Paul's P40 | ab, bl37b (check 3, the REAL A/B: ik2_attn_rows_test on card - not CPU-only, the report's checkpoint-1 correction - + the off arm byte-identical vs dev + the 512-token KL via tools/ik2/kl.py, `--gpus 1`), compile (sm_61, target saguaro-ik2) |
 | `drv_ik2_amd.py` | saguaro-ik2 / mortar RX 9070 XT | ab, hipcompile (check 0 - the report's "first, the manager's first check": the top project's HIP build of the merged .inc chain, `-DMAYA_ENABLE_HIP=ON -DMAYA_PREFILL_MMQ=ON -DMAYA_BUILD_TESTS=ON`, the engine + the ik2 test chain), rdna (checks 7+8, bl46+bl47: the rdna tests - ik2_rdna_iq_test with IK2_RQ_ALL=1, pf, at, kernels (H1's IQ1_S/IQ2_XXS must pass now) - + the engine A/B with every RDNA switch on vs off, the L-b correction: the off arm names `SAGUARO_IK2_RDNA_IQ=0` explicitly, RDNA_IQ gates rq AND rg) |
 | `drv_mm3_t4.py` | saguaro-mm3 / mangonel 4x T4 | ab, tp (check 10, bl5: save_restore.py at TP_SAVE_TOK=20480 on the --tp config - refuses a non-TP config - + park_beside.sh under --tp; the control arm and the 100K exit time are the manager's, guided) |
-| `drv_glm_mortar.py` | saguaro-glm / mortar | ab, k4c (check 11: delegates to tools/card_tests/k4c_glm_start_batch.sh - the 58-granule proof; the batch claims the cards itself, the mode carries skip_window) |
+| `drv_glm_mortar.py` | saguaro-glm / mortar | ab, k4c (check 11: delegates to tools/card_tests/k4c_glm_start_batch.sh - the 58-granule proof; the batch claims the cards itself, the mode carries skip_window - the driver then does no claim, no VRAM check and no production handling around it.  The local review found the old form claimed anyway and deadlocked the batch's claim loop - fixed; see Review fixes) |
 | `drv_ds4_t4.py` | saguaro-ds4 / mangonel 4x T4 | ab, ep (check 12, ds4-ep-setup: the setup rule - SETUP_RUN=1 runs saguaro.py --setup, the config must carry SAGUARO_DS4_EP=1 + pairs - + the load's "DS4_EP on: CUDA0 <-> CUDA1 ..." line + an answer; the refused shapes, the speed vs the 12-03 figures, the setup-again path and ERNIE + EP are guided per the report's manager list) |
 
 - `RUN.md` - the order (mangonel -> mortar -> Paul's P40 -> the P100 host), the expected wall time per
@@ -77,6 +79,60 @@ production command issued (the window prints every action as WOULD under --dry-r
 Two house tools the drivers delegate to live on the `saguaro/int-135` ref, not dev (`minp_sweep.sh`,
 `k4c_glm_start_batch.sh`): a dev checkout says so and stops (the delegate's refusal names the ref). The
 same for `tools/ik2/kl.py` and `tools/card_tests/p100_kl.py` - the KL modes check and point.
+
+## Review fixes (REVIEW-RESULT.md - the local review's FIX-FIRST items, all fixed here)
+
+The local review (static, no GPU) found two HIGH items in the drivers' real-run paths that contradicted
+this report's own claims, three MEDIUM and eleven nits.  All are fixed in the drivers.  The drivers are
+untracked BY DESIGN (the plan's "not in git"; the review verified it), so the driver fixes carry no
+commits of their own - this report and FIX-REPORT.md are the committed record.  Verified CPU-only:
+`py_compile` over all ten files, the 30 dry runs re-run (the `dry/` outputs are the post-fix ones), and
+`test_review_fixes.py` - a CPU-only test of the two paths the dry runs cannot reach (the review's own
+note on H1: dry runs exercise the plumbing, not the grading logic).
+
+- **H1 - the switch A/B's "switch took effect" gate could not fail** (`common.py`'s `run_switch_ab`): the
+  verdict checked the OFF arm's `log_line` key, which the code only ever sets on the ON arm - so a
+  kvelastic run whose borrow line never appeared still printed PASS and exited 0 (check 2).  Fixed to
+  check the on arm; the unit test drives both cases (line present -> PASS/rc 0, line absent -> FAIL/rc 1).
+- **H2 - the k4c mode deadlocked against its own batch script**: `mode_k4c.skip_window` mapped to
+  `skip_prod` only - the window still claimed the cards, while `k4c_glm_start_batch.sh`'s claim loop
+  waits for EVERY CLAIM/BUSY/WAIT line to disappear (re-verified against the `saguaro/int-135` ref's
+  script): the two waited on each other forever.  The VRAM fail-fast would also refuse the loaded box
+  the script exists to clear.  `--skip-window` (CLI or mode-carried) now skips the claim, the VRAM check
+  and the production handling - the batch script does all three (the review's fix option one; the mode's
+  documented shape stands, and the dry output now says "no claim of my own").
+- **M1 - a failed window entry leaked its CLAIM line forever** (`Window.__enter__`): Python never calls
+  `__exit__` when `__enter__` raises, so a `sudo -n` failure, the VRAM fail-fast or Paul's designed AWAY
+  (exit 254) left the line in the status file permanently - every later window reads it as a stale claim,
+  and k4c's claim loop blocks on it.  `__enter__` now undoes the clocks, the production and the claim
+  itself on failure - win4.sh's EXIT-trap promise.  Unit-tested (a failing PROD_STOP_CMD leaves no CLAIM).
+- **M2 - orphaned test servers**: `main()` now sweeps `ctx["servers"]` in a `finally` (a mode that raised
+  mid-arm no longer leaves a server running on the port and the card while the window restores production
+  beside it), and holder phase B got phase A's `finally`.  `CardServer.stop` is a no-op on an
+  already-stopped server, so the per-arm finallys need no coordination.  Unit-tested through `main()`.
+- **M3 - Paul's GPU-1 VRAM recheck ran once at window entry**: the gate re-checks right before EVERY
+  model step; `serve_arm` now re-checks per arm on host "paul" - run_ab runs two arms, minutes apart, in
+  one window, and a llama-swap reload between them is now caught.  The dry outputs show the recheck per
+  arm.
+- **Nits fixed (ten of the eleven)**: L1 (the compile modes' FAIL verdict lines were unreachable behind
+  `run()`'s SystemExit - `check=False` + the captured output printed, the house's one-line shape),
+  L2 (`two_chat` fails cleanly on a dead request instead of a TypeError from unpacking None),
+  L3 (`park_beside.sh` gets `--out` as an argument - it assigns OUT= unconditionally and reads no OUT
+  env, so the park evidence would have landed in the repo's scratch, not the run's out/), L4
+  (`IK2_RQ_ALL=1` no longer leaks to the next ctests in the same process), L5 (the holder dry run prints
+  all three phases - RUN.md's "prints the whole plan"), L6 (the spec acceptance sums THIS run's records:
+  it read the append-only runs.jsonl, which is written only AFTER the mode returns - so it mixed previous
+  runs' records in, and found no file at all on a first run), L7 (`env`'s dead branch gone; the VRAM
+  fail-fast now prints the compute-apps query that names the holder; the stale-claim comment matches what
+  the code does), L8 (RUN.md's exe-check timing - the check is inside run_ab, after the claim and the
+  production stop), L9 (the P100 arms mode logs each arm's own status, not the cumulative one), L10
+  (bl37b: the A/B off arm names `SAGUARO_IK2_ATTN_ROWS=0` explicitly - the house's explicit-off rule the
+  KL arms already follow - and the on arm names `SAGUARO_IK2_PASCAL_ATTN=1` too, since `attn_rows_on()`
+  requires both (`ik2_pascal.cu:891-895`), so a config setting it 0 cannot make the on arm run the off
+  path and the KL pass trivially at ~0).
+- **Not changed**: L11 (observation - the gate's `/tmp/paul.hold` on mangonel keeps mangonel's agents off
+  while IT drives Paul's box over ssh; the driver runs on Paul's own box with no ssh, the idle check
+  partially covers it, and this report never claimed otherwise - nothing to change).
 
 ## Left for the manager (the plan: "DO NOT RUN them - the manager runs them")
 
@@ -110,8 +166,14 @@ only on Paul's box), `TP_SAVE_TOK`/`SIZE`/`PARK_TIMEOUT` (bl5), `MINP`-family kn
 
 ## Checks run here (CPU-only, repo root, /opt/llm/saguaro/.venv/bin/python)
 
-- `python -m py_compile` over common.py + the nine drivers: rc=0.
-- The 30 dry runs (above).
+- `python -m py_compile` over common.py + the nine drivers + test_review_fixes.py: rc=0 (re-run after
+  the review fixes).
+- The 30 dry runs (above) - re-run after the review fixes; the `dry/` outputs are the post-fix ones
+  (29 rc=0 + ik2_t4 bl37b's by-design refusal), and no `out/` folder exists after them.
+- `test_review_fixes.py` (CPU-only, added with the fixes; no GPU, no server, no card - the window's
+  status files live under scratch/ and are removed after): the switch A/B verdict gates on the ON arm's
+  log line, both cases (H1); a failed window entry releases the CLAIM line (M1); `main()` sweeps a
+  mode's leftover servers and propagates its failure (M2).
 - `tools/test_repo_tidy.py`'s TASK regex: the drivers stay untracked under `scratch/` (gitignored), so
   the module's rules are untouched for them - verified by `git status --porcelain` staying empty after the
   runs.  The module IS red over THIS report, though, tracked as it is on the task branch (the house
