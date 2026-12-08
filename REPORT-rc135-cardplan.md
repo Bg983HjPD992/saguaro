@@ -113,5 +113,9 @@ only on Paul's box), `TP_SAVE_TOK`/`SIZE`/`PARK_TIMEOUT` (bl5), `MINP`-family kn
 - `python -m py_compile` over common.py + the nine drivers: rc=0.
 - The 30 dry runs (above).
 - `tools/test_repo_tidy.py`'s TASK regex: the drivers stay untracked under `scratch/` (gitignored), so
-  the module's rules are untouched - verified by `git status --porcelain` staying empty after the runs.
+  the module's rules are untouched for them - verified by `git status --porcelain` staying empty after the
+  runs.  The module IS red over THIS report, though, tracked as it is on the task branch (the house
+  pattern: int-135's own review recorded the same red over its tracked REPORT-int-135.md, "the plan's
+  rule-1 drop deferred to the merge").  The merge commit must drop REPORT-rc135-cardplan.md (rule 1) and
+  re-run the tools suite after the drop, so the red is not a surprise.
 - No engine, no card, no build: the compile modes' real runs are the manager's (RUN.md).
