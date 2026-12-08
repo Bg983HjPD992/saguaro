@@ -127,9 +127,11 @@ What it gives: opt-in 106K curated draft vocab (`--draft-vocab-file`), 4-bit Q4_
 (`--draft-head-q4`), and a 2-bit MTP head (`STRATA_QWEN4_DRAFT_HEAD2=1`). **Guesses change** →
 verify windows differ → near-tie answer flips possible (they document this; opt-in). Engine: QFN,
 CUDA + HIP.
-Evidence: **+22% RU, +7% JA** MTP acceptance; DFlash2 round **−17-19% GPU time**; VRAM **152 MiB**
-(copy) / **116.8 MiB** (Q4 head) saved.
-Why: multilingual MTP acceptance and VRAM headroom on 16 GB cards; the vocab file is in-repo and
+Evidence: **+22% RU, +7% JA decode tok/s** (84.78 vs 69.29 / 81.83 vs 76.25, `ef3f90eab` - decode
+throughput, not MTP acceptance); DFlash2 round **−17-19% GPU time** (`9fb8d0ce0`); Q4_0 draft rows pack
+to **116.8 MiB** for 106K rows (vs 170.3 MiB Q6_K / 220.6 MiB Q8_0 → **53.5 / 103.8 MiB saved**); the
+2-bit head's copy **costs** 152 MiB VRAM (`ef3f90eab`: "which English text gets nothing for").
+Why: multilingual decode throughput and VRAM headroom on 16 GB cards; the vocab file is in-repo and
 MIT. Audit our MTP head path first (do we restrict to 131,072 rows? is it quantized? we have
 `df2_head_q4` and `dmtp dvocab`).
 Risk/effort: **M, 8-16 h** after the MTP-head audit; low-med.
