@@ -1,0 +1,117 @@
+# REPORT-rc135-cardplan - the 1.3.5 card drivers, ready for the manager's windows
+
+Task: `PLAN-rc135-cardplan.md` (Ken 12-08). Role: coder. Base: `saguaro/dev` tip `ec20e9978` (1.3.4 merged
+back; VERSION 1.3.5-dev). No GPU anything: no CUDA/HIP test binary was run, no engine run, no nvidia-smi;
+every check here is a `--dry-run` (30 of them, all printed under `scratch/rc135-cardplan/dry/`). No
+attribution lines. The drivers and this report's folder are NOT in git except this report itself (the
+plan: the drivers are not in git; the report is force-added past the shared `info/exclude` that names it -
+the house way, as int-135 did).
+
+## The plan's two folders, and what was done instead (disclosed)
+
+The plan names two folders outside this worktree, and both are unreadable from it (the run's constraint:
+stay inside the worktree):
+
+- `/data/llm/logs/opencode-dev/plans/q1/rc135-cardplan/` - the drivers' target folder. No copy exists in
+  git (searched: the branch trees, the pickaxe, `log --all`).
+- `/data/llm/logs/opencode-dev/plans/q1/int-134/card/harness/` (sm.py, common.py, r6.py, win3.sh/win4.sh)
+  - the harness the plan says to build on. Also no copy in git; `plans/q1/CARD-BATCHES.md` - the plan's
+  second source - has none either.
+
+So the drivers were written under `scratch/rc135-cardplan/` instead: gitignored (satisfying the plan's
+"not in git" for the drivers), inside the worktree (satisfying the run's constraint), and `tools/test_repo_tidy.py`
+stays green (its TASK regex would flag a tracked `scratch/`-style name). The harness conventions were
+rebuilt from the repo's own tools - `tools/card_tests/cardrun.py` (the house helper the drivers import),
+`p40_sweep.sh` (the engine summary line's regex, copied verbatim), the win4.sh CLAIM protocol (commit
+`d80033229` - the house's own precedent of rebuilding a lost card script from its plan's description), and
+`release_gate.py`'s per-host production blocks (on the `saguaro/q1-int-135b` ref). The card checks themselves
+come from `git show saguaro/int-135:REPORT-int-135.md` (its 18-item list, items 0-17), which IS in git.
+What CARD-BATCHES.md would have added (batch grouping, per-batch windows) is the one thing this run cannot
+reconstruct; the drivers are per-engine/host with one mode per window, which the plan's own template
+covers. If the manager's copy differs, the knobs (below) are where a difference lands.
+
+## What was written (all under `scratch/rc135-cardplan/`, untracked)
+
+- `common.py` - the shared machinery: the window (the win4.sh CLAIM under flock + release_gate's per-host
+  production blocks - mangonel's llama-swap + `/tmp/mangonel.hold`, mortar's saguaro service, Paul's
+  gate-prod-stop block: GPU 1 ONLY, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, the idle check on his server log, the
+  prod Qwen4 stopped by pid, never his llama-swap unload API, never systemctl, the GPU-1 VRAM recheck, no
+  forced reload), the VRAM fail-fast (skippable - the holder mode holds a card on purpose), the A/B
+  template (`run_ab`: both arms back to back, the same `serve.server`, the engine binary the only
+  difference - cardrun's exe lesson; warm-up, solo, 2 chats, the 32K read, the greedy-token match, the
+  tok/s table reported never decided), the switch A/B (`run_switch_ab`: the off arm's value EXPLICIT,
+  never unset - p40_sweep's rule; the on arm's log must carry the switch's own line - a switch that never
+  took effect FAILS, it does not pose as a measured result), the ctest guards (a test that is not in the
+  build FAILS loudly - the glm-hc3 review's N1), the holder start/stop (`HOLDER_CMD=` names the rc-vram
+  box's CLI - the plan names the path, not the invocation), the Pascal-tier compile check, the KL/acceptance
+  helpers, and the driver main (the house's argument shape: mode, config, `--port` 8091-8099, `--out`,
+  `--dry-run`, `--repo`, `--dev-exe`/`--int-exe`, `--in-window`, `--skip-window`).
+- Nine drivers, one per engine/host (the plan: "one driver per engine/host"):
+
+| driver | engine / host | modes (the card checks they implement) |
+|---|---|---|
+| `drv_qfn_t4.py` | saguaro-qfn / mangonel 4x T4 | ab (the template), holder (check 1, qfn-prompt-reserve: the rc1 repro under the ~70%/card holder, then production's shape unchanged, then the own_fits / 256-lendable guidance), kvelastic (check 2, `SAGUARO_KV_ELASTIC_VRAM` off/on with the `--kv-resident` precondition + the settle's borrow line), q5_0 (check 4, bs1p1: the parity ctests + tools/qfn/kl.py's three arms - old, old floor twin, new), spec (check 5, bs1p5: acceptance from the answers' `draft_n`/`draft_n_accepted` + the identity gate; refuses a config without a drafter), ple (check 6, bs1p4: the ple_reader ctests + the optional SHARD2 real-table check + the engine A/B on the direct IO path), minp (check 13: delegates to tools/card_tests/minp_sweep.sh), repeatable (check 16: `SAGUARO_REPEATABLE=1` replays bit-identical, the fullwidth-digit case) |
+| `drv_qfn_p40.py` | saguaro-qfn / Paul's P40 | ab (the template under Paul's rules), compile (sm_61) |
+| `drv_qfn_p100.py` | saguaro-qfn / the P100 host | build (check 15: sm_60, CUDA 12.x - NVCC= required, targets strata/gemm_h16_parity/qsa_select_bench), kernels (the docs' section 2: gemm_h16_parity --bench ends OK; the qsa parity/bench runs), kl (the docs' section 3: three generate runs - off, off2 floor, on - + p100_kl.py's gate), serve (the template, EXACTNESS=report - the sm_60 paths are not bit-exact, the kl is the gate that counts), arms (the arm fix: SAGUARO_QSA_WARP=1\|select each run + answer; the HGEMM/SELECT fallbacks) |
+| `drv_ik2_t4.py` | saguaro-ik2 / mangonel 4x T4 | ab, bl37b (REFUSES loudly: the switch is Pascal-only - ik2_pascal.cu - on a T4 it never engages; points at the P40 driver), lane (check 9, bl49: `SAGUARO_IK2_LANE_TUNE` on/off, the answers the same at every size) |
+| `drv_ik2_p40.py` | saguaro-ik2 / Paul's P40 | ab, bl37b (check 3, the REAL A/B: ik2_attn_rows_test on card - not CPU-only, the report's checkpoint-1 correction - + the off arm byte-identical vs dev + the 512-token KL via tools/ik2/kl.py, `--gpus 1`), compile (sm_61, target saguaro-ik2) |
+| `drv_ik2_amd.py` | saguaro-ik2 / mortar RX 9070 XT | ab, hipcompile (check 0 - the report's "first, the manager's first check": the top project's HIP build of the merged .inc chain, `-DMAYA_ENABLE_HIP=ON -DMAYA_PREFILL_MMQ=ON -DMAYA_BUILD_TESTS=ON`, the engine + the ik2 test chain), rdna (checks 7+8, bl46+bl47: the rdna tests - ik2_rdna_iq_test with IK2_RQ_ALL=1, pf, at, kernels (H1's IQ1_S/IQ2_XXS must pass now) - + the engine A/B with every RDNA switch on vs off, the L-b correction: the off arm names `SAGUARO_IK2_RDNA_IQ=0` explicitly, RDNA_IQ gates rq AND rg) |
+| `drv_mm3_t4.py` | saguaro-mm3 / mangonel 4x T4 | ab, tp (check 10, bl5: save_restore.py at TP_SAVE_TOK=20480 on the --tp config - refuses a non-TP config - + park_beside.sh under --tp; the control arm and the 100K exit time are the manager's, guided) |
+| `drv_glm_mortar.py` | saguaro-glm / mortar | ab, k4c (check 11: delegates to tools/card_tests/k4c_glm_start_batch.sh - the 58-granule proof; the batch claims the cards itself, the mode carries skip_window) |
+| `drv_ds4_t4.py` | saguaro-ds4 / mangonel 4x T4 | ab, ep (check 12, ds4-ep-setup: the setup rule - SETUP_RUN=1 runs saguaro.py --setup, the config must carry SAGUARO_DS4_EP=1 + pairs - + the load's "DS4_EP on: CUDA0 <-> CUDA1 ..." line + an answer; the refused shapes, the speed vs the 12-03 figures, the setup-again path and ERNIE + EP are guided per the report's manager list) |
+
+- `RUN.md` - the order (mangonel -> mortar -> Paul's P40 -> the P100 host), the expected wall time per
+  window (the <= 15 min budget; the modes that may run over are named), and what PASS means per mode.
+- `fake/` - nine minimal run configs (the shapes the drivers' family checks and paul_guard expect) for the
+  dry runs; the manager's box configs replace them.
+- `dry/` - the 30 dry-run outputs (one per driver mode), each ending in its PASS line.
+
+## The dry runs (the plan: "Dry-run each driver (--dry-run) only")
+
+All 30 driver/mode pairs dry-run clean against the fake configs: 29 exit 0 with their plan printed; the
+30th - `drv_ik2_t4.py bl37b` - exits 1 BY DESIGN (the loud refusal: the switch is Pascal-only, there is
+nothing to A/B on a T4). Nothing was written or started: no `out/` folder exists after the runs (the one
+early leak - the p100 kl mode mkdiring before its dry check - was found and fixed), no card touched, no
+production command issued (the window prints every action as WOULD under --dry-run).
+
+Two house tools the drivers delegate to live on the `saguaro/int-135` ref, not dev (`minp_sweep.sh`,
+`k4c_glm_start_batch.sh`): a dev checkout says so and stops (the delegate's refusal names the ref). The
+same for `tools/ik2/kl.py` and `tools/card_tests/p100_kl.py` - the KL modes check and point.
+
+## Left for the manager (the plan: "DO NOT RUN them - the manager runs them")
+
+Every GPU run: the 30 modes' real executions on the four boxes, in RUN.md's order. The knobs that size a
+run to a box: `SOLO_TOK`/`CHAT_TOK`/`READ_TOK` (the template), `LOCK_CLOCKS=1`, `DEV_EXE=`/`INT_EXE=`
+(the candidates - without them both arms fall back to the config's own exe, printed loudly), `BUILD=`
+(the tests-on build dir for the ctest modes), `NVCC=` (the P100's CUDA 12.x), `HOLDER_CMD=` (the rc-vram
+box's holder CLI), `SHARD2=` (bs1p4's real-table artifact), `MODEL=`/`PACK=` (the P100 kl), `SETUP_RUN=`/
+`DS4_MODEL=`/`DS4_GPUS=` (ds4's setup), `IK2_KL_N`/`IK2_KL_GPUS` (bl37b's KL - defaults 512/1, GPU 1
+only on Paul's box), `TP_SAVE_TOK`/`SIZE`/`PARK_TIMEOUT` (bl5), `MINP`-family knobs (the minp delegation),
+`EXACTNESS=identity|kl|report` (the template's gate).
+
+## Open questions (recorded, not blocking)
+
+1. `CARD-BATCHES.md` is unreadable from this run and has no git copy - the drivers implement the int-135
+   report's 18-item list directly. If the manager's copy groups the checks differently (per-batch windows,
+   a different order), RUN.md's order is the one thing to re-cut.
+2. The holder's CLI is the rc-vram box's (`/data/llm/saguaro-rc-vram/scratch/holder.py`): `HOLDER_CMD=`
+   names the invocation; the default is the plan's path under python3. The holder mode reads the engine
+   log either way (the expectation is the log's lines, not the holder's exit).
+3. The P100 host has no production protocol in release_gate's blocks: the window's generic branch runs
+   (the VRAM fail-fast is the gate); `PROD_STOP_CMD=`/`PROD_RESTORE_CMD=` name one if the box serves.
+4. bl37b's KL (`tools/ik2/kl.py`) runs the engine directly per arm (its own protocol - `SAGUARO_IK2_FORCE`
+   + logits dumps); the driver passes `--gpus`/`--n` and records the compare's output - the tool's bound is
+   the gate, not a threshold invented here.
+5. The mm3 tp control arm (the no-restart comparison) and the 100K save's exit time are the manager's -
+   the driver prints the recipe (TP_EXIT_TOK=) but does not run a 100K conversation (a long window).
+6. Check 17 (the tools suite as the rc gate) is not a driver: the tools suite runs on the manager's side
+   per the report's own words ("re-run it on the manager's side if the card batch changes any tool input");
+   no driver changes a tool input.
+
+## Checks run here (CPU-only, repo root, /opt/llm/saguaro/.venv/bin/python)
+
+- `python -m py_compile` over common.py + the nine drivers: rc=0.
+- The 30 dry runs (above).
+- `tools/test_repo_tidy.py`'s TASK regex: the drivers stay untracked under `scratch/` (gitignored), so
+  the module's rules are untouched - verified by `git status --porcelain` staying empty after the runs.
+- No engine, no card, no build: the compile modes' real runs are the manager's (RUN.md).
