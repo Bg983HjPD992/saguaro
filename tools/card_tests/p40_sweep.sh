@@ -1034,7 +1034,7 @@ session_size_of() {   # PER_SESSION and WHY: the bytes ONE arm's session folder 
         return 0
     fi
     PER_SESSION=$(( 20 * 1024 * 1024 * 1024 ))
-    WHY="ASSUMED 20 GB a run: the config's session folder holds no files and its model's K/V per token could not be read"
+    WHY="ASSUMED 20 GB a run: the config's session folder holds no files, and its model's K/V per token is unknown"
 }
 
 session_size_of
@@ -1322,11 +1322,10 @@ PY
 }
 
 measure() {   # measure <switch> <pair> <arm> <card-state-before> [record=1]: warm-up, the measured requests, the
-              # identity probes; the card's own state before / after the warm-up / during / after (EVERY card of a split);
-              # one jsonl
-              # line.  record=0 runs the SAME requests and writes NOTHING - it is a --warm pass (night 2: only a
-              # full pass through the request sequence reorders the page cache the way a measured run does; a
-              # 16-token touch does not)
+              # identity probes; the card's own state before / after the warm-up / during / after (EVERY card of
+              # a split); one jsonl line.  record=0 runs the SAME requests and writes NOTHING - it is a --warm
+              # pass (night 2: only a full pass through the request sequence reorders the page cache the way a
+              # measured run does; a 16-token touch does not)
     "$PYTHON" - "$PORT" "$ELOG" "$DIR/probes" "$CONTEXTS" "$READ_CTX" "$DECODE" "$ID_TOKENS" "$1" "$2" "$3" \
               "$RUNS" "$(IFS=,; printf '%s' "${GPU_INDEXES[*]}")" "$(IFS=,; printf '%s' "${GPU_NAMES[*]}")" \
               "$4" "${5:-1}" <<'PY' || return 1
