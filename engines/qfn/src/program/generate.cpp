@@ -14576,6 +14576,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         if (use_dm) mtp.set_max_drafts(1);   // DMTP: the MTP's chain is T1 alone
 #endif
         strata::spec::SuffixDrafter sfx(std::max(1, o.suffix_draft), 64, (size_t) o.max_context + 4096);
+        sfx.configure_from_env();   // SAGUARO_SUFFIX_CONS / SAGUARO_SUFFIX_DIGIT0 (Q4-C1): unset = the plain suffix drafter
         strata::spec::DraftPolicy policy(S);   // MTP or lookup window, learned over the whole process
         const bool spec_cost = [] { const char* v = std::getenv("SAGUARO_SPEC_COST"); return v != nullptr && v[0] == '1'; }();   // cost-aware MTP window (A/B arm)
         strata::spec::DraftPolicy::ChainState chain_st;
@@ -27579,6 +27580,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         if (use_dm) mtp.set_max_drafts(1);   // DMTP: the MTP's chain is T1 alone
 #endif
         strata::spec::SuffixDrafter sfx(std::max(1, o.suffix_draft), 64, (size_t) o.max_context + 4096);
+        sfx.configure_from_env();   // SAGUARO_SUFFIX_CONS / SAGUARO_SUFFIX_DIGIT0 (Q4-C1: consensus lookup, numeric progression); unset = the plain suffix drafter
         strata::spec::DraftPolicy policy(o.spec);   // MTP or lookup window (see draft_policy.hpp)
         strata::spec::DraftPolicy::ChainState chain_st;
         int chain_rows = 1;   // SAGUARO_SPEC_COST: the window the cost-aware rule kept in the MTP chain just drafted

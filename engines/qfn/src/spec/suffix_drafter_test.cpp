@@ -40,6 +40,42 @@ std::vector<int32_t> read_ids(const char* path) {
 
 struct Sim { long steps = 0, tokens = 0, proposals = 0, accepted = 0; };
 
+// C1 structured-output drafting (de8d8c508): the numeric progression drafter's token alphabet and the history builders
+constexpr int32_t D0 = 15, COMMA = 11, SP = 220, NL = 198, XL = 5000;   // D0: the '0' token; XL: a letter token
+
+void put_num(std::vector<int32_t>& h, long long v) {
+    for (char c : std::to_string(v)) h.push_back(D0 + (c - '0'));
+}
+
+std::vector<int32_t> expect_counting(long long from, int n) {   // ", " + number ... starting with the separator
+    std::vector<int32_t> e;
+    for (long long v = from; (int) e.size() < n; ++v) {
+        e.push_back(COMMA);
+        e.push_back(SP);
+        put_num(e, v);
+    }
+    e.resize(n);
+    return e;
+}
+
+std::vector<int32_t> counting_to(int last) {   // "1, 2, ..., last"
+    std::vector<int32_t> h;
+    for (int v = 1; v <= last; ++v) {
+        if (v > 1) { h.push_back(COMMA); h.push_back(SP); }
+        put_num(h, v);
+    }
+    return h;
+}
+
+void csv_rows(std::vector<int32_t>& h, int rows) {   // n, n^2, n^3, a noise column (never predicted), per row
+    for (int n = 1; n <= rows; ++n) {
+        put_num(h, n); h.push_back(COMMA);
+        put_num(h, n * n); h.push_back(COMMA);
+        put_num(h, (long long) n * n * n); h.push_back(COMMA);
+        put_num(h, (n * 37) % 97); h.push_back(NL);
+    }
+}
+
 Sim simulate(const std::vector<int32_t>& history, const std::vector<int32_t>& target, int K) {
     SuffixDrafter d(3, 32, history.size() + target.size() + 16);
     d.append(history.data(), history.size());
@@ -127,6 +163,123 @@ void unit_tests() {
         // the plain proposal is unaffected: the history's own suffix (52, 1, 2) has no earlier occurrence
         check(d.propose(3, out) == 0, "propose after propose_after");
         check(d.propose_after(nullptr, 0, 3, out) == d.propose(3, out), "propose_after with no drafts == propose");
+    }
+    {   // C1 (de8d8c508): the numeric progression drafter - counting "1, 2, ..., 39", history ends after 39
+        const std::vector<int32_t> h = counting_to(39);
+        int32_t out[16];
+        const int k = strata::spec::numeric_progression_draft(h, D0, 12, out);
+        const std::vector<int32_t> e = expect_counting(40, 12);
+        bool ok = k == 12;
+        for (int i = 0; i < k && ok; ++i) ok = out[i] == e[i];
+        check(ok, "numeric: counting, history ends after 39");
+    }
+    {   // counting, history ends inside a number: "... 38, 39, 4" -> the next token is 0
+        std::vector<int32_t> h = counting_to(39);
+        h.push_back(COMMA); h.push_back(SP); h.push_back(D0 + 4);
+        int32_t out[16];
+        const int k = strata::spec::numeric_progression_draft(h, D0, 8, out);
+        const bool ok = k == 8 && out[0] == D0 + 0 && out[1] == COMMA && out[2] == SP && out[3] == D0 + 4 && out[4] == D0 + 1;
+        check(ok, "numeric: counting, history ends in the middle of 40");
+    }
+    {   // a wrong partial number: no draft
+        std::vector<int32_t> h = counting_to(39);
+        h.push_back(COMMA); h.push_back(SP); h.push_back(D0 + 7);
+        int32_t out[16];
+        check(strata::spec::numeric_progression_draft(h, D0, 8, out) == 0, "numeric: partial number that does not match");
+    }
+    {   // csv rows n, n^2, n^3, noise (a letter column that is never predicted): stop at the unknown column
+        std::vector<int32_t> h;
+        csv_rows(h, 9);
+        int32_t out[16];
+        const int k = strata::spec::numeric_progression_draft(h, D0, 15, out);
+        std::vector<int32_t> e;
+        put_num(e, 10); e.push_back(COMMA); put_num(e, 100); e.push_back(COMMA); put_num(e, 1000); e.push_back(COMMA);
+        bool ok = k >= (int) e.size();
+        for (size_t i = 0; i < e.size() && ok; ++i) ok = out[i] == e[i];
+        check(ok, "numeric: csv n, n^2, n^3, noise - first three columns of the next row");
+    }
+    {   // csv pending in the third column: "... 10, 100, 1" -> the rest of 1000 and the separator
+        std::vector<int32_t> h;
+        csv_rows(h, 9);
+        put_num(h, 10); h.push_back(COMMA); put_num(h, 100); h.push_back(COMMA); h.push_back(D0 + 1);
+        int32_t out[16];
+        const int k = strata::spec::numeric_progression_draft(h, D0, 15, out);
+        check(k >= 3 && out[0] == D0 + 0 && out[1] == D0 + 0 && out[2] == D0 + 0 && out[3] == COMMA,
+              "numeric: csv, history ends after the first digit of 1000");
+    }
+    {   // nothing numeric: no draft
+        const std::vector<int32_t> h(40, XL);
+        int32_t out[16];
+        check(strata::spec::numeric_progression_draft(h, D0, 8, out) == 0, "numeric: no digits");
+    }
+    {   // set_numeric through the drafter: the counting continuation comes out of propose(), source 2, match = max_match
+        SuffixDrafter d(3, 32, 4096);
+        d.set_numeric(D0);
+        const std::vector<int32_t> h = counting_to(39);
+        d.append(h.data(), h.size());
+        int32_t out[16];
+        const int k = d.propose(12, out);
+        const std::vector<int32_t> e = expect_counting(40, 12);
+        bool ok = k == 12 && d.last_source() == 2 && d.last_match() == 32;
+        for (int i = 0; i < k && ok; ++i) ok = out[i] == e[i];
+        check(ok, "numeric: propose() drafts the counting continuation, last_source 2");
+    }
+    {   // set_consensus: two earlier occurrences whose continuations agree - only the agreed tokens are proposed
+        SuffixDrafter d(3, 32, 4096);
+        d.set_consensus(3);
+        const int32_t hist[] = {5, 6, 7, 40, 41, 42, 8, 8, 8, 5, 6, 7, 40, 41, 42, 5, 6, 7};
+        d.append(hist, sizeof(hist) / sizeof(hist[0]));
+        int32_t out[8];
+        const int k = d.propose(8, out);
+        check(k == 3 && out[0] == 40 && out[1] == 41 && out[2] == 42, "consensus: the agreed continuation only");
+        check(d.last_source() == 1 && d.last_match() == 3, "consensus: source 1, the shared match length");
+    }
+    {   // set_consensus: a single occurrence below the threshold proposes nothing where the plain lookup would
+        const int32_t hist[] = {5, 6, 7, 40, 41, 42, 8, 8, 8, 5, 6, 7};
+        SuffixDrafter plain(3, 32, 4096);
+        plain.append(hist, sizeof(hist) / sizeof(hist[0]));
+        int32_t out[8];
+        check(plain.propose(8, out) > 0 && plain.last_source() == 1, "consensus: the plain lookup proposes the repeat");
+        SuffixDrafter d(3, 32, 4096);
+        d.set_consensus(12);
+        d.append(hist, sizeof(hist) / sizeof(hist[0]));
+        check(d.propose(8, out) == 0, "consensus: a single occurrence needs an N-token match");
+    }
+    {   // configure_from_env: SAGUARO_SUFFIX_DIGIT0 arms the numeric drafter; SAGUARO_SUFFIX_CONS alone leaves a
+        // counting history to the plain lookup; unset = the plain suffix drafter (the repeated text proposes)
+        const char* saved_c = std::getenv("SAGUARO_SUFFIX_CONS");
+        const char* saved_d = std::getenv("SAGUARO_SUFFIX_DIGIT0");
+        const std::vector<int32_t> h = counting_to(39);
+        const int32_t rep[] = {5, 6, 7, 40, 41, 42, 8, 8, 8, 5, 6, 7};
+        int32_t out[16];
+        setenv("SAGUARO_SUFFIX_DIGIT0", "15", 1);
+        {
+            SuffixDrafter d(3, 32, 4096);
+            d.configure_from_env();
+            d.append(h.data(), h.size());
+            const int k = d.propose(12, out);
+            const std::vector<int32_t> e = expect_counting(40, 12);
+            bool ok = k == 12 && d.last_source() == 2;
+            for (int i = 0; i < k && ok; ++i) ok = out[i] == e[i];
+            check(ok, "configure_from_env: SAGUARO_SUFFIX_DIGIT0 arms the numeric drafter");
+        }
+        unsetenv("SAGUARO_SUFFIX_DIGIT0");
+        setenv("SAGUARO_SUFFIX_CONS", "12", 1);
+        {
+            SuffixDrafter d(3, 32, 4096);
+            d.configure_from_env();
+            d.append(h.data(), h.size());
+            check(d.propose(8, out) == 0, "configure_from_env: SAGUARO_SUFFIX_CONS alone proposes nothing on counting");
+        }
+        unsetenv("SAGUARO_SUFFIX_CONS");
+        {
+            SuffixDrafter d(3, 32, 4096);
+            d.configure_from_env();
+            d.append(rep, sizeof(rep) / sizeof(rep[0]));
+            check(d.propose(8, out) > 0 && d.last_source() == 1, "configure_from_env: unset = the plain suffix drafter");
+        }
+        if (saved_c != nullptr) setenv("SAGUARO_SUFFIX_CONS", saved_c, 1); else unsetenv("SAGUARO_SUFFIX_CONS");
+        if (saved_d != nullptr) setenv("SAGUARO_SUFFIX_DIGIT0", saved_d, 1); else unsetenv("SAGUARO_SUFFIX_DIGIT0");
     }
     {   // randomized soundness (run under ASan/UBSan in CI-like builds): small vocabularies repeat a lot, tiny tables fill up,
         // propose_after is interleaved; every proposal must be a real earlier continuation of the matched suffix
