@@ -267,7 +267,7 @@ PORT: #1414 (runner-up §3).
 The 66 unchanged PRs (`scratch/prs-old.txt`) keep their 11-24 verdicts. One line per PR; "T10" = §3 top 10.
 
 **DS4 (62):** #1608 LATER (answer-changing residency bias; the concept is already ours in QFN —
-SAGUARO_ROUTE_PRIOR/ROUTE_RESIDENT, generate.cpp, pinned off in tools/test_repeatable_switches.py:65-67;
+SAGUARO_ROUTE_PRIOR/ROUTE_RESIDENT, engines/qfn/src/program/generate.cpp, pinned off in tools/test_repeatable_switches.py:65-67;
 upstream's own bench non-deterministic) · #1590 **T10-9** · #1580 PORT (ssd-cache conditional) · #1578 MARK
 (guards already: ds4_gguf.cu:879/1012, ds4_iq.cu:1239) · #1575 N/A (AVX-512) · #1566 LATER (TP pipelined
 decode; verify tp+parallel) · #1564 LATER (ssd-cache conditional) · #1563 IDEA (subspace ablation) · #1562 N/A
@@ -371,7 +371,7 @@ MARK (glm_dense_mv.cuh:3; note upstream gates it sm_80+, so it is inert on T4/P4
 | #1050 vision card selection, `"gpu": false` | bl52 (follow-ups #926cd820b/#1e6124da2 to verify) |
 | #1306/`5a7f16b4a` crash-vs-RAM | `serve/server.py:905,923` (crash page) |
 | CMake native arch (3 commits) | `CMakeLists.txt:228-235` |
-| QFN router residency bias (ours; cf. #1608) | `src/program/generate.cpp` (SAGUARO_ROUTE_PRIOR/ROUTE_RESIDENT/ROUTE_RESIDENT_MTP); `tools/test_repeatable_switches.py:65-67` |
+| QFN router residency bias (ours; cf. #1608) | `engines/qfn/src/program/generate.cpp:1396-1397,10722` (SAGUARO_ROUTE_PRIOR/ROUTE_RESIDENT/ROUTE_RESIDENT_MTP); `tools/test_repeatable_switches.py:65-67` |
 
 ## 8. GPU batches for the manager (nothing was run here)
 
