@@ -235,7 +235,7 @@ Legend: **AH** = ALREADY-HAVE (our file:line) · **NA** = NOT-APPLICABLE (reason
 | `3137bc98b` | reasoning_effort xhigh (Qwen3.8) | NA | our Flash-Next template is no_think/low/high/max (`serve/frontend.py:85`); Qwen4 encoding already has xhigh (`serve/qwen4_encoding.py:127`) |
 | `c721c9836` | IQ4_XS four-row AVX2 | AH | `engines/qfn/src/kernels/cpu/iq_avx2.cpp:13` multi-token `row_dot`; compare their 4-row decode pattern |
 | `0d32efd40` | IQ4_XS/Q4_K multi-activation-row AVX2 | AH | same |
-| `26971b106` | NVFP4 four-row AVX2 | NA | we ship no NVFP4 weights; compare note |
+| `26971b106` | NVFP4 four-row AVX2 | AH | we ship NVFP4 weights (Inkling-2 experts layers 0-39, `docs/INKLING2.md:27`) and NVFP4 CPU kernels (`src/ik2/ik2_cpu.hpp:41-42 nvfp4_rows`, `src/ik2/ik2_lane.cpp:585-586` `nvfp4_512`/`nvfp4_256`); compare their 4-row/AVX-VNNI shape against our `nvfp4_256`/`nvfp4_512` |
 | `de0fe5b9f` | Metal QSA simdgroup_matrix (10× 4K prefill) | I | Metal compare; our Metal `qsa*.metal` exists |
 | `4d7c4b34c` | BasinKV Inkling 2 | **P3** | we run ik2 |
 | `f674f9fd4` | prompt row tables by a kernel | AH | `engines/qfn/src/prefill/prefill.cpp:1031` grouping tables in mapped pinned memory, kernels read them |
