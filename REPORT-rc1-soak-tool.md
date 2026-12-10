@@ -77,7 +77,11 @@ python -m unittest tools.test_soak_report        # 22 tests, OK
 
 The tool was also smoke-run end to end over a fixture log that mimics the production shape (a baseline before the
 deploy, a deploy after it, one line of every kind, an unstamped continuation line, an exit by code and one by signal,
-a `--baseline-split` at the knob change): `scratch/soak-smoke.log` -> `scratch/soak-sample.txt`, exit 0.
+a `--baseline-split` at the knob change): `scratch/soak-smoke.log` -> `scratch/soak-sample.txt`, exit 0. It was also
+run over a tracked production fixture, `serve/fixtures/mangonel-p124q-refusals.txt` (the real mangonel refusal lines
+of 11-28): its `[saguaro] done: ... (error, cancel=False)` line is read as an error answer - and, stating 0.0 tok/s,
+stays out of the decode percentiles - and its `[saguaro] the engine reported an error:` line as a fault, so the shapes
+the tool reads are the production ones, not only the fixture's.
 
 No GPU test is owed by this plan: the tool is stdlib-only log analysis and touches no card. The one thing left to the
 manager is the production run below.
