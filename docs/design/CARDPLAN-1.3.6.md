@@ -164,13 +164,28 @@ verdict ends on its own line (M-B). The knobs that size a run to a box (`SOLO_TO
 `LOCK_CLOCKS`, `DEV_EXE=`/`INT_EXE=`, `BUILD=`, `NVCC=`, `HOLDER_CMD=`, `SHARD2=`, `EXACTNESS=identity|kl|report`)
 are the shape `tools/card_tests/switch_ab.py` (below) follows for the hand loads.
 
-**`tools/card_tests/switch_ab.py`** (new with this plan) is the hand loads' runner: the rc135 `run_switch_ab`
-pattern, in git this time, for the 1.3.6 branches that are NOT port branches. One arm pair, the explicit-off
-rule, the on-arm `--need-line` gate, the fixed probe set (decode solo, 2 chats, an 8K read) with the figures
-from the reply's `timings` first (the server's parsed engine DONE in llama.cpp's names - the engine log never
-carries a DONE line, the rc135's M3/port-batch lesson), the engine log's DONE and wall time as the said
-fallbacks, greedy identity or the printed KL command, the card state per run, the row + `--results`, and
-`--dry-run`. Its interface is what the load tables' command lines use.
+**`tools/card_tests/switch_ab.py`** (new with this plan) is the runner for the hand loads that toggle an
+**env switch**: the rc135 `run_switch_ab` pattern, in git this time, for the 1.3.6 branches that are NOT port
+branches. One arm pair, the explicit-off rule (`--off` names every off value, never unset), the on-arm
+`--need-line` gate, the fixed probe set (decode solo, 2 chats, an 8K read) with the figures from the reply's
+`timings` first (the server's parsed engine DONE in llama.cpp's names - the engine log never carries a DONE
+line, the rc135's M3/port-batch lesson), the engine log's DONE and wall time as the said fallbacks, greedy
+identity or the printed KL command (`--exactness kl --kl-cmd ...`), the card state per run
+(`--gpu-state-cmd`), the row + `--results`, and `--dry-run`. The load tables' "switches: off -> on" column is
+the tool's `--off`/`--on`; a load whose switches column says "none" is NOT a switch_ab load - it is a single
+run checked against its PASS lines (the existing tools carry those: `save_restore.py`, `pause.py`,
+`elastic_start.py`, `k4c_glm_start_batch.sh`, `mortar_pressure.sh`, `p40_sweep.sh`, or a serve + log read), or
+a build-vs-build A/B run by hand - serve the before build and the after build in turn and compare (the 8-gram
+suffix load MG-2, which has no runtime switch: the same shape as port_batch's shared A/B, but manual for a
+branch that is not a port). One load, then:
+
+    ./tools/card_tests/switch_ab.py <box's qwen4 cfg> --port 8091 --load MG-1 --host t4 \
+        --off SAGUARO_BURST_WIDE=0 --on SAGUARO_BURST_WIDE=16 \
+        --need-line 'SAGUARO_BURST_WIDE' --exactness identity \
+        --exe <the 1.3.6 build dir> --read8k <an ~8K-token prompt> [--gpu-state-cmd 'python3 tools/card_tests/p40_gpu_state.py'] [--reps 2]
+
+It prints the plan and writes nothing under `--dry-run`; a real run leaves its arms, `results.json` and
+`runs.jsonl` under `--out` (default `scratch/switch-ab-<load>`) and ends on the one PASS/FAIL line.
 
 ## mangonel - 4x Tesla T4 (sm_75, CUDA 13, AVX1, llama-swap)
 
