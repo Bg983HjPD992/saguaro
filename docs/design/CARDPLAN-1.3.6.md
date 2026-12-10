@@ -22,8 +22,13 @@ earlier reports record the same finding (`saguaro/q1-rc135-cardplan:REPORT-rc135
 `CARD-BATCHES.md` was copied in. The 1.3.6 entry set was reconstructed from the in-repo sources instead:
 
 1. `INT-136-LIST.md` (repo root, on this base): the 109 review-passed 1.3.6 branches, in merge order, with
-   each one's tip, verdict and what it does. 62 of the 109 are merged into this base; 47 are pending (the list
-   below says which loads wait for which merge).
+   each one's tip, verdict and what it does. 59 of the 109 are merged into this base (`012ce0bc8`); 50 are
+   pending (the list below says which loads wait for which merge). Two cautions on those counts: the base is
+   the tip `saguaro/q1-int-136` carried when the plan was cut, and that branch advances as the manager merges
+   (it was at `5f6690717`, 70 of 109 merged, by the end of this run), so a load's PENDING mark means "pending
+   against this base" - re-check it against the live tip at run time; and of the branches that merged after the
+   base was taken, the only load-table row among them is MC-1's `maya-941-metal`, the rest being port branches
+   (whose status `port_batch.py` collects from the branch refs regardless) or i4 tooling.
 2. `docs/CHANGELOG.md`'s "Saguaro 1.3.6 (unreleased)" section (what the merged branches landed) and the draft
    at `saguaro/q1-c136-changelog-draft:docs/CHANGELOG-1.3.6-DRAFT.md` (every review-passed 1.3.6 branch's
    user-facing line, including the ones whose branch is still pending). Many lines carry the branch's own card
