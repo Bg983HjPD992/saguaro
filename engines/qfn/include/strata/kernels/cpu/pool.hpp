@@ -289,8 +289,15 @@ public:
     /// doing nothing" (7 of the 5700X's 16 threads).  Between requests the workers block on `sleep_cv_`.  NOT only
     /// between requests: with most experts in VRAM (a 24 GB card) many layers have no CPU work, so the workers
     /// also sleep mid-request - which the claim protocol above must survive (issue #29).
-    /// `SAGUARO_POOL_SPIN_US` overrides it (a test knob: a short spin makes the workers sleep constantly).
-    static constexpr std::chrono::milliseconds kSpinBeforeSleep{20};
+    /// **200 us, not the 20 ms it was (Ken 12-10: the engine starves other work).**  A worker parked for 20 ms
+    /// holds its core at 100% long after its batch is done, so with several conversations or a layer split the
+    /// idle pool's workers crowd out the stages that DO have work (mangonel 4x T4, Qwen4: two chats 30.4 -> 38.1
+    /// tok/s together, +25 %, the engine's CPU while busy 205 % -> 178 %; the greedy tokens identical, solo
+    /// 91.1 -> 90.9).  200 us still covers the gaps between a layer's batches - microseconds apart - so a busy
+    /// request's workers rarely sleep mid-request, while an idle pool hands its cores back within a fifth of a
+    /// millisecond.  `SAGUARO_POOL_SPIN_US` overrides it (a test knob: a short spin makes the workers sleep
+    /// constantly).
+    static constexpr std::chrono::microseconds kSpinBeforeSleep{200};
     /// A pool wait that sees no completion for this long is a bug; the engine stops with a message instead of
     /// spinning forever, and the server starts it again (issue #29).
     static constexpr std::chrono::seconds kStall{60};

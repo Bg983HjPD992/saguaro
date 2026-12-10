@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
     long long batches = 0, sleeps = 0, missed = 0;
     const auto t0 = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - t0 < std::chrono::duration<double>(seconds)) {
-        // now and then a gap long enough for every worker to go to sleep (the pool sleeps after 20 ms)
+        // now and then a gap long enough for every worker to go to sleep (the pool sleeps after 200 us)
         if (rng() % 64 == 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(21 + (int) (rng() % 10)));
             ++sleeps;
