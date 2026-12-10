@@ -35,7 +35,8 @@ Basalt (jesdga95/basalt, MIT License, Copyright (c) 2026 Jesús Gulfo - https://
 in engines/qfn: the draft policy's calibrated draft-acceptance bins and cost-aware draft rule (the DraftRule
 controller's survival blend is itself a port of NInfer's speculative controller, https://github.com/Neroued/ninfer,
 Neroued and contributors, Apache-2.0); the fused hyper-connection read's decode write-gate exp consistency; the
-page-locked holds' locked-memory hardening; the SSD expert page cache's file-page budget; and the PLE reader's
-worker/collect concurrency.
+page-locked holds' locked-memory hardening; the SSD expert page cache's file-page budget; the PLE reader's
+worker/collect concurrency; and the expert-pool dispatch's robustness series (the job-map reset on every dispatch
+exit, the residency-table guard).
 
 Names kept for compatibility: MAYA_* / STRATA_* settings, the engines' file names, session formats and version strings.
