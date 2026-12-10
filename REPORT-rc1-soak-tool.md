@@ -192,8 +192,8 @@ the reading of any `out of memory` exit); and attribute a decode-speed differenc
 
 ## Housekeeping
 
-- Four commits: the tool, the tests, a trailing-newline hygiene fix on those two (the house's L-5 / NIT-2 precedent),
-  and this report. Each names only its own files; no `git add -A`.
+- Each commit names only its own files - the tool, the tests, a trailing-newline hygiene fix on those two (the house's
+  L-5 / NIT-2 precedent), and this report; no `git add -A`.
 - No `Co-Authored-By`, `Claude-Session` or `Assisted-by` lines, no absolute paths or secrets in any diff.
 - `serve/qfn_engine.py` untouched (the generated-file rule not engaged - no engine source changed).
 - This report is force-added past the shared `info/exclude` that names `REPORT-*.md` (and `PLAN-rc1-soak-tool.md`),
