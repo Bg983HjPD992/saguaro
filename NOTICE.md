@@ -23,4 +23,19 @@ https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF): the byte-range patch's logic
 blk.40 range, the ranged download, the two sha256 checks, the in-place patch and its read-back), adapted to this
 project's catalog, tables and records.
 
+PolyStrata (engines/qfn): the 2-bit MTP draft head's kernels and draft vocabulary (src/kernels/cuda/mtp_head2.cu,
+include/strata/kernels/mtp_head2.hpp, data/draft_vocab_qwen4.bin, from their engine/src/poly/qwen4.cu's q4_head2_*
+kernels and terminal/data/draft_vocab.bin, SAGUARO_MTP_HEAD2) and the opt-in BasinKV sparse-KV offload (src/basinkv/)
+port PolyStrata's code; MIT License, Copyright (c) the PolyStrata contributors -
+https://github.com/simplexai-labs/PolyStrata. The BasinKV port is a clean-room implementation informed by BasinKV
+(Zellige AI, https://github.com/zellige-ai/basinkv, Apache-2.0) and the OasisKV lookahead-prefetch architecture
+(Xiao, Cho, et al., arXiv:2608.08097, 2026). The files name their source at the top.
+
+Basalt (jesdga95/basalt, MIT License, Copyright (c) 2026 Jesús Gulfo - https://github.com/jesdga95/basalt) is ported
+in engines/qfn: the draft policy's calibrated draft-acceptance bins and cost-aware draft rule (the DraftRule
+controller's survival blend is itself a port of NInfer's speculative controller, https://github.com/Neroued/ninfer,
+Neroued and contributors, Apache-2.0); the fused hyper-connection read's decode write-gate exp consistency; the
+page-locked holds' locked-memory hardening; the SSD expert page cache's file-page budget; and the PLE reader's
+worker/collect concurrency.
+
 Names kept for compatibility: MAYA_* / STRATA_* settings, the engines' file names, session formats and version strings.
