@@ -43,6 +43,7 @@
 #include "ds4_watchdog.hpp"
 #include "maya/platform/saguaro_env.hpp"
 using maya::platform::saguaro_env;
+#include "maya/platform/env_switch.hpp"
 #include "maya/core/vram_mark.hpp"
 #include "maya/platform/idle_gate.hpp"
 #include "maya/platform/fatal_trace.hpp"
@@ -424,15 +425,32 @@ float dspark_cum_default() {
 // the lookup's drafts against a plain step the same way.  --suffix-draft N: the shortest match it proposes from (3; 0:
 // off)
 struct Lookup {
-    maya::spec::SuffixDrafter sfx;
+    struct Lane {
+        maya::spec::SuffixDrafter sfx;
+        bool valid = false;
+        Lane(int min_match, size_t cap) : sfx(min_match, 64, cap) {}
+    };
+    std::vector<std::unique_ptr<Lane>> lanes;
+    int min_match_ = 3;
+    size_t cap_ = 0;
+    size_t cur_lane_ = 0;
+    bool log_ = false;
     maya::spec::DraftPolicy policy;   // (over the engine's life: the round times are this PC's)
     std::vector<int32_t> buf;
     long long windows = 0, offered = 0, accepted = 0;   // the lookup's own rounds and drafts
-    Lookup(int min_match, int max_t, size_t cap) : sfx(min_match, 64, cap), policy(max_t), buf((size_t) max_t) {}
-    void start(const std::vector<int32_t>& ctx) {   // a request's history: what the state has consumed
-        sfx.reset();
-        sfx.append(ctx.data(), ctx.size());
+    Lookup(int min_match, int max_t, size_t cap, int nseq = 1, bool log = false)
+        : lanes((size_t) std::max(1, nseq)),
+          min_match_(min_match),
+          cap_(cap),
+          log_(log),
+          policy(max_t),
+          buf((size_t) max_t) {
+        lanes[0] = std::make_unique<Lane>(min_match_, cap_);
     }
+    maya::spec::SuffixDrafter& sfx() { return lanes[cur_lane_]->sfx; }
+    const maya::spec::SuffixDrafter& sfx() const { return lanes[cur_lane_]->sfx; }
+    void append(int32_t tok) { lanes[cur_lane_]->sfx.append(tok); }
+    void start(const std::vector<int32_t>& ctx, int seq = 0);   // a request's history: what the state has consumed
 };
 
 // DS4_ROUND_LOG=<file>: a line a decoding round that drafted (appended) - the tag (ids: the CLI's run, p<n>: a
@@ -473,6 +491,85 @@ RoundLog& round_log() {
     return r;
 }
 
+// SAGUARO_DS4_LK_REUSE=1: a request whose history starts with the slot's entire saved one keeps its SuffixDrafter
+// index and appends only what follows it (SuffixDrafter::restart); an edit, a shorter history or a cold slot rebuilds.
+// SAGUARO_DS4_LK_REUSE_CHECK=1 compares every start against a fresh rebuild and aborts on a mismatch. Off by default:
+// every start rebuilds, as before
+inline bool lk_reuse_on() {
+    static const bool on = maya::platform::env_switch_value(saguaro_env("DS4_LK_REUSE"));
+    return on;
+}
+
+inline bool lk_reuse_check_on() {
+    static const bool on = maya::platform::env_switch_value(saguaro_env("DS4_LK_REUSE_CHECK"));
+    return on;
+}
+
+inline void Lookup::start(const std::vector<int32_t>& ctx, int seq) {
+    const bool reuse = lk_reuse_on();
+    const bool check = lk_reuse_check_on();
+    if (!reuse) {
+        cur_lane_ = 0;
+        Lane& ln = *lanes[0];
+        const double t0 = now_ms();
+        ln.sfx.reset();
+        ln.sfx.append(ctx.data(), ctx.size());
+        ln.valid = false;
+        const double dt = now_ms() - t0;
+        if (log_ || check) {
+            std::fprintf(stderr, "saguaro ds4: lookup rebuild seq=%d ctx=%zu in %.3f ms\n", seq, ctx.size(), dt);
+        }
+        return;
+    }
+    cur_lane_ = (seq >= 0 && (size_t) seq < lanes.size()) ? (size_t) seq : 0;
+    if (!lanes[cur_lane_]) lanes[cur_lane_] = std::make_unique<Lane>(min_match_, cap_);
+    Lane& ln = *lanes[cur_lane_];
+    const size_t old_n = ln.sfx.size();
+    const bool was_valid = ln.valid;
+    const double t0 = now_ms();
+    size_t kept = 0;
+    if (was_valid) {
+        kept = ln.sfx.restart(ctx.data(), ctx.size());
+    } else {
+        ln.sfx.reset();
+        ln.sfx.append(ctx.data(), ctx.size());
+    }
+    const bool reused = was_valid && old_n > 0 && kept == old_n;
+    const char* reason = !was_valid ? "cold" : "diverged";
+    ln.valid = true;
+    const double dt = now_ms() - t0;
+    if (log_ || check) {
+        if (reused) {
+            std::fprintf(stderr, "saguaro ds4: lookup reuse seq=%d old=%zu added=%zu ctx=%zu in %.3f ms\n", seq, old_n,
+                         ctx.size() - old_n, ctx.size(), dt);
+        } else {
+            std::fprintf(stderr, "saguaro ds4: lookup rebuild seq=%d reason=%s old=%zu ctx=%zu in %.3f ms\n", seq, reason,
+                         old_n, ctx.size(), dt);
+        }
+    }
+    if (check) {
+        const double tr0 = now_ms();
+        maya::spec::SuffixDrafter ref(min_match_, 64, cap_);
+        ref.append(ctx.data(), ctx.size());
+        const double tr = now_ms() - tr0;
+        bool exact = ln.sfx.same(ref);
+        if (exact) {
+            maya::spec::SuffixDrafter a = ln.sfx;
+            maya::spec::SuffixDrafter b = ref;
+            std::vector<int32_t> pa(64, 0), pb(64, 0);
+            const int na = a.propose(64, pa.data()), nb = b.propose(64, pb.data());
+            exact = na == nb && a.last_match() == b.last_match();
+            for (int i = 0; exact && i < na; ++i) exact = pa[(size_t) i] == pb[(size_t) i];
+        }
+        std::fprintf(stderr,
+                     "saguaro ds4: lookup check seq=%d mode=%s old=%zu ctx=%zu exact=%d reuse_ms=%.3f rebuild_ms=%.3f\n", seq,
+                     reused ? "reuse" : "rebuild", old_n, ctx.size(), exact ? 1 : 0, dt, tr);
+        if (!exact) {
+            std::fprintf(stderr, "saguaro ds4: lookup reuse state mismatch at seq=%d ctx=%zu\n", seq, ctx.size());
+            std::abort();
+        }
+    }
+}
 
 // DS4_DRAFT_COST=1 (SAGUARO_DS4_DRAFT_COST): DSpark's window by what a verified row costs on this PC, in place of the
 // fixed cut on the product of the confidences (SAGUARO_DS4_DSPARK_CUM) - the cost-aware window of
@@ -515,7 +612,7 @@ bool round(maya::ds4::Model& m, int tok, int room, bool spec, float conf_min, fl
         std::vector<float> conf;
         // (the lookup's proposal first: with one, the drafter makes its first row even past the cut - the lazy head
         //  would skip it at a cut first draft, leaving none to weigh the lookup against; past it, the lazy cut)
-        const int k = lk != nullptr ? lk->sfx.propose(std::min(room, m.verify_max()) - 1, lk->buf.data()) : 0;
+        const int k = lk != nullptr ? lk->sfx().propose(std::min(room, m.verify_max()) - 1, lk->buf.data()) : 0;
         // the round's cut for the lazy drafter: the drafts-cost window keeps the drafts under the floor alone (no
         // running product), the plain cut the product too
         const bool dc_win = dc != nullptr && cum_min < 0;
@@ -544,7 +641,7 @@ bool round(maya::ds4::Model& m, int tok, int room, bool spec, float conf_min, fl
         }
         bool from_lk = false;
         if (lk != nullptr && !drafts.empty() && !m.drafts_sampled()) {
-            match = lk->sfx.last_match();
+            match = lk->sfx().last_match();
             if (k > 0 && lk->buf[0] == drafts[0]) {
                 const maya::spec::DraftPolicy::Pick pk = lk->policy.choose(keep + 1, k, match);
                 if (pk.lookup) {
@@ -584,8 +681,8 @@ bool round(maya::ds4::Model& m, int tok, int room, bool spec, float conf_min, fl
     // lookup's drafts alone, where the policy expects more committed tokens a millisecond from them than from a plain
     // step - each a point to verify(), as beside DSpark
     if (lk != nullptr && !drafter && room > 1) {
-        const int k = lk->sfx.propose(std::min(room, m.verify_max()) - 1, lk->buf.data());
-        match = lk->sfx.last_match();
+        const int k = lk->sfx().propose(std::min(room, m.verify_max()) - 1, lk->buf.data());
+        match = lk->sfx().last_match();
         maya::spec::DraftPolicy::Pick pk;
         if (k > 0) pk = lk->policy.choose(1, k, match);
         if (pk.lookup && pk.t > 1) {
@@ -2394,7 +2491,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
         maya::ds4::LogprobRow tok_lp;
         std::vector<maya::ds4::LogprobRow> got_lp;
         if (r.logprobs >= 0) tok_lp = lp_take(m, 1).back();
-        if (lk) lk->start(m.tokens());
+        if (lk) lk->start(m.tokens(), m.seq_bound());
         const long long lk_w0 = lk ? lk->windows : 0, lk_o0 = lk ? lk->offered : 0, lk_a0 = lk ? lk->accepted : 0;
         // STAT for the Monitor every 8 tokens and at the end, over this answer so far: the GLM engine's keys (speed, the
         // VRAM hit, promotions a token) and DeepSeek's own - experts a token on the CPU lane, MB a token the storage
@@ -2422,7 +2519,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
             if (r.logprobs >= 0) lp_out(-1, tok, tok_lp);
             beat();
             ++produced;
-            if (lk) lk->sfx.append(tok);
+            if (lk) lk->append(tok);
             if (in_think && tok == r.think_end) in_think = false;   // (closed: by the model, or by the budget)
             else if (in_think && r.soft_check(tok, produced)) r.soft_hit = true;   // (#746: closed like the budget)
             if (produced % 8 == 0) stat_line();
@@ -3331,7 +3428,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                     beat();
                     ++a.produced;
                     ++busy_n;
-                    if (lk && lk_owner == a.r.rid) lk->sfx.append(a.tok);
+                    if (lk && lk_owner == a.r.rid) lk->append(a.tok);
                     if (a.in_think && a.tok == a.r.think_end) a.in_think = false;
                     else if (a.in_think && a.r.soft_check(a.tok, a.produced)) a.r.soft_hit = true;
                     bool eos_tok = false;
@@ -3408,8 +3505,8 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                 // (the prompt lookup alone only: its history follows one request)
                 Lookup* L = a.r.lookup == 0 || acts.size() > 1 ? nullptr : lk;
                 if (L != nullptr && lk_owner != a.r.rid) {   // (its history: what it consumed, then the token written)
-                    L->start(m.tokens());
-                    L->sfx.append(a.tok);
+                    L->start(m.tokens(), a.seq);
+                    L->append(a.tok);
                     lk_owner = a.r.rid;
                 }
                 penalties(a.r);
@@ -5344,8 +5441,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "saguaro ds4: warning: --dspark on, but this pack has no DSpark drafter blocks (mtp.* tensors): "
                              "decoding with prompt lookup only (no drafter)\n");
     std::unique_ptr<Lookup> lk;   // (prompt lookup beside DSpark, or alone: one policy over every request of this run)
-    if (suffix_draft > 0)
-        lk = std::make_unique<Lookup>(suffix_draft, m.verify_max(), (size_t) m.max_context() + 4096);
+    if (suffix_draft > 0) {
+        lk = std::make_unique<Lookup>(suffix_draft, m.verify_max(), (size_t) m.max_context() + 4096, m.seq_count(),
+                                      o.verbose);
+        if (lk_reuse_on() || lk_reuse_check_on())
+            std::fprintf(stderr, "saguaro ds4: SAGUARO_DS4_LK_REUSE=%d%s\n", lk_reuse_on() ? 1 : 0,
+                         lk_reuse_check_on() ? " (check=1)" : "");
+    }
     std::unique_ptr<DraftCost> dc;   // (DS4_DRAFT_COST: DSpark's window by this PC's measured cost, over the run)
     if (const char* v = saguaro_env("DS4_DRAFT_COST"); v != nullptr && std::atoi(v) != 0 && m.draft_block() > 0) {
         dc = std::make_unique<DraftCost>(m.verify_max());
@@ -5523,7 +5625,7 @@ int main(int argc, char** argv) {
         int tok = m.sample(temp, 1.0f, temp > 0 ? 64 : 1, 0.0f, cli_seed, counter++);
         std::vector<int> got;
         round_log().tag = "ids";   // (DS4_ROUND_LOG)
-        if (lk) lk->start(m.tokens());
+        if (lk) lk->start(m.tokens(), m.seq_bound());
         const long long lk_w0 = lk ? lk->windows : 0, lk_o0 = lk ? lk->offered : 0, lk_a0 = lk ? lk->accepted : 0;
         for (;;) {
             if (tok < 0) {   // (a sample's CUDA error, printed by the sampler)
@@ -5533,7 +5635,7 @@ int main(int argc, char** argv) {
             out.push_back(tok);
             std::printf("%d,", tok);
             std::fflush(stdout);
-            if (lk) lk->sfx.append(tok);
+            if (lk) lk->append(tok);
             if (tok == 1 || (int) out.size() >= n) break;
             if (got.empty()) {
                 int off = 0, acc = 0;
