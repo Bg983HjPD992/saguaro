@@ -696,7 +696,7 @@ split. The cache takes about 61 KB a position with INT8, so N conversations of a
 VRAM: the setup recommends the context at which they take a third of the GPUs' memory (4 conversations: 128K on three
 32 GB cards), and the engine shortens a context that does not fit beside the model, with a NOTE.
 
-`--parallel N` (1-8, default 1). `./saguaro.sh --parallel 4` (Windows:
+`--parallel N` (1-8, default 1; 1-32 with `SAGUARO_DS4_WIN32`). `./saguaro.sh --parallel 4` (Windows:
 `START-SAGUARO.bat --parallel 4`) keeps it in the config's `"args"` (the dashboard's Models page: Answers at once). Saguaro
 then answers up to N requests at the same time, and the ones after them wait their turn. The dashboard shows how many
 answers are being written, and `/v1/status` reports N as its concurrency.
@@ -725,7 +725,7 @@ taken from the experts' VRAM at the start (the log's `ds4: --parallel` line give
 context shares the memory beside the model among the N conversations.
 - **A request alone** decodes as with one conversation: the DSpark drafter and the prompt lookup as configured.
 - **Two or more:** their rounds go through the model together. Each request's DSpark drafter guesses its next tokens
-  (its share of a 16-row window: up to 7 drafts for two at once, 3 for four), and every request's token and drafts
+  (its share of a 16-row window - 32 with `SAGUARO_DS4_WIN32`: up to 7 drafts for two at once, 3 for four, or 15 and 7 with the switch), and every request's token and drafts
   are verified in one step; a request whose drafts are rejected undoes only its own rows. A round with no drafts
   (the drafter's confidence too low, or `--dspark off`) is a token of each. With `SAGUARO_DS4_DRAFT_COST=1` (opt-in, the
   [row](#deepseek-long-prompts-read-without-the-second-halfs-work) beside `SAGUARO_DS4_DSPARK_CUM`'s) the windows are
@@ -798,8 +798,8 @@ a block of one shared buffer and runs the ring reads, the KV rows' finish, the r
 output's rotation and q's rotation once for all the step's rows: one token each, verify windows of up to 7 rows, the
 drafter's blocks. The compressor and the indexer still run a request at a time, and a verify window of 8 rows or more
 keeps its own attention launch. Each row is computed by the same kernels with the same arithmetic - only which launch
-computes it changes - so its logits are meant to be the same bits. It takes ~11 MB a GPU (the shared buffer and the
-decoded selections of 16 rows) from the experts' room, and nothing without `--parallel`. `build/ds4_multi_attn_test`
+computes it changes - so its logits are meant to be the same bits. It takes ~22 MB a GPU (the shared buffer and the
+decoded selections of 32 rows) from the experts' room, and nothing without `--parallel`. `build/ds4_multi_attn_test`
 (built by name) compares the two ways' launches on random caches bit for bit. An RTX 3090 + eight RTX 5060 Ti (`--tp 8`,
 EXL3 3.5 bpw, `--parallel 2 --multi-check`, the expert cache off): the same logits bit for bit, and 2 x 200 tokens at
 43.9 -> 49.3 tok/s in all without drafts, 52.0 -> 56.3 with them; through the server, two requests at once were
@@ -812,6 +812,7 @@ within the run-to-run spread.
 | `SAGUARO_DS4_MC_COUNTS` | unset | (environment, tests) `--multi-check` then times the first c conversations together for each c listed (`2,3`), fresh from their prompts: one load gives the step's speed at every count |
 | `SAGUARO_DS4_MV_PACK` | on | (environment) the same GEMVs at 2 to 16 activations: 2 / 4 / 8 / 16 columns as the activations need (was 4 or 16), and a warp's R x columns sums reduced together - half the shuffles a level while pairs remain, each sum still `warp_sum`'s order, so the same bits. `0`: as before. T4, Q5_K, one layer's GEMVs (ds4_gguf_test --bench-mvq): 2 activations 467 -> 447 us, 4: 572 -> 532, 8: 1197 -> 858. 4 x T4, `--parallel 4`, 4 x 48 tokens, A B B A: 27.1 / 28.1 -> 28.3 / 28.3 tok/s together |
 | `SAGUARO_DS4_Q8_ROWS` | on | (environment) a GGUF's dense Q8_0 matrices (`kFmtQ8_0`: attention, shared experts, output of quants that keep them Q8_0) at 2 to 16 activations: `SAGUARO_DS4_MV_ROWS` rows a warp, each activation block loaded once for them, and with `SAGUARO_DS4_MV_PACK` the sums reduced together; a row a warp at up to 4 activations where every row is longer than 4096 (slower there on a T4). The same bits; `0`: a row a warp, as before. One activation is unchanged (256-299 GB/s on the T4). T4, one layer's GEMVs as Q8_0 (`ds4_gguf_test --bench-mvq 8`): 4 activations 714 -> 670 us, 8: 1237 -> 830 |
+| `SAGUARO_DS4_WIN32` | off (0) | `1`: DeepSeek's verify windows and `--parallel` reach 32 rows and conversations instead of 16 and 8 (the dashboard's stepper stays at 8). The window's buffers are sized for 32 rows either way - a few tens of MB more of pinned host memory and per-GPU scratch, the answers the same; a row's bits do not depend on its window's size |
 
 #### Pieces, restore points and the parts check
 
@@ -2095,7 +2096,7 @@ Engine options, in the config's `"args"`:
 | `--no-prefill-tune` | - | the engine's defaults instead of this PC's prefill calibration (`--prefill-tune FILE`: another file than the pack's `prefill-tune.txt`) |
 | `--staging` | 48 | expert staging slots a GPU |
 | `--profile` | `data/expert-profile-mm3.bin` | the routing profile: the most-routed experts are placed in VRAM |
-| `--parallel` | 1 | up to N conversations at once (1-8): a KV cache each (the context the engine fits is for every one of them), a token of each running conversation through the model together - the dense matrices read once for all of them, each conversation's attention over its own cache, so each answer is the one it gets alone (greedy, the CPU lane off). On a layer split the GPUs work as a pipeline, each on a different group of the conversations. Above 1: no DSpark drafting, no KV streaming, and `--tp` runs the layer split |
+| `--parallel` | 1 | up to N conversations at once (1-8; 1-32 with `SAGUARO_DS4_WIN32`): a KV cache each (the context the engine fits is for every one of them), a token of each running conversation through the model together - the dense matrices read once for all of them, each conversation's attention over its own cache, so each answer is the one it gets alone (greedy, the CPU lane off). On a layer split the GPUs work as a pipeline, each on a different group of the conversations. Above 1: no DSpark drafting, no KV streaming, and `--tp` runs the layer split |
 
 **Project Maya's GGUF quants.** `./saguaro.sh --setup --model minimax-maya-xs` (or `minimax-maya-s`; before:
 `--model MiniMax-M3.1-Flash --mm3-quant gguf-xs`, which still works) sets up Project Maya's own quants instead of the

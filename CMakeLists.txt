@@ -605,6 +605,7 @@ endif()
 # (src/ds4/ds4_multi_attn.hpp; host code only, so a build without the suite builds it by name)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/ds4_multi_attn_plan_test.cpp")
   add_executable(ds4_multi_attn_plan_test EXCLUDE_FROM_ALL tests/ds4_multi_attn_plan_test.cpp)
+  target_include_directories(ds4_multi_attn_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(ds4_multi_attn_plan_test PRIVATE maya_warnings)
   add_test(NAME ds4_multi_attn_plan_test COMMAND ds4_multi_attn_plan_test)
 endif()
@@ -1141,7 +1142,7 @@ int main() {
     add_executable(ds4_gguf_test tests/ds4_gguf_test.cu src/ds4/ds4_gguf.cu src/ds4/ds4_gguf_cpu.cpp src/ds4/ds4_iq.cu
                                  src/ds4/ds4_iq_cpu.cpp src/ds4/ds4_kernels.cu
                                  src/ds4/ds4_host_ar.cpp)
-    target_include_directories(ds4_gguf_test PRIVATE ${_maya_gpu_include_directories} third_party/ggml)
+    target_include_directories(ds4_gguf_test PRIVATE ${_maya_gpu_include_directories} include third_party/ggml)
     target_link_libraries(ds4_gguf_test PRIVATE maya_kernels_cpu ${_maya_gpu_runtime_target})
     if(MAYA_ENABLE_HIP)
       target_link_libraries(ds4_gguf_test PRIVATE maya_mmq)

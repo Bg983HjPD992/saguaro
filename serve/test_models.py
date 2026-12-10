@@ -242,7 +242,7 @@ class Settings(unittest.TestCase):
             M.apply(cfg, {"prefill_chunk": 8})
 
     def test_deepseek_answers_at_once(self):
-        """maya-ds4 --parallel: read (1 where the config names none), written where it changes, 1-8."""
+        """maya-ds4 --parallel: read (1 where the config names none), written where it changes, 1-8 (1-32 with SAGUARO_DS4_WIN32)."""
         cfg = M.read(ds4_cfg(self.d))
         self.assertEqual(M.settings_of(cfg)["parallel"], 1)
         self.assertNotIn("--parallel", M.apply(cfg, {"cpu_threads": 8})["args"])   # (an older config: as it was)
@@ -253,6 +253,12 @@ class Settings(unittest.TestCase):
         for bad in (0, 9):
             with self.assertRaisesRegex(ValueError, "Answers at once"):
                 M.apply(cfg, {"parallel": bad})
+        on = M.read(ds4_cfg(self.d))
+        on.setdefault("env", {})["SAGUARO_DS4_WIN32"] = "1"
+        self.assertEqual(M.flag(M.apply(on, {"parallel": 32})["args"], "--parallel"), "32")
+        for bad in (0, 33):
+            with self.assertRaisesRegex(ValueError, "Answers at once"):
+                M.apply(on, {"parallel": bad})
 
     def test_deepseek_tensor_parallel_beyond_two(self):
         # a 9-GPU config the calibration left at --tp 8: read as it is, and its other settings still save

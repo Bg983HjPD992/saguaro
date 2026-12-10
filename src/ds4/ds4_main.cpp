@@ -31,6 +31,7 @@
 // (ds4_logprobs.hpp; INFO logprobs=20 says the engine has them).
 #include "ds4_evt.hpp"
 #include "ds4_logprobs.hpp"
+#include "ds4_limits.hpp"
 #include "ds4_marks.hpp"
 #include "ds4_gguf.cuh"       // (--pack-info: the types the kernels take, asked of them)
 #include "ds4_iq.cuh"
@@ -479,13 +480,13 @@ RoundLog& round_log() {
 // the drafts that commit the most tokens a millisecond at the measured round time of its window's rows; with
 // --parallel the windows of a step are planned together at the measured time of a step of that many requests by its
 // rows in all, so a request's extra rows are charged for the time they add to the others' tokens too, and a request
-// whose drafts are likelier to hold may take more than an even share of the 16 rows.  Every draft is still verified:
+// whose drafts are likelier to hold may take more than an even share of the model's window rows.  Every draft is still verified:
 // the same tokens, only the speed moves.  A request's own dspark_cum key keeps the fixed cut for it.  Off by default
 // (opt-in until measured on GPUs: a choice made from timings)
 struct DraftCost {
     maya::spec::DraftPolicy alone;                 // a request alone (and the drafter's acceptance table for all)
     std::vector<maya::spec::DraftPolicy> shared;   // --parallel: steps of n requests at [n - 2], by their rows in all
-    explicit DraftCost(int max_t) : alone(max_t), shared(7, maya::spec::DraftPolicy(max_t)) {}
+    explicit DraftCost(int max_t) : alone(max_t), shared(max_t - 1, maya::spec::DraftPolicy(max_t)) {}
     std::string text() const {   // (the log's line: the measured round times by rows, ms (rounds))
         std::string s = "alone " + alone.cost_text();
         for (size_t i = 0; i < shared.size(); ++i)
@@ -5240,7 +5241,7 @@ int main(int argc, char** argv) {
         else if (a == "--ablate-layer") o.ablate_layer = (int) num("--ablate-layer", 1, 4096, true);
         else if (a == "--ablate-scale") o.ablate_scale = (float) num("--ablate-scale", 1e-6, 1e6, false);
         else if (a == "--serve") serve_mode = true;
-        else if (a == "--parallel") o.seqs = (int) num("--parallel", 1, 8, true);   // (--serve: conversations at once)
+        else if (a == "--parallel") o.seqs = (int) num("--parallel", 1, maya::ds4::win32_on() ? maya::ds4::kWin : 8, true);   // (--serve: conversations at once; 8 until SAGUARO_DS4_WIN32)
         else if (a == "--multi-check") multi_check = true;   // (tests: --parallel's rows against each alone)
         else if (a == "--parts-check") parts_check = true;   // (tests: a prompt in parts against one call)
         else if (a == "--marks-check") marks_check = true;   // (tests: restore points kept in one read, or stopping at each)
@@ -5278,7 +5279,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (multi_check && (o.seqs < 2 || ids_s.empty())) {
-        std::fprintf(stderr, "--multi-check needs --parallel 2..8 and --ids\n");
+        std::fprintf(stderr, "--multi-check needs --parallel 2..%d and --ids\n", maya::ds4::win32_on() ? maya::ds4::kWin : 8);
         return 2;
     }
     if (sampler_n > 0 && ids_s.empty()) {
