@@ -236,7 +236,26 @@ upstream reads are renamed in the engine; a config's bare keys are rewritten at 
     (4.4 -> 11.1 at ref/reports/REPORT-amd-ds4-mm3.md:57-58, the 13.2 at :19 and :146). Exact for the logits that
     matter: AMD-vs-T4 KL 0.013-0.025 against a
     T4 run-to-run floor of 0.009-0.020 (ref/reports/REPORT-amd-ds4-mm3.md:14).
-17. **Measured and not shipped** (so an intake does not re-do them). The switch names below are as the ledger wrote
+17. **The DeepSeek-V4.1 lossless multi-request bundle, ported from upstream Project Maya PR 1648 (8 commits).**
+     Why: upstream's `--parallel` at 4-8 concurrent ran 1.48-1.53x its solo rate with answers unchanged; the bundle is
+     the lossless half of that, and every switch here is off by default, so with all off nothing in this tree moves.
+     Where: `src/ds4/ds4_limits.hpp` (the Win32 window, `SAGUARO_DS4_WIN32` - 32 rows, 32 conversations),
+     `plan_window_tbo()` / `helper_window_tbo()` / `forward_serial_tbo()` and `MaSplit`/`ma_split` in
+     `src/ds4/ds4_multi_attn.hpp` (`SAGUARO_DS4_TBO`, `SAGUARO_DS4_MULTI_TBO` - one verify window split between two
+     TBO micro-batches), `SuffixDrafter::restart()`/`same()` in `src/spec/suffix_drafter.cpp` plus the lookup's
+     per-slot lanes (`SAGUARO_DS4_LK_REUSE`, `SAGUARO_DS4_LK_REUSE_CHECK`), `SAGUARO_DS4_VRAM_MIN_A_LAYER` (a floor of
+     VRAM experts per layer in the profile placement), `SAGUARO_DS4_BORROW=1` (shrink the borrowed prompt chunk instead
+     of un-lending the device), and `SAGUARO_DS4_DSPARK_SAMPLE` (`draft_multi`'s `DraftChain` + `verify_multi`'s
+     record, `src/ds4/ds4_draft_q.hpp` - the `--parallel` rounds drafted from the sampler's own draw instead of
+     argmax). Switch and default: all off; the GPU A/B (TBO on/off token identity, `SAGUARO_DS4_LK_REUSE_CHECK`,
+     `SAGUARO_DS4_DSPARK_SAMPLE` on/off) is the manager's. Gain: ported, not measured on our stack (no GPU runs here);
+     the 1.48-1.53x is upstream's. Exact: every switch default-off, and each is lossless by construction - TBO
+     reorders execution, not math; the suffix reuse keeps the same index the rebuild would produce; DSPARK_SAMPLE's
+     round-trip chi-square test is the CPU gate. Not upstream's: the p2p / multi-GPU fast path and `rh_lead`,
+     `part_link`, `acc_dump`, `away()`, `LOOKUP_TRUST` are absent from this tree and skipped; the TBO gates add
+     `!ep_on` / `!g.ernie`; the second `draft_multi` caller (the spec "multi check" harness) stays on argmax;
+     upstream's `DS4_DSPARK_SAMPLE` env fallback is this tree's `SAGUARO_DS4_DSPARK_SAMPLE` at `src/ds4/ds4_model.cu`.
+18. **Measured and not shipped** (so an intake does not re-do them). The switch names below are as the ledger wrote
     them; the arms ran on experiment branches, so most of them are not in this tree (noted where it is not the one
     that shipped). The 7,7,13,13 layer split (reads -4.2 % but solo
     -3.4 % / n2 -5.1 %, and it deadlocked the read helper before the guard - keep 10x4,

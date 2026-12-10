@@ -23,4 +23,12 @@ https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF): the byte-range patch's logic
 blk.40 range, the ranged download, the two sha256 checks, the in-place patch and its read-back), adapted to this
 project's catalog, tables and records.
 
+DeepSeek-V4.1's lossless multi-request bundle - Project Maya PR 1648 (James Zhao and the Project Maya contributors;
+MIT License, kept unchanged in LICENSE): the Win32 verify window (`src/ds4/ds4_limits.hpp`), the two-micro-batch
+window (`SAGUARO_DS4_TBO` / `SAGUARO_DS4_MULTI_TBO`, `src/ds4/ds4_model.cu`, `src/ds4/ds4_multi_attn.hpp`), the
+suffix-drafter's keep-and-extend index (`src/spec/suffix_drafter.cpp`), the placement floor and the forced lend
+(`SAGUARO_DS4_VRAM_MIN_A_LAYER`, `SAGUARO_DS4_BORROW`), and the sampler's draft queue (`src/ds4/ds4_draft_q.hpp`,
+`sample_draft` in `include/maya/kernels/sampler.hpp`) - adapted to this tree's `SAGUARO_DS4_*` switches, placement
+rules and non-p2p expert-parallel layout, all off by default.
+
 Names kept for compatibility: MAYA_* / STRATA_* settings, the engines' file names, session formats and version strings.
