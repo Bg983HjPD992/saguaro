@@ -129,6 +129,155 @@ branches. **Still open**: 8765, 8809, 8806, 8985, 8847, 8945, 8950, 8859, 8795, 
    Intel push — NOT-APPLICABLE (we do not run Intel), grouped in §3 batch 4.
 6. **The bulk close** (§0.2) — six 12-09 recommendations gone unmerged; the live set is the §0.2 list.
 
+## 1. Bug-class fixes (crash, wrong output, hang, OOM at start, Windows setup) — ranked
+
+The plan's order: bug-class items first. Each line: the class, their fix, our state with the file:line opened
+this session, and the call. Full detail is in the batch entry named.
+
+**Crash / hang / wedge:**
+
+1. **#9240 — crash: DFlash2 drafter loads on device 0, not the primary.** Windows HIP, primary ≠ 0, no layer
+   split → access violation right after `verify: window up to 8 tokens`, 2/2 starts. Their fix is two lines
+   (`df2.load(…)` takes `primary_device()`, not `0`; the embedding-in-VRAM check compares against the
+   primary). **Ours has the same literal**: `df2.load(o.draft_model, 0, err)` (generate.cpp:6988; signature
+   dflash2.hpp:45) while we support `SAGUARO_PRIMARY_DEVICE` ≠ 0 (generate.cpp:3936-3941, :4032-4039).
+   **PORT — crash class, small (~2-4 h), low risk.** Our Qwen4 DFlash2 is refused (:3759-3761) — this is the
+   **Flash-Next** path we run today. (§3 batch 1.)
+2. **#9291 — crash: stale verifier CUDA graphs after a head buffer reallocates.** Their exact combination
+   (`--prefill-head-alias` + `STRATA_VHEAD_BITPLANE=1`) is NOT-APPLICABLE — we have no vhead bitplane — but we
+   hold the same guard shape: a head that comes back at another address → **ERR + exit** (generate.cpp:26720-
+   26726). Their `bitplane_gen` generation-counter → graph-invalidation turns our clean exit into *continued
+   operation*; the closed-unmerged runner-up #9021 (graph UAF on scratch realloc, §0.2) wants the same
+   mechanism. **IDEA — one graph-invalidation-on-realloc pattern for head-alias + scratch (~6-10 h, medium
+   risk: graph lifecycle).** (§3 batch 1.)
+3. **#9276 — crash: layer-split hand-off undersized for a wide DFlash2 batch window** (#8929: `native ERR
+   verify: batch rows out of range (init_slots)` → restart → 503). Their trigger (`STRATA_BATCH_WIDE_DF2`, a
+   16-row build) is not in our tree, but the class might be: our burst-wide windows run at `kVerifyWideMaxT`
+   under `SAGUARO_BURST_WIDE` (verify.cpp:853-854) while the hand-off rows come from
+   `piped_mtp_handoff_rows(…, kVerifyMaxT)` (generate.cpp:11696-11697). **CHECK — can a burst-wide window
+   under `--batch` + `--layer-split` hand off more rows than the `kVerifyMaxT`-sized buffer? ~2-4 h; small
+   port only if it fires.** (§3 batch 1.)
+4. **#9341 — hang/wedge: HIP pageable weight copies (ROCm userptr registration → fence timeout → GPU reset;
+   their error string is our exact function `ExpertCache::fill_slot_blocking: unspecified launch failure`,
+   expert_cache.cpp:704-733).** **ALREADY-HAVE on our HIP path** — staged through `blocking_staging_` (one
+   H2D per expert, expert_cache.cpp:715-723) and the queued read path bounces (generate.cpp:15808-15816).
+   Their hardware (4x MI50 gfx906) is not ours. Minor CHECK: whether `fill_slot_queued_parts`' multi-piece
+   path (generate.cpp:19142-19151) also stages on HIP (~1 h). (§3 batch 1.)
+
+**OOM at start / Windows setup:**
+
+5. **#9216 — Windows: PLE-lock give-back logs RAM freed but available RAM does not rise → the expert arena
+   falls back to file-backed experts.** Two causes: `unlock_resident` unlocks in 1 GiB pieces from a
+   non-page-aligned pointer (shared pages → `ERROR_NOT_LOCKED` on every other piece) and `VirtualUnlock`
+   leaves pages in the working set. Their fix: page-boundary pieces + a working-set-trim pass. **Ours has the
+   same 1 GiB-piece loop from the given pointer** (platform/memory.cpp:106-111) and knows both quirks
+   (expert_source.cpp:3501-3503, :4635-4638) — but we have **no runtime PLE give-back today** (our 1.3.5 fix
+   is decision-time, generate.cpp:7468-7470, :10565), so the filed bug does not exist here; it goes live the
+   moment a give-back is added (the complement-arena give-backs, expert_source.cpp:1575/:3630-3640, already
+   route through `unlock_resident`). **CHECK ~2 h (is `impl_->data`, ngram.cpp:374, page-aligned? do the
+   give-back pieces meet on page boundaries?) + port their pattern (~3-5 h) when a give-back lands.** (§3
+   batch 1.)
+6. **#9395 — OOM-at-start pressure: 490 individual `cudaMalloc`s waste 548 MiB to 2 MiB granule rounding**
+   (+ the DFlash2 working buffers; + an adaptive OS page-cache drop covering the closed-unmerged #9093's
+   ground). **Ours already prices the granule-rounded footprint** ("it over-prices, which is the safe side",
+   native_dense.cpp:32-36); the contiguous-slab idea is 12-09 §1b #9040's open check. **PORT-idea — ~0.5 GB of
+   VRAM back on the 16 GB cards (T4/9070 XT class); ~10-16 h, medium risk (allocator change); DRAFT,
+   post-plan.** (§3 batch 2.)
+
+**Wrong output (diagnostics and parsers):**
+
+7. **#9335 — wrong output: `/health`, `/v1/models` and the ready line all claim images when the engine
+   started without `--vision`.** Ours: the three surfaces derive from `svc.vision is not None` (server.py:
+   9907, :4339, :6394; ready line :12538) with partial engine-side reconciliation (:6575-6576, :12305).
+   Qwen4 carries no vision, so the live exposure is the vision engines (IK2/Hy4). **CHECK — do all three
+   surfaces agree with the engine's actual capability when a config carries a vision section the engine drops?
+   Small.** (§3 batch 2.)
+8. **#9256 — wrong output: a closing inline-code backtick misclassified as an opening delimiter swallows a
+   tool call.** NOT-APPLICABLE to our rule shape (ours is armed only for GLM-effort templates, server.py:7626,
+   and its test differs — frontend.py:2046-2055 — their repro fails our `after.startswith(quote)` test;
+   Qwen4 closes thinking on its own token, test_qwen4_frontend.py:196-206). **CHECK — one regression test of
+   our #1058 ticks counter (frontend.py:1709-1710, :2108-2118) against "punctuation + closing backtick"
+   immediately before a tool call (~1 h); adopt their parity-tracking fix first if `quoted_think_end` is ever
+   armed for more templates.** (§3 batch 1.)
+9. **#9174 — wrong-output family: elastic KV chunk mapping depends on the raw cell count, so a grow and its
+   trim disagree by one chunk across a granule.** Sharpens 12-09 §5's #9036 ALREADY-HAVE: our host-side step
+   rounds to pages (layer.cpp:815-823) but the **VRAM-side VMM chunk mapping was not verified this session**
+   (layer.cpp:1435). Rides §0.1's gap commit `5173db0965` (the HIP kv-grow maps-all-chunks-before-zeroing
+   race). **One CHECK covers both: confirm our physical chunk mapping depends only on the page-rounded cell
+   count.** (§3 batch 2.)
+10. **#9379 — silent wrong output (their shape): a fixed router stride of 10 mixing rows from different
+    tokens on Qwen4 (K=8).** NOT-APPLICABLE — our remote-expert code is geometry-driven (remote_expert_opt.cu:
+    161-174/:204 index `r.n_expert_`; layer.cpp:466-471 passes the compiled shape). Audit note: check for
+    hardcoded router widths when touching remote-expert code. (§3 batch 2.)
+
+**Not bug-class but bug-adjacent, noted once:** #9342 (queued — the "verify: timed out at layer 0" family,
+12-09 §2 #2 reproduces by string) and #9232/#9213/#9203/#9190 (fail-early/validation/diagnostic IDEAs, §3
+batch 3-4).
+
+## 2. The top 10 (ranked; the full tables are §3)
+
+1. **#9262 + #9363 (+ #9268, #9255 riding) — serve-layer conversation reuse.** The window's biggest measured
+   win: first token **0.27 s vs 48-49 s cold at 262K**, 22/22 + 12/12 continuations reused, and it is
+   **serve-layer only — no engine change**. We hold per-slot conversation state and resume by prefix (the
+   `REUSED n` line, generate.cpp:26735; pick_slot's held-prefix rule) but have no serve-side re-injection of
+   the engine's own tokens when a client re-renders a reply (stripped `reasoning_content`, reordered tool
+   args, proxy tags). 9363's exact-text + no-U+FFFD + internal-whitespace rules are what keep the reuse
+   *exact* — adopt together. Opt-in, match-gated, ~12-20 h with tests, low risk. Also closes the carried
+   12-07 IDEA #8562 (thinking-budget wrap-up). **The cheap one; do it first.** (§3 batch 1.)
+2. **#9240 — the device-0 drafter crash (Flash-Next path).** Two-line fix class, crash class, on a host shape
+   we support (`SAGUARO_PRIMARY_DEVICE` ≠ 0). ~2-4 h. (§1 #1.)
+3. **#9169 + #9165 (+ #9194 CHECK) — the gfx1201 default stack.** Our card: cap=4 + draft-conf=0.10 gives
+   **+14.9 % to +64.8 % decode, 100 % bit-exact** (their numbers are Qwen4 on their engine; ours is Flash-Next
+   — the A/B is owed, §6), and the 9-switch bit-exact parallel batch stack defaults switches we already carry
+   (`SAGUARO_Q8_PACKED`, `SAGUARO_CKPT_POOL`, `SLOT_COPY_DIRECT`, … — arch_defaults.cpp:20-31's gfx12 table
+   has 5 while gfx1151's has 10). #9194's per-arch GEMM variant table is the CHECK that rides it. ~7-14 h +
+   card time, low risk (escape hatch `SAGUARO_GFX12_DEFAULTS=0`). (§3 batch 2.)
+4. **#9292 — the AVX-512 IQ-down dispatch gap, found by reading our own code.** On an AVX-512 host neither
+   `iq256x_rows` (guarded `!cpu_avx512_ok()`) nor `iq128x_rows` fires, so `nt >= 2` IQ down falls to the
+   generic per-token loop (native_expert.cpp:455-467, :491-494) — while the exact rows already exist
+   (`iq512_rows`/`iq512x_rows`, iq_avx512.cpp:554/:585, parity-wired for gate/up). Multi-token IQ down rows
+   are exactly the spec-verify shape (windows up to 8 rows, CPU expert tier pool.cpp:1279). Their waitCPU:
+   3.64 ms → fixed at T=16. ~4-8 h, bit-exact, low risk (extend qwen4_quant_exact.cpp:15 to AVX-512 +
+   `nt >= 2`). (§3 batch 2.)
+5. **#9326 (a)+(b) — suffix DFlash2 skip + dynamic 131K vocab band.** Rides 12-09 §2 #1 (our Qwen4 DFlash2
+   refusal, generate.cpp:3759-3761 — still the biggest engine gap); the author states the two commits are
+   FITQ-independent and cherry-pickable. **+11.7 % spec decode (551.5 → 616.0 tok/s), -21.2 % drafting
+   overhead, -217 MiB, 100 % bit-exact greedy.** Our `--suffix-draft`/`copy_drafts` (generate.cpp:6914) is a
+   different mechanism — CHECK whether an exact copy-ahead match should bypass the drafter pass. ~10-16 h when
+   #1 lands. (§3 batch 1.)
+6. **#9156 — kv-grow VRAM-first policy.** `kvg_ensure` takes expert-cache slots before asking the driver for
+   free VRAM above the reserve; on a full cache + free VRAM, every grow evicts experts while VRAM sits unused.
+   Their 1.26x decode at 252K is on a 24 GB card — **our 16 GB cards at long context are exactly this
+   contention shape** (and the 1.3.5/1.3.6 reserve class is this policy's home). CHECK first (does any path
+   already prefer driver VRAM?); ~8-14 h, medium risk. (§3 batch 2.)
+7. **#9395 — contiguous VRAM arenas + adaptive page-cache drop.** ~0.5 GB of granule waste back on the 16 GB
+   cards; rides 12-09 §2 #8 (#9040's slab check) and the still-open #8985; covers the closed-unmerged #9093's
+   ground. ~10-16 h, medium risk, DRAFT post-plan. (§1 #6.)
+8. **#9260 — Metal M1-M4 bit-exact decode/prefill optimization.** +28-30 % decode, +33 % prefill GPU, and a
+   **7.6x long-context QSA-score fix, parity bit-exact** — "non-M5" includes **our M2**. Our Metal engine is
+   separate (engines/qfn/metal) and its QSA prompt attention is stubbed (stubs.cpp:306); joins the 12-07 Metal
+   series as a carried set. Large (kernel re-implementation, not a patch); the M2 pass is the manager's (§6).
+   (§3 batch 3.)
+9. **#9291's generation-counter idea — graph invalidation on realloc.** Turns our head-alias ERR+exit
+   (generate.cpp:26720-26726) into invalidate+recapture, and is the one mechanism the closed-unmerged #9021
+   (scratch-realloc graph UAF) also wants. ~6-10 h, medium risk. (§1 #2.)
+10. **#9216 — the Windows PLE give-back pattern (page-boundary pieces + working-set trim).** The filed bug
+    does not exist in our tree (no runtime give-back), but our `unlock_resident` carries cause (1) exactly
+    (memory.cpp:106-111) and the complement-arena give-backs already route through it. CHECK ~2 h now; the
+    pattern-port (~3-5 h) is pre-paid the moment a give-back lands. Relevant to the 1.3.5 low-RAM OOM class
+    and our Windows source builds. (§1 #5.)
+
+**The CHECK cluster** (each ~1-4 h, sharpens an existing claim rather than adding a feature — do them as a
+batch): 9276 (hand-off rows under burst-wide + layer-split), 9335 (vision-capability surfaces), 9256 (ticks
+regression test), 9174 (VMM chunk mapping vs page rounding — rides §0.1's HIP grow race), 9328 (resident +
+elastic conflict), 9198 (mixed-GPU shape selection), 9341 (parts-path staging on HIP), 9194 (GEMM variant
+table per arch), 9299 (Metal resident unused copies — unified-memory RAM), 9334 (pk2 prefetch width), 9258
+(IK2 tile repack), 9147/9146/9164 (serve diagnostics trio). §6 lists the ones needing a card.
+
+**Not ranked, per the plan:** the manager's ten ALREADY-QUEUED (9342, 9285, 9283, 9282, 9295, 9333, 9353,
+9323, 9204, 9372 — §3 batch 1) and the six closed-unmerged 12-09 recommendations (§0.2 — their live
+successors are 9395/9318/8985).
+
 ## 3. Full classified table — the 149 open PRs, in batches
 
 Batches of ~25, appended as each is worked (the plan's ask). Calls: ALREADY-HAVE (our file:line, opened this
@@ -1043,3 +1192,134 @@ assumption for this stack), 9154 + 9152 (sm_75 2080 Ti 22 GB, class allow-list e
 Metal baseline), 9219 (MTP two decode modes; no-NVLink PHB), 9259 (agent cache-hit 71.3 %), 9243 (eight-quant
 ladder to 1M), 9220 (replica topology), 9269 (our snapshot commit `7db50583b`). The rest are context for
 other card classes.
+
+## 4. ALREADY-HAVE — classified this session, with the file:line opened
+
+The 12-09 ALREADY-HAVE table is the baseline and is not repeated. New this window:
+
+| PR | What we already hold | Our file:line (opened this session) |
+|----|----------------------|-------------------------------------|
+| 9341 | HIP stages pageable weight copies (one H2D per expert through `blocking_staging_`); queued reads bounce | engines/qfn/src/core/expert_cache.cpp:715-723; generate.cpp:15808-15816 |
+| 9142 | session-file format v2 with the layer-split stages + stage-count guard | engines/qfn/src/core/conversation_file.cpp:50 (`kVersionSplit = 2`), :882; conversation_file_test.cpp:298-329 |
+| 9297 | Metal IQ2/IQ3 down-expert formats parity-tested (IQ3_XXS, IQ2_XXS/XS/S, IQ3_S + the rest) | engines/qfn/metal/tests/expert_parity.cpp:52 |
+| 9330/9329 (shape) | elastic vision: lend at request time + idle stop + restart-on-picture | serve/server.py:4526-4578, :4619-4657 |
+| 9380 (mechanism) | per-arch exact-default tables with an escape hatch | engines/qfn/src/core/arch_defaults.cpp:20-31, :35-58 |
+| 9291 (partial) | head-alias stale-graph guard: ERR + exit instead of crash | generate.cpp:26720-26726 |
+| 9165 (switches) | `SAGUARO_Q8_PACKED` (lossless repack), `SAGUARO_CKPT_POOL`, `SLOT_COPY_DIRECT`, `SLOT_COPY_BATCHSYNC`, `SLOT_CKPT_MOVE` — the gfx12 *defaulting* is the port, not the mechanisms | native_mmvq.cu:2014/:2307/:3265; native_mmvq.hpp:103; generate.cpp:353-359, :12195, :16189-16191, :402 |
+| 9248 (partial) | the per-row embedding check is already range-aware (a row only loses batching when it carries an embedding) | prefill.cpp:3787, :3809-3824 |
+| 9233 (adjacent) | RAM-side knobs: `SAGUARO_KV_HOST_MIB`, `--resident-budget-gib` | layer.cpp:806-813; tier_stats.hpp:10 |
+| 9382 (adjacent) | idle unload exists (the wake path 9208's guard would protect) | serve/test_response_jobs.py:83 |
+| 9326 (vocab) | static `--draft-vocab` / `mtp/draft_vocab.bin` (theirs is dynamic + fallback) | generate.cpp:29451 |
+| 9160 (partial) | a Qwen4-shape QSA compile exists; our TC prompt attention is documented non-bitwise with parity bounds | qsa_prompt_attn_qwen4.cu:1; qsa_prompt_attn.hpp:16 |
+| 9187 (partial) | parity guards for the router/plan family (the class 9187's two defects would violate) | route_resident_parity.cpp, resident_plan_parity.cpp, native_multi_parity.cpp, turbo_skip_parity.cpp, metal/tests/route_parity.cpp |
+| 9313/9294 (pattern) | our parity tests already take shapes from the compiled geometry | qwen4_quant_exact.cpp, native_expert_parity.cpp |
+| 9221 (adjacent) | 4-bit KV exists (`kKvQ4`); the FP16 precision-tail trick is the idea that rides | kv_window_parity.cpp:327 |
+
+## 5. NOT-APPLICABLE — grouped by reason (one line each; detail in the batch named)
+
+- **SYCL / Intel (we do not run Intel):** 9358, 9261, 9223, 9189, the BMG series 9217/9215/9210/9199/9183/
+  9182/9180, 9184. (§3 batch 4-5; 9182's causal-block-attention fix is on the Qwen4 DFlash2 port checklist.)
+- **Architecture (sm_80+ / sm_89 / sm_120 / NVFP4 / cp.async — no such card among T4 sm_75, P40 sm_61,
+  gfx1201, M2):** 9380, 9332, 9331, 9318, 9314, 9293, 9160 (hardware half), 8960. (§3 batch 2.)
+- **Shape (their engine's, not ours):** 9379 (fixed router stride — ours is geometry-driven), 9244's "before"
+  state is ours but the llguidance fix is a feature decision (§3 batch 3), 9196 (NVFP4 fallback link).
+- **Loop (a model feature we do not run — 12-09 §6):** 9095, 9094. Revisit if lp1-loop-adapter lands.
+  (§3 batch 4.)
+- **q36 (roadmap only, not in our tree):** 9324. (§3 batch 3.)
+- **Picture/vision on the Qwen4 path (no picture input):** 9362, 9266, 9248, 9277. (§3 batch 1/3.)
+- **FITQ (a new engine/format we do not ship):** 9311, 9326's commits (c)+(d). (§3 batch 3.)
+- **SpecMoEOff++ (not in our tree):** 9188. (§3 batch 4.)
+- **Their app / GUI / TUI / Docker / Docs / CI / test-infra:** the 33 skip-group items. (§3 batch 5.)
+- **Their app's arg passthrough:** 9233, 9321, 9319, 9250. (§3 batch 3/5.)
+- **IDEA-only (no port decision owed now):** 9368, 9310, 9309, 9286, 9392, 9393, 9396, 9339, 9208, 9203,
+  9213, 9232, 9190, 9175, 9164, 9143, 9334, 9350, 9153, 9268 (paired with 9262), 9255 (paired with 9262),
+  9277. (§3 batch 1-4.)
+
+## 6. GPU checks for the manager (this run touched no GPU — the plan's rule)
+
+1. **RX 9070 XT (gfx1201, HIP) — 9169 cap A/B:** Flash-Next DFlash2 with `--draft-cap 4 --draft-conf 0.10`
+   vs today's uncapped/no-pruning. Their +14.9..64.8 % is Qwen4 on their engine; ours is Flash-Next on
+   gfx1201 — the number is owed, the direction is measured on the card family.
+2. **RX 9070 XT — 9165 stack A/B:** default the gfx12 table onto `SAGUARO_Q8_PACKED` + the parallel batch
+   stack (the +2.3 % Q8_PACKED number is S26/gfx1151; a gfx12 A/B is owed). Escape: `SAGUARO_GFX12_DEFAULTS=0`.
+3. **RX 9070 XT — 9194 CHECK:** run `dflash2_gemm_bench` variant checksums on gfx1201; does our HIP DFlash2
+   GEMM select a variant per arch at all, and is the gfx1201 pick measured?
+4. **Host CPU (any AVX-512 machine — Zen 4/5, Ice Lake+) — 9292 A/B:** waitCPU on the verify shape
+   (`nt >= 2`, T=8/16 rows) of IQ down, `STRATA_IQ512_DOWN`-equivalent on vs off. No card needed beyond the
+   usual setup.
+5. **T4 / P40: nothing new to run this window** — no sm_75/sm_61 kernel claims landed (the queued Turing
+   series is the manager's). 9236 (Pascal cc 6.1 runs IQ3_XXS + MTP at 54-61 tok/s) falsifies the sm_70+ IQ
+   assumption for this stack — cross-check the P40's config when the card is next touched; 9154/9152 are data
+   only.
+6. **Mac M2:** 9300 (M1 Pro 32 GB baseline, same author as 9260/9299) is the reference run; 9260's Metal port
+   and 9299's resident-copy audit are code work — no GPU check until a port exists.
+7. **16 GB card at 252K — 9156 A/B:** kv-grow VRAM-first vs cache-first (their 1.26x is on a 24 GB card; our
+   16 GB cards are the contention shape). CHECK first (does `kvg_ensure` already prefer driver VRAM on any
+   path?).
+8. **RX 9070 XT box at 256K:** 9289 shows 256K FP16-KV running on gfx1201 Windows HIP (q4-lite 0.1.76) — if
+   that box ever runs a 256K agent workload, compare cold/warm against it (the 9262 TTFT pain is measured at
+   exactly this context class).
+
+## 7. Data points for our cards
+
+The full tally is §3 batch 6's closing block. The card-relevant set, one line each: **9289** (9070 XT gfx1201,
+256K FP16-KV, Windows HIP, cold/warm), **9202** (gfx1200 sibling, default vs custom track), **9236** (Pascal
+cc 6.1 runs IQ3_XXS+MTP — the sm_70+ IQ assumption is falsified for this stack), **9154 + 9152** (sm_75 2080
+Ti 22 GB stock-vs-engine deltas + the VRAM-class allow-list engine change), **9300** (M1 Pro Metal baseline),
+**9219** (MTP has two decode modes; no-NVLink PHB topology — our T4/P40 pair's shape), **9259** (agent cache
+hits 71.3 % — the reuse family's workload justification), **9243** (eight-quant ladder to 1M), **9220**
+(replica topology, one engine per card behind one port), **9269** (standard-v1 run on our exact snapshot
+`7db50583b`), **9371** (RDNA3 Windows/HIP build recipe), **9337** (mixed-arch 4-card layer split, PCIe Gen3
+x8 hand-off), **9315** (10 GB card's UD-Q4_K_XL fit), **9228** (64K serving baseline, 168.2 tok/s decode).
+
+## 8. Open questions
+
+1. **The inputs were reconstructed.** The plan's two input files are not in this worktree or its git history
+   (the 12-09 intake made the same call): `scratch/Niko1221_Strata.commits.txt` is **empty** (main has not
+   moved since 12-09 18:00 PST — its HEAD is 11:26 PST 12-09), and the PR list was rebuilt via the GitHub API
+   (146 open PRs created ≥ 2026-12-10T02:00:00Z + the 3 uncited boundary PRs 9095/9094/8960 = **149 — the
+   plan's count**). If the manager holds the original inputs, the window definition is worth a diff.
+2. **The 94-commit gap on main** (12-08 07:09 → 12-09 11:26 PST) is triaged at title level only (§0.1) —
+   outside the plan's PR scope. Two items deserve attention before relevant work: `5173db0965` (the HIP
+   kv-grow maps-all-chunks-before-zeroing race — check before any HIP kv-grow work) and `29529a2243` (PLE
+   batch-build fencing — check when pk2 merges).
+3. **The bulk close** (§0.2): six 12-09 recommendations closed unmerged within 19 seconds (`closed_by` null).
+   Was that an upstream triage decision? Ports of 12-09 §2 #5/#6/#7/#9 now target the *idea*, not those
+   branches; the live successors are 9395 (arena + page-cache drop), 9318 (gr_parity & T0 verifiers) and the
+   still-open #8985.
+4. **PR diffs were not fetched.** Classification is from title + body + each PR's own validation tables. A
+   port should re-read its branch against main before spending hours (the 12-09 §8.4 rule) — the DRAFTs
+   (9363, 9326, 9277, 9153, 9395, 9396, 9318, 9314, 9392) especially: they move.
+5. **#9152 is tagged `[Engine]`,** not `[Benchmark]` — the plan's "18 Benchmark" count actually covers 17
+   benchmark PRs + this one; classified as engine (§3 batch 6's count note).
+6. **Three PRs post-date the plan** (9393, 9395, 9396 — opened 12-11 16:22-16:59 UTC): included and marked
+   (§0.3 item 3).
+7. **#9256's ticks logic was not fully read this session** — the CHECK in §1 #8 flags a regression test to
+   write, not a claim that our #1058 counter is broken.
+
+## 9. What changed, files, tests, commits
+
+- **The only file changed: `REPORT-up-strata-1211.md`** — force-added (`git add -f`) at every commit because
+  it matches the shared exclude (`/data/llm/maya/.git/info/exclude:1075`, seen via `git check-ignore`).
+  Working data lives in `scratch/` (gitignored): `Niko1221_Strata.prs.txt`/`.tsv` (the 146), `prs_raw.json`
+  (bodies for all 230 PRs created ≥ 12-09), `triage.tsv`, `prs_1209_boundary.tsv`, `prs_uncited.tsv`,
+  `prev_nums.txt`, `prev_report.md` (the 12-09 report, 713 lines), `gap_commits.txt` (the 94),
+  `Niko1221_Strata.commits.txt` (empty).
+- **Code: none.** The plan is REPORT ONLY — no code changes, no builds, no GPU runs. `engines/qfn/` untouched
+  (so `serve/qfn_engine.py` was not touched either — the extract rule never arose); `serve/` untouched.
+- **Tests run: none** — no code changed, and the plan names no test module to run. Every file:line cited in
+  this report was opened read-only in this worktree this session; no citation is carried over from the 12-09
+  report without being re-opened (the 12-09 §5 NIT-1 lesson).
+- **Commits on `saguaro/q1-up-strata-1211`** (each touches only the REPORT, force-added; no Co-Authored-By /
+  Claude-Session / Assisted-by lines):
+  - `c148120c29` — §0 scope/inputs/method + §0.1 (the 94-commit gap) + §0.2 (the six closed-unmerged) + §0.3
+  - `01ebbb5575` — §3 batch 1 (24 items — the look-hard list + the reuse family + the queued ten)
+  - `4ffabaa987` — §3 batch 2 (28 items — engine exactness, per-arch defaults, KV formats, the opt-in trio)
+  - `62a0dd30fa` — §3 batch 3 (26 items — model features, spec/MTP, Metal, vision, session/serve)
+  - `9686ad57f7` — §3 batch 4 (20 items — the SYCL group, multi-GPU selection, the loop-adapter pair)
+  - `047173e043` — §3 batch 5 (33 skip-group one-liners)
+  - `7880a359da` — §3 batch 6 (17 benchmark reports + 9152, the mis-tagged engine PR)
+  - *(this commit)* — §1 (bug-class ranked) + §2 (top 10) + §4-§9
+- **Coverage:** 24 + 28 + 26 + 20 + 33 + 18 = **149** — every window PR is itemized or named in a combined
+  bullet (9294 in 9313/9294's, 9329 in 9330/9329's, 9094 in 9095/9094's); the only non-window numbers in
+  item position are §0.2's six closed-unmerged.
