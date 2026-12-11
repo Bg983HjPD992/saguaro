@@ -883,3 +883,77 @@ while the PR still reads OPEN (the maintainer's merge-without-closing pattern, �
 `LANE_CAL` read without the #1561 guard; thinking budget without the answer-room reserve; `idle_unload` without
 #1529's resilience; loop_guard without the memo; Ling `top_k` sampling in the two-pass shape; DS4 packinfo
 refusing F16 embeddings; `win_head_split` carrying q8_1 but with unknown native-pack reachability (#1666).
+
+## 10. GPU batches for the manager (nothing was run here — REPORT ONLY, no GPU, no engine, no builds)
+
+- **RX 9070 XT (gfx1201, HIP):** DS4 GGUF-family CPU-lane flow A/B (§6-3: `SAGUARO_DS4_CPU_FLOW_CHECK=1`
+  bit-identity gate first, then decode tok/s + `lane-times.txt` sanity); #1611-commit-1 BF16 rows (`__ldcs` is a
+  plain load on AMD — confirm no regression, Q5); #1649 part-copy re-measure (12-09 carry, merged upstream);
+  #1658 GLM DFlash-solo **iff** GLM runs `--dflash --parallel > 1` here (Q10); ik2 RDNA kernels **only if**
+  ik2-on-AMD is a priority — check each kernel's arch gating for gfx1201 first (Q11).
+- **4x T4 (sm_75):** DS4 flow A/B; #1419 grouped drafting under 4+ concurrent conversations (tok/round at 8);
+  #1521 Ling sampled decode A/B (token-identity gate + tok/s); carries from 12-09 still owed where their PRs
+  stay open (#1615 KV_GROW, #1648 bundle cherry-picks, #1638 fused tails, #1629 store-per-layer, #1613
+  pick_path) and #1609/#1610 once int-136c lands (Q13). Note for any future FITQ consideration: upstream's
+  sm_75 TC kernels are emulation-tested only — a real-T4 run is the first gate (§5.1), but the verdict is
+  watch-don't-port.
+- **P40 (sm_61):** #1656 `SAGUARO_GLM_PRESTAGE=160` A/B on the 2x P40 split (the PR's own measured shape —
+  prompt tok/s on expert-streaming splits, decode unchanged); #1653+#1650 GLM Pascal prefill batch (12-09 carry,
+  still open, nvcc 12.4+ for #1653); §5.2 — if QFN shows a post-16K decode drop on P40 long contexts with
+  hybrid KV (Q9), the upstream fix is the technique reference, not a port.
+- **Mac M2 (Metal):** nothing in this wave touches Metal.
+- **CPU-only (can run anywhere, listed per the run rules):** `DS4_CPU_FLOW_CHECK=1` (the #1505 harness, twice
+  the time, bit-for-bit vs the phases); #1561/#1580 lane-calibration tests; `serve/test_loop_guard.py` (memo vs
+  plain over random edited/cut/interleaved conversations — upstream's +232 lines); answer-room tests in the
+  `serve/test_qwen4moe_think_budget.py` shape; #854's `ds4_embedding_f16_test.cpp`; #1662's
+  `glm_rows_attn_test --select-mb` parity gate (the memcmp cells are CPU-comparable; the full gate wants the
+  author's V100); `tools/saguaro/rename_upstream.py --check` after every port; the existing
+  `check_hip_compat`/`check_pre75` suite on any touched kernel file.
+
+## 11. Open questions
+
+1. **Inputs:** the plan's `plans/q1/upstream-1211/*.txt` are not in the worktree; lists were reconstructed from
+   `origin` + `gh` (commit scope `07d488cd75..origin/main` = 436/377; PR scope = 213 open, 13 new). If canonical
+   lists exist, re-diff against them.
+2. **GLM deep context:** do we serve GLM-5.3-Flash at >= 128K (>= 4096 pools)? Decides #1662 (§6-10) and
+   whether #1664's deep-context wins matter at all.
+3. **DS4 serving shape:** (a) 4+ concurrent conversations? (#1419 §6-8.) (b) Which pack family do our DS4
+   deployments run — GGUF-family (IQ2_XS/IQ1_M per 12-09 Q5) or EXL3? The §6-3 flow is the GGUF-family one;
+   the EXL3 flow we already carry. (c) Do our packs use the BF16 GEMV path (#1611, 12-09 Q5/Q6 still open)?
+4. **DS4 pack quant:** any MXFP4 packs in our deployments? (The §7.1 MXFP4 CPU tiers are N/A for IQ packs;
+   they come back only with an MXFP4 pack.)
+5. **AMD host topology:** is the 9070 XT's host multi-socket? Decides #1456 MPOL_LOCAL, #1557 NUMA reader
+   ordering, #1504 EXL3 NUMA copies.
+6. **Fleet CPU classes:** the survey host is AVX-only (12-09's `/proc/cpuinfo` verification; not re-read here —
+   outside the worktree). If any fleet host has AVX2/AVX-512, #1642/#1558/#1562 and the AVX2/512 rows come
+   back from N/A.
+7. **QFN internals (for the IDEA items):** does QFN read a large host-resident n-gram/PLE-style table at load
+   (#1668 prefault)? What share of QFN's sampled traffic carries `top_k <= 32` (#1671)? Does QFN's P40 path
+   tier KV to host RAM on long contexts (§5.2's bug class)?
+8. **FITQ:** any interest in clean-room format support (verdict: watch — real sm_75/gfx1201 measurements and a
+   public spec first, §5.1)? And the `FITQ.md` ("NVIDIA from the V100") vs CHANGELOG ("Pascal sm_61 through
+   Blackwell") discrepancy — worth asking upstream which is true before anyone acts on P40 FITQ.
+9. **Hy4 TP:** do we run Hy4 with tensor parallelism (decides the §7.3 TP-control batch, all opt-in)?
+10. **GLM `--dflash --parallel`:** do we serve GLM that way (decides #1658, §5.6)?
+11. **ik2 on AMD:** is Inkling 2 on the 9070 XT a priority? (The upstream RDNA3 ladder is gfx1100/1151-tuned;
+    per-commit arch gating is the first check, §7.3.)
+12. **#1672:** the plan says it is already queued — confirm where it is tracked so this survey's skip reconciles.
+13. **int-136c:** when does `saguaro/q1-int-136c` (carrying the #1609/#1610 AR port) merge to the mainline?
+    Until then this worktree's HEAD lacks the FP32 AR wire (§3/§9).
+
+## 12. Record — what changed, files, tests
+
+- **What changed:** this survey only — `REPORT-up-maya-1211.md` (the sole committed file; force-added past the
+  shared `info/exclude` that names `REPORT-*.md`, the house way), appended in 11 batches and committed per batch.
+  **No code, no builds, no engine, no GPU** — per the plan (REPORT ONLY). `serve/qfn_engine.py` untouched; no
+  extractor owed. VERSION/CHANGELOG/NOTICE untouched.
+- **Files:** working data under `scratch/upstream-1211/` (gitignored, untracked): `all-no-merge.txt`,
+  `commit-files.txt`, `commits-bucketed.json`, `open-prs.txt`, `prev-report.md`, `FITQ.md`,
+  `CHANGELOG-main.md`, `pr1671.json`, `pr1668.json`, `pr1658.json`, `glm-prs.txt`, `gh-err.txt`.
+- **Tests run:** none — the plan names no test modules and there is no code to test (the 12-09 survey's
+  precedent). The CPU-only tests any port would owe are listed in §10.
+- **Run rules:** stayed inside the worktree; relative paths only; the plan's external clone
+  (`/data/llm/saguaro-rel-136-rc2`) was not opened (disclosed in §1); no `cd`/stash/pkill/pgrep; no sub-agents;
+  no attribution lines on any commit; network used only for `gh pr view/list` (the plan sanctions it: "PR text:
+  gh pr view/diff … if it works" — it works).
+- **Commit hygiene:** named-path commits (`git add -f REPORT-up-maya-1211.md`), one per batch, no `git add -A`.
