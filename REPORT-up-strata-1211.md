@@ -932,3 +932,114 @@ on public repos by default; *their intake workflow — the same event class our 
 fork intake, the schedule-scan pattern is the fix*).
 
 **Count check**: 12 GUI + 11 TUI + 2 Docs + 3 Docker/Other + 5 CI/test = 33. All skip-group; none promoted.
+
+### Batch 6 (17 benchmark reports + 1 mis-tagged engine PR) — §7 data points for our cards
+
+**Count note**: the plan budgets "18 Benchmark" items; the window actually holds **17 `[Benchmark]`-tagged**
+PRs plus **#9152**, which is tagged `[Engine]` (a VRAM-class allow-list change) and is classified here as
+engine. 12-07/12-09 benchmark classification carried forward unchanged for everything not on one of our card
+classes.
+
+- **#9289** (yangxingchen628, `RX 9070 XT Windows HIP Qwen4 256K cold/warm`) — **OUR CARD (gfx1201), the
+  window's single most relevant data point**. One RX 9070 XT (16 GB), Windows HIP, Strata q4-lite 0.1.76,
+  custom Qwen4-35B-A3B **Q4_K_M**, **FP16 KV**, **262,144-token context**, cold/warm reported. *Reads as*:
+  256K on a 16 GB RDNA4 card is a working configuration on Windows HIP with q4-lite 0.1.76 — the same engine
+  vintage as our tree's Metal/CUDA builds; complements the existing Windows IQ3_XXS report. *For us*: the
+  9070 XT HIP box's 256K story (9262's TTFT pain is measured at exactly this context class — batch 1); if the
+  9070 XT ever runs a 256K agent workload, this is the reference run. Feeds §6's 9070 XT checks.
+- **#9236** (JernHenrik, `GTX 1070 8 GB, Qwen4 GSQ-RCO-IQ3_XXS: 60.8/58.6/54.0 tok/s decode (standard x3),
+  Pascal cc 6.1 + IQ split findings`) — **OUR CARD CLASS (sm_61, the P40)**. Pascal cc 6.1 runs Qwen4
+  IQ3_XXS with an MTP drafter at ~54-61 tok/s decode (Strata 0.2.29 / q4_lite 0.1.77, CUDA 12, Windows 11,
+  48 GB RAM) — **the "IQ kernels need sm_70+" assumption (12-09 §4d) is falsified for this stack**: IQ3_XXS
+  decodes on sm_61. The "IQ split findings" (title) are the detail to read when the P40's IQ path is next
+  exercised. *For us*: the P40's Qwen4 IQ3 class is alive upstream; our P40's own config (12-09 §4d's
+  sm_61 findings) predates it — cross-check when the P40 card is touched.
+- **#9202** (StylishSun, `RX 9060 XT 16 GB (gfx1200), Windows / Qwen3.8-Flash-Next IQ3_S / standard-v1,
+  default and custom track`) — **SIBLING CARD (gfx1200, same RDNA4 family as our 9070 XT gfx1201)**. Two
+  standard-v1 runs (protocol `strata-qwen38-thinking-v1-draft.1`, draft) — default vs custom track. *For us*:
+  the gfx12 sibling's numbers; relevant to 9169/9165's gfx12 default-stack work (batch 2 — those are about
+  *our* RDNA4 defaults, and their Windows default-track run is the reference for what "default" gets on the
+  family). Feeds §6.
+- **#9154** (olayying, `RTX 2080 Ti 22 GB (sm_75) / Qwen4-35B-A3B-Balanced: stock vs Engine B + checkpoint
+  + lookup`) — **OUR CARD CLASS (sm_75, the T4's arch)**. Modded 22 GB 2080 Ti (`sm_75`, 68 SMs) running
+  Qwen4-35B-A3B-Balanced tier + PLE-Q8_0 + MTP-ptq, stock vs Engine B + checkpoint + lookup variants.
+  *For us*: the T4 is sm_75 but 16 GB/low-power — the 22 GB modded card is the same instruction class with
+  40 % more VRAM; the stock-vs-engine deltas are the data point when our T4's engine path is compared. Pairs
+  with **#9152** (below).
+- **#9152** (olayying, `[Engine]` mis-tagged as benchmark in the plan's count: `q4_bw: allow modded 22 GB RTX
+  2080 Ti in TuringRtx20Class`) — **IDEA / check (VRAM-class allow-list)**. Their engine change: modded 22 GB
+  cards (22,528 MiB reported) fail a `vram <= 13 * kGiB` check in `q4_bw.cpp`'s TuringRtx20Class and are
+  rejected; the PR widens the class. *This is the engine-side answer to 12-09 §4d's #9046 check* ("22 GB
+  2080 Ti TuringRtx20Class — check our class lists"): upstream *is* changing the class check. *CHECK*: our
+  VRAM-class lists (the 12-09 §4d open question) — if we ever see a modded-VRAM card (or a 24 GB card in a
+  13 GiB class), the allow-list is the fix pattern; not urgent for T4/P40/9070 XT.
+- **#9300** (ztepsa, `Apple M1 Pro 32 GB / Qwen4 GSQ-RCO IQ3_XXS on Metal: standard-v1 + community suites,
+  two source builds`) — **OUR CARD FAMILY (Metal, the M2)**. The first Apple M report among community
+  benchmarks: M1 Pro 32 GB/16-core GPU, IQ3_XXS, 64K, MTP 2, two source builds. *For us*: the M2's baseline
+  reference for the 9260 Metal optimization port (batch 3) and the 9299 resident-copies check (batch 3);
+  same author as both. Feeds §6's M2 check.
+- **#9219** (liyixuan2369, `2x RTX 3080 20 GB on a P620: engine 0.1.69 vs 0.1.72, and decode has two modes
+  under MTP`) — **FINDING (multi-GPU, engine-version)**. Two modified 20 GB RTX 3080s (sm_86, `PHB`
+  topology, **no NVLink**), Threadripper PRO 5955WX, 125 GiB RAM: engine 0.1.69 against 0.1.72, and the
+  headline finding — **decode has two modes under MTP**. *For us*: the "two modes under MTP" is a diagnostic
+  pearl for our MTP paths (mtp.cpp; the 9190 error-surfacing IDEA, batch 3) — if a mode flip ever shows up
+  in our decode timings, this report is where upstream documented it first; the no-NVLink PHB topology is the
+  shape of our T4/P40 pair (no P2P between them).
+- **#9337** (Joe11221, `RTX 2080 Ti + 2x RTX 3060 + Tesla V100: Qwen4 UD-Q6_K_XL and Qwen3.8-Flash-Next
+  UD-IQ4_XS, standard runs included`) — **DATA POINT (4-card layer split, mixed arch)**. 4-card layer split
+  (2080 Ti + 2×3060 + V100, PCIe Gen3 x8, source build 0.2.27), both models, standard + custom parts.
+  *For us*: the mixed-arch layer-split data point — our own multi-card hosts split layers across T4/P40
+  (same-arch); a mixed-arch split is not a config we run, but the report is the reference for PCIe-Gen3-x8
+  hand-off costs (the 9276 hand-off-sizing family, batch 1).
+- **#9315** (oelmer, `RTX 3080 / Qwen4 UD-Q4_K_XL (standard-v1 draft pilot)`) — **DATA POINT**. RTX 3080
+  10 GB (Ryzen 7 5800X3D, 62.7 GiB RAM, CachyOS 7.3.8, CUDA 13.0), Strata 0.2.28 / engine 0.1.76, standard-
+  v1 draft pilot. *For us*: a 10 GB card's UD-Q4_K_XL fit story — the sub-12 GB VRAM class where 9328's
+  resident+elastic conflict (batch 3 CHECK) bites hardest.
+- **#9259** (chouxibdev-stack, `RTX A5000 Laptop 16 GB, Qwen4 IQ3_XXS: 95.5 tok/s decode, 2,382 tok/s 16K
+  prefill, 71.3 % agent cache hits`) — **DATA POINT (16 GB laptop, native-experts pack)**. IQ3_XXS through a
+  native-experts pack: 95.5 tok/s decode, 2,382 tok/s 16K prefill, **71.3 % agent cache hits**. *For us*: the
+  agent-cache-hit number is the workload-class datum (agent workloads reuse prefixes — the 9262/9277/9255/
+  9153 reuse family, batches 1/3, exists because this is real); 16 GB is our card class (T4 16 GB, 9070 XT
+  16 GB).
+- **#9243** (DanoxUnlimited, `RTX 4080 SUPER 16 GB / Qwen4: eight quants compared (tasks, long context to
+  1M, probe, speed)`) — **DATA POINT (quant selection)**. Eight quants on one 4080 SUPER, tasks + long
+  context to 1M + probe + speed, release 0.2.29. *For us*: the quant-ladder reference (quality-vs-VRAM
+  across eight points incl. the 1M-context edge) when a quant choice is next made for our cards; the 1M
+  number is the context ceiling class.
+- **#9228** (lilamaris, `RTX 4070 Ti SUPER / Qwen4 UD-Q4_K_XL / Docker CUDA 12 at 64K`) — **DATA POINT**.
+  65,536-token serving, engine 0.1.75.1 in Docker on Debian 13.8: median short-chat decode 168.2 tok/s,
+  0.18 s TTFT-class (the snippet cuts at "0.18"). *For us*: the 64K serving baseline on a 16 GB Ampere card —
+  the Docker-skip group's only quantitative survivor; the TTFT datum pairs with 9262's.
+- **#9220** (JernHenrik, `2x RTX 5070 Ti, Qwen4 IQ3_XXS replicas: 570 tok/s (4 on 2 slots, best 636), up to
+  714 tok/s in real two-agent work`) — **DATA POINT (replica serving)**. Two 5070 Ti 16 GB, one engine per
+  card behind one port (replicas): 570 tok/s standard (4 on 2 slots, best 636), up to 714 tok/s in real
+  two-agent work. *For us*: the replica-throughput shape for a two-card host — our T4/P40 pair is the same
+  "one engine per card" topology (they're not identical cards, but the replica pattern is the 9309 CUDA+HIP
+  IDEA's concrete instance, batch 3).
+- **#9269** (page1, `RTX 3090 / Qwen3.8-Flash-Next / IQ3_S / strata-qwen38-thinking-v1-draft.1`) — **DATA
+  POINT**. One standard-v1 run on an RTX 3090 (Windows 11), source build of main at `7db50583b` — **our
+  snapshot commit**. *For us*: the baseline run on our exact upstream snapshot for the Flash-Next thinking
+  protocol.
+- **#9371** (11zhouxuan, `Qwen4-35B-A3B on one RX 7900 XTX (Windows/HIP) + build recipe`) — **DATA POINT
+  (RDNA3 sibling)**. Windows 11, ROCm from TheRock 10.2, `-DSTRATA_GEOMETRY=q4_lite`, Unsloth UD-… (snippet
+  cuts) on a 24 GiB RDNA3 card + the Windows/HIP build recipe. *For us*: the RDNA3 Windows/HIP recipe —
+  the 9070 XT's box is Windows HIP too (9289); the recipe is the build-side reference if that box is
+  rebuilt.
+- **#9344** (scottjoyner, `add Qwen4-35B-A3B benchmax tooling`) — **CHECK (tooling, body empty)**. The PR
+  body is empty; title says benchmax tooling for Qwen4. *CHECK*: what the tooling does before reading the
+  diff (it is tooling, not a result — no data point).
+- **#9195** (qwer12345qwer12345, `derive QSA row geometry from compiled model`) — **NOT-APPLICABLE /
+  pattern-note**. `qsa_rows_bench` hard-coded Flash-Next geometry (24 query heads, 2 KV heads, head dim 256,
+  indexer 4×128) → the benchmark reports/exercises wrong shapes in builds for another model; fix derives
+  geometry from the compiled model. *Pattern note*: our bench/exercise tools hard-coding geometry is the same
+  trap (qsa_rows family — the QSA bench shapes in our tree); audit if QSA benches are next touched.
+- **#9184** (drakosu, `Exploratory community pilot runs of the draft protocol on Intel Arc A750E 16 GB —
+  coder IQ1_M & UD-Q4_K_XL (not a standard result)`) — **NOT-APPLICABLE** (Intel Arc; explicitly not a
+  standard result).
+
+**§7 tally — data points that touch our cards**: 9289 (9070 XT gfx1201, 256K FP16-KV Windows HIP), 9202
+(gfx1200 sibling, default vs custom track), 9236 (sm_61 Pascal runs IQ3_XXS+MTP — falsifies the sm_70+ IQ
+assumption for this stack), 9154 + 9152 (sm_75 2080 Ti 22 GB, class allow-list engine change), 9300 (M1 Pro
+Metal baseline), 9219 (MTP two decode modes; no-NVLink PHB), 9259 (agent cache-hit 71.3 %), 9243 (eight-quant
+ladder to 1M), 9220 (replica topology), 9269 (our snapshot commit `7db50583b`). The rest are context for
+other card classes.
