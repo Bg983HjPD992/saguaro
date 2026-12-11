@@ -382,3 +382,108 @@ shared across all verify tokens of a step, deterministic split-K**, keeping pref
 QFN-internal kernel task, not an upstream port; agent-hours M if the drop reproduces (estimate: the upstream fix
 is 747 lines across 7 files for one engine's QSA shape; QFN's attention shape differs, so budget a fresh
 implementation + a 32K-context A/B on a P40).
+
+### 5.3 PR #1671 — verify-row top-k on the card (Antero128, OPEN, qwen4moe, +1082)
+
+**What it is** (PR body read via `gh`): in a **sampled** request each verify step copies every row's full logits
+back to the host — ~1 MB a row at Qwen4's 248K vocabulary — and the host NaN-checks, scans and zero-fills ~4 MB
+every round, while a `top_k` sampler only reads that row's best k. The PR finds those **on the card**: a new op
+`top_rows` (`q4k_row_top_p1`/`p2` in `q4k_head.h`, launched by `q4g_row_top`) takes each row's top-k by
+(logit desc, id asc) in two stages plus a NaN/inf flag; the backend copies back **k entries a row**;
+`sampler::sample_top()` draws from that list (steps 4–6 of `filter()` split into `cut()`/`draw()`, shared with
+`sample()` so a fixed seed gives the same tokens and generator use). Fallbacks to whole rows: non-finite row,
+split/sharded head, > 16 rows a step, no op on the device (SYCL). The draft loop asks for the list only when the
+request has `top_k` 1..32, no bias/penalties/LP rows/start mask, and the drafts carry no distributions.
+`MAYA_Q4_GPU_VERIFY_TOP=off` disables.
+**Answers**: default unchanged claim — with a fixed seed, stock and the PR wrote identical text on 6 prompt/seed
+pairs x 3 loads x 2,048 tokens; greedy after ~8K correct on every load. Disclosed oddity: with the trim on, the
+drafter offered a few more drafts on 2 of 6 requests (1,668 vs 1,662 and 1,621 vs 1,618 kept), text identical,
+counts stable across loads — the author suspects a tiny MTP-head-confidence rounding near the draft floor and
+has not found the source; with the switch off, all 12 requests match stock exactly.
+**Measured** (1x RX 7900 XTX gfx1100, ROCm 7.2.1, FITQ 4.0bpw resident, 131K ctx q8 KV, mtp+lookup, temp 1.0
+top_p 0.95 **top_k 20**): decode **157.4 → 167.0 tok/s (+6.1%)**, verify step 13.37 → 12.61 ms (**-5.8%**,
+4.8–7.2% per pair across 18 request pairs); `VERIFY_TOP=off` runs at stock speed; prompt speed unchanged; greedy
+not measured (argmax path). Not tested: the generic path (vocab > 262,144), the non-finite fallback on hardware,
+**CUDA**.
+**Our fit**: **IDEA for QFN's sampled decode** — license-blocked (qwen4moe paths), but the technique is
+engine-independent: when a request carries `top_k <= 32` and nothing that needs full rows, compute the per-row
+top-k on the GPU and copy back k entries instead of the whole 248K-vocab row (~1 MB → ~k entries a row, a sampled
+verify step's PCIe traffic and host scan shrink with k). QFN's sampled path (it serves Qwen4 with sampling) is
+the same shape. Effort if taken: **M** (two-stage top-k kernel + NaN flag, sampler cut/draw split with a
+fixed-seed parity test, the fallback conditions, a `SAGUARO_*_VERIFY_TOP` switch + SETTINGS row). The plan asked
+what it gives us: **~+6% sampled decode** where top_k is set — our sampled traffic's share decides the value
+(§11 Q7). Not a top-10 port: IDEA, qwen4moe license, CUDA-untested upstream.
+
+### 5.4 PR #1668 — n-gram (PLE) table read into the page cache at load (Antero128, OPEN, qwen4moe, +292)
+
+**What it is** (PR body read via `gh`): the GPU backend runs without a PLE row cache by default, so every step
+decodes its PLE rows straight from the mapped table — after a fresh start the ~10.5 GB FITQ n-gram table is not
+in the page cache, most rows wait on a drive read on the step thread, and warm-up lasts longer than a session.
+The PR adds `q4_ple_prefault`: when there is no row cache, a **background thread at load** calls
+`posix_madvise(WILLNEED)` on the table (FITQ: each shard's rows and scales) then **reads one byte of every
+page**; the destructor stops (checked every 4096 pages) and joins it. `MAYA_Q4_PLE_PREFAULT`: unset (auto) reads
+when the table is at most a quarter of RAM, `on`/`off` force. No value changes (page-timing only); non-POSIX
+builds unchanged.
+**Measured** (7900 XTX, FITQ, table dropped from cache with `fadvise(DONTNEED)` before each arm, stock/PR
+alternating twice in the same hour): page-cache residency after load **62% → 97%**; first decode run **71.3 →
+137.4 tok/s** (runs 2/3: 137.4/154.8/143.8 vs stock 71.3/97.8/103.9 — stock's warm-cache rate is ~148, so the
+PR's first run is already near warm); prefill 4,386 → 4,658 tok/s; cost **+8 s of load time**. Greedy check
+after ~8K correct on all four arms; token-for-token comparison not run (the change moves only when pages are
+read).
+**Our fit**: **IDEA for QFN** — license-blocked as code (qwen4moe), but the pattern is generic and cheap: **if
+QFN reads a large host-resident table (n-gram/PLE-style) at load, prefault it** (madvise WILLNEED + a byte-per-
+page reader thread, auto-gated on table-vs-RAM share, killable on shutdown). It buys first-request latency on
+cold starts (their first run ~2x) for a few seconds of load. Effort if taken: **S**. Whether QFN has such a
+table and a cold-start pain is an open question (§11 Q7 — the 12-09 survey noted QFN carries GSQ-RCO for
+Flash-Next; the n-gram-table question is new). Not a top-10 port on its own; pair it with any QFN Qwen4 work.
+
+### 5.5 DS4 default-on CPU-lane flow (#1505/#1506), BF16 rows (#1611), DS4_LANE knobs
+
+**The flow** — four commits landed on main this wave (PRs #1505/#1506 still read OPEN; the commits are the
+artifact):
+
+- `69a21668aa` (#1505, 271+/129-, `src/ds4/ds4_model.cu`): the **GGUF family's two-phase experts as an
+  entry-level flow**, borrowing `ds4_cpu_exl3.hpp`'s design — the gate/up jobs, the h-quant (the serial loop's
+  one entry a job, node 0's pool) and the down jobs go as **one batch; a down job waits only for its entry's
+  gate/up jobs, not a barrier every entry pays the slowest's tail**; "the jobs the phases' own, bit for bit";
+  `DS4_CPU_FLOW=0` restores the phases, `DS4_CPU_FLOW_CHECK=1` checks each call's flow outputs against the
+  steps' bit for bit (twice the time).
+- `4a7b9d504e` (#1506, 153+/10-): the flow batch's **longest jobs first**, its rows' quantization as its first
+  tickets.
+- `f4dfb09448` (9+/3-): the look-ahead order **passes only a batch it splits** — an all-early batch (a fully
+  RAM-resident host: every entry early every layer) passed the identity order every call, which held the flow's
+  longest-jobs-first sort off the batch; now the identity cases pass none and the sort takes the batch (its
+  bit-for-bit contract carries: the sort permutes only which entry a ticket index maps to).
+- `74d8048f5f` (7+/6-): rebase fix meeting `DS4_LANE_PAR_QUANT` (the quant block fills from `xq_tok` and runs
+  only when that opt-in is on; the default path quantizes exactly once as before).
+
+Measured (v1.2.12 CHANGELOG:25): **Maya-XS answers on Tesla V100 up to 5% faster vs v1.2.11 — +4.7% single
+request in A/B multi-check, +2.0% on `--bench` — with bit-identical answers; `DS4_CPU_FLOW=0` restores the
+previous schedule.** This is the wave's biggest **default-on** measured win on main-tree MIT code.
+
+**Our tree**: we carry the **EXL3** flow already (our own #495 landing: `src/ds4/ds4_model.cu:13965-13969`
+reads `SAGUARO_DS4_CPU_FLOW`/`_CHECK` around `exl3_experts(...)`, with `src/ds4/ds4_cpu_exl3.hpp` present) —
+but the **GGUF-family** flow is absent (our `ds4_model.cu` has one `flow_on`/`flow_check` pair, the EXL3 one;
+upstream's main has two, at its :11938 and :12281). Our DS4 packs are GGUF-family types (GSQ-RCO IQ2_XS /
+UD-IQ1_M, 12-09 §9 Q5) → the GGUF path is the one our RAM-expert hosts run. **PORT (M): default-on,
+bit-identical by construction (the author's CHECK harness + the "jobs the phases' own" contract), an env escape
+(`SAGUARO_DS4_CPU_FLOW=0`), and it subsumes the look-ahead/rebase fixes. Risk: low-med — it reworks the GGUF
+CPU-lane scheduling in a file that has diverged (our tree carries 1.3.5/1.3.6 changes); the A/B gate is clean
+because off == today bit-for-bit.** This is §6 rank 1.
+
+**BF16 rows** (#1611, merged; §3 item 5): `c389e17f8a` — `bf16_mv` with several weight rows a warp at 4+
+columns, weights streamed past L1 (`__ldcs`, a plain load on AMD), **same bits** (the 12-09 measurement: +9.8%
+at tp2 8-conversation, dense GEMV GPU time -27% at 8 columns on 4x CMP 170HX; 512/512 logits and 248/248
+multi-check identical); `5b7987b373` — BF16 GEMVs of 3+ columns on the tensor cores with activations split into
+three BF16 parts (FP32 accuracy), behind `MAYA_DS4_BF16_TC`, **sm_80+ opt-in**; `abd9064cad` — `bf16_tc_ok`
+admits a lone column whatever its unused column stride. Our tree has none of the three (grep: `bf16_mv_rows`/
+`BF16_TC` absent; our DS4 BF16 GEMV path exists — 18 bf16 refs, 12-09 §4-5). **PORT commit 1 + the guard fix
+(S, bit-identical, default-on; `__ldcs` is a plain load on the 9070 XT so no AMD regression expected); commit 2
+(stacked-TC) is NOT-APPLICABLE on our fleet (sm_80+ only — T4 sm_75, P40 sm_61, gfx1201 all below; on AMD it
+stays on the rows path).** Conditional on our packs actually using the BF16 GEMV path (12-09 Q5/Q6 still open).
+
+**DS4_LANE knobs** (the plan's "DS4_LANE"): `6171b51371` (#1639) `MAYA_DS4_LANE_PAR_QUANT=1` — quantize the CPU
+lane's inputs in parallel (opt-in; the flow's rebase fix `74d8048f5f` interacts with it); `96cdf6a8ce` (#1550)
+`MAYA_DS4_LANE_WAVE=1` — wave-balanced CPU-lane row blocks for small calls (opt-in). Our tree has neither
+(grep: none). **PORT-conditional (S each; opt-in, off by default — take with the flow only if the 9070 XT / T4
+CPU-lane A/B shows the small-call or quant-parallel case; they change no default path).**
