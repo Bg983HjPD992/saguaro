@@ -795,3 +795,33 @@ context slider — **N/A** (qwen4moe serve glue; IDEA for the QFN dashboard).
 - Release/version/CHANGELOG/README/docs churn (`a3f2a3a07c` `7e93f9e635` `fd5ebf6270` `4e6d6bf77b` `1e873f10f1`
   `f509cbac06` `b9bbcd630b` `dfe5d8c9f5` `246d23c88b`*) — **N/A** except `246d23c88b` (PORT §6-9, the PRESTAGE
   docs row). (*counted in §7.2.)
+
+### 7.4 qwen4moe — 232 commits (214 qwen4moe-only + 18 touching main-tree glue) — IDEA / N/A as a block
+
+All `src/qwen4moe/`, `tests/qwen4moe/`, `docs/qwen4moe/`, `tools/qwen4/`, `tools/qwen4moe_*.py`,
+`cmake/qwen4moe.cmake` paths → **Project Maya Attribution License 1.0: no code crosses (§2)** — and our tree
+carries no `src/qwen4moe` at all (QFN serves Qwen4-35B-A3B), so even the glue commits (`maya.py`,
+`serve/server.py`, `tools/qwen4moe_setup.py` touches) configure an engine we do not carry. The value is the
+**technique**, which feeds QFN or our setup. Grouped by theme (counts from the file-list bucket,
+`scratch/upstream-1211/commits-bucketed.json`):
+
+| Theme | ~n | Representative commits | Verdict / what feeds us |
+|-------|----|------------------------|--------------------------|
+| **FITQ** format, kernels, setup, docs | 89+ | `26c266645a` (portable canonical FITQ 1.0 GPU backend), `bd0d4b6460` (FITQ_LIVE on), `873dacbda9` (setup/planner/detector), `1891e98408` (Q8_0 drafter switch), `33d0ce3fd3`/`1cb5853f73` (drafter defaults), `d4c0bd3f23` (SWITCHES.md, all 64 switches), `f1b4d4daf9`/`2aad4e5a76` (recommended-quant lists), `530b2afb2e` (setup fixes), `21f314b57e` (folder-keyed .fitq), `3cb65dd57e` (RAM-held experts, side step size) | **IDEA — §5.1** (the whole deep-dive: format, per-arch kernels, license, QFN effort = weeks, verdict watch-don't-port) |
+| AMD/HIP kernels | 28 | `37e6ecd137` (HIP INT8 WMMA/MFMA prompt), `052ff94202` (fused K=2048 rot), `0c076d1376` (slab128 WMMA), `bf99419b78` (wave32 coalesced decode), `21fe5eec57` (2-stage pipelined loads), `26d65cd750` (fast attn/QSA/GDN port), `127024f5d0` (caps-driven dec512/slab128 + invariance test), `#1660` (gfx1100 RDNA3 prompt paths) | **IDEA** for the 9070 XT path (WMMA/MFMA dispatch, caps-driven decode, invariance-test pattern); N/A where gfx1100/1151-gated (our card is gfx1201) |
+| SYCL / Intel Arc / WSL2 | 22 | `186863e871`, `178cbe6031`, `c8bf02e5e2`, `b53704d377` (WSL2 copy-engine), `cf606b9b87` (WSL2 gap) | **N/A** (no Intel Arc) |
+| KERNELS2 rebuilt-kernel family | ~10 | `7c541ad64c` (KERNELS2 switch), `ddd90fe4d6` (norm_fast/hc vector loads), `7ca8eb87d3` (fused router/MoE/SwiGLU/GDN), `2a39eba14f` (adaptive draft-head vocab prefix), `a644b4e739`/`2d98846f85` (wave64 divergent-shuffle elimination, 32-lane guards), `92f88ce28c`/`91c52f65c0` (GDN WY prefill pairing/fusion), `22de06efd6` (shape classes) | **IDEA** (fusion + shape-class dispatch patterns for QFN's kernels; the adaptive draft-head vocabulary prefix is a QFN drafting idea) |
+| Placement by use (expert swap) | ~9 | `3657918d98` (swapped between VRAM and RAM as use shifts), `700cae9170` (swaps must pay; measurement holds placement), `5ca7f4d64b` (prompt-chunk picks counted), `e1a0368d84` (swap partner from any layer; lane workers on their cores), `b20201441e` (every routed expert tensor has its table), `0910d5c135` (short-device default), `c5d29d8f69` (use profile written while running), `88d6ae8827` (resident experts packed contiguously), `33e7a40c58` (KV rule counts chunk reads) | **IDEA** — this is the FITQ small-card story (§5.1); our QFN's expert tiers (1.3.5 `expert_tier_want`) are static-placement today; the use-profile + saved-swap approach is the next step if QFN serves Qwen4 on small cards |
+| VRAM plan / slabs / KV placement (#1589/#1606/#1617) | ~7 | `61dcd8bb43`/`725cf08d8a`/`1529311734`/`7d167e34a6` (slab packing, pooled step buffers, TC prompt workspace in the plan), `99642fdeff` (a card keeps KV pages, gives up experts), `13f892d2a6` (attention slots from unit count) | **IDEA** (OOM-at-start class — our 1.3.5/1.3.6 fixes stand per 12-09 §7; the "count the prompt workspace in the plan" and "KV-vs-experts trade" rules are worth borrowing if QFN shows start-OOM on 24 GB-class cards — we have none, but the 9070 XT's 16 GB is close) |
+| sm_75 / DeltaNet / QSA self-check | ~4 | `15edcae050` (HMMA ISA flags per device, self-checked sm_75 DeltaNet/QSA), `d6022a6919` (WY kernel coverage bit), `ccb7a4e739` (self-check printf/ld_pools/coverage fixes), `10c4f85ab8` (preserve v1.2.8 bodies for GGUF) | **IDEA** — the per-device ISA-flag probe + startup self-check-with-fallback pattern is directly relevant to QFN on T4 (sm_75), the card our fleet has most of |
+| IMMA / INT8 TC (sm_80+) | ~3 | `1847db6586`, `aaa422ee78`, `91024c6d91` | **N/A** (sm_80+; T4 sm_75 / P40 sm_61 below) |
+| Volta / v100 | 9 | `2db7ce0c14`, `0cc0da8c3d`, `81f404040a`, `f5ade04f48` | **N/A** (no V100) |
+| Pascal / p4 / Maxwell | 8 | `494f00e2` (post-16K decode-drop fix — §5.2), `#1673` (Maxwell sm_52), `8be7f03842` | **IDEA** for QFN's P40 long-context path (§5.2); N/A as ports |
+| CPU lane (x86 tiers) | 5 | AVX2/AVX-512/VNNI FITQ strips, `452504e06a` (AVX-VNNI) | **N/A** (our hosts: AVX-only, no AVX2/512 — 12-09 precedent) |
+| scaling / caps (80+-unit cards) | 4 | `MAYA_Q4_GPU_SCALE=auto` family | **N/A** (no 80+-SM card; T4 40, P40 28, 9070 XT 32 CUs — 12-09 precedent); the capability-record technique stays IDEA |
+| Serve/setup glue + misc fixes | ~12 | `32438fe581` (log bad-rid refusals, watch rid=0), `7fb14961fb` (wait for pinned step-record upload before reusing host_rec(0) — a race), `50c81ea1b4` (model key never takes a folder's size — Windows/Linux differed), `4293b1f829` (nvcc 12.0 `[[maybe_unused]]`), `781468d255` (MTP drafter K/V-only on trunk steps, bit-identical), `26ffc8c7f5` (balance homogeneous multi-GPU auto split), `8dcbf2051a` (#1655's checksum landing), `73ccb1c8b7` | **IDEA/N/A**: the rid-validation + rid=0 watchdog is a technique for our `serve/server.py` (any engine); the host_rec(0) race and the folder-size key are cautionary tales for our setup; `8dcbf2051a` = **MARK** via 12-09's ledger (our `tools/qwen4/models.json:308-311` already pins `22db74d3…`, re-opened here) |
+| tests / docs / CI (qwen4moe paths) | ~27 | `273a4d531e` (same-bits device rule), `294a2da382`, `3ae6e1f9a9`, `60ca53de69`, `51132cabf4`-class | **N/A/IDEA** (the "a device that does not repeat fails its cases; nothing untested counts as passed" rule is a good CI idea for our GPU matrix) |
+
+**Net: the 232 qwen4moe commits yield no direct port** — the same structural finding as 12-09, at 3x the scale.
+The FITQ wave is the wave (§5.1); everything else is technique that feeds QFN (sm_75 self-check, placement by
+use, KERNELS2 fusion) or our setup (rid validation, the Windows folder-size key).
