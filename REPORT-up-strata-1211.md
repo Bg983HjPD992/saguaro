@@ -811,3 +811,68 @@ repeated). Bug-class items lead (§1 ranks them); speed items follow with their 
   …"), session_log.cpp:918, conversation_validation_test.cpp:137-138 (layer-split live state + checkpoint
   rejected before writes), conversation_file_test.cpp:298-329 (the v2 format + "layer-split images are not
   written"). Their v2 is our kVersionSplit=2; 9143's v3 append is the evolution (above).
+
+### Batch 4 (20 items) — the SYCL group, multi-GPU selection, the boundary loop-adapter pair, misc serve
+
+- **The SYCL BMG series — 9217, 9210, 9199, 9183, 9182, 9180 (xiangyuT; B70/Intel BMG, UD-Q4_K_XL on
+  Qwen4 GGUF): 9217** batch opt-in expert prefill (4-8 % lower Auto TTFT), **9210** fused resident HC/QSA/GDN
+  (15-16 % lower TPOT), **9199** batch resident MoE (10-11 % lower TPOT), **9183** preview resident opts
+  (37-48 % lower TTFT, 24-27 % lower TPOT), **9182** fix causal block attention in the SYCL Qwen4 DFlash2
+  drafter, **9180** keep resident experts during SYCL prefill (35-47 % lower TTFT) — **NOT-APPLICABLE as a
+  group** (Intel SYCL / Arc BMG / B70 — we do not run Intel; 12-09 §6). Two notes: **9182** is a *correctness*
+  fix in the causal-block attention of a Qwen4 DFlash2 drafter — the same kernel family as 12-09 §2 #1's
+  `086fbb763c` ("defaults causal attention"), so when Qwen4 DFlash2 is ported, a causal-block-attention
+  audit is on the checklist; **9183/9180**'s "resident experts kept during prefill" is the same idea as our
+  `SAGUARO_MMQ_DIRECT` (the prompt MMQ reads resident experts in their cache slots — nv_defaults.cpp:52,
+  moe_mmq.hpp:168-187, ALREADY-HAVE on our side). 9215 (the TUI twin) is in batch 5's skip group.
+- **#9358** (MarrasFederico, `Honor model geometry in the SYCL source build`) — **NOT-APPLICABLE** (SYCL).
+- **#9261** (sruggier, `SYCL teardown destructors: catch in the body, and report what was caught`) —
+  **NOT-APPLICABLE** (SYCL). *Pattern note*: a teardown destructor that catches in the body and reports what
+  it caught — the same hygiene family as our 1.3.6 thread-join work (12-09 §2 #10, #8847 still open).
+- **#9223** (mmundy3832, `sycl: batch host paths service the doorbell graph per-window (ar_on), port of
+  7ef55e195`, #7907) — **NOT-APPLICABLE** (SYCL doorbell graphs). *Our side*: we have our own doorbell
+  (layer.cpp:485 "moe_route: the doorbell handoff copy failed") — the per-window servicing pattern is an idea
+  source if our doorbell path ever batches host services.
+- **#9189** (D, MarrasFederico, `Recognize the Intel Arc A750E in Linux SYCL setup`) — **NOT-APPLICABLE**
+  (Intel). DRAFT.
+- **#9196** (D, mercant1982, `Link absent NVFP4 fallback when CUDA native experts are disabled`) —
+  **NOT-APPLICABLE** (an NVFP4 fallback link fix; we ship no NVFP4 — the 8960/9314 family). DRAFT.
+- **#9339** (larryllr, `opt-in core-protected causal working-set and residency routing (STRATA_ECHOROUTE)`)
+  — **IDEA** (the larryllr trio's third: core-protected causal working-set + residency routing — the same
+  exactness-honesty opt-in family as 9392/9393 above; default-off, residency policy. IDEA only).
+- **#9198** (scottbommarito, `Fix shape-engine selection on mixed-GPU PCs`) — **CHECK / IDEA (multi-GPU
+  selection family)**. *What they fix*: engine selection by GPU *shape* on mixed-GPU PCs. *Our side*: this is
+  the family of 12-09 §1a `4c896a10e4` (#8520/#8209 — pick the CUDA build by the cards that run the model —
+  IDEA/check) and #9043 (C1-12 — run strata-q4-lite on the Main card — check); our multi-GPU paths pick by
+  index/role (remote_experts.cpp:78-80/:145-146 primary-vs-helper; generate.cpp:4032-4039). *CHECK*: on a
+  mixed-GPU host, does our engine/build selection consider the card's shape (arch) and not just the index?
+  Light audit with the 9240 drafter-device work (batch 1).
+- **#9208** (D, Tonystarkw12, `Opt-in NVIDIA GPU-occupancy guard for lazy model wake-up`) — **IDEA**. *Our
+  side, grep-opened*: we have idle unload (serve/test_response_jobs.py:83 "foreground and background
+  responses resume after idle unload") — a wake path exists. *Gives us*: an occupancy guard before waking a
+  lazily-unloaded model (another process may hold the card). IDEA; DRAFT; opt-in.
+- **#9203** (MarrasFederico, `Warn when standalone Qwen4 drops a conversation cache budget`) — **IDEA
+  (diagnostic)**. The sibling of this window's 9255 ("say why a resident conversation is not reused"): a
+  dropped conversation-cache budget should warn, not pass silently. Our conversation cache:
+  engines/qfn/src/core/conversation_cache.hpp (+ conv_cache_test.cpp); the warning rule lands with the 9262
+  serve-reuse port's logging (batch 1).
+- **#9213** (D, MarrasFederico, `Explain failed NVIDIA GPU queries in source setup`) — **IDEA (setup
+  diagnostics)**: a failed GPU query during source setup should explain itself — our Windows/source setup
+  diagnostics family (12-09 §1d). DRAFT.
+- **#9232** (MarrasFederico, `Check GGUF expert layouts before packing`) — **IDEA / check**: validate a
+  GGUF's expert layouts *before* packing (fail early, not at load). *Our side*: our pack tools (tools/ —
+  dflash2_pack.py, the make_tiny_model family) + the loader's layout checks; a pre-pack validation pass is
+  the pattern. Light.
+- **#9250** (LoniKarmon, `strata --help: escape the % in the --deterministic line`, #7754) —
+  **NOT-APPLICABLE** (their app's help text formatting).
+- **#9095 / #9094** (boundary; the loop-adapter pair — `reduce prefill memory for two-pass and dual-coda loop
+  adapters` / `reuse the loop adapter's prefill cuBLAS handle to save 32 MiB on RTX 3080 Ti`) —
+  **NOT-APPLICABLE (Loop — 12-09 §6: "a model feature we do not run"; our lp1-loop-adapter branch is
+  separate WIP)** + revisit note: both are measured on Qwen3.8-Flash-Next IQ3_S with the loop adapter
+  enabled — 9095 drops a pass-0 residual buffer two-pass/dual-coda adapters do not need (40 KiB/token; 120 MiB
+  at 3,072 tokens; prefill loan 1,784 → 1,723 slots; prompt 1548 → 1687 tok/s **but decode 66.9 → 58.0** —
+  mixed, whole-request table cuts off), 9094 borrows the prefill `Prefill::Gemm` cuBLAS handle for the
+  adapter's looped prefill calls (32 MiB; resident VRAM 11,843 → 11,811 MiB; expert cache 2,438 → 2,442
+  slots; follows #7673's discard-the-return-value fix, #8549's stride). **If lp1-loop-adapter lands**, both
+  become relevant to our loop_adapter path (loop_adapter.hpp — the core/coda LoRA structure 9095's "two-pass
+  and dual-coda" names); until then, not ours.
