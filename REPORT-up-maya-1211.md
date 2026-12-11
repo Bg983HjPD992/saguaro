@@ -105,3 +105,51 @@ run).
   autemetry-james, router0mail, Noir-Lime, vdkcf, yeze, oscarlius, ...): upstream's contributor terms cover merged
   code; unmerged PRs ported under the house procedure (merge, resolve, `tools/saguaro/rename_upstream.py`, cite
   "(upstream <hash>, ported)").
+## 3. Status of the 12-09 survey's items (what changed since; not re-classified)
+
+The 12-09 survey classified 71 commits (0131599a9..07d488cd75) and 18 new PRs (#1609–#1655). None of those
+classifications is repeated here; this section records only **what moved** — the v1.2.10/v1.2.12 release cut
+merged a large share of them into `main`, which changes where a port would come from (origin/main, not a GitHub
+PR diff) and what the manager should expect. Verified per item by symbol greps on `origin/main` (symbols listed in
+§1).
+
+### The 12-09 top-10 PORT candidates
+
+| # | 12-09 item | 12-09 rank | Now | Where the code is |
+|---|-----------|-----------|-----|-------------------|
+| 1 | **#1649** DS4 `--mmap-experts auto` part-copy | 1 | **MERGED** (v1.2.10; PR reads CLOSED) | `1740a2e3aa` + hardening `022019624d` on main (`copy_part_auto` present, 2 files). Still absent from our tree — port unchanged, source now main |
+| 2 | **#1648** DS4 lossless multi-request bundle (20 commits) | 2 | **STILL OPEN** | no `FUSED_TAILS`-class symbols of its sub-PRs on main beyond those merged individually; the bundle PR itself unmerged |
+| 3 | **#1653 + #1650** GLM Pascal prefill (tiled attention + MMQ) | 3 | **STILL OPEN** | `mla_attn_f32t_kernel` / `MAYA_GLM_PASCAL_MMQ` absent from main — port unchanged |
+| 4 | **#1615** DS4 `MAYA_DS4_KV_GROW` | 4 | **STILL OPEN** | `MAYA_DS4_KV_GROW` absent from main — port unchanged |
+| 5 | **#1611** DS4 BF16 GEMV rows | 5 | **MERGED** (v1.2.12; PR reads OPEN) | `c389e17f8a` (rows, bit-identical) + `5b7987b373` (TC, `MAYA_DS4_BF16_TC`, sm_80+ opt-in) + `abd9064cad` (tc_ok lone-column fix) on main. Our tree has none of the three — port of commit 1 + fix unchanged; commit 2 still N/A on our fleet (sm_80+ only; T4/P40/gfx1201 all below). §5.5 |
+| 6 | **#1613** DS4 `pick_path` spread | 6 | **STILL OPEN** | `PathSpreadCalibration` absent from main — port unchanged |
+| 7 | **#1638** DS4 fused warm tails | 7 | **STILL OPEN** | `FUSED_TAILS` absent from main — port unchanged |
+| 8 | **#1609 + #1610** DS4 AR_F16 fix + ZC_BLOCKS | 8 | **MERGED** (v1.2.10; PRs read CLOSED) **AND ALREADY PORTED BY US** | `e88d7634b8` + `fbe59e58a1` on main; our `saguaro/q1-port-ds4-ar-f32` carries the port (merged into `saguaro/q1-int-136c`, passed review, not yet in this worktree's HEAD — the FP32 wire symbols `ar_sum_zc_kernel`/`allreduce_dma_f32`/`AR_ZC_BLOCKS` are absent from this worktree's `src/ds4/ds4_kernels.cu`, our `SAGUARO_DS4_AR_F16` read is at `ds4_kernels.cu:5822`). **Not repeated** per the plan — when int-136c lands, ours and upstream's converge |
+| 9 | **#1629** DS4 `DS4_STORE_PER_LAYER` | 9 | **STILL OPEN** | `STORE_PER_LAYER` absent from main — port unchanged |
+| 10 | **#1652** Hy4 MTP requant tool | 10 | **MERGED** (v1.2.10; PR reads CLOSED) | `76e14409f2` on main (`tools/hy4/requant_mtp.py`). Our `tools/hy4/` has `mtp_gguf.py`/`pack_gguf.py` but no `requant_mtp.py` — port unchanged (tool, S) |
+
+### The 12-09 runner-ups and the 12-07 carry-overs that moved
+
+- **#1645** (DS4 FLY_WINDOW, LATER): still OPEN, absent from main — verdict stands.
+- **#1620** (Ling long-context, IDEA): still OPEN — verdict stands.
+- **#1644/#1642/#1639/#1628/#1623/#1621/#1622 etc.** (inside or beside #1648): the individually-merged ones
+  (#1642 `d723866b26` AVX2 IQ1_S rows — N/A for our AVX-only hosts; #1639 `6171b51371` LANE_PAR_QUANT; #1628
+  `f08467ca80` sampler-test; #1623 `894b70fed0` host timing; #1561 `3164a6db2b`; #1580 `fce044666b`; #1606/#1617/
+  #1589 qwen4moe VRAM plan) are classified as commits in §7 where they are main-tree, or N/A (qwen4moe) there.
+- **#1545** (GLM cooperative-launch freeze fix — a 12-07 carry-over with `PLAN-port-glm-hc3-deadlock`): **merged
+  upstream** (`e9e838ae1d` + `a973a98ea1` + `be78325f52`, v1.2.10) and **ALREADY-HAVE in our tree**
+  (`src/kernels/cuda/glm_fast.cu:6095-6106` `coop_barrier_launch` with the same freeze-1447 comment;
+  `include/maya/hip_compat/cuda_runtime.h:103` maps it) — §9. The port branch's plan is moot.
+- **#1521** (Ling top-k one-pass — 12-07 carry-over, `PLAN-port-ling-topk`): **merged upstream** (`e0f2f25154`);
+  our tree still has the two-pass sampler (`src/ling/ling_main.cu:938` region) — still a port, ranked §6-6.
+- **#1655** (Qwen4 UD-Q5_K_XL checksum): 12-09 verdict **ALREADY-HAVE** stands — our
+  `tools/qwen4/models.json:308-311` pins the corrected `22db74d3…` (re-opened here); `origin/main`'s tip
+  `c3aeeefda9` is its test follow-up. The PR still reads OPEN on GitHub with the fix effectively in.
+- **#1505/#1506** (DS4 CPU-lane flow): not in the 12-09 top-10 (older PRs, graded before 12-07's range) — but
+  **merged into main this wave** and the plan names them: §5.5 (PORT, §6 rank 1).
+- **#1608** (DS4_ROUTE_PRIOR, 12-07-graded carry-over): **merged** (`f0ecca2d77`, v1.2.12); our tree has no
+  `ROUTE_PRIOR` — the 12-07 verdict stands, source now main; not re-ranked here (per the plan's no-repeat rule
+  for earlier surveys' items), noted so the manager knows it landed.
+- The 12-07 top-10's other carry-overs (#1390, #1432, #960, #630, #1045, #1166, #1590, #941): unchanged this wave
+  (no new evidence; port branches `saguaro/q1-port-maya-*` carry #960/#630/#1045/#1166/#941). Not re-checked
+  beyond that — out of this survey's scope.
