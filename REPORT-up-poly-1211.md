@@ -224,4 +224,65 @@ Class key: **AH** already-have · **NA** not-applicable · **P** port (rank in �
 | `5bab5977` (merge `631650f1`) | #629 `Resources::indirect_table2` + MTLSharedEvent `bell_*` primitives (`bell_begin_pass`/`record_signal`/`record_wait`/`wait_host`/`signal_host`/`unwind_host`, graph-recordable `Op::BellSignal/BellWait`, ~StreamImpl cleanup), +163/-20 | P (top-10 #4) | The small primitive set that auto-activates #628's bell; lands against our `metal/src/gpu/runtime.cpp` + `stubs.cpp`. |
 | `8f525175` | #628 lossless decode fusion, low-VGPR kernels, Apple9 prefill tuning (Inkling; `kPolyEngineAbiRev` 17→18; split gate/up via C++20 requires → `indirect_table2`, conservative fallback) | I | Apple9 prefill tuning relevant to M2; low-VGPR + lossless-fusion menu for Mac decode work; ABI-rev bump discipline noted. |
 
-<!-- BATCH-2-END -->
+### Batch 3 (commits, newest first; merge commits folded into their PR's row)
+
+| Hash | Upstream item | Class | Note / our anchor |
+|---|---|---|---|
+| `17bf2781` | #627 BasinKV native packed host KV serialization in save/load_card_rows (int8/wht_int4 direct; snapshot rows 1.97-3.88× smaller; no double-quant drift; index-only sealing for Quest/Sphere; default path byte-identical) | F | basinkv wiring set (session-file size/fidelity); our ConversationKv snapshot is a different format. |
+| `9e131638` (merge `b4b3cc08`) | #626 `--shared-prefix-mib` automatic shared-prefix KV cache for `--batch` + atomic batch warm_start | I | 1209's 545 row stands (no `_system_turn_end`/warm_start landing here; auto-prefix LRU covered by pin=N + ConversationCache, `generate.cpp:12456,13725`); merge noted, verdict unchanged. |
+| `8ceff9b6` | #626 BasinKV sparse KV offload ported to Metal (QSA/batch/summary-skip) | F | Our queued port is CUDA single-seq (pr557 snapshot); the Metal path now exists upstream → feeds the wiring decision (1209 Q4). |
+| `1156c6b6` | #625 Metal GPU-native dynamic expert pruning (`--gpu-skip-weight`, `--gpu-route-top`, `--tail-renorm`) | AH | Our `turbo_drop`/`turbo_skip` is the same class (`generate.cpp:1484-1495`, renormalised); composes with gate=4 — we have no gate=4 (their #513), noted. |
+| `efeaea81` | #625 Apple Silicon CPU SME2 (Accelerate BNNS) concurrent MoE prefill | NA + I | SME2 is M4-class hardware; our M2 lacks it → NA; the BNNS concurrent-prefill shape is an IDEA for Mac CPU prefill. |
+| `3d19c032` | #625 Qwen4 Metal decode kernel fusion + QSA score MMA + Gated Residual overhaul + `MmvqIdsGuSwiglu` | I | §3 Mac decode menu; our anchors: `mma.metal`, `qsa.metal`, `gr.metal:2`/`gr2.metal` exist — compare fusion depth. |
+| `4c08dd5a` | #625 Metal fused multi-sequence GDN decode (`q4_gdn_decode_fused_seqs`) | P (with #586) | Metal twin of P8 (`0fac792c`); our CUDA `fused_gdn.cu:133,144` is solo-shaped; our Metal GDN = `gdn.metal` (per-row shape unverified) → port with the #586 cluster for batch/MTP decode. |
+| `dfbb3729` | #625 opt-in `--dense-requant` with header-only Q4_K quantizer (`q4k_quant.hpp`, `vs_ggml_max_diff=0`, never-upsize guard) | I | Dense-trunk requant to save VRAM; our Qwen4 ladder already runs Q4_K experts + Q8_0 trunk (`tools/qwen4/models.json`); relevant for small-card configs. |
+| `cb9df965` | #625 `--ple-direct` extended to Metal (F_NOCACHE) + macOS warmer | AH + I | `--ple-io direct` exists (`generate.cpp:3397`); F_NOCACHE + warmer on the Metal PLE read is the IDEA half. |
+| `4320c60a` (merge `7a174cc1`) | #624 fatal GPU recovery (#4350 parity), Inkling Metal c.gate fix, KvFmt logging, opt-in `STRATA_METAL_WHOLE_CHUNK` | AH + I | Fatal-recovery parity = 1209's 605 row (AH: P124s protocol, `qfn_engine.py:61-72,706-733`; prefix-rejection guard I). WHOLE_CHUNK = §3 item 4 (whole-pass graph split; our `window.cpp:2595` one-cb round). |
+| `19020862` | #624 16KB `simdgroup_matrix` D=256 flash attention, zero-blit Metal stage(), gradual `shrink_host_ram()`, /v1/models efforts | I | 1209's 541 row (I, Metal compare cluster) stands; zero-blit stage ~ our Metal staging (`stream.cpp`); gradual shrink ~ our park budget. |
+| `b600def9` | #624 <=24 GiB balanced expert budget with XNU reclaimable VM headroom (`STRATA_METAL_HOST_RESERVE_MIB`) | P-IDEA (top-10 #5) | §3 item 5 cluster; landing `arena_budget.h`; XNU headroom model is reference for our 16 GB Mac sizing. |
+| `f1b56673` | #624 16 GB Apple Silicon Metal Inkling setup defaults + memory estimates | AH + I | Our Inkling configs exist (`configs/Inkling-2-Mini-*.json`) + fit ladder; their 16 GB default numbers are reference. |
+| `cd6855d1` | #624 size `moe_card()`/`draft_input()` scratch buffers properly | audit | §2: overflow class on narrow-FFN + draft models; audit our scratch sizing (`generate.cpp` `shared_scratch()`/`alloc()`). |
+| `d701977d` (merge `4bc25bab`) | #607 merged: bind Linux NUMA affinity to the active GPU node when page-cache locality does not apply | status (P1-update) | 1209's P1; merged this window → port source is main. Anchors: `numa_place.cpp:19-25` (`device_numa_node` via `cudaDeviceGetPCIBusId`), `park_numa.cpp`. Measured +10.9%/+27.3%. |
+| `cce5d4dc` (merge `9279c114`) | #606 merged: advertise slot_cache=1, sanitize batch-to-solo draft handoff, fix bin_tok bounce framing | status | 1209 classified AH/audit (slot_cache=1 we have; no bin_tok in our tree; likeliest-guard audit I). Merge noted, verdict unchanged. |
+| `5891bc96` (merge `8cad091d`) | #585 merged: BasinKV `--batch > 0` multi-sequence batching | status (P-followup-update) | 1209's P-followup; merged → feeds the basinkv wiring set with #626/#627/#648/#653/#657/#663. |
+| `da1ce90a` (merge `5ec3356c`) | #578 merged: opt-in `--batch-mtp` across CUDA, HIP, **and Metal** | P (top-10 #1) | Status-corrected vs 1209 (AH host-side): the plan names the Metal gap, real in our tree (`generate.cpp:6657` disables it on Mac). Measured M5 Ultra +27.8..+38.8%, CUDA +26.6..+35.6%; pairs with #651 `06b531c6`. |
+
+### Batch 3b — open PRs created in the window (18)
+
+| PR | Subject | Class | Note / our anchor |
+|---|---|---|---|
+| 617 | Read curated CUDA MTP rows from the resident Qwen4 head (indexed second head, zero-copy; saves 178 MB Q6_K copy on 8 GB laptops; bit-exact 1-8 rows) | I | Our draft vocab is a separate raw table (`mtp.cpp:303,992`); indexed read of the resident head saves VRAM for the expert cache on small cards (T4 16 GB class). |
+| 618 | Qwen4 warm-expert promotion controls (`STRATA_POLY_WARM_SWAP_HALF`/`_TRARDS`, env-var form) + reserve CUDA host buffers first | I | Tuning knobs over our expert cache (`expert_cache.cpp` follow/promotion) + `qfn_prefetch.cpp`; measured on RTX 5060 Laptop 8 GB cold start: Qwen4 two-slot decode 69.87→74.67 tok/s, prefill 510.6→540.5. |
+| 619 | Seed new Inkling/Qwen4 packs for Linger cold starts (routing-history seed) | I | Our profiles: `data/expert-profile-*.bin` + `qfn_prefetch.cpp set_profile`. Seeding a new pack is useful, but their measurement shows generic-traffic prefill regresses 244.9→191.1 — seed is Linger-traffic-specific; our served traffic differs. |
+| 620 | Update Qwen4 MTP pins + fail fast on ModelScope hash drift | AH + open Q | Pin-drift class AH via `tools/qwen4_graft.py:40-41` + `models.json:62`; their pin `3260a77d…` ≠ our `400b9113…` → Q1 (§8); also pins ISTA-DASLab `5ad37d06…` which we do not offer; ModelScope NA. |
+| 621 | Qwen4 PLE table read path: `MADV_RANDOM` + dedicated gather pool | P (top-10 #6) | §3 item 6: cold 65K read 129→43.4 s; our `--ple-io mmap` + RowCache (`ple_reader.cpp:34-60`) exposed to the readahead class (1.3.5 OOM, CHANGELOG:48); no `MADV_RANDOM` in our tree. S-M, low risk, Linux-measured. |
+| 622 | SYCL: event + capture state under one lock; `-DSTRATA_SYCL_POLY=ON` CI build | NA | No Intel Arc in fleet (1209's SYCL cluster verdict stands). |
+| 623 | Gather streamed QSA cells on the card for `--kv-resident` | P (top-10 #2) | Biggest measured win on a feature we ship: PP 293→1661, TG 53.2→74.4 @240K (8 GB laptop), bit-exact vs resident, nsys-backed; CUDA now, HIP path compiled out → 9070 XT enablement is our follow-up. Anchors: `generate.cpp:724,1159`, `kv_stream.cu:35-53`. M-L. |
+| 630 | strata-poly on SYCL: Qwen4-35B-A3B | NA | No Arc. |
+| 631 | poly-sycl: kernel properties from the kernel, not a deprecated parallel_for argument | NA | No Arc. |
+| 637 | Benchmark: Qwen4 GSQ-RCO IQ3_XXS on RX 6900 XT 16 GB (gfx1030) | I | Evidence row: decode 106.5 short / 88.8 @24K / 84.8 @47K; prefill 1,885-2,181; needle 6/6 @167K. RDNA2 16 GB = same VRAM class as our 9070 XT (not same ISA). |
+| 638 | RDNA1 gfx1011 (5600M): int8 prompt kernel, tile projections where rocBLAS has no library | NA | No RDNA1 in fleet (ours: gfx1201). |
+| 639 | Benchmark: RX 6900 XT standard protocol (strata bench run) | I | Evidence row: needle 6/6 @167K on q8_0 KV; complements 637. |
+| 641 | Back cold T-MAC LUT with mmap cache + enforce `--ram-experts-mib` budget | NA | No `cold_q2_lut` in our tree (grep empty); their A/B (decode 2.36-2.56× on 8 GB Windows) applies only if we ever add the LUT. |
+| 642 | Arabic web UI locale | NA | No web-UI locale catalog here (dashboard only). |
+| 659 | SYCL: link and pass its tests again | NA | No Arc. |
+| 660 | SYCL: a token's bits are the same with guesses as without (verify-window bit parity) | NA + audit | No Arc; the class is already covered here — `verify_parity.cpp`/`spec_verify_parity.cpp` (AH). |
+| 661 | SYCL: Qwen4's draft block (MTP) on by default | NA | No Arc. |
+| 668 | Fix `--calibrate` for Qwen4 and other non-calibratable models | I | §2: audit our `tools/calibrate_*.py` messaging for non-calibratable models; small. |
+
+### Batch 3c — carried-open PRs (classified in 1209; status rows only)
+
+| PR | 1209 class | Status now |
+|---|---|---|
+| 616 | I (RTX 2060S 8 GB bench evidence) | open, unchanged |
+| 614 | P? (Windows NVML free-figure sizing, #579) | open, unchanged |
+| 613 | P9 (host-KV `--kv-block-cache`) | open, unchanged; queued branch `q1-port-poly-basinkv` territory |
+| 611 | AH (elastic vision encoder) | open, unchanged |
+| 609 | AH (control vectors on poly) | open, unchanged |
+| 604 | AH (IQ2_XS AVX2 multi-row) | open, unchanged; #646's `multirow_down` nr==4 fix → audit note in §2 |
+| 603 | NA/§ (Windows mapped cold experts, WHI-1411) | open, unchanged |
+| 602 | I (TTRACE decode_window) | open; partially superseded upstream by #634/#664 ttrace events — idea stands for our tree |
+| 523 | NA (LoRA sidecar) | open, unchanged |
+| 598 | P6 source (tool-markup fix) | **closed unmerged** 2026-12-11T06:42:01Z, 0 comments; equivalent fix on main as `b0dfd379` → port source is main |
+
+<!-- BATCH-3-END -->
