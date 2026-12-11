@@ -651,3 +651,78 @@ V100, N/A); the TP2 peer-AR + gfx906 items (no TP2-AMD / no gfx906, N/A); AVX2/A
 #1558/#1562, #980cf86df9, #1e924319cb, #d9bc2d438c — no AVX2/512 on our hosts, 12-09 precedent); #1628
 (sampler-test, N/A); Intel/SYCL + `intel_src_pass` (no Arc, N/A); CI commits (IDEA for our CI, §7.3); release/
 docs/README churn (N/A).
+
+## 7. Full classification — the 377 non-merge commits (07d488cd75..origin/main)
+
+Verdicts: **MARK** = ALREADY-HAVE (ledger §9, every pointer opened in this worktree), **PORT** = §6 (rank given),
+**PORT-c** = PORT-conditional (the condition named), **IDEA** = borrow-the-technique (license-blocked or engine
+shape differs), **N/A** = not applicable (reason), **skip** = covered by an earlier survey or already taken by a
+port branch (not repeated, per the plan). Merge commits (59) are release-cut/FITQ-integration structure and are
+not classified individually. qwen4moe-path commits are grouped in §7.4 (232 of them — 62% of the range).
+
+### 7.1 DS4 (`src/ds4/`, `tools/ds4/`, DS4 tests) — ~55 commits
+
+| Commit | Subject (short) | Verdict |
+|--------|-----------------|---------|
+| `69a21668aa` | lane: GGUF two-phase experts as an entry-level flow (#1505) | **PORT — §6-3** (M; bit-identical; default-on) |
+| `4a7b9d504e` | lane: flow batch's longest jobs first (#1506) | **PORT — §6-3** (rides) |
+| `f4dfb09448` | lane: look-ahead order passes only a batch it splits | **PORT — §6-3** (rides; oscarlius's catch) |
+| `74d8048f5f` | lane: rebase fix meeting DS4_LANE_PAR_QUANT | **PORT — §6-3** (rides) |
+| `c389e17f8a` | bf16_mv several rows a warp, 4+ cols, past L1 (same bits) (#1611 c1) | **PORT — §6 runner-up** (12-09 T10-5 carried, merged; S; conditional on our pack's GEMV path, Q5) |
+| `5b7987b373` | BF16 GEMVs 3+ cols on tensor cores, 3-part BF16 (#1611 c2) | **N/A** — sm_80+ opt-in (`MAYA_DS4_BF16_TC`); T4/P40/gfx1201 all below |
+| `abd9064cad` | bf16_tc_ok admits a lone column | **PORT — rides with §6 runner-up** (guard correctness) |
+| `3164a6db2b` | --ppl/transient failures not poisoning lane-times.txt (#1561) | **PORT — §6-2** (S; calibration bug) |
+| `fce044666b` | lane retiming bias/miss poisoning, anon_free lock, null guard (#1580) | **PORT — §6-2** (S-M; bug class) |
+| `6dc7b29d4e` `33f781d4c8` `2b59fc5825` | #1318 watchdog: stride-32 handshake reads, report, diagnostics | **MARK** — stride-32 reads present (`src/ds4/ds4_model.cu:5395`, `:21890`); verify the report-shape half at port (§9) |
+| `1bcf397380` | parallel: drafters beyond one pass draft in groups (#1419) | **PORT — §6-8** (S-M; tok/round collapse at 4+ conversations) |
+| `0341f3d286` `604fb30f0b` | accept exactly-representable F16 token embeddings (#854) + docs | **PORT — §6-7** (S; compat, exactness-guarded) |
+| `7a586dca5c` | accept F32/split-MLP vision tensors, respect DS4_PROF=0 (#1560) | **PORT-c** (S; iff our mmproj uses those tensors) |
+| `d1cffe7313` | stage vision weight copies on Linux ROCm (#1400) | **PORT-c** (S; iff we run DS4 vision on the 9070 XT) |
+| `222b799cc8` | Pascal sm_61: two WMMA kernels only from sm_70 (#1578) | **MARK** — `src/ds4/ds4_gguf.cu:1012`, `src/ds4/ds4_iq.cu:1240` (§9) |
+| `8b0c4937dc` | pool: idle spin reads the clock every 256 spins (#1417) | **MARK** — `src/ds4/ds4_pool.hpp:112` (§9) |
+| `7cdfd8a2d9` | iq1s_rows_avx2 MSVC `_mm_cvtph_ps` | **N/A** — our AVX2 rows differ in shape (neither intrinsic present; §4) |
+| `d723866b26` | IQ1_S AVX2 rows without the scale table (#1642) | **N/A** — no AVX2 on our hosts (12-09 precedent) |
+| `980cf86df9` | AVX-512 VNNI fused IQ1_S/IQ1_M/IQ2_XXS rows (#1558) | **N/A** — no AVX-512 |
+| `1e924319cb` | AVX-512 VBMI+VNNI IQ3_S rows (#1562) | **N/A** — no AVX-512 |
+| `d9bc2d438c` | SwiGLU epilogue out of AVX-512 row loops | **N/A** — AVX-512 |
+| `99a8e95b53` | SSSE3 MXFP4 tier (#931) | **N/A** — no non-AVX x86 host (ours has AVX → kMxAvx1) |
+| `2276a84af0` | AVX1 MXFP4 tier for CPUs without AVX2 (#1501) | **MARK** — `src/ds4/ds4_gguf_cpu.cpp:282` `kMxAvx1` "for CPUs without AVX2" (verify tier equivalence at port; §9) |
+| `b1f32075de` `0fd1ed093c` `3f8449bb4c` `86df31f8b1` | MXFP4 software-FMA guarded fast path / default-on / unguarded mode / test pin | **N/A** — MXFP4-pack tiers; our DS4 packs are IQ2_XS/IQ1_M, not MXFP4 (revisit if a MXFP4 pack appears; `0fd1ed093c` is SSSE3-tied anyway) |
+| `adcb4f49a6` | maya namespace in #931 MXFP4 headers/tests | **N/A** — rename-only (our tree carries its own namespace) |
+| `79c571a0a7` | #889 HIP guards → MAYA_USE_HIP | **N/A** — gfx906 guard rename; no gfx906 |
+| `7261e5772d` | gfx906 DS4_INDEX_SDOT4 (#889) | **N/A** — no gfx906 (our AMD is gfx1201) |
+| `15fa9a24e3` | MAYA_DS4_ATTN_OL: KV/indexer chain on a second stream (#1507/#1543) | **PORT-c** (M; opt-in off; single-conversation window only; **must ride with `e32c50885e`**) |
+| `e32c50885e` | serial hand-off on the rows' own stream (cross-conversation KV fix) | **N/A as it stands** — the race needs ATTN_OL, absent from our tree (§4); rides if ATTN_OL is ever taken |
+| `b345768c09` | multi attention: ix_src indexer chains one call the window's runs | **PORT-c** (M; DS4 --parallel multi-conversation; picks bit-for-bit per the author; verify our indexer shape at port) |
+| `96cdf6a8ce` | MAYA_DS4_LANE_WAVE: wave-balanced CPU-lane row blocks (#1550) | **PORT-c** (S; opt-in; rides with §6-3 only if the A/B asks) |
+| `6171b51371` | MAYA_DS4_LANE_PAR_QUANT: parallel CPU-lane input quant (#1639) | **PORT-c** (S; opt-in; same) |
+| `c323399312` | MAYA_DS4_DISK_SKIP_TO / SKIP_KEEP_MIN / SKIP_TOPP (#1564) | **PORT-c** (S; opt-in expert-skip bounds) |
+| `894b70fed0` | DS4_TRUNK_HOST_TIMING: host time in a multi step (#1623) | **IDEA** (opt-in timing log; S; diagnostics only) |
+| `f08467ca80` | --sampler-test DS4_SAMPLER_FRESH (#1628) | **N/A** — test-only (12-09 verdict stands) |
+| `6de5bdd594` `34c2314663` | MAYA_DS4_READ_SLOTS: burst of long prompts read oldest-first, a piece at a time (#1478) + comment | **PORT-optional** (S; serve-side burst throttle; our `src/ds4/ds4_main.cpp` has no READ_SLOTS) |
+| `11b250dafa` `4aac0c960c` | DS4_REUSE_CHECK / MAYA_REUSE_CHECK: prompt-reuse diagnostics (#1511) | **PORT-optional** (S; diagnostics; opt-in) |
+| `d321dd4fcc` | --parallel: turn totals by how many answers shared them (#1352) | **PORT-optional** (S; STAT/metrics) |
+| `75dee6e7c5` | batch marked prefill tails within scheduler pieces (#1279) | **PORT-c** (S; our `ds4_marks.hpp` carries the tail-point machinery (#668) but not this batching — verify at port) |
+| `458d799294` | order per-GPU prefill readers from the NUMA node tail (#1557) | **PORT-c** (S; multi-GPU NUMA hosts; `ds4_reader_cpus.hpp` absent from ours) |
+| `64f87fd7bf` | DS4_COPY_NUMA also sets the EXL3 CPU lane's NUMA parts (#1504) | **PORT-c** (S; multi-socket + EXL3 pack; our COPY_NUMA is the GGUF path, `ds4_model.cu:2584`) |
+| `cd620d44f1` `07e7ed148b` `5c6f507d2a` `82ccb92049` `f46a0f7123` | TP2 decode-window peer AR, piece ring, PEER_VMM, DS4_AR_POST, latency test (#1157/#1450) | **N/A** — TP2 peer/NVLink shapes; one AMD card, T4/P40 have no P2P |
+| `110cce655b` `82ccf5a902` `fecbcfa0d8` `08949a7079` `932a391d2d` | DS4_HELPER_DRAFT + READAHEAD_PICKED (#904/#1393) | **N/A** — helper-GPU shape; we have none (12-09 precedent) |
+| `b574fd603d` | packed 3-bit EXL3 DSpark expert donors (tools) | **PORT-c** (S; iff we pack EXL3 DSpark sets — verify our `tools/ds4/` usage) |
+| `f782bc53ff` `07e09cd255` `55b15af291` `a531ab5522` `64d63e3985` `6831ca8ac5` | DSpark GGUF drafter-pack workflow: Windows link reuse + source verify, copy fallback, docs, hardened output paths + atomic write, single-file --engram | **PORT-c** (S as a group; iff our DS4 drafter packing uses these paths — verify at port; the atomic-write hardening is the generally useful piece) |
+| `1740a2e3aa` `022019624d` | --mmap-experts auto part-copy (#1649) + parsing hardening | **skip** — 12-09 T10-1 (merged; port unchanged, source now main) |
+| `e88d7634b8` `fbe59e58a1` | DS4_AR_F16=0 chunked-path fix (#1609) + DS4_AR_ZC_BLOCKS (#1610) | **skip** — already ported on `saguaro/q1-port-ds4-ar-f32` (int-136c), per the plan's no-repeat rule |
+| `f0ecca2d77` | DS4_ROUTE_PRIOR: residency-biased decode routing (#1608) | **skip** — 12-07-graded carry-over, merged this wave (§3); port plan unchanged |
+
+### 7.2 GLM (`src/core/`, `src/kernels/` GLM files) — ~12 commits
+
+| Commit | Subject | Verdict |
+|--------|---------|---------|
+| `e9e838ae1d` `a973a98ea1` `be78325f52` | cooperative-launch freeze fix (#1545) + hip_compat map + hc counter fix | **MARK** — `src/kernels/cuda/glm_fast.cu:6095-6106`, `include/maya/hip_compat/cuda_runtime.h:103` (§9) |
+| `e812ca1355` | glm_fast_path.cu / glm_prefill.cu C++17 for nvcc+clang (#1530) | **MARK** — `src/core/glm_fast_path.cu:6635` carries the C++17 note (§9) |
+| `11608f927c` | read expert roles from their own GGUF shards (#1267) | **MARK-c** — our `src/core/expert_source.cpp` + `glm_fast_path.cu:5547` read per-shard roles; verify the v4-pack shape at port (§9) |
+| `246d23c88b` | docs: PRESTAGE=160 on expert-streaming splits (2x P40) (#1656) | **PORT — §6-9** (docs row; our `docs/SETTINGS.md:185-187`) |
+| `131a6a357c` `9db521328b` `45fa70ddd9` | glm v100: TP=3+ Volta P2P AR, CUDA graphs, sharded head, DMA-ring prefill; auto TP=3+ on sm_70; cmake link | **N/A** — Volta sm_70/V100-only; we have no V100 (T4 sm_75, P40 sm_61); `include/maya/kernels/glm_v100.hpp` is a new file our tree lacks |
+| `2aa9f6bfbe` `7d036ecba0` | glm: Volta sm_70 Q6_K/KDA-prep decode + DFlash2 split balance; Volta FP16-TC grouped IQ prefill, MLA WMMA, 3-GPU pipelining | **N/A** — Volta-only |
+| `dfe5d8c9f5` | docs: PARITY.md + CHANGELOG draft for GLM auto TP=3+ | **N/A** — docs for the Volta work |
+| (PR #1662/#1663/#1664/#1666/#1667) | the jeremiahlangner batch | §5.9 — #1662 PORT-c (§6-10), #1663 N/A, #1664 LATER, #1666 mostly N/A, #1667 PORT (§6-4) |
+| (PR #1658 / `9ff252b851`) | multi scheduler: a lone request decodes through DFlash | **PORT-c — §6 runner-up** (S; iff GLM `--dflash --parallel > 1`; landed on main, `src/program/generate.cpp:3468` there, absent in ours) |
