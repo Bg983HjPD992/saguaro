@@ -726,3 +726,72 @@ not classified individually. qwen4moe-path commits are grouped in §7.4 (232 of 
 | `dfe5d8c9f5` | docs: PARITY.md + CHANGELOG draft for GLM auto TP=3+ | **N/A** — docs for the Volta work |
 | (PR #1662/#1663/#1664/#1666/#1667) | the jeremiahlangner batch | §5.9 — #1662 PORT-c (§6-10), #1663 N/A, #1664 LATER, #1666 mostly N/A, #1667 PORT (§6-4) |
 | (PR #1658 / `9ff252b851`) | multi scheduler: a lone request decodes through DFlash | **PORT-c — §6 runner-up** (S; iff GLM `--dflash --parallel > 1`; landed on main, `src/program/generate.cpp:3468` there, absent in ours) |
+
+### 7.3 The rest of the main tree — ik2, hy4, mm3, ling, serve, program, tools, docs/CI/build
+
+**Inkling 2 (`src/ik2/`) — 14 commits.** The wave's ik2 work is the **AMD Gorgon Halo + RX 7900 XTX multi-GPU
+split** (v1.2.12's headline ik2 item) plus an RDNA3 perf ladder. Our ik2 carries RDNA kernels (`src/ik2/
+ik2_rdna.inc`, `ik2_rdna_iq.inc`), a HIP build validated on gfx1100/gfx1201 (`cmake/hip_backend.cmake:8-9`) and
+work-lending (`ik2_main.cu:6817`, `SAGUARO_IK2_WLEND=1`) — but **one AMD card (gfx1201, RDNA4), no Halo, no
+XTX**:
+
+| Commit(s) | Subject | Verdict |
+|-----------|---------|---------|
+| `2d21b9d62c` `4c494e448c` `57f2cb1eb0` `a783c50ae2` `183da8d018` | Halo+XTX split decode/verify/prefill, RDNA GEMM fallback, coherent mailbox + dual HIP graphs, 2-GPU KV/work-buffer lending + IK2_HOT peer_swap, 2K work lending + 16-slot peer-steal | **N/A** — two-AMD-card split shape; we have one AMD card (and it is RDNA4, not the RDNA3 these target) |
+| `f597980c6f` `7b5b8e25dd` `6740887577` `30ee0e7622` | RDNA3 warp-parallel Halo kernel + lossless int24 prefill wire + lprof; vectorized RDNA3 prep_qkv_r + Q6_K <4,1> decode + fused MailQx32; RDNA3 decode launch fusion + FP16 router; HIP mail hoist + router/dual-KV fuse + peer_covers + lending | **N/A as ports / IDEA** — RDNA3 (gfx1100/gfx1151)-tuned; our card is gfx1201 and the peer/lending halves need two cards. If ik2-on-AMD becomes a priority, the arch gating of each kernel is the first check (§11 Q11) — several may run on gfx12 only if re-validated |
+| `d1e2fe3c29` | match rq_fast_gu_pass lane<2 SwiGLU order in fused t1 kernels | **N/A** — our `ik2_rdna_iq.inc` has no `rq_fast_gu_pass`/fused-t1 shape (grep: none); the fix rides with any future adoption of those kernels |
+| `b94ec189e3` | HIP gfx1100 loop_gates guard + 2-GPU AMD split prefill exactness | **N/A** — gfx1100-gated + two AMD cards (§4) |
+| `d6f0aee20f` | hip_peer_wl=false on non-HIP builds | **N/A** — our wl_init has no peer_wl (§4) |
+| `e586c44257` | MPOL_LOCAL at startup (#1456) | **PORT-c** (S; multi-socket ROCm hosts — Q5) |
+| `89a9bf5183` | IK2_PIN_CAP_GB in the nopin budget split before VirtualAlloc (#1528) | **PORT-c** (S; Windows ik2 pinning) |
+
+**Hy4-Flash (`src/hy4/`, `tools/hy4/`) — 13 commits.** We serve Hy4 and carry a large `HY4_TP_*` family
+(`src/hy4/hy4_tp.cpp`, 27 switches) plus `node_cpus`/`pin_to` (`hy4_model.cu:3593`, `:12252-12254`) — but none
+of this wave's new switches (grep: `HY4_TP_HOT`/`PSTREAM`/`STAGE_REUSE`/`STAGE_SLOTS`/`FFN0_FAST`/`LANE_SMALL_FAST`/
+`hy4_tp_affinity.hpp` all absent):
+
+| Commit(s) | Subject | Verdict |
+|-----------|---------|---------|
+| `0429363f09` `3f30109c12` `8a1b06272f` `6c6d4351b5` `480e446c22` | hy4(tp): between-request expert swaps (HOT), NUMA-local pinned-RAM stream (PSTREAM), stage-slot reuse + count, FFN0 0-miss bypass + GPU0 overlap (#1349/#1350/#1357/#1358/#1372/#1373) | **PORT-c** (M as a group; **all opt-in, off by default**; only if we run Hy4 TP — Q12) |
+| `92ba264f16` | HY4_LANE_SMALL_FAST small-batch CPU-lane dispatch (#1373) | **PORT-c** (S; opt-in; same condition) |
+| `cc781bcf6b` | intersect node_cpus()/pin_to() with inherited CPU affinity (#1348) | **PORT-c** (S; `hy4_tp_affinity.hpp` +69 absent; hy4 TP + inherited affinity) |
+| `91504d0432` | --pin-experts / --pin-engram lock mapped pages in RAM (#1307) | **PORT-c** (S; Linux RAM-tier Hy4 — mlock the mapped pages) |
+| `9ee8bb1422` `8c5d351734` `d8376508c2` | default setup to the published Q3_K MTP draft block (~1.63 GiB VRAM vs the BF16 block's 4) + setup prep + load-log rounding (#1295) | **PORT-c** (S; setup + `tools/hy4/download.json` — our `"mtp"` section pins BF16 only (`tools/hy4/download.json:12-15`); needs the Q3_K file hosted at a revision of ours first) |
+| `76e14409f2` | tools/hy4/requant_mtp.py (#1652) | **skip** — 12-09 T10-10 (merged; port unchanged) |
+| `8ad2f965c6` `56de1ad537` | test_setup_hy4 hermeticity / 512K expectations | **N/A** — upstream test maintenance |
+
+**MiniMax-M3.1 (`src/mm3/`) — 2:** `5ac57407d3` pinned-pool refinement + plain-RAM overflow under budget
+(#1534) — **PORT-c** (S; §6 runner-up); `93479507f2` `MM3_RAM_HEADROOM_GB` (#1535) — **MARK**
+(`src/mm3/mm3_model.cu:1897-1898`, §9).
+
+**Ling (`src/ling/`) — 2:** `e0f2f25154` top-k one-pass (#1521) — **PORT §6-6**; `83b314e52e` setup takes several
+discrete RDNA cards, rejects mixed APU combos (#1343) — **N/A** (one AMD card).
+
+**Server (`serve/`) + program (`src/program/`) — 8:** `bf6d03395f` answer-room reserve — **PORT §6-1**;
+`1c6718767f` loop-guard memo (#1142) — **PORT §6-5**; `1e9f69124f` idle_unload resilience (#1529) — **PORT
+§6-9**; `9308d67362` reply reuse across prompts (`MAYA_*_REPLY_REUSE=1`, #1526, off) — **PORT-c** (S; opt-in;
+verify the answer-identity claim at port); `d280e17846` test-stub lock (#1529 follow-up) — **N/A** (test);
+`4aac0c960c`/`11b250dafa` REUSE_CHECK (§7.1) — **PORT-optional**; `d321dd4fcc` turn totals (§7.1) —
+**PORT-optional**; `9ff252b851` GLM DFlash-solo (#1658) — **PORT-c §6 runner-up**; `4a21f9a3f3` Qwen4 trained
+context slider — **N/A** (qwen4moe serve glue; IDEA for the QFN dashboard).
+
+**Tools / setup / docs / CI / build — the remainder:**
+
+- `e7c3b54319` (#1367) Windows stale-CMakeCache guard — **PORT §6-9** (our `saguaro.py:3227-3237` has the
+  QFN-rename cache guard, not this one).
+- `7899d605aa` setup reports unsupported/non-KFD AMD GPUs — **PORT-c** (S; AMD setup class; our
+  `saguaro.py`/`setup.py` equivalents unverified).
+- `2912cfbb07` (#1614) single-arch HIP builds — **N/A as code** (qwen4moe's `compile_engine_hip`); **IDEA** for
+  our setup (build only the detected card's arch; our `cmake/hip_backend.cmake` defaults gfx1100, configurable).
+- `a0e5208079` intel-ocloc on Linux setup; `7cdecce50d` (#1607) GiB-headroom docs; `8be7f03842` skip
+  `q4g_p4.cu` in check_hip_compat; `750a3d76f4` CONTRIBUTING terms — **N/A** (qwen4moe paths / docs; the
+  check_hip_compat idea only bites if our tree ever carries a Pascal-only CUDA source — it does not).
+- `tools/intel_src_pass.py` + its line-number updates (`6e671358ac` `8b17127dc3` `a433a86452` `9c2463fd5f`
+  `89737f8476` `9fbde08575` `059edba4aa`) — **N/A** (Intel-only tooling; no Arc). The text-found-lines technique
+  (`89737f8476`) is a nice idea for any line-patched build, noted as IDEA.
+- CI (`5be48fdf89` MXFP4 tier tests, `b8b9ca6ffd`/`adf5053fe9` emulated-job runners, `51132cabf4` Windows
+  60-minute limit, `148a6314a9` wording, `60ca53de69` qwen4moe limits) — **IDEA for our CI** (the Windows
+  split-by-architecture idea is the 12-09 carry; the rest configure qwen4moe's jobs).
+- Release/version/CHANGELOG/README/docs churn (`a3f2a3a07c` `7e93f9e635` `fd5ebf6270` `4e6d6bf77b` `1e873f10f1`
+  `f509cbac06` `b9bbcd630b` `dfe5d8c9f5` `246d23c88b`*) — **N/A** except `246d23c88b` (PORT §6-9, the PRESTAGE
+  docs row). (*counted in §7.2.)
