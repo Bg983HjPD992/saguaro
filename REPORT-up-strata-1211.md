@@ -128,3 +128,252 @@ branches. **Still open**: 8765, 8809, 8806, 8985, 8847, 8945, 8950, 8859, 8795, 
 5. **The SYCL BMG series** (xiangyuT ×7: 9217/9215/9210/9199/9183/9182/9180, B70 numbers) and the rest of the
    Intel push — NOT-APPLICABLE (we do not run Intel), grouped in §3 batch 4.
 6. **The bulk close** (§0.2) — six 12-09 recommendations gone unmerged; the live set is the §0.2 list.
+
+## 3. Full classified table — the 149 open PRs, in batches
+
+Batches of ~25, appended as each is worked (the plan's ask). Calls: ALREADY-HAVE (our file:line, opened this
+session) / NOT-APPLICABLE (why) / PORT (what it gives us, backend, exact-or-not, agent-hours, risk) / IDEA /
+CHECK (a verification our tree owes before the call is final) / ALREADY-QUEUED (the manager's list, not
+repeated). Bug-class items lead (§1 ranks them); speed items follow with their measured numbers.
+
+### Batch 1 (24 items) — the plan's look-hard list + the reuse family + the queued ten
+
+- **#9262** (pkailas, `serve: Qwen4 on strata-q4-lite continues what the engine holds when a client sends its
+  replies back without reasoning`, opt-in `STRATA_QWEN4_REUSE`) — **PORT (serve layer; §2 #1)**. *What it
+  gives us*: an agent client that sends earlier replies back without `reasoning_content` (or re-encoded, or
+  with reordered tool args, or a scratchpad moved) resumes the engine's held state instead of re-reading the
+  prompt from token 0 — the server puts the engine's own tokens for the diverged reply turn back. Covers
+  #8562's thinking-budget-wrap-up case (a **carried IDEA** since 12-07), #8166 (re-encode), #8394 (tool-arg
+  order), a moved scratchpad message, post-STOP tokens, and batch slots; per-request opt-out
+  (`preserve_thinking: false`); one log line per request with the resumed figure and the reason. *Not fixable
+  serve-side* (they say so): a prompt shorter than what the engine holds (re-ask after cancel, compacted
+  history), a divergence outside a reply turn. *Our gap*: we hold per-slot conversation state and resume by
+  prefix — the engine's `REUSED n` line (generate.cpp:26735), pick_slot's held-prefix rule
+  (serve/test_slot_solo.py:6), `_think_resume` (serve/test_qwen4_tool_tags.py:100), `reasoning`→
+  `reasoning_content` normalization (serve/qwen4_encoding.py:236-237, frontend.py:1289-1290) — but we have no
+  serve-side re-injection of the engine's own tokens when the rendered history parts inside a reply turn; a
+  stripped `reasoning_content` re-renders `<think></think>ANSWER` against the engine's held
+  `<think>REASONING</think>ANSWER` and the resume shortens to the parting point (the same all-or-nothing
+  token-id match 9268 exploits). *Backend*: serve/ (Python; their fix is serve-layer only, no engine change —
+  the server already generates the reply's tokens, so it can cache and re-inject them). *Exact*: reuse is
+  gated on the answer matching (name + parsed args for tool calls); the committed tokens stay the engine's.
+  *Effort*: medium (~12-20 h with tests, our serve has the slot/held-read machinery to hang it on). *Risk*:
+  low (opt-in env; match-gated; the not-fixable cases named and logged). **The window's biggest win is
+  serve-layer and cheap for us.**
+- **#9363** (DRAFT, po3dinok, stacked on #9262 — `preserve equivalent input tokenizations and respect edits
+  inside replies`) — **PORT with #9262 (its exactness half)**. *What it gives us*: reuse a resident turn only
+  when the decoded text matches **exactly** and carries no Unicode replacement character (whitespace-stripped
+  matching would treat a real edit `a b`→`ab` as unchanged); preserve internal whitespace including tool-arg
+  strings; keep reordered-named-arg support; don't quote raw reply excerpts in mismatch diagnostics. Their
+  tests: `serve.test_qwen4_resident` / `test_qwen4_slots` / `test_q4s_overrun`, 74 passed. Their measured
+  context (not a benchmark of this diff alone): RTX 3060 12 GB, Qwen4 Compact, CUDA q4-lite 0.1.77, 262 000
+  context, one MTP draft — prefix reused on **22/22 short and 12/12 ~45k-token continuations, ~0.27 s to first
+  token vs 48-49 s cold**. DRAFT: rebase after #9262 lands. *Our side*: same serve-layer shape as #9262; the
+  exact-text + no-U+FFFD + internal-whitespace rules are what keep a reuse **exact** — adopt them together,
+  not separately. *Effort*: folds into #9262's estimate. *Risk*: low with the match gate.
+- **#9268** (soypsi, `strip proxy metadata tags from prompt text so the resident prefix is reused`) —
+  **IDEA / PORT-with-#9262 (small Python)**. *What it gives us*: a client proxy (billion-context) writes
+  `<acp tokens="16" type="tool:bash" …>` tags into message text; the model never generates them, so a replayed
+  reply containing a tag no longer matches the engine's ids and the token-id prefix reuse resets to 0 — the
+  whole prompt is re-read (their log: `start=0 fed>0`; with the tag removed: `start=fed`). Fix:
+  `strip_proxy_markers()` removes the tags before rendering, only when a message contains `<acp `; 2 new tests
+  + 25 existing pass, `tools/check --only py-serve` 2812 passed. *Our side*: our resume is token-id based too
+  (9262's gap), so an injected tag would break ours the same way — no evidence our current clients inject tags
+  into text, so this is insurance paired with the #9262 port, not a live bug. Their honest limit: a tag the
+  model itself wrote needs the engine's generated ids replayed — that is #9262's re-injection. *Effort*:
+  ~1-2 h. *Risk*: low (no-op without the tag).
+- **#9326** (DRAFT, radbrad86, `lossless suffix DFlash2 skip, dynamic 131K vocab band, and FITQ MoE
+  verify/overlap speedups`) — **split call**. (a) *suffix DFlash2 skip* (copy straight from history on exact
+  copy-ahead matches instead of running the neural drafter — repeating/editing code or JSON) and (b) *dynamic
+  restricted DFlash2 vocabulary* (131K + 276 specials, automatic full-vocab fallback on rare/non-Latin tokens,
+  ~-47 % draft LM-head bandwidth, **-217 MiB VRAM**, no vocab file): **PORT-when-Qwen4-DFlash2-lands** — these
+  ride 12-09 §2 #1 (our refusal, generate.cpp:3759-3761, still unported); the author states commits
+  `7afbfa4` (suffix skip) and `2824b77` (vocab band) are **FITQ-independent and cherry-pickable onto main for
+  stock GGUF serving**. Their numbers (RTX 3090, Qwen4-35B-A3B, single-user spec): **+11.7 % (551.5 → 616.0
+  tok/s), -21.2 % DFlash2 drafting overhead, 100 % bit-exact greedy** (every token matches baseline). *Our
+  vocab*: static `--draft-vocab` / `mtp/draft_vocab.bin` (generate.cpp:29451) — theirs is a dynamic band with
+  fallback (12-09 §4a already noted our `--draft-vocab` shape via #9018; the dynamic band + fallback is the
+  addition). *Our suffix*: `--suffix-draft` with `plan_limits.copy_drafts` (generate.cpp:6914) — a different
+  mechanism (copy-drafts extend the verify plan; the neural drafter still runs) — **CHECK** whether an exact
+  copy-ahead match should bypass the drafter pass on our side too when DFlash2 lands. (c)+(d) *the FITQ fused
+  `plan+rot` + single-launch `u1f` verify kernels and the FITQ dense-shared-expert side-stream overlap*:
+  **NOT-APPLICABLE** — FITQ is a new engine/format (#9311) we do not ship. DRAFT, stacked on #9311 (the five
+  PR commits are `7afbfa4..48bd8a2`). *Effort* (a)+(b) when #1 lands: medium (~10-16 h). *Risk*: low
+  (bit-exact by their measurement; the fallback keeps rare tokens exact).
+- **#9276** (cjmckenna, `layer split: size the hand-off for a wide DFlash2 batch window`, fixes #8929) —
+  **CHECK (their trigger is not in our tree; the class might be)**. *What they fix*: 2-GPU layer split, 16-row
+  build (`-DSTRATA_WINDOW_MAX_T=16`), `--batch-groups 1`, `STRATA_BATCH_WIDE_DF2=1`, two overlapping requests
+  → `native ERR verify: batch rows out of range (init_slots)` → engine restart → HTTP 503. Cause: the
+  split's hand-off buffer is sized by `hrows` (`kVerifyNarrowT` = 8) while a wide DFlash2 batch window carries
+  each slot's token plus drafts up to `batch_max_t()` (16); failing windows had 10 rows. Fix: for one serial
+  group with DFlash2 slot drafts, `hrows = max(hrows_base, min(batch_max_t(), kVerifyMaxT))`; default path
+  byte-unchanged in behaviour (greedy hashes, 2x RTX 3090, CUDA 13.3, UD-Q4_K_XL, `--spec 6 --draft-conf 0.35
+  --draft-tap block-input --batch 2`). *Our side*: no `STRATA_BATCH_WIDE_DF2`, no 16-row build flag (the
+  dflash2 window cap is `--draft-cap`, by card class — generate.cpp:1064, :1325, draft_cap.hpp:1); our
+  hand-off rows come from `piped_mtp_handoff_rows(n_groups, pm_group_rows, kVerifyMaxT)` (generate.cpp:11696-
+  11697) and the guard is `batch_rows_error(…, handoff_rows_ > 0 ? handoff_rows_ : kVerifyMaxT)` (verify.cpp:
+  4713-4715); burst-wide windows run at `kVerifyWideMaxT` under `SAGUARO_BURST_WIDE` (verify.cpp:853-854;
+  verify_kernels.cu:1379 `kResidentPlanMax >= kVerifyWideMaxT * 8`). **CHECK**: can a burst-wide window under
+  `--batch` + `--layer-split` hand off more rows than the `kVerifyMaxT`-sized buffer? Our guard fails the
+  window cleanly (their error string family — the same `verify: … out of range` strings 12-09 §2 #2 reproduces
+  by), but a clean error under a configuration a user can reach is still a bad start. *Effort*: ~2-4 h for
+  the check, small port only if the check fires. *Risk*: n/a.
+- **#9240** (Stickman803, `DFlash2: load the drafter on STRATA_PRIMARY_DEVICE, not device 0`) — **PORT
+  (crash class; small; §1)**. *What they fix*: with the primary device ≠ 0 and no layer split, the DFlash2
+  drafter still loads on device 0, away from the verifier whose taps it reads → access violation
+  (`0xC0000005` in `amdhip64_7.dll`) right after `verify: window up to 8 tokens`, 2/2 starts (Windows HIP,
+  RX 6700 XT as device 1 + RX 6600 as device 0, gfx1031/1032, UD-IQ4_XS, `--draft dflash2 --spec 8`,
+  `--peer-device 0` to keep `--layer-split auto` away). Fix: two lines — `df2.load(…)` takes
+  `primary_device()` instead of `0`, and the embedding-in-VRAM check compares `df2.device()` with
+  `primary_device()`; unset primary = 0, default unchanged. After: starts and decodes (90.8/84.7/102.5 tok/s,
+  246-260 of ~350 drafts accepted). *Our side*: the same literal — `df2.load(o.draft_model, 0, err)`
+  (generate.cpp:6988; the signature's second parameter is the device, dflash2.hpp:45, opened) — while we do
+  support `SAGUARO_PRIMARY_DEVICE` ≠ 0 for multi-GPU non-split runs (generate.cpp:3936-3941, :4032-4039,
+  :4548-4565; primary ≠ 0 with a layer split is refused, :4007-4009) and our DFlash2 is Flash-Next-only
+  (:3759-3761). The drafter's buffers are prepared against the verifier's device (`df2.prepare(ver.tap_dev(),
+  err)`, generate.cpp:29457) but the pack itself lands on 0 — the same wrong-device class on any multi-GPU
+  host running with a non-zero primary. *Backend*: QFN generate.cpp, arch-independent (their repro was Windows
+  HIP; the fix is device placement). *Exact*: yes (placement, no arithmetic). *Effort*: small (~2-4 h with a
+  multi-GPU start test). *Risk*: low. **A real crash-class port even though our Qwen4 DFlash2 is refused —
+  this is the Flash-Next path.**
+- **#9216** (StylishSun, `Windows: giving back the PLE table's lock frees its RAM, so the expert arena can
+  load`, fixes the give-back half of #8918) — **CHECK + idea source (Windows; §1)**. *What they fix*: on
+  Windows, when the expert arena is short of RAM the engine gives back the PLE table's lock; it logs the whole
+  table given back but available RAM does not rise, so the arena still falls back to file-backed experts. Two
+  causes: (1) `unlock_resident` unlocks in 1 GiB pieces from the table's **non-page-aligned** data pointer —
+  neighbouring pieces share a page, the first unlocks it, `VirtualUnlock` then refuses the next piece with
+  `ERROR_NOT_LOCKED` and every other piece stays locked; (2) `VirtualUnlock` only removes the lock — the pages
+  stay in the working set, so "available" never rises. Fix: pieces meet on page boundaries + a second
+  `VirtualUnlock` pass (`trim_resident`) takes unlocked pages out of the working set (they land on the standby
+  list). Measured (96 GB RAM, Qwen3.8-Flash-Next IQ3_S, 26.8 GiB table — our model family, `STRATA_RAM_KEEP_
+  GIB=8`): available after give-back **54.25 → 81.17 GiB**, arena **falls back → loads**. *Our side*: the same
+  machinery exists — Windows `lock_resident` via working-set minimum + `VirtualLock` (platform/memory.cpp:24-
+  59), the PLE table locked at start (ngram.cpp:363-379; POSIX `mlock` with the failure-downgrade note,
+  :391-413); our `unlock_resident` **is the same 1 GiB-piece loop from the given pointer** (memory.cpp:106-
+  111, opened) — cause (1) applies to any give-back whose pointer is not page-aligned; and we know both
+  quirks (expert_source.cpp:3501-3503 `ERROR_NOT_LOCKED` for an unlocked range; :4635-4638 "VirtualUnlock on
+  pages that are not locked does exactly that [standby list]"). But we have **no runtime PLE-lock give-back
+  today** — our 1.3.5 fix is decision-time (`expert_tier_want` counts the tier for every config shape + the
+  mlock-failure downgrade, generate.cpp:7468-7470, :10565; ple_auto_test.cpp:347-357) — so the filed bug does
+  not exist in our tree; it goes live the moment a give-back is added (the complement-arena give-backs,
+  expert_source.cpp:1575/:3630-3640, already route through `unlock_resident`). **CHECK**: is `impl_->data`
+  (ngram.cpp:374) page-aligned, and do the complement give-backs' pieces meet on page boundaries? If a PLE
+  give-back is ever added, port their page-boundary + working-set-trim pattern (small). *Backend*: QFN
+  host-side (Windows). *Exact*: yes. *Effort*: check ~2 h; the pattern-port ~3-5 h if a give-back lands.
+  *Risk*: low. **Relevant to our Windows source builds and the 1.3.5 low-RAM OOM class.**
+- **#9341** (unverbraucht, `HIP/AMD: stage pageable weight copies instead of pin-in-place`) — **ALREADY-HAVE
+  (the shape) / NOT-APPLICABLE (the hardware)**. *What they fix*: 4x MI50 (gfx906, ROCm 7.14, XNACK on,
+  `amdgpu.noretry=0`), multi-GPU layer-split load of **Qwen3.8-Flash-Next** wedges 8/8 during the startup
+  expert-profile fill: ROCclr copies a pageable source ≥ 1 MiB by locking the source pages as a GPU userptr
+  and keeping them → one userptr registration per ~1.38 MB expert copy, thousands per stage → a compute-queue
+  fence timeout the copy's own error handling cannot catch → unrecoverable queues, GPU reset. Their error
+  string is **our exact function**: `ExpertCache::fill_slot_blocking: unspecified launch failure`
+  (expert_cache.cpp:704-733, the error at :728). *Our side, opened*: the HIP path already stages — "Bound
+  HIP's pageable-source staging to one expert instead of repeatedly registering regions of the mmap"
+  (expert_cache.cpp:715-723: memcpy into `blocking_staging_`, then one H2D from the staging buffer) — the same
+  root cause, bounded; and the queued read path goes through a bounce buffer ("read_direct through a bounce.
+  Pageable: `fill_slot_queued`", generate.cpp:15808-15816). The CUDA branch copies pageable straight
+  (:724-726) — the wedge is ROCm's userptr registration, not CUDA's pinned path. *Why not applicable*: gfx906
+  / MI50 is not a card we run (ours is gfx1201) and a 4-card AMD layer-split load is not our shape. **CHECK
+  (minor)**: whether `fill_slot_queued_parts`' multi-piece path (generate.cpp:19142-19151) also stages on HIP
+  or copies the mmap source directly — the parts path is the lazy refill's. *Backend*: QFN HIP. *Exact*: yes.
+  *Effort*: n/a (have it); the parts-path check ~1 h. *Risk*: n/a.
+- **#9291** (osnoser1, `core: invalidate verifier graphs when --prefill-head-alias reallocates vhead
+  bitplane_`) — **PARTIAL ALREADY-HAVE + IDEA (§1)**. *What they fix*: `--prefill-head-alias` with
+  `STRATA_VHEAD_BITPLANE=1`: prefill frees the output head's `bitplane_` buffer and
+  `vhead_bitplane_create()` reallocates it at a new device address; captured verifier CUDA graphs still hold
+  the stale pointer → `verify: an illegal memory access` on the next decode step (RTX 3060 Ti sm_86, Qwen4
+  GSQ-RCO-IQ3_XXS, 262K context). Fix: a monotonic `bitplane_gen` counter on `NativeHead`, checked in
+  generate.cpp, invalidates captured verifier graphs on reallocation; plus opt-in `STRATA_VHEAD_PINNED_RAW=1`.
+  Measured: the 256K suite goes **CRASH → PASS (0 errors, 100 % bit-exact)**, new-code 211.9 → 221.3. *Our
+  side, opened*: `--prefill-head-alias` exists (generate.cpp:1034, :1304, :3618, :7201-7223 — the head is the
+  prompt workspace between request phases) and we already know the stale-graph class and guard it: "the verify
+  windows' captured graphs read the head at the address of their capture" → if the head comes back at another
+  address, **ERR + exit** rather than crash (generate.cpp:26720-26726). We have **no vhead bitplane** (no
+  `vhead`/`VHEAD` anywhere in engines/qfn/src; the only bitplanes are the Q2_0 CPU kernels, q2_avx2.cpp:153-
+  267) → their exact crash combination is NOT-APPLICABLE. **IDEA**: their generation-counter → graph-
+  invalidation would turn our ERR-exit into *continued operation* (invalidate + recapture) — the smoother fix
+  for the guard we have, and the same pattern the closed-unmerged runner-up #9021 (graph UAF on scratch
+  realloc, §0.2) wants: one graph-invalidation-on-realloc mechanism (a head/scratch generation) serving both.
+  *Backend*: QFN (CUDA graphs; HIP too). *Exact*: yes (graph lifetime). *Effort*: ~6-10 h if we build the
+  generation pattern for head-alias + scratch realloc together. *Risk*: medium (graph lifecycle).
+- **#9248** (Sisyphbaous-DT-Project, `keep layer-major prefill for text tails after cached images`) —
+  **NOT-APPLICABLE (we do not carry the path it repairs)**. *What they fix*: multi-turn vision chats resend
+  the history with earlier images; `Prefill::lm_prepare()` rejected layer-major prefill whenever
+  `embd_rows != nullptr` even after every image hit the prefix cache and the active read range was pure text,
+  so long text continuations in any conversation that ever held an image stayed on the slow chunk-major path.
+  Fix: check only the active read range. Measured: **+99.4 % (744.9 → 1485.3 tok/s), TTFT 29.07 → 14.62 s**
+  (RTX 4070 Laptop 8 GiB, Qwen4 UD-IQ4_XS, `STRATA_PREFILL_LAYER_MAJOR=1` vs `0`, 640x480 PNG cached at
+  RESUME=359, 3/3 marker recall). *Our side, opened*: there is **no layer-major prefill path in our tree**
+  (no `layer_major` / `LAYER_MAJOR` / `lm_prepare` anywhere in engines/qfn); our prefill is chunk-major with
+  a layer loop (prefill.cpp:3316), and the per-row image check is **already range-aware**: a row only loses
+  batching when that row actually carries an embedding — `if ((embd_rows && embd_rows[p0 + t]) || tok < 0 ||
+  …) batched = false` (prefill.cpp:3787), with the row copied/staged per position (:3809-3824). The
+  `embd_rows == nullptr` gate at prefill.cpp:3302 is the layer-**pause** feature (P125j STOP-between-layer-
+  passes), not a speed path. And our Qwen4 path carries no picture input (qwen4_encoding.py handles
+  reasoning/content/tool_calls only; the picture engines in our tree are the vision families) — the
+  vision-chat scenario does not arise for Qwen4 here. *Note*: if their layer-major prefill is ever ported (a
+  q4_lite speed feature), 9248's active-range check is part of the package. *Effort*: n/a.
+- **#9256** (Sabbo, `Fix swallowed tool calls after closing inline-code backtick`) — **NOT-APPLICABLE
+  (different rule shape) + CHECK note (§1)**. *What they fix*: their `OutputParser._quoted_think_end()`
+  misclassifies a closing backtick preceded by punctuation as an **opening** quotation delimiter, so
+  ``Replace with `return view;`</think><tool_call>`` leaves the parser in reasoning and **swallows the tool
+  call** — coding agents silently stop without executing the tool. Pure-Python repro (no inference), Qwen4-35B-
+  A3B UD-IQ4_XS; fix: existing backtick-parity tracking recognizes closing single inline-code backticks;
+  79/79 parser tests + `check_every_split` regression + streaming fragment sizes 1/8/4096. *Our side, opened*:
+  the quoted-thinking-end rule is armed **only for GLM-effort templates** (`quoted_think_end=
+  getattr(self.template, "glm_effort", False)`, server.py:7626; #1407, frontend.py:1690) and its test is
+  different: the tag is kept as reasoning only when the reasoning tail ends in a quote char **and the text
+  after the tag starts with the same quote char** (frontend.py:2046-2055) — their repro fails the
+  `after.startswith(quote)` test, so our parser ends the thinking correctly. Qwen4 closes thinking on its own
+  token (test_qwen4_frontend.py:196-206; the flag is off for it). The quoted-tool-call rule (Strata #1058: a
+  `<tool_call>` inside a code fence or inline code is text — "an example `rm -rf` must not run") is a separate
+  mechanism with its own tracking: fence/line/ticks (frontend.py:1709-1710), snapshot → track → `_in_code()`
+  → restore (:2108-2118), tested at test_tools.py:114 and test_server.py:4394/:4415. **CHECK**: (i) if
+  `quoted_think_end` is ever armed for more templates, adopt their parity-tracking fix first; (ii) one
+  regression test of our #1058 ticks counter against "punctuation + closing backtick" immediately before a
+  tool call (the ticks logic was not fully read this session — flagged, not claimed broken). *Effort*: the
+  test ~1 h; a port only if a template arms the flag. *Risk*: n/a.
+- **#9277** (DRAFT, SageBilt, `opt-in prefix reuse for conversations whose pictures are unchanged`,
+  `STRATA_Q4_PICTURE_REUSE`) — **IDEA (rides the reuse family; our Qwen4 has no pictures)**. Their q4-lite
+  reuses a conversation's prefix when the pictures are unchanged between turns. Our side: no picture input on
+  the Qwen4 path (9248's evidence above), so the unchanged-picture case does not arise for Qwen4; for the
+  vision engines our serve keeps conversations at slots (pick_slot's held-prefix rule, test_slot_solo.py:6).
+  An idea if picture conversations become a workload on IK2/Hy4. DRAFT. *Effort*: n/a now.
+- **#9255** (UntaggedRui, `say why a resident conversation is not reused, instead of a silent reused=0`) —
+  **IDEA (diagnostic; small; pair with #9262)**. Their q4-lite logs the reason a resident conversation was
+  not reused. Our side: the engine logs `REUSED n` (generate.cpp:26735) and serve logs "prompt read
+  continued: N of M tokens reused" for cut reads (test_priority.py:998 shape) — but a silent 0 with no reason
+  is the same gap #9262's log line ("qwen4 reuse: N of M prompt tokens resumed, … ; \<reason\>") closes.
+  Small serve-side addition; land it with the #9262 port. *Effort*: ~1-2 h. *Risk*: low.
+- **#9153** (DRAFT, olayying, `opt-in host-RAM prompt-end checkpoint pool for prefix reuse`) — **IDEA /
+  CHECK (rides the reuse family; the 12-09 measured negative governs)**. A host-RAM checkpoint pool at prompt
+  ends for prefix reuse. The 12-09 §3h measured negative result rules this family: the prompt_cache_root
+  root-checkpoint split **cost 16-38 % of 4K prompt speed** on spill cards (the `be5cfe6511`/`aa611eaf72`
+  revert); we carry `--prompt-cache-root` (generate.cpp:993, default 2048 per 12-09 §3h) with that lesson. A
+  host-RAM pool trades RAM for reuse — a different axis, but decide it **after** the #9262 serve-layer reuse
+  lands (that one needs no engine checkpoints and is strictly the better first step). DRAFT. *Effort*: n/a
+  now; re-rank if #9262 proves insufficient for re-ask-after-cancel / compacted-history cases (9262's named
+  not-fixables are exactly where a checkpoint pool would pay).
+- **ALREADY-QUEUED (the manager's list — noted, not re-classified, not ranked):**
+  - **#9342** (Joe11221) — fix "verify: timed out at layer 0" (#267) with pipelined windows when a prompt
+    borrows a stage's experts (layer split, `--pipeline-windows 2`, `STRATA_PIPED_CONCURRENT=1` +
+    `STRATA_PW_WITH_BATCH=1`; the zero-doorbell graph never rings the layer-0 doorbell the service waits
+    for; 20 s window failure; three engine exits in ten minutes then the server stops restarting). The #267
+    timeout-string family is the one 12-09 §2 #2 reproduces by string.
+  - **#9285** (mstrent) — prefill: fused Turing downs for Qwen4 UD-IQ3_XXS / UD-Q4_K_XL (IQ3_S, IQ4_XS, Q4_K,
+    Q5_K, Q6_K) behind `STRATA_PF_FUSED_SM75` (T4 = sm_75, the shipped quant).
+  - **#9283** (mstrent) — prefill: warp-specialized fused expert kernel on Turing, opt-in
+    (`STRATA_PF_FUSED_W8=1`).
+  - **#9282** (mstrent) — prefill: tensor-core GDN scan on Turing (sm_75).
+  - **#9295** (mstrent) — Turing QSA prompt path: conflict-free attention partials, call-sized block-scorer
+    ranges (bitwise).
+  - **#9333** (mstrent) — fused_gr: Turing defaults the Q8 hyper-connection read to the sm_80+ fast pair
+    (rides near the 12-09 §2 #7 fmaf-parity audit of fused_gr.cu).
+  - **#9353** (nopeee535) — strata-q4-lite: a picture request waits for the batch slots instead of failing
+    with HTTP 400.
+  - **#9323** (csyujianghong) — serve: a stop closes the vision encoder's pipes when the reader already died.
+  - **#9204** (joshuaswarren) — q4lite GDN: run the commit through the state-only kernel (dead output math
+    dropped).
+  - **#9372** (Stickman803) — prefill: the peer's expert rows go uncomputed when the int8 size floor turns a
+    short chunk's layer off.
