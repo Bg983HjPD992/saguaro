@@ -153,3 +153,127 @@ PR diff) and what the manager should expect. Verified per item by symbol greps o
 - The 12-07 top-10's other carry-overs (#1390, #1432, #960, #630, #1045, #1166, #1590, #941): unchanged this wave
   (no new evidence; port branches `saguaro/q1-port-maya-*` carry #960/#630/#1045/#1166/#941). Not re-checked
   beyond that — out of this survey's scope.
+
+## 4. Bug-class flags (FIRST, per the plan: crash, wrong output, hang, OOM at start, Windows setup)
+
+Every main-tree (MIT) bug fix in the range, graded against our tree (1.3.6-rc4). qwen4moe-path fixes are listed
+last as a group (license-blocked; IDEA where the class matters to us).
+
+### Wrong output / wrong calibration (DS4 + serve)
+
+- **`e32c50885e`** DS4 serial hand-off: replicate's copy-out ran on the device's own stream instead of the
+  caller's — with `MAYA_DS4_ATTN_OL` on, another conversation's KV rows landed in this one's copies at its
+  positions (GSM8K 0/50 with `--parallel`, layer split). **NOT-APPLICABLE as it stands**: the race needs the
+  ATTN_OL second-stream writes (`15fa9a24e3`, `MAYA_DS4_ATTN_OL`, off by default upstream) and our tree has
+  neither (`ATTN_OL`/`attn_kv` absent from our `src/ds4/`). **If we ever port ATTN_OL, this fix must ride with
+  it** — they are one pair. Risk if separated: silent cross-conversation contamination.
+- **`fce044666b`** (#1580) DS4 lane retiming bias/miss poisoning, lock-held `anon_free` shrink, null residency
+  guard: RAM-store misses skewed lane timing (poisoned `lane-times.txt` → wrong resident/CPU split decisions),
+  a null-residency-pointer guard (crash class), and the store mutex held over `anon_free`. Our tree has the
+  lane-retime machinery (`src/ds4/ds4_model.cu:19550` region) and `lane-times.txt` (`ds4_model.cu:10301-10302`)
+  but the fix's three parts are not visibly present — **PORT (S-M, verify each part at port; bug class)**.
+- **`3164a6db2b`** (#1561) `--ppl`/transient failures poisoning `lane-times.txt` with sticky lane off:
+  `--ppl`/`--profile-run` now default `DS4_LANE_CAL=none` and scope saved keys per device/thread layout. Our
+  `src/ds4/ds4_main.cpp` has no `LANE_CAL` handling at all (grep: none) while `ds4_model.cu:10301` reads
+  `SAGUARO_DS4_LANE_CAL` — **PORT (S; bug class: a benchmark run can permanently flip a host's lane policy)**.
+- **`33f781d4c8` + `6dc7b29d4e` + `2b59fc5825`** (#1318) DS4 watchdog: handshake flag reads with the engine's
+  stride of 32, `xcnt` out of the `where()` report, better diagnostics. Our tree already reads hand_ack/x_ack
+  with stride 32 (`src/ds4/ds4_model.cu:5395`, `:21890`) — the read half looks **ALREADY-HAVE (verify the
+  report-shape half of `6dc7b29d4e` at port; §9)**. Watchdog logging = hang-class diagnostics.
+- **`bf6d03395f`** serve: **Qwen4 answer-room reserve** — when a thinking budget meets or exceeds `max_tokens`,
+  a quarter of `max_new` (clamped 512..8192) is kept for the answer instead of the budget eating all output.
+  Our `serve/server.py` has the thinking-budget machinery (`server.py:962-988` region) but no `reserve_answer`
+  (grep: none) — **PORT (S; wrong-output/UX class: the answer gets truncated; §5.8)**.
+- **`0341f3d286` + `604fb30f0b`** (#854) DS4: accept **exactly representable F16 token embeddings** (new
+  `ds4_embedding_f16.hpp` + test); clarify which packs use exact F16 embedding storage. Our
+  `src/ds4/ds4_packinfo.cpp:359-363` refuses F16 embeddings ("BF16, Q8_0, Q4_K, Q5_K or Q6_K") and there is no
+  `ds4_embedding_f16.hpp` — **PORT (S; compatibility: a pack with an exactly-representable F16 embedding loads
+  today's tree as refused; the guard keeps exactness — only exactly-representable F16 is accepted)**.
+- **`7a586dca5c`** (#1560) DS4: accept F32/split-MLP vision tensors (mmproj) + respect `DS4_PROF=0`. No
+  split-MLP handling in our `src/ds4/` (grep: none) — **PORT-conditional (S; only bites packs whose mmproj uses
+  F32/split-MLP tensors; verify our mmproj files at port)**.
+- **`d1cffe7313`** (#1400) DS4: stage vision weight copies via pinned buffers on Linux ROCm. Our tree's ROCm
+  vision staging unverified — **PORT-conditional (S; only if we run DS4 vision on the 9070 XT)**.
+- **`abd9064cad`** DS4 `bf16_tc_ok` admits a lone column whatever its unused column stride — part of the #1611
+  landing; rides with §5.5's BF16 port (the TC half is N/A on our fleet, but the guard correctness matters if
+  commit 1's rows path ever meets it).
+- **`f4dfb09448`** lane: the look-ahead order passes only a batch it splits (oscarlius's catch — an all-early
+  batch passed the identity order, holding the longest-jobs-first sort off fully RAM-resident hosts). Rides with
+  the #1505/#1506 flow port (§5.5) — it is part of that PR's landing.
+- **`74d8048f5f`** lane: rebase fix meeting `DS4_LANE_PAR_QUANT` (quant block fills from `xq_tok`, runs only
+  when that opt-in is on; default path quantizes exactly once as before). Rides with §5.5.
+- **`11608f927c`** (#1267) GLM: read expert roles from their own GGUF shards (multi-shard v4 packs). Our tree
+  reads roles per shard already (`src/core/expert_source.cpp`; `src/core/glm_fast_path.cu:5547`
+  `gate_shard`/`up_shard`/`down_shard`) — **ALREADY-HAVE (verify the v4-pack shape at port; §9)**.
+- **`1bcf397380`** (#1419) DS4 `--parallel`: more drafters than one drafter pass holds, draft in groups (<= 3
+  with DSpark's block 5 in a window of 16), the odd one out alone — the all-or-nothing drop of every draft at
+  4+ conversations was tok/round 1.01 at 8 concurrent. Wrong-output-adjacent (throughput collapse): our
+  `ds4_main.cpp` has no grouping (grep: none) — **PORT (S-M; DS4 --parallel with 4+ conversations; §6-8)**.
+
+### Hangs / freezes / stalls
+
+- **`e9e838ae1d` + `a973a98ea1` + `be78325f52`** (#1545) GLM: grid spin barrier only via cooperative launch
+  (freeze-1447: a partly resident grid spun forever; `cudaLaunchCooperativeKernel` + barrier-free fallback +
+  hip_compat mapping). **ALREADY-HAVE** — `src/kernels/cuda/glm_fast.cu:6095-6106` (same freeze-1447 comment),
+  `include/maya/hip_compat/cuda_runtime.h:103`; §9. (12-07 carry-over port branch moot.)
+- **`e586c44257`** (#1456) ik2: `MPOL_LOCAL` at startup on Linux — AutoNUMA scans default-policy VMAs and KFD
+  evicts userptr pages, stalling all GPU queues seconds per request on multi-socket ROCm hosts with a large
+  registered expert arena. Our ik2 sets MPOL_BIND/PREFERRED for lane binding (`src/ik2/ik2_lane.cpp:666-688`)
+  and MPOL_INTERLEAVE elsewhere (`ik2_main.cu:13704`) but has no startup MPOL_LOCAL (grep: none) —
+  **PORT-conditional (S; only bites multi-socket ROCm hosts — our AMD host's socket count is unknown, §11 Q5;
+  hang-class)**.
+- **`1e9f69124f`** (#1529) serve: `idle_unload` resilient across model switches, manual loads and in-flight
+  restarts (`MAYA_IDLE_UNLOAD_S` fallback; `d280e17846` adds the test-stub lock). Our `serve/server.py:4158-4162`
+  has `idle_unload_s` but the resilience fix is not visibly present — **PORT (S; server hang/leak class;
+  verify at port)**.
+
+### Build / setup (Windows, wrong-arch, AMD diagnostics)
+
+- **`222b799cc8`** (#1578) DS4 Pascal (sm_61) build: the two WMMA kernels (`mx_set_tc_kernel`, `set_tc_kernel`)
+  guarded to sm_70+ with a Pascal `__trap()` device pass. **ALREADY-HAVE** — `src/ds4/ds4_gguf.cu:1012` and
+  `src/ds4/ds4_iq.cu:1240` carry the same guards (opened here); §9. (Wrong-arch class — we are ahead.)
+- **`e7c3b54319`** (#1367) Windows setup: clear a stale `CMakeCache.txt`/`CMakeFiles` when the cached `cl.exe`
+  mismatches the chosen MSVC toolset (upstream `maya.py` +60; ours is `saguaro.py`, which has CMakeCache handling
+  for the QFN rename (`saguaro.py:3227-3237` `fresh_qfn_build`) but no MSVC-mismatch guard). **PORT (S; Windows
+  setup class — our tree builds on Windows, `START-SAGUARO.bat`)**.
+- **`7899d605aa`** setup: report unsupported or non-KFD AMD GPUs clearly instead of a bare "no NVIDIA GPU found"
+  (and stop a leftover CPU config defaulting later setups to NVIDIA; `#1614`-adjacent). Setup glue — our
+  `saguaro.py`/`setup.py` equivalents unverified — **PORT-conditional (S; AMD setup class; verify at port)**.
+- **`2912cfbb07`** (#1614) setup/hip: pass `Q4_HIP_ARCHITECTURES` from the detected cards (single-arch HIP
+  builds instead of all 12 targets). **NOT-APPLICABLE as code** (qwen4moe's `compile_engine_hip`); **IDEA** for
+  our HIP builds — our `cmake/hip_backend.cmake:5` defaults `CMAKE_HIP_ARCHITECTURES` to gfx1100 and is
+  configurable, so the technique (build only the detected card's arch) is worth checking against our setup.
+- **`7cdfd8a2d9`** DS4: `_cvtsh_ss` → `_mm_cvtph_ps` in `iq1s_rows_avx2` for MSVC. Our
+  `src/ds4/ds4_iq_cpu.cpp` carries neither intrinsic (grep: none — our AVX2 rows differ in shape) —
+  **NOT-APPLICABLE (our rows' shape differs; re-check if we ever build DS4's AVX2 rows under MSVC; Windows +
+  AVX2 + DS4 triple-condition)**.
+- **`25c30bf727`** qwen4moe Windows Pascal (MSVC+nvcc `q4_neg_inf()`) build fix — **N/A (qwen4moe path; our tree
+  has no qwen4moe; IDEA for QFN's own MSVC+nvcc Pascal path if it ever hits the same)**.
+- **`d6f0aee20f`** ik2: `hip_peer_wl=false` on non-HIP builds in `wl_init` — our ik2's `wl_init`
+  (`src/ik2/ik2_main.cu:6817`, gated `SAGUARO_IK2_WLEND=1`) has no `peer_wl` symbol (grep: none) —
+  **NOT-APPLICABLE (our work-lending shape differs; verify if the upstream landing is ever taken)**.
+- **`8ad2f965c6` + `56de1ad537`** test_setup_hy4 hermeticity/expectation updates — **N/A (upstream test
+  maintenance)**.
+- **`b94ec189e3`** ik2 HIP: gfx1100 `loop_gates` guard + 2-GPU AMD split prefill exactness — our ik2 has
+  `loop_gates` (`src/ik2/ik2_kernels.cu:8490`) but the fix is gfx1100-gated and the split half needs two AMD
+  cards; our AMD card is gfx1201 and we have one — **NOT-APPLICABLE (gfx1100 + 2-GPU-AMD; re-check the guard's
+  family coverage if ik2-on-RDNA ever broadens; §11)**.
+
+### OOM at start / memory
+
+- Our 1.3.5/1.3.6 fixes stand (12-09 §3/§7: `expert_tier_want`, 1536 MiB reserve, stage-cache room). This wave's
+  OOM-class items are qwen4moe (#1606/#1617/#1589 VRAM planning — N/A, no qwen4moe) and:
+- **`5ac57407d3`** (#1534) mm3: refine the pinned-pool size and overflow into plain RAM under budget (+62/-1,
+  `src/mm3/mm3_model.cu`). Our mm3 has a pinned pool (`src/mm3/mm3_model.cu:176-180`) and the headroom override
+  (#1535, ALREADY-HAVE `mm3_model.cu:1897`) but the refinement is not visibly present — **PORT (S; Windows
+  pinning-cap class upstream, general under-budget behavior here; verify at port)**.
+- **`93479507f2`** (#1535) mm3 `MM3_RAM_HEADROOM_GB` override — **ALREADY-HAVE** (`src/mm3/mm3_model.cu:1897-1898`
+  reads `MM3_RAM_HEADROOM_GB` under the SAGUARO prefix; opened here); §9.
+
+### qwen4moe bug fixes (group — license-blocked, IDEA where the class matters)
+
+The wave's qwen4moe fixes (#1637 CUDA 12.0 build, Windows nvcc+MSVC, `8701556d94`-class portability, the Pascal
+post-16K decode-drop `494f00e2` — §5.2, the FITQ self-check/fallback guards, the serve request-id validation +
+watchdog for request 0, the WSL2 memory-tier fix) are all `src/qwen4moe/` or `tools/qwen4*` paths → **IDEA-only**
+(no code crosses; our tree has no qwen4moe). The classes that matter to us: **Pascal long-context decode drop**
+(§5.2 — QFN's P40 path if it has the same hybrid-KV shape) and **Windows nvcc+MSVC** (QFN's own Windows build).
