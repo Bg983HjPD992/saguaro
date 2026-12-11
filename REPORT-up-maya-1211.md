@@ -277,3 +277,108 @@ post-16K decode-drop `494f00e2` — §5.2, the FITQ self-check/fallback guards, 
 watchdog for request 0, the WSL2 memory-tier fix) are all `src/qwen4moe/` or `tools/qwen4*` paths → **IDEA-only**
 (no code crosses; our tree has no qwen4moe). The classes that matter to us: **Pascal long-context decode drop**
 (§5.2 — QFN's P40 path if it has the same hybrid-KV shape) and **Windows nvcc+MSVC** (QFN's own Windows build).
+
+## 5. Deep dives — the items the plan names
+
+### 5.1 FITQ 4.0 bpw (v1.2.10–v1.2.12) — what it is, per-arch kernels, license, QFN effort
+
+**What it is** (from `docs/qwen4moe/FITQ.md` on origin/main, read in full — scratch copy):
+
+- FITQ 1.0 is **Maya's own quant format, not a GGUF**. One folder holds exactly one `model.fitq` (30.17 GB; 30.2 GB
+  with the small files) plus `tokenizer.json`/`tokenizer_config.json`/`chat_template.jinja`/`config.json`. The file
+  holds the **whole model**: the trunk, the MTP drafting layer, and the **10.6 GB 4-bit-packed n-gram table** — read
+  in place from the mapped file on the host, never copied to a GPU (so no `--ple`, no separate drafter file needed).
+- **Storage**: each weight matrix in a **rotated basis** (fast Walsh-Hadamard transform with sign flips); values
+  packed with a **trellis code of 2–6 bits a weight that decodes to 8-bit integers with a few integer operations
+  and no lookup table**; rows carry their own scale; small/sensitive matrices stay plain 8-bit rows or BF16.
+- **Compute**: activations are rotated and rounded to int8 **once per projection**, then the products run in **8-bit
+  integer arithmetic on every backend** — CPU (AVX2/AVX-512/VNNI), NVIDIA from V100 on, AMD (HIP), Intel Arc
+  (SYCL). `--repeatable` is the exact FP32 path (bit-identical tokens on every backend). `MAYA_Q4_GPU_FITQ_FAST=0`
+  forces the canonical 32-bit-float arithmetic of the same weights.
+- **FITQ-4.0bpw**: routed experts in 3–6-bit codes, **3.89 bits a weight** with scales and signs; placement: 19.2 GB
+  the engine places, 18.7 GB on the GPU when it all fits, **2.6 GB without the routed experts** (a small card keeps
+  trunk + hottest experts, the rest in RAM with use-based placement, live swapping and a saved expert profile —
+  `MAYA_Q4_GPU_EXPERT_SWAP/_LEND/_RAM_EXPERTS`, plus `MAYA_Q4_GPU_DENSE8` (BF16 dense → int8 groups of 128, about
+  half the VRAM, answers can differ a little) and `MAYA_Q4_GPU_KERNELS2` (rebuilt kernels, last-bits rounding)).
+- **Source**: Maya's own HF repo `peasantsmith/Qwen4-35B-A3B-FITQ`, pinned by revision/size/sha256 in
+  `tools/qwen4/download.json`'s `"fitq"` section (read on origin/main). Setup lists it first and pre-selects it
+  wherever RAM+disk hold it (v1.2.11's `bd0d4b6460` flipped `FITQ_LIVE` on after v1.2.10 held it back).
+
+**The claim, precisely** (v1.2.10 CHANGELOG, `./maya.sh --bench`, 128K q8 KV, vs `UD-IQ4_XS` on v1.2.9 unless
+noted): 1x V100 32 GB — **+59.6% 2K prompt, +77.5% 8K prompt, +52.5% decode (drafting off), +36.5% (drafting on:
+Q8_0 MTP file + lookup, 74% accepted)**; Radeon 8065S (192 GB unified) — +37.9%/+37.5% prompt, **+20.6% decode
+(off), +39.3% (on)**; RX 7900 XTX (vs UD-IQ1_S) — +19.9%/+17.9% prompt, drafting-on decode +37.3%/+64.6% over
+drafting-off; Arc B580 — ~25x prompt, +62.6%/+76.5% decode. The plan's "+37..60% decode over IQ4_XS" matches the
+V100 (+36.5..+52.5%) and 8065S (+39.3%) rows. Community: RTX 3090 195.6 tok/s decode, 2x RTX PRO 4000 Blackwell
+203–206 tok/s. **Caveat the CHANGELOG itself carries**: the sm_75 TC kernels are "compiled and tested in emulation,
+not yet run on a real RTX 20 card here" — nothing in this wave is measured on a T4.
+
+**Which kernels it needs on our cards** (from the FITQ sources on origin/main + the CHANGELOG's per-arch notes):
+
+- **T4 (sm_75)**: decode/verify on the **shared 8-bit integer (dp4a) path** (`q4k_fitq_dp4a.h`, "Portable FITQ 1.0
+  fast A8 dp4a kernels (decode/verify T <= 8, non-MMA prefill fallback…)") — int8 tensor cores (IMMA) start at
+  sm_80, so T4 never gets them. Prompt: the **general FP16 tensor-core kernels (sm_70+)** for FITQ weights and
+  dense layers (`18c19bfc30` "fitq integer-exact FP16 TC prompt GEMM with fused 128-pt FWHT"; the V100-tuned
+  variants do not run on 7.5 and there are none for 7.5), **plus dedicated sm_75 TC kernels for the Gated DeltaNet
+  chunked step and the attention scores** (`15edcae050` "probe HMMA ISA flags per device and add self-checked
+  sm_75 DeltaNet/QSA paths"; `0b5e992738` is the Volta HMMA.884 cousin), behind a first-load self-check with
+  fallback (`hmma1688:fallback`; `MAYA_Q4_SM75_TC=off`). **Emulation-tested only upstream — unverified on real T4
+  hardware.**
+- **P40 (sm_61)**: a **dedicated Pascal path exists** — `q4k_fitq_p4_gemm.h` ("Pascal (sm_61) tiled INT8 __dp4a
+  GEMM for FITQ 1.0 dense (mode 0) and grouped MoE") and the v1.2.10 note "dedicated Pascal-only prefill and
+  decode paths, compact output-head pruning, and an opt-in hybrid VRAM+RAM KV tier (`MAYA_Q4_GPU_KV_VRAM_CTX`)"
+  (measured on a Tesla **P4** 8 GB at 131K: built-in MTP drafting +18.4% over off, 77% accepted). **But
+  `docs/qwen4moe/FITQ.md`'s hardware table says "NVIDIA from the V100"** — a doc/code discrepancy the survey
+  flags: the Pascal FITQ GEMM is on main, the doc does not mention Pascal. Treat P40 FITQ as "code present,
+  undocumented support, unmeasured upstream" (open question Q8).
+- **RX 9070 XT (gfx1201, HIP)**: `q4k_fitq_mma_amd.h:10` — "Dispatches to RDNA3/3.5 (gfx11 WMMA), **RDNA4 (gfx12
+  WMMA)**, CDNA2/3/4 (MFMA), or RDNA2 (dp4a)", using `__builtin_amdgcn_wmma_i32_16x16x16_iu8_w32_gfx12`
+  (int8 WMMA — RDNA4 has it, and our own DS4 already carries a gfx1201 WMMA path, `src/ds4/ds4_kernels.cu:1324`).
+  Upstream's AMD measurements are RDNA3/3.5 (8065S, 7900 XTX); **gfx1201 is not explicitly measured upstream**
+  (our hip build validates gfx1201, `cmake/hip_backend.cmake:8-9`). HIP graphs default on RDNA3/3.5; fused decode
+  paths and compact 4-bit MTP weights are "discrete RDNA3+" per the CHANGELOG — whether gfx12 takes the compact
+  MTP path is unverified.
+
+**License**: engine code and docs are `src/qwen4moe/` + `docs/qwen4moe/` + `tools/qwen4/` → **Project Maya
+Attribution License 1.0 → IDEA-only, no code crosses** (§2). The format spec exists only in those license-blocked
+docs; the weights are in Maya's HF repo. A QFN reader would have to be **clean-room from the file bytes** — the
+house rule does not cover that, so: **IDEA**. (The Qwen4 base weights themselves are under the Qwen license our
+tree already carries, `LICENSE.qwen4`.)
+
+**Effort to read it in QFN** (the plan's question): not a port — a project. QFN would need: `.fitq` header/section
+parsing + the small-files checks; the FWHT+sign-flip rotation basis; the trellis decode (2–6-bit codes → int8,
+no LUT) per row-group with per-row scales; int8 GEMV/GEMM kernels for every backend we serve (CPU lane, CUDA
+sm_75 dp4a path, HIP gfx12 WMMA path — three kernel families); the in-file MTP layer; the 10.6 GB host-read
+n-gram-table path; use-based expert placement + swap profiles + the DENSE8/KERNELS2/RAM_EXPERTS variants; and the
+`--repeatable` exact path if we want bit-identical guarantees. Upstream spent the entire v1.2.10–v1.2.12 wave
+(232 commits, §7.4) on exactly this for their engine. Rough agent-hours for a QFN reader: **weeks (L-XL), and the
+measured wins would not transfer automatically** — the +37..60% figures come from Maya's tuned kernels, built-in
+MTP drafting and the n-gram table together, on hardware they measured. **Verdict: IDEA — watch for real sm_75
+(T4) and gfx1201 measurements and a public format spec; do not attempt.** If the manager ever wants it, the first
+step is a format write-up from the file header (`tools/qwen4/fitq_table.json` on main describes the byte layout —
+read it, do not copy it), then a QFN decode-only proof on one card.
+
+### 5.2 The Pascal decode-drop fix past 16K (`494f00e2`, merged `00b01f0d66` → v1.2.12)
+
+**What it is** (qwen4moe, `src/qwen4moe/gpu/`, 747+/26- across 7 files): "Fixes the severe post-16K decode drop
+and MTP speedup loss on Pascal (sm_61) when hybrid VRAM+RAM Q8_0 KV pages spill into zero-copy pinned RAM over
+PCIe" (e.g. Tesla P4 8 GB, 131K q8 KV, 16K in VRAM via `MAYA_Q4_GPU_KV_VRAM_CTX`). Adds **sm_6x-only**
+`q4k_qsa_score_p4_dec` and `q4k_attn_p4_dec` (`q4k_attn_p4_dec.h`, 561 lines): load contiguous 32-pool QSA key
+strips and 4-row Q8_0 K/V pools **once via coalesced uint4 into shared memory and share them across all T <= 4
+MTP verify tokens**, with deterministic `(pool_id & 7)` split-K and per-pool softmax updates, so
+**drafting-off == mtp == on bit-for-bit**; stages Q8_0 KV tiles via coalesced uint4 in Pascal prefill
+(`q4k_attn_p4.h`, `q4k_qsa_p4.h`), **bit-identical to baseline prefill logits**; all dispatch guarded behind
+`Q4_GPU_CUDA && !EMU && q4g_p4_compiled() && q4g_p4_cur_dev()` with **zero SASS diff across sm_70..sm_90**.
+Measured (v1.2.12 CHANGELOG:36, 32K context vs v1.2.11): **about 2.3x faster prompt reading (2.25x–2.27x) and
++34% to +47% faster answers (+34.3% to +46.9%)**, bit-identical drafting parity, sm_70+ untouched. Related:
+**#1673** (Maxwell sm_52, qwen4moe) touches the same `q4k_*_p4.h` files — N/A for us (no Maxwell, no qwen4moe).
+
+**Our fit**: **NOT-APPLICABLE as a port** (qwen4moe path → license-blocked; our tree has no qwen4moe). **IDEA
+for QFN's P40 path**: the bug class — long-context decode collapsing when KV spills to host RAM over PCIe, and
+MTP/drafting gains lost past the VRAM-resident KV horizon — exists wherever QFN tiers KV the same way on a P40.
+If QFN shows a post-16K decode drop on P40 with long contexts (open question Q9 — the QFN team should measure),
+the technique to borrow is exactly this one: **coalesced uint4 staging of the KV/key strips into shared memory,
+shared across all verify tokens of a step, deterministic split-K**, keeping prefill bit-identical. That is a
+QFN-internal kernel task, not an upstream port; agent-hours M if the drop reproduces (estimate: the upstream fix
+is 747 lines across 7 files for one engine's QSA shape; QFN's attention shape differs, so budget a fresh
+implementation + a 32K-context A/B on a P40).
