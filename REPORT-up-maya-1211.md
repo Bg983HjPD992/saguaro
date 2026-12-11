@@ -487,3 +487,129 @@ lane's inputs in parallel (opt-in; the flow's rebase fix `74d8048f5f` interacts 
 `MAYA_DS4_LANE_WAVE=1` — wave-balanced CPU-lane row blocks for small calls (opt-in). Our tree has neither
 (grep: none). **PORT-conditional (S each; opt-in, off by default — take with the flow only if the 9070 XT / T4
 CPU-lane A/B shows the small-call or quant-parallel case; they change no default path).**
+
+### 5.6 GLM DFlash2 alone under `--parallel` (PR #1658, salty-solnet — landed as `9ff252b851`, PR still OPEN)
+
+**What it is** (PR body + the commit read): one new branch in `src/program/generate.cpp`'s `multi_step`, after
+the MTP alone-branches: when **exactly one request is in flight**, it is not inflight, `multi_spec` is on, the
+step is not a no-spec step, and `model.dflash_ready()` — the request decodes through `model.decode_dflash` with
+the same emit path; once a second request arrives, the normal `multi_issue` pipeline takes over unchanged.
+**47+/0-, one file, host-side only** — no device code, no CUDA/HIP API surface. Gated on `dflash_ready()` so
+MTP-only configs are untouched. The branch is on `origin/main` at `src/program/generate.cpp:3468` (`only !=
+nullptr && !only->inflight && multi_spec && !step_no_spec && model.dflash_ready()`); our tree has no such branch
+(grep: none — our `generate.cpp:2725/:2845` are the lookup/cancel branches).
+**Measured** (PR body; 4-GPU GLM rig, 2x RTX 6000 + 2x RTX 4000 Ada, `--dflash --parallel 4`, GLM-5.3-Flash
+Maya-M): the problem — a single in-flight request **never speculates** under `--parallel > 1` (stock skips
+DFlash; `draft_acc` sits at 0.0, ~31 tok/s non-speculating band with the drafter GPU idle). With the branch:
+alone request **46.2 tok/s with real speculation vs 31** (v1.1.63 arm); the v1.2.10-build smoke: 50.2 tok/s
+wall, 14/14 mixed-ladder runs, zero stalls. DFlash2 acceptance on that quant ~46% vs MTP 80.8% — the value is
+the policy and slot reuse, not raw draft quality. Not tested: AMD/HIP hardware (host-only change).
+**Our fit: PORT (S; 47 lines, one file, host-side, answers unchanged — the engine verifies every draft).** We
+serve GLM; whether we run it with `--dflash --parallel > 1` decides the value (solo agent conversations on the
+4x T4 box are exactly the shape it fixes — §11 Q10). Exact: same emit path, drafting acceptance-checked; the
+12-09-era concern about measuring a different code path (the PR's own motivation) applies to our A/B too — gate
+on `draft_acc` actually moving.
+
+### 5.7 Loop-guard memo (PR #1142, vdkcf — landed as `1c6718767f`, PR still OPEN)
+
+**What it is**: `serve/loop_guard.py` — `tool_blocked`, `echoes`, `tool_repeat`, `collapse` and `said_before`
+walk every message of the conversation on every request (34 ms at 1,700 messages). With
+`MAYA_LOOP_GUARD_MEMO=1` (default off), the three things they derive from one string alone are remembered **by
+that string** in size-bounded memos (a call's arguments in one form, a tool result in one form, the keys of the
+model's message pieces); everything that looks across messages (counts, runs, the window since the user's last
+message) is still worked out per request from those — **no conversation state to go stale when a history is
+edited, cut or interleaved**; the collapse limit is checked while counting instead of after. +130/-7 plus +232
+of tests (random conversations with edits, cuts, roll-backs and interleaving, plain path vs memo).
+**Measured**: the guard's time a request **34 → 5 ms on a 1,700-message history, 62 → 8 ms on 2,100 messages**
+of tool rounds after one user message; no tokens/s effect — it comes off every request's **time to first token
+in long agentic sessions**. Decisions identical (the tests compare paths). Server-side Python only, no GPU.
+**Our fit: PORT (S; `serve/loop_guard.py` exists, memo absent — grep: none).** Python-only, off by default,
+decision-identical; the rename layer applies mechanically. Take it if long agentic sessions on the server are a
+priority (the TTFT win scales with history length).
+
+### 5.8 Answer-room reserve for a thinking budget (`bf6d03395f`, on main; the v1.2.12 CHANGELOG:39 fix)
+
+**What it is**: `serve/server.py` +23/-5 (plus `serve/test_qwen4moe_think_budget.py` +39, API test +21):
+`lowered_think_budget(..., reserve_answer=...)` — a client's `max_tokens` at or below the thinking budget used
+to leave the answer nothing; now (Qwen4 template: `reserve_answer=True`) the server **keeps a quarter of
+`max_new` for the final answer, clamped 512..8192 tokens**, and lowers the budget to `max_new - reserve -
+forced`; a larger `max_tokens` is the client's cap on the whole output and is left alone (unless
+`MAYA_GLM_ANSWER_RESERVE` is on). The "thinking reached its budget" note moves to the sentence/line boundary
+with the answer following. v1.2.12 CHANGELOG:39: "reserves output budget for the final answer when a thinking
+budget meets or exceeds `max_tokens`."
+**Our fit: PORT (S; wrong-output/UX class — a Qwen4 client setting `max_tokens <= thinking budget` gets a
+truncated answer with no text today).** Our `serve/server.py` has the thinking-budget machinery
+(`server.py:962-988` region, `SAGUARO_LATE_CLOSE` and friends) but no `reserve_answer` (grep: none). QFN serves
+Qwen4 with thinking → applicable. Behavior change for affected clients is the point of the fix; the gate is
+`test_qwen4moe_think_budget.py`-shaped (CPU-only).
+
+### 5.9 The GLM PR batch (jeremiahlangner, all OPEN, all 4x V100-measured, all main-tree MIT)
+
+- **#1662** GLM multi-block DSA top-k selection (`MAYA_GLM_DSA_SELECT_MB=1`, +412/-2, `glm_fast.cu` + test):
+  the decode indexer's `dsa_select_kernel` radix passes over 32 resident blocks instead of one 1,024-thread
+  block — **bit-exact by construction** (same radix cut, tie order, winner sort; the tie-heavy sweep
+  memcmp-gates cells against the one-block kernel at 1k..62k pools; generation barriers with a bounded spin, a
+  non-resident grid gives up and runs the one-block select itself — can never hang). Measured (4x V100,
+  GLM-5.3-Flash Maya-M, 1M ctx): select is 13.8% of deep-decode GPU kernel time; 62k pools **172 → 45 us a
+  launch**; decode **+7.7% @ ~131k, +8.9% @ ~264k**; flat at the canonical bench (contexts under the 4096-pool
+  threshold). CUDA-only behind the existing per-device gate. **Our fit: PORT-conditional (M; opt-in, off;
+  bit-exact — takes value only if we serve GLM at deep context, >= 4096 pools ~ 128K+; §11 Q2).** Our tree has
+  the DSA machinery (`src/core/glm_fast_path.cu` DSA refs) but no multi-block select (grep: none).
+- **#1663** GLM Volta tier for the batched rows DSA attention (`MAYA_GLM_ROWS_ATTN` on sm_70, +483/-12):
+  **NOT-APPLICABLE — sm_70/V100-only tier; we have no V100** (T4 is sm_75, P40 sm_61).
+- **#1664** GLM decode indexer scores on the tensor cores (`MAYA_GLM_DSA_SCORE_TC=1`, +65/-3): the decode's
+  indexer scores run through the prompt path's FP16 TC scorer at T=1 (zero new kernels; sm_70+ probes; silent
+  FP32 fallback). Measured: **+9.6% @ ~131k, +13.0% @ ~264k** — but **it changes answers**: FP16 operands round
+  (worst rel-L2 7.69e-4 vs F32), near-tied pools can flip the DSA selection, greedy text differs coherently,
+  and **MTP draft acceptance drops from 76–96% to ~61% at >= 126k context** (deep-context effect; needles 4/4
+  retrieved at ~245k). **Our fit: LATER against our exactness-first rule** (the 12-09 precedent on #1645:
+  answer-changing opt-ins rank below bit-exact ones); deep-context GLM + the acceptance drop make it a last
+  resort; also conditional on deep-context serving like #1662.
+- **#1666** GLM q8_1 activation staging fix + native-pack head split (`MAYA_GLM_MTP_HEAD_SPLIT`, +540/-40):
+  (1) the q8_1 staging fix — `win_head_split`'s hi-half job never carried q8_1 activations for **non-EXL3**
+  weight types, "a latent crash-class input bug that surfaced the first time the native path became reachable"
+  (a per-request error otherwise; the fallback now completes the pick locally on any miss so a request can never
+  fail on the split); (2) the native-pack head split — a stale EXL3-only clause killed `head_half_` after
+  sizing on native packs; with it removed the pipelined window's vocabulary-half split (and the new NextN
+  draft-sweep half) reaches native packs, **only with `MAYA_GLM_HEAD_SPLIT` set explicitly**. The split's own
+  numbers are flat-to-negative on current main (+0.7%/-0.6%, inside spread) — "which is why nothing defaults
+  on"; the pick is bit-for-bit with the unsplit sweep when it engages. **Our fit: mostly NOT-APPLICABLE — we
+  carry `win_head_split` (`src/core/glm_window.cu:1474`) and `SAGUARO_GLM_HEAD_SPLIT`
+  (`src/core/glm_model.cu:1570`), and our split job does carry the staged q8_1 (`glm_window.cu:1514` region:
+  `W.head_xq` passed to the MvJob) — the native-hi-half gap this fixes is upstream's EXL3-first history, not
+  obviously ours; verify the native path's reachability in our tree at port (likely N/A or latent-only), and the
+  perf half has no measured value for anyone on main.** The diagnostic half (the `mv` refusal message gaining
+  job index/dims/activation pointers — "the diagnostic that made this crash class findable") is worth borrowing
+  if our split ever refuses a request (IDEA, trivial).
+- **#1667** GLM host-overhead pair (+50/-9): (1) **sleep-backoff event waits** — the fast path's `wait_event`
+  and the pipelined window's `win_pipe_pick` spun `cudaEventQuery` with a bare `yield()` loop (~2,880 polls a
+  token in one profile; the pick's loop alone ~700 queries / 4–5 ms of API overhead a token; the pick gates the
+  next draft's cancel, so ~50–100 us of added latency is the cheaper side) — now eight spin iterations then 50
+  us sleeps; (2) `MAYA_GLM_KDA_BAK_PARALLEL` (off) — the round's recurrent-state backup (~150 MB, 34 layers)
+  moves to a side stream ordered after the compute stream and joined back before the round's kernels. Both
+  **output-neutral**; individually below canonical-bench noise — the value is removing a pathological spin (a
+  core burned per draft round) and de-serializing the round head, matters under co-tenancy and windowed rounds.
+  **Our fit: PORT (S; our `src/core/glm_window.cu:1858` has the exact bare-`yield()` spin loop
+  (`while ((e = cudaEventQuery(WT.ev_pick[sl])) == cudaErrorNotReady) std::this_thread::yield();`) — the
+  sleep-backoff half is a real fix for us; the KDA-backup half is opt-in and takes only with a DFlash2-window
+  config (the PR's own rig ran `dflash=0` — flagged, not papered).**
+
+### 5.10 The remaining new PRs
+
+- **#1656** (autemetry-james, OPEN but **landed as `246d23c88b`**): docs — `MAYA_GLM_PRESTAGE=160` on splits
+  that stream most of their experts, **measured on 2x P40** (our exact card pair). Our `docs/SETTINGS.md:185-187`
+  already documents `SAGUARO_GLM_PRESTAGE` (160 default on one GPU, 0 on more; an explicit small buffer can help
+  long cold prompts on multi-GPU) — **PORT as a docs row (S): add the 2x P40 measurement to our row; if we run
+  GLM on the 2x P40 split, the manager's GPU list gets a PRESTAGE A/B (§10).**
+- **#1659** (patrickdugan, OPEN, +6707/-53): **a new engine** — `maya-nb43` for Nanbeige4.3-3B + DFlash2 +
+  Q5_K/Q6_K/BF16 Tensor Core MMA, Blackwell-focused (`docs/NANBEIGE43_5080.md`, `src/nb43/*`, `cmake/nb43.cmake`,
+  touches `glm_dflash`/`glm_fast`). **NOT-APPLICABLE: we do not serve Nanbeige4.3 and have no Blackwell card
+  (sm_120); a 6,700-line new engine is out of scope for intake.** IDEA at most (the DFlash2-into-a-new-engine
+  wiring pattern).
+- **#1660** (Antero128, OPEN, +10/-10): qwen4moe — gfx1100 takes the RDNA3 prompt paths gfx1151 has.
+  **N/A (qwen4moe path; gfx1100/gfx1151 are not our cards — ours is gfx1201; and no qwen4moe in our tree).**
+- **#1673** (avivsinai, OPEN, +94/-90): qwen4moe — CUDA Maxwell (sm_52) with 8-inst PTX PRMT+XMAD dp4a.
+  **N/A (qwen4moe; no Maxwell card; our oldest NVIDIA is P40 sm_61).**
+- **#1672** (IvanRossi, OPEN): installer tolerates a non-UTF-8 `product_name` — **already queued from this batch
+  per the plan; not repeated** (noted here only so the count reconciles: 13 new PRs, 12 classified here, 1
+  queued).
