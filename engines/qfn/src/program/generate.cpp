@@ -17719,6 +17719,8 @@ vs.d_skip_usage = gs.d_skip_usage;
                                                          sl.draft.data(), err, nullptr,
                                                          (float) o.spec_min_p, &sl.n_draft)) {
                             std::printf("ERR batch MTP slot %d: %s\n", b, err.c_str());
+                            std::string drain;
+                            (void) ver.wait_commit(drain);   // this window's overlapped commit is queued: drain it before the bail, or the next window's stage_batch rewrites the h_commitb_ words the in-flight graph reads at kernel-execution time
                             return false;
                         }
                         sl.draft_ready = true;

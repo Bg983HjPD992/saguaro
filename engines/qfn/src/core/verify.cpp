@@ -5067,7 +5067,14 @@ bool Verifier::commit_slot_prefixes(const int* keep, std::string& err, bool over
         if (le != cudaSuccess) { err = std::string("verify: batch commit launch: ") + cudaGetErrorString(le); return false; }
         if (overlap && g_commit_async && next_ == nullptr) {   // as commit(): the drafter runs beside it
             const cudaError_t re = cudaEventRecord(commit_done_, cs_);
-            if (re != cudaSuccess) { err = std::string("verify: batch commit event: ") + cudaGetErrorString(re); return false; }
+            if (re != cudaSuccess) {
+                // the graph is launched: drain it before returning, or the next window's stage_batch rewrites
+                // the h_commitb_ words this commit reads at kernel-execution time (as dcommit_live_ guards the piped path)
+                const cudaError_t se = cudaStreamSynchronize(cs_);
+                err = std::string("verify: batch commit event: ") + cudaGetErrorString(re);
+                if (se != cudaSuccess) err += std::string("; drain: ") + cudaGetErrorString(se);
+                return false;
+            }
             (void) cudaStreamQuery(cs_);
             commit_pending_ = true;
         } else {
