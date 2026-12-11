@@ -377,3 +377,257 @@ repeated). Bug-class items lead (§1 ranks them); speed items follow with their 
     dropped).
   - **#9372** (Stickman803) — prefill: the peer's expert rows go uncomputed when the int8 size floor turns a
     short chunk's layer off.
+
+### Batch 2 (28 items) — engine exactness, per-arch defaults, KV formats, the new opt-in trio
+
+- **#9292** (osnoser1, `cpu/native_expert: opt-in AVX-512 iq512_rows dispatch`, `STRATA_IQ512_DOWN=1|2` +
+  `_MIN`) — **PORT (CPU, exact; small-medium)**. *What they fix*: `native_down_rows_impl` did not dispatch
+  multi-token batches (`nt >= 2`) of IQ down projections (IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S) to `iq512_rows`,
+  falling back to single-token `dot.dot` — **waitCPU 3.64 ms at T=16** (Ryzen 9 9950X Zen 5, RTX 3060 Ti,
+  GSQ-RCO-IQ3_XXS, `--spec 4 --lookup-max-t 16`). Fix: opt-in `=1` `iq512x_rows` / `=2` `iq512_rows` on
+  AVX-512 with a MIN threshold (default 2). *Our gap, opened*: `native_down_rows` dispatches Qwen4's i-quant
+  downs (UD-IQ1_S .. UD-IQ3_S, `nt >= 2`) to `iq256x_rows` **only when `cpu_avx2_ok() && !cpu_avx512_ok()`**,
+  and to `iq128x_rows` only on an AVX1-only host (native_expert.cpp:455-467) — on an AVX-512 host (Zen 4/5,
+  Ice Lake+) neither fires and `nt >= 2` IQ down falls through to the generic per-token ggml `vec_dot` loop
+  (:491-494). The exact AVX-512 rows already exist in our tree: `iq512_rows` / `iq512x_rows`
+  (iq_avx512.cpp:554/:585; :305 "the same 64-value decode, but summed as ggml's AVX2 dots sum" — the exact
+  class, `iq512x_supported` = VPOPCNTDQ+VL, :253/:581), wired for gate/up (native_expert_parity.cpp:190). We
+  run speculative verify (windows up to 8 rows) with the CPU expert tier (pool.cpp:1279) — multi-token IQ down
+  rows are exactly the verify shape. *Gives us*: CPU expert prompt/decode speed on AVX-512 hosts at `nt >= 2`,
+  bit-exact (the x-rows keep ggml's float order; qwen4_quant_exact.cpp:15 already tests `native_down_rows` at
+  1..8 tokens bitwise-equal to ggml-cpu's vec_dot — extend it to AVX-512 + `nt >= 2`). *Backend*: QFN CPU.
+  *Effort*: ~4-8 h. *Risk*: low (exact rows, parity-tested class); their opt-in + MIN threshold is the safe
+  landing shape. **A genuine port found by reading our own dispatch.**
+- **#9169** (CyberZenSec, `gfx12: default DFlash2 to cap=4 and draft-conf=0.10`) — **PORT (our card; small;
+  §2 candidate)**. *What they fix*: on Linux RDNA4 (gfx1200/gfx1201) `dflash2_auto_cap` returned 0 (uncapped
+  `--spec 8`) and `draft_conf` stayed 0.0 (no pruning) → full T=8 verify windows every round; T=8 windows are
+  disproportionately costly on RDNA4 HIP relative to T=4 → cap 4 + conf 0.10 gives **+14.9 % to +64.8 % faster
+  decode out of the box, 100 % token-for-token bit-exact greedy** (target-verified speculation). Escape
+  hatches: explicit `--draft-cap`/`--draft-conf` (0 disables), `STRATA_GFX12_DEFAULTS=0`,
+  `STRATA_DEFAULTS=026`; Windows gfx12 unchanged; stacks cleanly with #9165. *Our gap, opened*:
+  `dflash2_auto_cap(uma, cc_major)` — draft_cap.hpp:12-16: uma→5, cc_major 12→6, **everything else→0 (no
+  cap)**; `cc_major` is 0 on HIP (draft_cap.hpp:8) → our gfx1201 runs uncapped `--spec` windows with no conf
+  pruning (the call site generate.cpp:7005; `draft_conf` default 0.0, :1063) — the same "before" state on our
+  **Flash-Next DFlash2** path (Qwen4 DFlash2 is still refused, :3759-3761, 12-09 §2 #1). Our escape-hatch
+  convention exists (`SAGUARO_GFX12_DEFAULTS` — arch_defaults.cpp:21-22). *Gives us*: bit-exact decode speed
+  on the RX 9070 XT for the DFlash2 path we run today; the same row comes free if/when Qwen4 DFlash2 lands.
+  Their numbers are Qwen4 DFlash2 on their engine — the direction is measured on the R9700/gfx1201 family; our
+  A/B is Flash-Next on the 9070 XT (manager §6). "recommend, never force" (draft_cap.hpp:1) is our own
+  convention — it matches. *Backend*: QFN (draft_cap + the gfx12 defaults). *Exact*: yes (cap/conf are window
+  policy; verification is the target's). *Effort*: ~3-6 h + the card A/B. *Risk*: low.
+- **#9165** (CyberZenSec, `gfx12: enable bit-exact ROUTE_WIN, Q8_PACKED, and parallel batch stack by
+  default`) — **PORT (our card; small-medium)**. *What they do*: on Linux RDNA4 default
+  `STRATA_ROUTE_WIN=1` + `STRATA_Q8_PACKED=1` + the 9-switch exact parallel batch-slot stack
+  (`STRATA_CKPT_POOL=1`, `CKPT_POOL_READY=4`, `SLOT_CKPT_MOVE=1`, `SLOT_COPY_DIRECT=1`, …, mirroring
+  `gfx11_discrete_parallel_env` / `parallel_stack_table`) — all inside `gfx12_extra.hpp`, **100 %
+  token-for-token bit-exact**, honoring `STRATA_GFX12_DEFAULTS=0` / `STRATA_DEFAULTS=026` / any explicit
+  `NAME=0`; 3 files, +85/-2. *Our side, opened*: the mechanism exists — arch_defaults.cpp per-arch tables with
+  the `SAGUARO_GFX12_DEFAULTS=0` escape (:20-31); our **gfx12 table carries 5 switches** (:24-28: GDN_HEAD,
+  GDN_PP, GDN_CONVL2, GDN_NOY, CVEC_FUSE) while the packed/parallel family sits only in the gfx1151 table
+  (:47-57: Q8_PACKED "+2.3 % (S26)", Q6_PACKED, MMVF_ROWS, ATTN_LANECELL, EXPERT_V2, TSUM, LFUSE, GDN_SPLIT,
+  QFUSE, PLE_BATCH, SH_STREAM). We already carry most of their stack as switches: `SAGUARO_Q8_PACKED`
+  (native_mmvq.cu:2014/:2307/:3265; native_dense.cpp:407/:567 — a **lossless** load-time repack,
+  native_mmvq.hpp:103), `SAGUARO_CKPT_POOL` (generate.cpp:353-359, :12195, :13554), `SLOT_COPY_DIRECT`
+  (:16189-16191), `SLOT_COPY_BATCHSYNC` (:402), `SLOT_CKPT_MOVE` (:12195). **ROUTE_WIN is not in our tree**
+  (grep empty) — idea source (a router-window switch). *Gives us*: bit-exact batch-slot + decode speed on the
+  9070 XT by defaulting switches we already carry and measured on gfx1151 (Q8_PACKED's +2.3 % is an S26 number
+  — a gfx12 A/B is owed). *Backend*: QFN HIP + arch_defaults. *Exact*: yes (lossless repack + memory motion).
+  *Effort*: ~4-8 h + the 9070 XT A/B. *Risk*: low (escape hatch; bit-exact class). *CHECK*: which of their 9
+  map 1:1 onto our existing switches; ROUTE_WIN is new work.
+- **#9156** (D, akapug, `--kv-grow: STRATA_KV_GROW_VRAM_FIRST=1`) — **PORT/IDEA (policy; medium)**. *What
+  they fix*: `kvg_ensure` grows the elastic K/V by taking expert-cache slots and asks the driver for new VRAM
+  only once the cache is at its floor — when the cache already holds every expert and the card has free VRAM
+  above `--vram-reserve-mib`, each grow evicts experts (CPU computes them from then on) while that VRAM sits
+  unused. Fix: free VRAM above the reserve first, cache slots only for what it does not cover; **1.26x decode
+  at 252K on a 24 GB card**; the default path is unchanged except one failure path (their text cuts there).
+  *Our side, grep-opened*: `--kv-grow` + `kvg_start`/`kvg_ensure`/`kvg_trim` exist with the cache-tail shape
+  (generate.cpp:725, :1162-1164, :3404-3405, :6447-6487, :10136-10304; "the cache tail is taken for K/V" —
+  short_reads.hpp:36; the VMM arena — expert_cache.hpp:224, vmm.hpp:2); **no VRAM-first switch** (the envs are
+  STEP/FLOOR/HOLD/INIT). *Why it matters to us*: our 16 GB cards at long context are exactly where KV grow and
+  the expert cache contend, and the 1.3.5/1.3.6 reserve class (12-09 §1b) is this policy's home. *CHECK
+  first*: read `kvg_ensure`'s ordering — does any path already prefer driver VRAM? *Backend*: QFN host-side.
+  *Exact*: yes (allocation policy). *Effort*: ~8-14 h. *Risk*: medium (VRAM accounting; the reserve
+  interaction; a 16 GB-card A/B at 252K — manager §6). DRAFT.
+- **#9395** (D, haraldshaw, post-plan: `Contiguous NativeDense/DFlash2 VRAM arenas and adaptive OS page-cache
+  drop`) — **PORT-idea successor (rides 12-09 §2 #8 + §1b #9040)**. *What they fix*: on a 16 GiB VRAM +
+  16 GiB RAM host (Qwen4 IQ3_XXS, `--mmap-experts`, `--draft dflash2 --spec 6`): `NativeDense::load`'s 490
+  individual `cudaMalloc`s waste **548 MiB** to CUDA's 2 MiB physical-granule rounding (CUDA 13.5 / sm_120);
+  `Dflash2Drafter::alloc` adds 45 working buffers + 2·L KV rings; plus an adaptive OS page-cache drop (the
+  closed-unmerged #9093's ground, §0.2; rides the still-open #8985). *Our side, grep-opened*:
+  native_dense.cpp:32-36 already prices the granule-rounded footprint ("a granule for every matrix … It
+  over-prices, which is the safe side"); the contiguous-slab idea is 12-09 §1b #9040 ("check whether a slab
+  helps our 16 GB cards"). *Gives us*: ~0.5 GB of VRAM back on 16 GB cards (the T4/9070 XT class) + the RAM
+  relief valve. *Backend*: QFN host-side. *Exact*: yes. *Effort*: medium (~10-16 h, arena + drop-behind).
+  *Risk*: medium (allocator change). *CHECK*: whether our granule pricing covers the DFlash2 buffers too.
+  DRAFT, post-plan.
+- **#9160** (zacharyblasczyk, `CUDA qsa_prompt_attn: Free-Half m16n8k32 radix folding`) — **NOT-APPLICABLE
+  (our hardware) + data point / idea source**. *What they fix*: on G ≤ 8 GQA models (Qwen4, G=8) the INT8 TC
+  `mma.sync.aligned.m16n8k32` computes 16 M-rows and rows 8..15 are dead: `prompt_attn_i8v3_kernel` (their
+  default 0-ULP kernel, P2=0) hardcoded the bottom rows to 0 and allocated 16 dead accumulators — a 40-byte
+  stack spill, 48 IMMA per chunk where 32 suffice; and P2=3's u8 softmax quantization clips every weight below
+  1/510 (~0.002) to zero — a 0.0098-0.0194 FP64 attention error that "could shift razor-thin temp=0 logit
+  margins". Fix: Free-Half radix folding — **+20 % on the default i8v3 0-ULP, 109x-152x lower error on P2=3**.
+  *Our side, grep-opened*: `prompt_attn_i8v3_kernel` exists (qsa_prompt_attn.cu:1223, `launch_i8v3` :1483) but
+  is **opt-in sm_80+** (`SAGUARO_PROMPT_ATTN_IMMA=1` — :2538); T4 (sm_75) and P40 (sm_61) never run it
+  (sm_6x refuses — qsa_pattn.hpp:5; sm_75 takes the fp16-MMA / `SAGUARO_PROMPT_ATTN_Q4_TC` paths —
+  tc_sm75.hpp:4, qsa_prompt_attn.cu:2508 #1581 on an RTX 2080 Super); a Qwen4-shape compile exists
+  (qsa_prompt_attn_qwen4.cu:1). Our TC prompt attention is already documented non-bitwise with parity bounds
+  (qsa_prompt_attn.hpp:16; kv_hybrid_parity.cpp:324-326 "accuracy-level, not bitwise"). *Carry*: (i) the
+  tail-clipping numbers are a data point for our i8v3 error bound and a warning for any quantized-softmax
+  attention at temp=0; (ii) the underfilled-MMA / dead-accumulator audit is an idea for any TC kernel we ship
+  for sm_80+ users (our builds target 75+); (iii) the radix-folding pattern if we ever run sm_80+.
+- **#9325** (bahooo22, `iq_kernels: STRATA_DOWN_SUB8=0 opt-out`) — **IDEA + CHECK**. *What they do*: the
+  mode-7/8 down kernel sums IQ4_NL (K=40) and Q2_0 (K=20) rows on 8-lane sub-warps — **a different float order
+  from the 32-lane loop** — so comparing against pre-sub-warp numbers or bisecting a perceived regression needs
+  a rebuild; `STRATA_DOWN_SUB8=0` runs the 32-lane loop, unset keeps the 8-lane path bit for bit;
+  `native_down_lds_kernel` takes `allow_sub8`, all ten down launches pass it; a SETTINGS.md row + register
+  entry (status rollback). *Our side*: 8-lane sub-warp rows exist (12-09 §2 #9: iq_kernels.cu:1530-1708, the
+  Flash-Next 2560×640 geometry; Qwen4 2048×512 gate/up at :798); **CHECK** whether our Qwen4 down path carries
+  a sub-warp variant with an order difference and whether we have a rollback switch — the §2 #9 work (#8945/
+  #8950, still open) is this family. *Gives us*: an env opt-out (~1-2 h) as cheap bisection insurance for the
+  sub-warp down work. Their validation: an sm_86 build.
+- **#9393** (larryllr, `opt-in drift-bounded greedy speculative verifier`, `STRATA_DRIFT_GUARD`) — **IDEA
+  (numerics-changing opt-in)**. *What they do*: greedy spec verify accepts a draft only on exact argmax
+  equality; near-tied synonyms (" The" vs " A") truncate the window even when the draft's target probability is
+  high, while naive relaxation risks corrupting syntax/numbers/indentation/tool-call JSON over long horizons →
+  a pure-C++17 header-only drift-bounded verifier (log-odds bound + cumulative budget + structural guards).
+  *Our side*: `--draft-conf` (generate.cpp:1063) ends the window on the **draft-side** confidence product —
+  not a verify-side acceptance rule; 12-09 §4a #8683 (explicit MTP confidence, `--spec-min-p`/`--mtp-conf`)
+  is the adjacent carried check. A relaxed verifier changes committed tokens vs strict greedy — our exactness
+  rule: kl.py-judged, never joins the exact table. *IDEA*: the bounded-relaxation + cumulative-budget shape if
+  a spec-speed knob is ever wanted; default-off.
+- **#9392** (larryllr, `opt-in core-anchored window-coherent expert pruning`, `STRATA_COPRUNE`) — **IDEA
+  (numerics-changing opt-in, default-off)**. *What they do*: in verify windows (n ∈ [2,16]; K=8 Qwen4 /
+  K=10 qwen38) singleton tail experts — one token, low routing mass — force full expert weight reads; the
+  existing `STRATA_ROUTE_TAIL_SKIP` drops missed tails unconditionally (can degrade structured outputs, #5225;
+  no benefit all-resident) → CoPrune: core-anchored, window-coherent pruning with weight renormalization.
+  *Our side, grep-opened*: the exactness-honest rule already exists — "Every row off keeps the router's exact
+  bits; a skip with no residency table is inert" (verify.cpp:2364); `turbo_skip` (TurboRoute::skip —
+  native_router.hpp; expert_source.cpp:5556 "a request's dropped pick is its row's top-1 again at weight 0";
+  turbo_skip.hpp:6) is our unconditional-drop analog. CoPrune's window-coherence + renorm is a refinement
+  idea (renorm = numerics-changing → opt-in, kl.py-gated). IDEA only.
+- **#9396** (D, haraldshaw, post-plan: `on-GPU 12 B/tok uncertainty telemetry`, `STRATA_UNCERT_GATE`) —
+  **IDEA**. *What they do*: `logprobs=K` costs a synchronous [248320] FP32 row D2H (993,280 B/tok) + a CPU
+  `partial_sort` per token → **+11.56 % per verify round (+4.548 ms/round)** on Qwen4 with dflash2 spec 6;
+  fix: an opt-in on-GPU reduction captured inside the verify CUDA graphs returning 12 B/tok (3×fp32) to mapped
+  pinned host memory. *Our side*: serve streams logprobs (server.py:8761-8788; test_logprobs.py) — the D2H
+  cost class applies when clients ask logprobs on speculative decode; the graph-captured GPU-reduction pattern
+  is the idea (token-level uncertainty/abstention is a product feature we do not ship). DRAFT, post-plan.
+- **#9380** (korosuke3116, `q4-lite: default STRATA_Q4_ARCH_EXACT=1 on sm_89`) — **NOT-APPLICABLE (sm_89 —
+  RTX 40 class, not our card) / ALREADY-HAVE (the mechanism)**. *What they do*: sm_89 ran the stock path
+  unless the exact switch was set by hand → the exact tier becomes the default on sm_89 only; a pure decision
+  fn (`sm89_exact_default_applies(major, minor, env)`), a user-set value always wins, one stderr line, HIP /
+  no-CUDA machines do nothing. *Our side*: no `Q4_ARCH_EXACT`-style global switch (grep empty), but the
+  per-arch exact-default mechanism is ALREADY-HAVE — arch_defaults.cpp tables + the `SAGUARO_GFX12_DEFAULTS=0`
+  escape (:20-31, opened), the gfx1151 exact table with each switch's measured gain (:35-58). Their
+  "user-wins + one line to stderr" is the pattern; our tables already apply per arch.
+- **#9379** (D, MarrasFederico, `compiled router width in remote expert optimization`) — **NOT-APPLICABLE
+  (shape) + audit note**. *What they fix*: the CUDA remote-expert optimization used a fixed router stride of
+  10; Qwen4 (q4_lite) routes 8 → the helper reduction **can mix rows from different tokens** (silent wrong
+  output); fix: read the compile-time `n_expert_used` for the stride and scratch capacity (#9373, tested on
+  native Windows, two NVIDIA cards). *Our side, grep-opened*: the remote-expert code is geometry-driven —
+  remote_expert_opt.cu:161-174/:204 index by `r.n_expert_` (remote_experts.cpp:152 `n_expert_ = experts`);
+  the router paths pass `(int) g.n_expert` / `(int) K` everywhere (mtp.cpp:1422; verify.cpp:2389; layer.cpp:
+  466-471 "the native fused router is the compiled shape's (512x10, or 256x8 for Qwen4)"); no fixed 10 found.
+  *Audit note*: when touching remote-expert code, check for hardcoded router widths — their bug class is real.
+- **#9335** (Joe11221, `serve: /health stops claiming images when the engine was started without --vision`) —
+  **CHECK (small)**. *What they fix*: a config vision section built the picture reader; a Qwen4 start rule took
+  `--vision` out of the engine's args; `/health` said `images: true`, `/v1/models` listed image input, the
+  ready line said "images on" — and every picture got "this engine was started without --vision". Fix:
+  `has_vision()` false when the engine's own start arguments have no `--vision`; all three surfaces agree
+  (#8240/#8952 change the same method for strata-q4-lite's in-process branch). *Our side, grep-opened*:
+  `/health`'s "images" derives from `svc.vision is not None` (server.py:9907, :4339, :6394) and the ready line
+  from the same (:12538); engine-side reconciliation exists for some fields (:6575-6576 — an error field when
+  `engine.info` says vision "off"; :12305 "OFF - pictures are refused until the vision tower loads").
+  **CHECK**: when a config carries a vision section but the engine starts without vision, do all three surfaces
+  agree with the engine's actual capability? Our Qwen4 has no vision (9248's evidence), so the live exposure
+  is the vision engines (IK2/Hy4) — a consistency audit is owed; small.
+- **#9318** (D, zacharyblasczyk, `opt-in STRATA_HC_SOA128 hardened … gr_parity & T0 verifiers`) —
+  **NOT-APPLICABLE (sm_80+/sm_120 kernels — 12-09 §2 #7) + IDEA**. The family of the closed-unmerged #9069
+  (§0.2). *Carry*: the **gr_parity & T0 verifier pattern** for our fused_gr exactness audit (12-09 §2 #7 still
+  owed — fused_gr.cu fmaf :72-79/:97-99/:139-140 per 12-09). DRAFT.
+- **#9314** (D, zacharyblasczyk, `Blackwell sm_120a/sm_121a Native mxf4nvf4 Grouped NVFP4 Decode & Verify
+  Bridge`, #8939) — **NOT-APPLICABLE** (sm_120a/sm_121a).
+- **#9332** (g0083, `cuda(sm_89): 5-8 col IL MMVQ table and IQ sub16/sub8 MoE paths`) — **NOT-APPLICABLE**
+  (sm_89); the "IQ sub16/sub8 MoE paths" are idea-source territory for 12-09 §2 #9 (#8945/#8950, still open).
+- **#9331** (g0083, `cuda: sm_89 hardware FP8 conversion for --kv fp8`) — **NOT-APPLICABLE** (sm_89; and our
+  KV formats are F16/INT8/Q4/Hybrid — kv_window_parity.cpp:327 `kKvQ4`/`kKvInt8`/`kKvHybrid`, `kKvF16`
+  conversation_snapshot_test.cpp:356 — there is no FP8 KV to convert).
+- **#9293** (osnoser1, `cuda/dense_i8_tc: coalesced cp.async SMEM kernel for K256`, `STRATA_K256_CPASYNC`) —
+  **NOT-APPLICABLE** (cp.async is sm_80+; T4 is sm_75, P40 sm_61) + idea source for the dense int8 TC family
+  (our `q8_sm60.cuh:5` packed-plane read path is the older-card analog).
+- **#9221** (D, Anbeeld, `Experimental KVarN (2-8 bit) KV cache and FP16 precision tail`) — **IDEA
+  (experimental research direction)**. *What they offer*: opt-in KVarN symmetric 2-8 bit (`--kv
+  kvarn2..kvarn8`) + a standalone FP16 Precision Tail (`--kv-tail N`) for CUDA sm_75+ on q4_lite/Qwen4; an
+  experimental draft that offers to reshape the CLI/boundaries and maintain the code; follows #739 (BeeLlama
+  users) with KLD data against `--kv int8`. *Our side*: KV formats F16/INT8/Q4/Hybrid (above) — `kKvQ4` covers
+  4-bit KV; KVarN extends to 2-3 bit, and the **precision-tail trick (keep the recent tail FP16) is a cheap
+  exactness-preserving idea for any quantized KV**. Rides the KV-format family (8960 NVFP4-G16, 9156 kv-grow).
+  sm_75-compatible (a T4 could run it) — but experimental + a new format = research, not a port now.
+- **#9194** (StylishSun, `DFlash2 Q4_0 GEMM: a gfx1200 row in the variant table`) — **CHECK / IDEA**. *What
+  they do*: the HIP DFlash2 Q4_0 GEMM picks its kernel variant from `df2_q4_auto`; gfx12 and gfx11 share one
+  row, measured on an R9700 (**gfx1201 — the sibling of our 9070 XT**): variant 31 (one warp, one row) up to
+  640 rows, variant 26 above; on an RX 9060 XT (gfx1200, 128-bit memory) variant 26 is not fastest above 640
+  rows → add a gfx1200 row (31 up to 3072, 42 = 2 warps × 4 rows above); **all variants are bitwise identical**
+  (`dflash2_gemm_bench` checks every variant against variant 1); Flash-Next's Auto drafter and Qwen4's DFlash2
+  both run this GEMM; gfx1201 unchanged. *Our side, grep-opened*: variant kernels + benches exist
+  (dflash2_gemm_bench.cpp:40-56 `df2_gemm_variant(var)` with checksums — the same bit-identity pattern;
+  dflash2_attn_bench.cpp:43) but **no per-arch selection table** turned up in src/core/dflash2* (the grep hits
+  are the benches only). *CHECK*: does our HIP DFlash2 GEMM select a variant per arch at all, and is the
+  gfx1201 (9070 XT) pick measured? Their new row is gfx1200 hardware (not ours); their R9700/gfx1201
+  measurement is the sibling data point. The bit-identical-variant bench property — we already carry it.
+- **#9187** (DevDock-AI, `Q4_OPT: fused router + plan bit-matches native_router_topk_logits; m8 plan in
+  routing order`) — **NOT-APPLICABLE (shape) + IDEA checklist**. *What they fix*: their fused
+  `route_and_plan_256x8` differed from the two-launch path it replaces: (1) `native_router.cu` is built
+  `--use_fast_math` but `verify_kernels.cu` is not → the fused `expf`/divide are IEEE → expert weights ~1 ulp
+  off at every row count 1..8; (2) the m8 kernel's `rank_in_grp = atomicAdd` (arrival order) vs
+  `resident_plan`'s routing order (ascending) → group entry order changes run to run for 5..8 rows. Fix: move
+  the fused kernels to the fast-math TU + routing order. *Our side, grep-opened*: we have **no fused
+  route+plan kernel** — routing (`native_router.cu`; `--use_fast_math` except HIP gfx906 — CMakeLists.txt:120,
+  :835) and planning (`resident_plan(ids, …)` — verify.cpp:2457-2462, consuming the router's ids) are separate
+  launches, so the TU fast-math mismatch class cannot arise; parity guards exist (route_resident_parity.cpp,
+  resident_plan_parity.cpp, native_multi_parity.cpp, turbo_skip_parity.cpp, metal/tests/route_parity.cpp
+  "native_router.cu's rule, for 1..8 tokens; logits with deliberate ties"). *IDEA*: if we ever fuse
+  router+plan, their two defects are the checklist (fast-math TU parity; deterministic ordering — never
+  atomicAdd arrival order).
+- **#9174** (Jiangshuaiye1203, `Round the elastic KV cells up to a 4-cell page`, C1-04 of #8713) — **CHECK
+  (sharpens 12-09's #9036 ALREADY-HAVE)**. *What they fix*: `chunks_for()` (q4_kv_elastic.cu) computed the
+  mapped physical 2 MiB chunks from the **raw cell count**, so two cell counts straddling a granule inside the
+  same 4-cell page map different chunks — a grow and the trim that takes the context back disagree by one
+  chunk; "the exact reversibility of #8574 and the hot-expert loss of #8399 both sit on this". Fix: the
+  mapping depends only on the 4-cell page (`(cells + 3) / 4 * 4`, ≤ 3 KiB inside a 2 MiB chunk); page-aligned
+  counts unchanged. *Our side*: 12-09 §5 marked the C1-04 family ALREADY-HAVE via layer.cpp:712 (page_size 4)
+  / :816; this session opened layer.cpp:815-823 — `host_step_pages` rounds (`(cells + page_size - 1) /
+  page_size`) on the **host** side; the **VRAM-side VMM chunk mapping** (layer.cpp:1435 "one VMM range per
+  state, each pool array at a chunk boundary in it") was not verified this session. Rides §0.1's gap commit
+  `5173db0965` (the HIP kv-grow maps-all-chunks-before-zeroing race) — **one CHECK covers both**: confirm our
+  physical chunk mapping depends only on the page-rounded cell count. The 12-09 review's NIT-1 lesson applies:
+  do not trust an ALREADY-HAVE claim past what was opened.
+- **#9149** (Jiangshuaiye1203, `tests: include <initializer_list> … fixes MSVC C3312`) — **NOT-APPLICABLE
+  (their test file's bare includes) + audit note**. *What they fix*: `nv8211_rule_test.cpp` uses
+  `for (int cc : {60, 75, …})` with only `<cassert>`/`<cstdio>` → MSVC C3312 on the Windows/cpu preset; the
+  one-line include fixes it. *Our side*: the brace-init idiom is widespread in our tree but in TUs with heavy
+  includes (session_log.cpp:238/:243, conversation_file.cpp:684, conversation_state.cpp:131/:361 — opened via
+  grep); the Windows source builds (1.3.5, START-SAGUARO.bat) compile them today. *Audit note*: if a future
+  bare TU hits C3312, the one-line `<initializer_list>` is the fix.
+- **#9141** (zacharyblasczyk, `Consolidated CUDA Tier-1 (0-ULP) / Tier-2 Performance, VRAM Reclamation &
+  Serving Stack (+ #9128/#9067/#9073/#9072)`) — **IDEA (carry; no new classification)**. The successor
+  consolidation of four PRs 12-09 already classified (§4c CHECK arch / §2 #1 rides / §4f NOT-APPLICABLE
+  sm_80+ / §4a IDEA); the Tier-1 0-ULP / Tier-2 performance productization pattern is 12-09 §2 runner-up
+  #8860's IDEA. Still open.
+- **#8960** (boundary; `kv: native NVFP4-G16 KV cache (--kv nvfp4)`, carry of #7983) — **NOT-APPLICABLE
+  (arch) + data point**. *What it is*: E2M1 values with UE4M3 block scales, **576 B/cell against int8's
+  1056**, fused decode attention + SM80+ tensor-core prompt attention, wired through kv_stream / conversation
+  snapshots / verify / CLI; the sm_120 note: **28 % slower at prefill than int8** (5316 vs 7396 tok/s at 117K)
+  and 5-21 % faster at decode → it stays opt-in, int8 remains the default; the original #7983 closed for
+  merge conflicts and the PR author rebased it with credit to Edgar Escoboza. *Our side*: no SM80+ card among
+  ours (T4 sm_75, P40 sm_61, gfx1201, M2); our KV formats are F16/INT8/Q4/Hybrid. *Carried relation*: #8640
+  Metal SF4/NVFP4 (a 12-07 runner-up, still open — §0.2). The B/cell numbers are a data point for a future
+  card.
+- **#9313 / #9294** (mstrent, `fused_gr_bench and native_expert_bench follow the compiled geometry` /
+  `gdn harness: the fixture takes its shapes from the compiled geometry` — **test only**) — skipped per the
+  plan (their test infra); the "fixture takes its shapes from the compiled geometry" pattern is one our parity
+  tests already follow (qwen4_quant_exact.cpp, native_expert_parity.cpp).
+- **#9350** (lij768423-svg, `Name the HC decode timing columns by their measured intervals`) — **IDEA (one
+  line)**: a timing column should say which interval it measures — diagnostic honesty; our verify.cpp timing
+  column names (:666-667 "k/v rope … router+ring … waitA/waitB") are the analog to audit when touching them.
