@@ -876,3 +876,59 @@ repeated). Bug-class items lead (§1 ranks them); speed items follow with their 
   slots; follows #7673's discard-the-return-value fix, #8549's stride). **If lp1-loop-adapter lands**, both
   become relevant to our loop_adapter path (loop_adapter.hpp — the core/coda LoRA structure 9095's "two-pass
   and dual-coda" names); until then, not ours.
+
+### Batch 5 (33 items) — the skip group: GUI, TUI, Docs, Docker/Other, CI/test — one line each per the plan
+
+**GUI (12).** *All NOT-APPLICABLE (their desktop app's web/GUI layer; we have no such app — one line each,
+the only cross-references worth keeping noted inline):*
+**#9357** (system env for visual browser launches — AppImage/Chrome-wrapper env), **#9356** (keep Python
+bytecode out of the signed macOS app — `__pycache__` invalidating a signed bundle), **#9351** (Monitor tab
+context fill `520k / 512K` — one scale; a display fix), **#9348** (stream idle timeout for custom coding
+providers — a long cold prefill timing out; their app's HTTP client), **#9287** (context meter accurate after
+/compact — status-frame local/zero-limit), **#9278** (context window for custom API models that don't report
+one), **#9254** (tuning status when measurement resumes — wait-event staleness), **#9242** (German function
+words ignored in skill matching — English-only stopwords), **#9230** (wrap single-line code blocks — long
+URL/command/JSON in a one-line fence), **#9229** (chats waiting on ask_user_question shown in "Waiting for
+you"), **#9200** (Swedish localization), **#9138** (HTTP 400 when a load request omits args.model — was a
+202). **One idea rides**: #9348's stream idle timeout is the *serve-side* family of our 9262 TTFT work
+(batch 1 — a cold prefill of 48-49 s at 262K outruns a client's idle timeout); if 9262's port lands, a
+serve-side keepalive/timeout story comes with it.
+
+**TUI (11).** *All NOT-APPLICABLE (their terminal launcher's control layer; one line each):*
+**#9384** (advertise image input in generated OpenCode settings — `capabilities.input` was `["text"]`),
+**#9376** (keep MTP for custom Qwen4 GGUF launches — a saved `qwen4_mtp` key dropped on name/filename
+mismatch), **#9370** (Qwen4 `--prefill auto` on NVIDIA under Linux — **Draft, explicitly waiting on #9280's
+scope decision first; not ready**), **#9343** (check the selected engine before offering Qwen4 GSQ-RCO builds
+— newest-installed vs rollback-pinned engine), **#9327** (keep the vision reader for renamed Qwen4 models —
+a renamed `.strata` file losing an adopted reader), **#9321** (honor Qwen4 VRAM reserve choices —
+`--vram-reserve-mib 8192` rejected by the launcher while `--set vram-reserve-mib=8192` worked; their
+launcher's arg plumbing, the sibling of 9233's app-passthrough class), **#9319** (honor Qwen3.6 KV cache
+options — `--kv int8`/`q4_0` accepted but omitted from engine args), **#9306** (launch eight AtomicChat
+Qwen4 Uncensored GGUF quants on CUDA — two-shard GGUF recognition), **#9275** (preserve GPU backend selection
+during model setup — closes #9274; mixed AMD/NVIDIA host: `--backend amd` selected HIP but the model-setup
+subprocess didn't inherit it — the multi-GPU/backend-selection family of 9198, batch 4), **#9246** (Unsloth
+UD-Q4_K_M as a pickable Qwen4 build at the pinned revision `85a51187` — catalog), **#9215** (keep explicit
+Qwen4 DFlash 2 packs on SYCL BMG — the TUI twin of the SYCL group in batch 4).
+
+**Docs (2).** **NOT-APPLICABLE**: **#9361** (document Qwen4 DFlash2 in the Terminal launch guide — the
+launcher can fetch a DFlash2 pack for Qwen4 too, guide said Qwen3.8-only), **#9176** (explain Inkling effort
+`none` when tools are available — docs said it skips all thinking; the model still produces thinking tokens).
+
+**Docker/Other (3).** *NOT-APPLICABLE per the plan's Docker skip:* **#9382** (lazy model loading + idle
+unload env vars in the Docker entrypoint — the serve knobs exist in ours: idle unload
+serve/test_response_jobs.py:83, 9208's guard is the batch-4 IDEA), **#9336** (Dockerfile.src: build the
+engine with an `$ORIGIN` RPATH so packaging accepts it — a RUNPATH into the build machine's CUDA folder
+breaking packaging), **#9304** (add an RX 6000 gfx103x Docker image flavor — publishing scripts don't expose
+the existing gfx1030/gfx1031 package).
+
+**CI/test hygiene (5).** *NOT-APPLICABLE to the engine (their repo's test/CI plumbing), two carry notes:*
+**#9192** (isolate Qwen4 install test engine state — a fixture left `setup.SHAPE_ENGINE` set to Q4 Lite in a
+shared Python process), **#9181** (read the tester README inputs as UTF-8 — a locale-dependent read),
+**#9162** (reduce device memory use in the W16 parity test — two 4,068,474,880-byte device outputs before
+the first projection, reproduced `FAIL: Y1…`; their test's allocation shape), **#9161** (bound the HY4
+grouped decode test by its allocated weight slots — a null-index subtest asked for 20 groups on an 8-matrix
+API), **#9150** (intake: scan PRs on a schedule instead of `pull_request_target` — GitHub blocks that event
+on public repos by default; *their intake workflow — the same event class our own CI would hit; if we ever
+fork intake, the schedule-scan pattern is the fix*).
+
+**Count check**: 12 GUI + 11 TUI + 2 Docs + 3 Docker/Other + 5 CI/test = 33. All skip-group; none promoted.
