@@ -631,3 +631,183 @@ repeated). Bug-class items lead (§1 ranks them); speed items follow with their 
 - **#9350** (lij768423-svg, `Name the HC decode timing columns by their measured intervals`) — **IDEA (one
   line)**: a timing column should say which interval it measures — diagnostic honesty; our verify.cpp timing
   column names (:666-667 "k/v rope … router+ring … waitA/waitB") are the analog to audit when touching them.
+
+### Batch 3 (26 items) — model features, spec/MTP, Metal, vision, session/serve
+
+- **#9368** (xenonfear128, `Add split support for Qwen4-35B-A3B (q4_35b), BF16 PLE, fused GGUF, and in-file
+  MTP`; supersedes the closed #7844) — **IDEA (multi-GPU Qwen4 reference) + two carried rides**. *What it
+  adds*: multi-GPU **tensor-parallel** (`strata-split`, 2/4/8 GPUs, no-P2P `HOSTRING` exchange) for
+  Qwen4-35B-A3B (`-DSTRATA_SPLIT_MODEL=q4_35b`), zero-copy fused GGUF tensor slicing, lossless **BF16 PLE /
+  Engram host lookup**, direct loading of the **in-file `blk.40` MTP layer** (`--mtp nextn`), and concurrent
+  Qwen4 system-prompt root-cache preservation. *Our side*: our multi-GPU Qwen4 is **layer-split (pipeline) +
+  remote/peer experts** (generate.cpp:963+; remote_experts.cpp) — no tensor-parallel. The in-file MTP direct
+  load relates to our sidecar MTP (12-09 §3b: the Dec-7 graft is ported; the sidecar switch rules are the
+  carried IDEA); the BF16 PLE host lookup relates to pk2 (WIP, 12-09 §8.6); the root-cache preservation
+  relates to the 12-09 §3h prompt-cache-root lesson. *Gives us*: a reference shape if multi-GPU Qwen4 ever
+  becomes a need (HOSTRING without P2P is the interesting part — our peer_experts already assumes P2P where
+  it matters, generate.cpp/peer_experts.cpp:145-154). *Effort*: n/a now (a TP engine is a program, not a
+  port). IDEA.
+- **#9362** (MarrasFederico, `Keep the Qwen4 GGUF picture budget on another setup`) — **NOT-APPLICABLE**
+  (their app/setup path; our Qwen4 carries no picture input — 9248's evidence).
+- **#9334** (g0083, `dflash2: prune PLE direct-IO prefetch to active choose_window width`) — **CHECK / IDEA
+  (rides pk2)**. Prune the PLE direct-IO prefetch to the width the choose window actually reads (less wasted
+  direct IO). *Our side*: the PLE reader is ngram.cpp/ple_reader (the Windows lock path ngram.cpp:363-379 is
+  batch 1's 9216); the prefetch-hints rule is a 12-09 carry (§3o `188b6b1f0b` — skip read-ahead hints for a
+  locked table, relates to pk2) and pk2 is WIP (12-09 §8.6). *CHECK*: when pk2 merges, audit the direct-IO
+  prefetch width against the active window. IDEA now.
+- **#9330 / #9329** (g0083, `serve: immediate elastic vision release and RAM-standby attach/detach` /
+  `vision(own): RAM-resident standby mode (--standby, ATTACH/DETACH/DETACH_RESET)`) — **ALREADY-HAVE (the
+  shape) / IDEA (the lifecycle)**. *Our side, grep-opened*: our serve already runs an elastic vision encoder —
+  the VLENT lend at request time (server.py:4526-4578, "VLENT … sent to the engine (its VLENT line answers)"),
+  idle stop ("the image encoder stops after Ns without a picture", :4619/:4633/:4647/:4657; "starts when a
+  picture arrives", :4647/:12313/:12325), and the lend-refusal path (:4555). Their addition is a richer
+  lifecycle: a RAM-resident **standby** mode with explicit ATTACH/DETACH/DETACH_RESET commands and immediate
+  release. *IDEA*: the standby/attach vocabulary if vision engines (IK2/Hy4) become a heavier workload; the
+  lend+idle-stop core we already have.
+- **#9328** (g0083, `support --vram-elastic with --resident-experts via D2H backup and H2D restore`) —
+  **CHECK (conflict class)**. *What they fix*: `--resident-experts` (host RAM holds the non-resident experts)
+  combined with `--vram-elastic` forced a permanent 2048 MiB upfront reserve (`reader_room_reserve_mib`) and
+  rejected runtime VRAM shrink/grow ("VRAM: not with the resident low-RAM mode") — on a 12 GB RTX 4070 at
+  128K that locked out ~1,900 expert cache slots (4,705 vs 6,607) even with no images ever sent. Fix: keep
+  100 % of the GPU expert cache during text-only turns without the reserve. *Our side, grep-opened*: both
+  modes exist — `--resident-experts` (generate.cpp:781, :1456, :3719; the resident RAM mode —
+  expert_source.hpp:708, work_steal.hpp:74, tier_stats.hpp:10) and `--vram-elastic` (tune_knobs.py:49; the
+  elastic K/V — short_reads.hpp:36). *CHECK*: running both together on a low-RAM host, do we carry a permanent
+  reserve or a rejected grow/shrink that locks out expert slots? The 1.3.6 reserve class (12-09 §1b) is this
+  family; the D2H-backup/H2D-restore shape is the fix pattern. Light audit, owed.
+- **#9324** (bahooo22, `q36: layer-major prompt prefill stages a layer's experts once per N chunks`) —
+  **NOT-APPLICABLE (q36 is not in our tree** — roadmap only: ROADMAP-q36.md, ref/q36-notes.md; and the
+  layer-major prefill path is one we do not carry — 9248's evidence) + design reference: when q36 or a
+  layer-major path is pursued, their once-per-N-chunks staging is the design source, and 9248's active-range
+  check comes with it.
+- **#9311** (radbrad86, `native FITQ 1.0 CUDA engine with prefill/decode breakthroughs and sm_86 auto-probe`)
+  — **NOT-APPLICABLE (a new quant format and engine we do not ship**; the sm_86 auto-probe is not our card) +
+  **watch**: FITQ is the base of 9326's FITQ kernels (batch 1 — its two FITQ-independent commits are the
+  carry-outs) and of 9310's author line; if FITQ gains traction upstream (a format competing with our Unsloth
+  UD ladder), revisit then.
+- **#9310** (radbrad86, `VRAM-resident sidecar PEFT Multi-LoRA, chaining, and Qwen4 GDN permutation (CUDA)`)
+  — **IDEA (product feature; carries 12-09's #9065)**. *What it does*: load multiple HF PEFT LoRA adapters
+  into VRAM and switch/disable/stack them **per request** (`lora=omp:1.0,ompv3:0.8`) — no weight merging, no
+  restarts, **no CUDA-graph recapture**; bit-identical to stock with zero overhead when none is active. *Our
+  side, grep-opened*: our LoRA is **loop-adapter-internal** (loop_adapter.hpp:7-8 pre-folded per-pass core
+  LoRAs — GDN qkv/z/a/b/out, QSA q/k/v/o, MoE router gate, shared-expert gate/up/down; `loop_lora_add` :246-
+  252) — the lp1-loop-adapter family, not a PEFT serving feature; there is no `--lora` adapter path (12-09
+  runner-up #9065 `--lora`/`--lora-scaled` was "new for QFN; relevant to our lp1-loop-adapter work"). Their
+  **Qwen4 GDN permutation** trick is an idea for the loop-adapter's GDN LoRA path (our Qwen4 carries GDN
+  state — conversation_state.cpp:131 `c.gdn`). *Gives us*: per-request multi-adapter serving if a LoRA
+  workload ever appears; the no-recapture sidecar shape is the engineering pearl. IDEA; effort n/a now.
+- **#9309** (D, scottbommarito, `Serve one model with CUDA and HIP replicas`) — **IDEA**. One model served by
+  CUDA **and** HIP replicas on one host. *Our side*: our hosts are single-backend (the T4/P40 CUDA boxes, the
+  9070 XT HIP box, the M2); serve is one engine per process. The 12-09 §3g `226809ffb5` (replica routing by
+  capacity + observed speed) is the adjacent IDEA. DRAFT. IDEA if a mixed-backend host ever exists.
+- **#9299** (ztepsa, `Metal: a resident model gives the host code's unused device weight copies back at the
+  end of the start`) — **CHECK (M2-relevant)**. *What they fix*: when the Metal engine keeps a model
+  resident, the shared host code has already uploaded device copies for its CUDA-shaped kernels — the expert
+  cache filled from the profile (all 10,240 slots, #8127), the pack's dense pool, the native head — and the
+  Metal window never reads them; the streaming path gives them back (`stream_arena` →
+  `purge_device_allocations`), the resident path keeps them for the engine's life (M1 Pro 32 GB, Qwen4
+  IQ3_XXS, 64K, `STRATA_METAL_STREAM=0`). *Our side*: our Metal engine is a separate implementation
+  (engines/qfn/metal — 12-09 §3n); **CHECK**: does our resident Metal path upload device weight copies the
+  Metal window never reads (expert cache / dense pool / native head)? On a Mac's **unified memory** an unused
+  "device" copy is wasted RAM directly — the M2 exposure is sharper than a discrete card's. Audit metal/
+  setup_host + the weights path; the purge-at-end-of-start pattern is the fix.
+- **#9297** (ztepsa, `Metal: run the GSQ-RCO IQ3_XXS Qwen4 GGUF on the Mac (IQ2_XXS / IQ2_XS / IQ2_S down
+  experts)`) — **ALREADY-HAVE (the formats) / NOT-APPLICABLE (their catalog build)**. *Our side, grep-opened*:
+  our Metal expert parity covers the IQ2/IQ3 down formats — metal/tests/expert_parity.cpp:52 runs
+  `ref::IQ3_XXS, ref::IQ2_XXS, ref::IQ2_XS, ref::IQ2_S, ref::IQ3_S` (plus Q2_0, Q4_K, Q5_K, Q6_K, Q8_0,
+  IQ4_NL, IQ4_XS, Q5_1, the trellis types) at both N_FF and N_EMBD widths (:344). The GSQ-RCO *builds* are
+  their Control catalog (12-09 §3c: NOT-APPLICABLE — we ship the Unsloth UD quants). Their Mac run of a
+  catalog pack is a data point that the formats run on Metal; ours already parity-test them.
+- **#9286** (rcmorano, `PHOTON v3 post-L2 prefill compression for q4_lite (opt-in --photon)`) — **IDEA (big
+  prize, two gates)**. *What it does*: Fujitsu PHOTON v3's post-L2 prefill compression, ported from the nefon
+  engine, opt-in `--photon <adapter.hfp>`: prompts ≥ 8192 fresh tokens run L0-L2 **exact**, sweep the middle
+  at 1/8 rate (C=8 chunker + coarse GDN/QSA), and keep the last 1024 tokens exact so decode starts from an
+  exact state. Measured (q4_lite GSQ-IQ3_XXS, 1x V100-class, cold, 32k): **~3050 → ~7065 tok/s (~2.3x)**;
+  crossover ~6-8k tokens (hence the 8192 gate). *Why not a port*: (i) the **middle is approximate** —
+  numerics-changing, our rule is kl.py-judged and never joins the exact table; (ii) `adapter.hfp` is an
+  **external trained artifact** "ported from the nefon engine" — its license is not established MIT like
+  Strata's (our NOTICE credit does not cover it; a dependency + license check comes first); (iii) the coarse
+  GDN/QSA sweep assumes their q4_lite kernels (ours exist — GDN: native_gdn.cu/gdn_chunk; QSA:
+  qsa_prompt_attn.cu — but the re-implementation is real). *Gives us*: a ~2.3x long-prompt prefill class for
+  agent workloads (our TTFT pain is exactly this family — 9248's 29 s TTFT, 9363's 48-49 s cold). IDEA,
+  gated on (i)+(ii); revisit if PHOTON's license clears and Ken wants an approximate-prefill tier (the
+  12-09 §2 runner-up #8860 Tier-2 pattern is the honest shape: a performance tier, labelled, never in the
+  exact table).
+- **#9266** (yuripourre, `Qwen4 .strata tiers read pictures on AMD (HIP): CPU reader under 24GB`) —
+  **NOT-APPLICABLE** (their .strata tiers + picture reading; our Qwen4 carries no picture input — 9248's
+  evidence) + data point: a **CPU picture reader under 24 GB on HIP** (if Qwen4 pictures ever matter on the
+  9070 XT's 16 GB, a CPU reader is the shape).
+- **#9260** (EnMerovingi, `metal: optimize M1-M4 / M1 Ultra decode and prefill paths`) — **PORT-idea /
+  carried-adjacent (M2 is in scope; large)**. *Their numbers (Apple M1 Ultra, Qwen4-35B-A3B-UD-Q6_K_XL,
+  q4_lite, `STRATA_METAL_F16=1`, **parity bit-exact**)*: decode (MTP `--spec 2`) **75.49 → 96.35-98.45 tok/s
+  (+28-30 %**, window T2 GPU 17.45 → 14.71 ms); prefill 2047 tok **1066.6 → 1420 tok/s GPU (+33 %**, chunk
+  wall +56 %); 4095 tok 2 chunks 3699 → 3025 ms (+22 %); **long-context QSA score (pos0=30000) 11.26 →
+  1.48 ms (7.6x)**. "Improves Metal decode and prefill throughput on non-M5" — **M1-M4 includes our M2**.
+  *Our side*: our Metal engine is a separate implementation (engines/qfn/metal — 12-09 §3n); the 12-07 Metal
+  decode series (#8201/#8200/#8199/#8193/#8191/#8190) is the carried runner-up this joins; our Metal QSA
+  prompt attention is stubbed (metal/src/engine/stubs.cpp:306 `qsa_prompt_attn_batch` → missing) — their 7.6x
+  long-context QSA-score fix is the standout for a Mac running long contexts. *Gives us*: a bit-exact Metal
+  decode/prefill speed class on the M2 — but it is a re-implementation across their Metal kernels, not a
+  patch. *Effort*: large (the 12-07 series' size class). *Risk*: medium (Metal kernel work; parity gates
+  exist). **Carry with the 12-07 Metal series; the M2 pass is the manager's (§6).**
+- **#9258** (D, ddm187, `Reuse packed global K/V history across Inkling CUDA prefill query blocks`) —
+  **CHECK (IK2) / IDEA**. *What they fix*: Inkling's generic CUDA global-attention path repacks each
+  completed history tile for successive 256-row query blocks; packing each 2,048-position tile once raised
+  median 32K prefill **1331.5 → 1392.1 tok/s (+4.55 %)** on one GB10 (option defaults off; continues #7033,
+  closes #7031). *Our side*: we run **Inkling-2** (IK2, `src/*` — a different codebase from their Inkling
+  engine, the q4lite-lineage split). *CHECK*: does our IK2 prefill's global-attention path repack history
+  tiles per query block? The +4.55 % is modest and their measurement is a GB10 (not our card); the audit is
+  owed when IK2 prefill is next touched. DRAFT.
+- **#9244** (areslp, `Native token-mask constrained decoding with speculative MKN support`) — **CHECK /
+  IDEA (feature gap; check the C1 port first)**. *What they do*: `response_format` (json_object/json_schema)
+  is enforced **at the HTTP boundary only** — no token-level constraint inside the native sampler — so strict
+  schemas still get valid-JSON-but-missing-keys answers, forcing 502 retries. With optional `llguidance`
+  installed and the engine advertising `token_mask=2`, they enforce JSON Schema grammars **token-by-token on
+  the device before sampling**, keeping multi-token speculative verification (`--spec`/MKN) active, for text
+  (GEN) and vision (GENI). *Our side, grep-opened*: we are exactly in their "before" state — the schema is
+  put in the prompt and the answer held/validated at the boundary (frontend.py:608-615 "the model is told to
+  answer in JSON, with the schema"; server.py:8548-8550 "the answer is held and its JSON sent alone at the
+  end (Strata #762)"; response_schema.py:130-132 validation; ds41_encoding.py:633-634; tests test_tools.py:
+  248-311, test_responses_schema.py). *CHECK first*: what **q1-port-strata-c1-drafting** took (12-07 top 10
+  "C1 structured-output drafting") — if C1 covers structured-output enforcement, the gap is narrower. *Gives
+  us*: real schema enforcement (no 502 retries) with spec verify intact. *Effort*: large (an external dep —
+  llguidance — plus an engine `token_mask` contract); *risk*: medium (a sampling constraint changes
+  outputs — exact by construction if the mask is honoured, but it needs its own gate). IDEA/CHECK.
+- **#9233** (shoobham84, `Allow --ram-budget-mib through Qwen4 strata_engine_args`) — **NOT-APPLICABLE**
+  (their app's arg passthrough; no `--ram-budget-mib` in our tree — grep empty — and our RAM-side knobs are
+  `SAGUARO_KV_HOST_MIB` (layer.cpp:806-813), `--resident-budget-gib` (tier_stats.hpp:10) and
+  `--vram-reserve-mib` (the 1.3.6 class, 12-09 §1b)).
+- **#9190** (D, MarrasFederico, `Report fatal MTP launch failures as service errors`) — **IDEA (carries
+  12-09 §4a #8610)**: a fatal MTP launch failure should surface as a service error, not a silent downgrade;
+  #8610 (report model and sidecar dimensions on an MTP mismatch) is the carried sibling. Our MTP: mtp.cpp
+  (the bind/launch path generate.cpp:11942-11947); the error-surfacing rule applies to our serve's engine
+  start. DRAFT.
+- **#9188** (D, VitalyAnkh, `keep tree verify windows eager when SpecMoEOff++ hybrid MoE is active`) —
+  **NOT-APPLICABLE** (SpecMoEOff++ is not in our tree — grep empty; it is their hybrid-MoE spec feature, the
+  same family as §0.1's gap commit `29529a2243` gating its PleTable batch build). DRAFT.
+- **#9175** (Jiangshuaiye1203, `Say why a batched slot reports drafts 0 0`, C1-15) — **IDEA (carries 12-09
+  §4g #9046)**: the same diagnostic family — when a batched slot reports `drafts 0 0`, say why. Carried, not
+  re-classified.
+- **#9164** (D, yidinghan, `wire host lookup and warm-up in q4_serve_batch solo path`) — **IDEA / check**
+  (serve batch solo path: host lookup + warm-up wiring; our solo/slot path is test_slot_solo.py + the batch
+  drivers — audit when the serve batch path is next touched). DRAFT.
+- **#9147** (MarrasFederico, `Forward the requested initial KV cells to the CUDA Qwen4 host`) — **CHECK
+  (light)**. *Our side, grep-opened*: our initial-KV-cells knob is the env `SAGUARO_KV_GROW_INIT`
+  (generate.cpp:6462) — a start-time env, not a serve-forwarded requested value. If a client/serve should
+  request per-conversation initial cells, the env-only shape is the gap; light audit with 9156's kv-grow
+  policy work.
+- **#9146** (MarrasFederico, `Count decoding batch slots in Prometheus metrics`) — **CHECK / IDEA (light)**.
+  *Our side, grep-opened*: we have `/metrics` (server.py:4145 — "/health, /metrics: the model's display
+  name"; the metrics surface exists). *CHECK*: does our /metrics count decoding batch slots? A counter
+  addition if not; pairs with 9175's diagnostic rule.
+- **#9143** (D, sakuumomo, `session-file v3: incremental append saves under --session-save-append`) —
+  **IDEA / CHECK**. *Our side*: no incremental-append session saves (grep empty); our session file writes
+  whole (conversation_file.cpp; turn_save_test.cpp — the turn-save path). *Gives us*: bounded save cost on
+  long sessions if our session-file churn is ever a cost; CHECK when session files are next touched. DRAFT.
+- **#9142** (sakuumomo, `session files: format v2 with per-stage save/restore under --layer-split`) —
+  **ALREADY-HAVE**. *Our side, grep-opened*: our session-file format is **already v2 with the layer-split
+  stages** — conversation_file.cpp:50 `constexpr uint32_t kVersionSplit = 2; // v1's payload + the later
+  layer-split stages'`, the stage-count guard at :882 ("saved with N+1 layer-split stages, this runtime has
+  …"), session_log.cpp:918, conversation_validation_test.cpp:137-138 (layer-split live state + checkpoint
+  rejected before writes), conversation_file_test.cpp:298-329 (the v2 format + "layer-split images are not
+  written"). Their v2 is our kVersionSplit=2; 9143's v3 append is the evolution (above).
