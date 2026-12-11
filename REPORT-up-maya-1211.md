@@ -825,3 +825,61 @@ carries no `src/qwen4moe` at all (QFN serves Qwen4-35B-A3B), so even the glue co
 **Net: the 232 qwen4moe commits yield no direct port** — the same structural finding as 12-09, at 3x the scale.
 The FITQ wave is the wave (§5.1); everything else is technique that feeds QFN (sm_75 self-check, placement by
 use, KERNELS2 fusion) or our setup (rid validation, the Windows folder-size key).
+
+## 8. Full classification — the open PRs
+
+**The 13 new PRs** (#1656–#1673, opened 2026-12-10 08:11 UTC → 12-11 10:04 UTC; states at the 12-11 fetch).
+The 12-09 survey's 18 (#1609–#1655) keep their verdicts — §3 records the status changes; the 12-07 survey's 25
+(#1584–#1608 and earlier) keep theirs (only #1608 moved — merged, §3). "Landed" = the commit is on `origin/main`
+while the PR still reads OPEN (the maintainer's merge-without-closing pattern, §1).
+
+| PR | Author | State | Size / paths | Verdict | Where |
+|----|--------|-------|--------------|---------|-------|
+| #1656 | autemetry-james | OPEN, **landed** `246d23c88b` | +1/-1, docs/SETTINGS.md | **PORT (docs row)** — PRESTAGE=160 on expert-streaming splits, 2x P40-measured | §5.10, §6-9 |
+| #1658 | salty-solnet | OPEN, **landed** `9ff252b851` | +47/-0, src/program/generate.cpp | **PORT-c** — GLM DFlash2-solo under `--parallel` (S; iff GLM dflash+parallel) | §5.6, §6 runner-up |
+| #1659 | patrickdugan | OPEN | +6707/-53, new `src/nb43/` engine + CMake + docs | **N/A** — new engine for Nanbeige4.3-3B, Blackwell-focused; we serve neither | §5.10 |
+| #1660 | Antero128 | OPEN | +10/-10, src/qwen4moe | **N/A** — qwen4moe; gfx1100/1151 not our cards | §5.10 |
+| #1662 | jeremiahlangner | OPEN | +412/-2, glm_fast.cu + test | **PORT-c** — multi-block DSA select (M; bit-exact; deep-context GLM only) | §5.9, §6-10 |
+| #1663 | jeremiahlangner | OPEN | +483/-12, glm_batch/glm_fast | **N/A** — Volta sm_70 tier; no V100 | §5.9 |
+| #1664 | jeremiahlangner | OPEN | +65/-3, glm_fast.cu | **LATER** — TC indexer scores; changes answers, acceptance drops at depth | §5.9 |
+| #1666 | jeremiahlangner | OPEN | +540/-40, glm core+kernels | **mostly N/A** — q8_1 gap is upstream's EXL3-first history (our split carries `head_xq`); perf half flat/negative; verify native reachability at port; borrow the refusal diagnostic | §5.9 |
+| #1667 | jeremiahlangner | OPEN | +50/-9, glm core+kernels | **PORT** — sleep-backoff (our `glm_window.cu:1858` has the same spin) + opt-in KDA-backup stream (S) | §5.9, §6-4 |
+| #1668 | Antero128 | OPEN | +292, src/qwen4moe | **IDEA** — PLE-table page-cache prefault for QFN (S if taken) | §5.4 |
+| #1671 | Antero128 | OPEN | +1082, src/qwen4moe | **IDEA** — verify-row top-k on the card for QFN sampled decode (M if taken) | §5.3 |
+| #1672 | IvanRossi | OPEN | installer | **skip** — already queued from this batch per the plan; not repeated | §5.10 |
+| #1673 | avivsinai | OPEN | +94/-90, src/qwen4moe | **N/A** — Maxwell sm_52; no Maxwell, no qwen4moe | §5.10 |
+
+## 9. ALREADY-HAVE ledger (MARK items — every pointer opened in this worktree, 1.3.6-rc4 `cb90505ea7`)
+
+| Upstream item | Our pointer (opened here) |
+|---|---|
+| #1545 cooperative-launch freeze fix (`e9e838ae1d`+`a973a98ea1`+`be78325f52`) | `src/kernels/cuda/glm_fast.cu:6095-6106` — `coop_barrier_launch` with the same freeze-1447 comment and the barrier-free fallback; `include/maya/hip_compat/cuda_runtime.h:103` maps `cudaLaunchCooperativeKernel` → `hipLaunchCooperativeKernel` |
+| #1578 Pascal WMMA guards (`222b799cc8`) | `src/ds4/ds4_gguf.cu:1012` (`mx_set_tc_kernel`: `__CUDA_ARCH__ < 700` → `__trap()`) and `src/ds4/ds4_iq.cu:1240` (`set_tc_kernel`: same) |
+| #1417 clock read every 256 spins (`8b0c4937dc`) | `src/ds4/ds4_pool.hpp:112` ("the clock read every 256 spins only: the loop itself is a few ns, the vDSO…") |
+| #1535 `MM3_RAM_HEADROOM_GB` (`93479507f2`) | `src/mm3/mm3_model.cu:1897-1898` — `ram_headroom()` reads `MM3_RAM_HEADROOM_GB` under the SAGUARO prefix |
+| #1530 C++17 for nvcc+clang (`e812ca1355`) | `src/core/glm_fast_path.cu:6635` ("the .cu files build as C++17: no std::atomic_ref…") |
+| #495 EXL3 CPU-lane flow (our own landing) | `src/ds4/ds4_model.cu:13965-13969` — `SAGUARO_DS4_CPU_FLOW`/`SAGUARO_DS4_CPU_FLOW_CHECK` around `exl3_experts(...)`; `src/ds4/ds4_cpu_exl3.hpp` present. (The GGUF-family flow — #1505/#1506 — is **not** here: §5.5/§6-3) |
+| #1501 AVX1 MXFP4 tier (`2276a84af0`) | `src/ds4/ds4_gguf_cpu.cpp:282` — `kMxAvx1` "for CPUs without AVX2"; tier enum `ds4_gguf_cpu.hpp:59`. Verify tier equivalence at port (our enum lacks upstream's `kMxSsse3`, which is N/A anyway) |
+| AVX-without-AVX2 128-bit expert rows (`7b2362b7ad`) | `include/maya/kernels/cpu/iq_avx1.hpp:1-15` — "multi-token expert rows for CPUs with AVX but no AVX2 (Sandy / Ivy Bridge)", `iq128_rows`/`iq128_supported`/`cpu_avx1_only`. Verify equivalence |
+| #1318 stride-32 handshake reads (`33f781d4c8`) | `src/ds4/ds4_model.cu:5395` (`hmap(sr.x_ack, … * 32 …)`), `:21890` (`wait_flags(sr.x_ack + (…) * 32, …)`). Verify the `where()` report-shape half of `6dc7b29d4e` at port |
+| #1267 expert roles from their own shards (`11608f927c`) | `src/core/expert_source.cpp` (the adapter) + `src/core/glm_fast_path.cu:5547` (`role == 0 ? nl.gate_shard : …` per-shard roles). Verify the v4 multi-shard pack shape |
+| #1655 UD-Q5_K_XL part-1 checksum | `tools/qwen4/models.json:308-311` — shard 1 pinned at `22db74d3…` (re-opened; 12-09 ledger stands; `origin/main`'s tip `c3aeeefda9` is the test follow-up) |
+| DS4 `DS4_COPY_NUMA` (GGUF path, #1504's base) | `src/ds4/ds4_model.cu:2584` (`kMaxNH = 4` — one part per node of a 4-socket host). The EXL3 extension (`64f87fd7bf`) is not here (§7.1) |
+| DS4 lane retiming machinery | `src/ds4/ds4_model.cu:19550` (lane_retime region) + `:10301-10302` (`SAGUARO_DS4_LANE_CAL` read). The #1561 `--ppl` guard and #1580's three parts are not here (§6-2) |
+| serve thinking-budget machinery | `serve/server.py:962-988` region (budget/soft/hard close, `SAGUARO_LATE_CLOSE`). The answer-room reserve (`bf6d03395f`) is not here (§6-1) |
+| serve `idle_unload` | `serve/server.py:4158-4162` (`idle_unload_s`, `keep_alive_s`). The #1529 resilience fix is not visibly here (§6-9, verify at port) |
+| GLM PRESTAGE docs | `docs/SETTINGS.md:185-187` (`SAGUARO_GLM_PRESTAGE` 160 one-GPU / 0 multi, `PRESTAGE_PROP`, `PRESTAGE_ADAPT`). The #1656 2x P40 measurement row is not here (§6-9) |
+| GLM head-split family | `src/core/glm_model.cu:1570` (`SAGUARO_GLM_HEAD_SPLIT`, 3+ parts with the DFlash drafter), `src/core/glm_window.cu:1474` (`win_head_split`), `:1514` region (the job carries `W.head_xq` — staged q8_1), `:1858` (the bare-`yield()` spin #1667 fixes) |
+| Hy4 TP family | `src/hy4/hy4_tp.cpp` (27 `HY4_TP_*` switches) + `src/hy4/hy4_model.cu:3593`, `:12252-12254` (`node_cpus`/`pin_to`, `crew_pin`). This wave's HOT/PSTREAM/STAGE_REUSE/STAGE_SLOTS/FFN0_FAST/LANE_SMALL_FAST/affinity are not here (§7.3) |
+| ik2 MPOL (partial) | `src/ik2/ik2_lane.cpp:666-688` (MPOL_BIND/PREFERRED lane binding), `src/ik2/ik2_main.cu:13704` (MPOL_INTERLEAVE). The startup MPOL_LOCAL (#1456) is not here (§7.3) |
+| ik2 `loop_gates` | `src/ik2/ik2_kernels.cu:8490` (the kernel exists; `b94ec189e3`'s guard is gfx1100-specific → N/A, §4) |
+| DS4 gfx1201 RDNA4 WMMA | `src/ds4/ds4_kernels.cu:1324` — `__GFX12__`/`__gfx1200__`/`__gfx1201__` int8 WMMA path ("gfx12: RDNA 4 — its iu8 WMMA is a _gfx12 intrinsic with another lane layout") — context for §5.1's gfx1201 answer |
+| DS4 BF16 GEMV path (base for #1611) | `src/ds4/ds4_gguf.cu` — the 18 bf16 refs 12-09 §4-5 counted; `bf16_mv_rows`/`BF16_TC` absent (grep: none) → #1611 is a port, not a mark |
+| setup CMakeCache handling (QFN rename) | `saguaro.py:3227-3237` — `fresh_qfn_build` drops a build folder whose cache holds old `STRATA_*` names. The #1367 MSVC-mismatch guard is not here (§6-9) |
+| DS4 tail-point machinery (#668) | `src/ds4/ds4_marks.hpp:5-78` (marks line, tail point, `SAGUARO_DS4_RESTORE_TAIL`). The #1279 scheduler-piece batching is not visibly here (§7.1, verify) |
+| mm3 pinned pool | `src/mm3/mm3_model.cu:176-180` (pinned blobs, file-readers ring). The #1534 refinement is not visibly here (§7.3, verify) |
+
+**Partial-presence warnings** (the feature exists, the fix does not — do not mistake one for the other): DS4
+`LANE_CAL` read without the #1561 guard; thinking budget without the answer-room reserve; `idle_unload` without
+#1529's resilience; loop_guard without the memo; Ling `top_k` sampling in the two-pass shape; DS4 packinfo
+refusing F16 embeddings; `win_head_split` carrying q8_1 but with unknown native-pack reachability (#1666).
