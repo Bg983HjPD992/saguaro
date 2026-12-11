@@ -167,9 +167,112 @@ Windows setup:
    `serve/test_setup_qfn.py:1105-1109` metal offer → **AH (shape)**; their tier table is a
    reference (IDEA).
 
-## 4. Top 10
+## 4. Top 10 PORT candidates, ranked by expected value
 
-(assembled in the final pass; placed before the table)
+New or status-changed this window. Risk/effort are mine; GPU validation belongs to the manager
+(§7). "Landing" = the file/region in our tree a port would touch.
+
+### 1. Batch MTP with per-slot drafts, including Metal — #578 `da1ce90a` + #651 `06b531c6` (merged)
+
+The gap the plan names. Our gate disables slot drafting on Mac explicitly
+(`generate.cpp:6648-6657`: batch_mtp forced on at batch>=2, then `SAGUARO_GPU_METAL` turns it
+off — "the Mac build's batch slots draft nothing (one row a slot a window)"). Upstream measured
+(two slots, exact token match 48/48, acceptance 90-100%): M5 Ultra +27.8..+38.8% (q8_0 KV
++38.8%), CUDA +26.6..+35.6%. #651 adds what our always-on flag lacks: decode-only auto-gating
+(EMA hit/accept/CPU-ratio hysteresis, cooldown, re-probe), `store_only` draft-KV slimming (this
+is 1209's #578-I, now merged), guess-step deferral. Status-corrected vs 1209 (which called #578
+AH host-side — true, but the Metal half is the port). Landing: `generate.cpp:6645-6677`,
+`slot_mtp` drafters (`:17711/:17814/:20710`), `msl/mtp_chain.metal`. Risk M-L, medium.
+
+### 2. QSA on-card gather for `--kv-resident` — PR 623 (open)
+
+Biggest measured win on a feature we already ship: at 240K with 32K cells/layer resident,
+PP 293→1,661 tok/s (+467%), TG 53.2→74.4 (+39.8%), within 11% of full-resident PP and 15% ahead
+of it on TG, leaving ~2.6 GiB VRAM to experts. Bit-exact vs the resident cache where the old
+host-gather path is 3.7e-3 off; covers every streamed KV format (Q8_0/Q4_0/FP16/NVFP4) on CUDA;
+fixed cost ~55-70 MiB VRAM; no toggle (old path never wins past the ring). HIP path is compiled
+out upstream → 9070 XT enablement is our follow-up. Landing: `generate.cpp:724,1159`,
+`kv_stream.cu:35-53`, QSA kernels. Risk M-L, medium.
+
+### 3. NUMA GPU affinity — #607 `d701977d` (merged; 1209's P1)
+
+Status update: 1209's top-ranked port is now on main — port source is main, not the PR.
+Measured: Qwen4 UD-Q4_K_XL decode +10.9% (64/64 bit-exact), Inkling-2-Mini decode +27.3% /
+prefill +18.7% (32/32 bit-exact). Pure helpers + ordering; landing `numa_place.cpp:19-25`
+(`device_numa_node` via `cudaDeviceGetPCIBusId` + `platform::numa_node_of_pci`), `park_numa.cpp`.
+Risk M (8-16 h), low.
+
+### 4. Metal doorbell cluster — #628 `48289ef1`/`61757728`/`8f525175`, #629 `5bab5977`, #666 `STRATA_METAL_BELL_DIRECT`
+
+Our probe already measures both protocols (`mtl_doorbell.cpp:2-3`: A in-kernel spin, B
+MTLSharedEvent ping-pong) and our runtime has SharedEvent timelines (`runtime.cpp:125,181`), but
+the engine has no bell (stubs only). Upstream's primitive set is small (+163/-20,
+`bell_begin_pass`/`record_signal`/`record_wait`/`wait_host`/`signal_host`/`unwind_host`,
+graph-recordable `Op::BellSignal/BellWait`), compile-time gated (`kHasNativeBell` in
+`bell_compat.hpp`, `bell_on()` false until primitives exist) and auto-activates — a clean fit for
+a stub-heavy backend. #666's `STRATA_METAL_BELL_DIRECT` overlaps host routing chunk c with card
+execution of c+1 (ported from the Apple Silicon fork). Landing: `metal/src/gpu/runtime.cpp`,
+`stubs.cpp`, `msl/` chain. Risk M, medium.
+
+### 5. 16 GB Mac sizing + anti-swap + prefill I/O — #650 `441b5c73`, #636 `54f52fc5`+`a4fc612c`, #624 `b600def9`+`f1b56673`
+
+M4 16 GB measured: 5K prefill wall 46.03→35.36 s (+30.2%), stage_wait −72%, htod 86.47→31.39 GB
+(−64%); 10K wall +11.7%; SME_LONG cold-only +7.2%/+5.9% but peak RSS 3.4→6.9 GiB (kept opt-in).
+Plus calm-swap guards (`metal_swap_is_growing`, pool reseed alignment), `--swap-adaptive`,
+XNU reclaimable-VM headroom budget (`STRATA_METAL_HOST_RESERVE_MIB`), the 17..31-token prefill
+cliff fix, and hysteresis on shrink/grow. Our M2 Mac is the same 16 GB class; landing
+`arena_budget.h:9,56-59`, `window.cpp:3334`, `saguaro.py:1138` (`_mem_gb_real` darwin). Risk
+M-L, low-medium.
+
+### 6. PLE `MADV_RANDOM` + dedicated gather pool — PR 621 (open)
+
+Cold 65K-token prompt read 129.0→43.4 s (MADV_RANDOM alone); PLE turn rate 117.7→73.1 ms per 1K
+tokens (gather pool). Our `--ple-io mmap` mode + RowCache (`ple_reader.cpp:34-60`) is exposed to
+the readahead-amplification class that OOM-killed 1.3.5 (CHANGELOG.md:48); no `MADV_RANDOM`
+anywhere in our tree. Linux-measured; M2 page-in behavior differs (flagged). Risk S-M, low.
+
+### 7. NEON multi-row IQ2/IQ3 `dot_rows` — #646 `93616d8a`
+
+0-ULP bit-exact, 7.35→20.42 GB/s (2.78× DRAM BW, M5 Ultra CPU). Our CPU expert kernels are
+AVX-only (`engines/qfn/src/kernels/cpu/`: iq_avx1/avx2/avx512, no NEON); Mac CPU experts run
+through `iq_host.cpp`/`mmvq_host.cpp`, so the multi-row shape is directly relevant. Also carries
+the `multirow_down` nr==4 gate fix → audit our `iq_avx2_rows.inl`. Risk S-M, low (bit-exact
+class). SME2/BNNS (`efeaea81`) is NA on M2 hardware.
+
+### 8. Adaptive prefill slicing + `--max-active-decode` — #644 `af04fea8` + #640 `5e402e59`
+
+Slice prefill to bound concurrent-decode TPOT (exact-token-parity discipline, opt-in env knobs);
+opt-in active-decode cap for fair decode quanta; swap/memory-pressure telemetry + bottleneck
+diagnostics. Our fair-slice is admission-only (`server.py:431,554`); `telemetry.py` has NVML/
+amdgpu/DXGI/psutil (`:4,:10,:13,:15`) but no swap-pressure telemetry. (#644's `_fast_bpe` is NA —
+our hot-path tokenization is engine-side C++.) Risk S-M, low-medium.
+
+### 9. Bug-guard audit cluster — #662 `9a13f238` + #665 `0903bdb9`
+
+Plan says bug fixes first; both are wrong-output/crash guards on Apple9-class hardware — our M2
+is Apple9. #662: `poly_mul_k1_nr` writes garbage into untouched rows via `table[-1]` on pruned
+experts (every other mul kernel early-returns; their parity test only failed on M4 — the
+"tested on newer HW only" trap). #665: router NaN/+inf guards (finite paths bit-identical),
+`resize_card_cache` up_ sync, auto-KV provenance. Action: audit our Metal quant kernels
+(`quant.metal`, `gemv.metal`) for id<0 early-return, our router (`router_top10.cu`) for NaN
+guards, our resize path; adopt their `check_nan_safety()` / `poly_quantized_parity_k1_nr` test
+patterns. Risk S, low.
+
+### 10. Async disk persistence — #635 `a73dc0c3` + #655 `ee3d79da`
+
+Plan-named items: async conversation disk cache (+ BF16 checkpoints, park-checkpoint compaction)
+and `--shared-prefix-dir` async persistence (background .part→rename writer, session_binds
+model/config binding, disk quota, cold-restart lazy hydration). Our landing:
+`conversation_file.cpp:276-304` atomic publish + `:465-467` dir flush; pin=N shared-prefix
+checkpoints (`generate.cpp:12456`, `:13725` "pin is never the victim"). Whether our turn-save is
+off the request path is unverified (Q2) — that determines whether this is a fix or a feature.
+Risk M, low-medium.
+
+Runners-up (table rows, not top-10): #647/#652/#654/#3d19c032 Metal decode-fusion menu (IDEA,
+M5-Ultra-tuned), #656 FULL_GRAPH/Hybrid-DF2 (IDEA), #663 paged BasinKV (F), #617 indexed draft
+head (I, VRAM saving on small cards), #618/#619 promotion + seed tuning (I), #632/#634 M4 bench +
+presets (I/AH), #637/#639 RX 6900 XT evidence (I), #668 calibrate messaging (I, small), #658
+launcher flag validation (I, small).
 
 ## 5. Fully classified items
 
@@ -285,4 +388,81 @@ Class key: **AH** already-have · **NA** not-applicable · **P** port (rank in �
 | 523 | NA (LoRA sidecar) | open, unchanged |
 | 598 | P6 source (tool-markup fix) | **closed unmerged** 2026-12-11T06:42:01Z, 0 comments; equivalent fix on main as `b0dfd379` → port source is main |
 
-<!-- BATCH-3-END -->
+## 6. Prior-intake cross-reference (not repeated here)
+
+1209's top 10 vs this window:
+
+| 1209 rank | Item | Status this window |
+|---|---|---|
+| 1 | NUMA — PR 607 | **Merged** (`d701977d`, merge `4bc25bab`) → this report's top-10 #3; port source = main |
+| 2 | Turing int8 prompt products — `097a4628a` (#340) | unchanged (was already on main at 1209) |
+| 3 | Fence-free GR up + float4 MoE combine — `1103eadce` | unchanged (already on main) |
+| 4 | DFlash2 early commit + fused Q4 top-K — `3e96449f7` | unchanged (already on main) |
+| 5 | Fused MoE grouped kernels — `4b6b7aa0b` | unchanged (already on main) |
+| 6 | Tool-markup block — PR 598 | **Closed unmerged** 2026-12-11T06:42:01Z, 0 comments; equivalent fix on main as `b0dfd379` → port source = main |
+| 7 | Windows WDDM VRAM floor — `30a998176` (#8413) | unchanged (not in this window's 76 commits / 80 updated PRs) |
+| 8 | Multi-seq fused GDN — PR 586 | **Merged** (`0fac792c`; Metal twin `4c08dd5a` via #625) → this report's batch-2/3 rows; port source = main |
+| 9 | Exact long-context attention cache in RAM — PR 613 | open, unchanged (queued `saguaro/q1-port-poly-basinkv` territory) |
+| 10 | VRAM-reclamation / stack-limit cluster — `69f80359c`+`28dfb0226`+`1385941bb` | unchanged (pre-window commits) |
+
+1209 open-PR classifications that moved: #578 AH→**P** (status-corrected: the Metal half is the
+gap; §4 #1), #585/#586/#587/#606/#607 merged (status rows in §5), #598 closed unmerged (source
+moved to main). 1209's §2 bug classes (1.3.5: ple-io OOM, hardcoded sm_75, small-card VRAM
+reserve, Windows build) are unchanged; this window adds the §2 classes above.
+
+Queued port branches relevant to this window (all `saguaro/q1-port-poly-*`, checked out in other
+worktrees): `basinkv` (follow-up set now six deep: #626/#627/#648/#653/#657/#663 — tips 1209's Q4
+toward wiring from main rather than the pr557 snapshot), `stage-next` (P9; #655's `mstage_thread_`
+is its Metal twin), `batchmtp-prefix` (audit; #651's guess deferral relates), `draft-head`
+(#617's indexed head relates), `looped-sidecar` (#587's ik2 doorbell relates), `qwen4-fusion`
+(#625/#647/#652 Metal fusion menu relates), `defect-audit`, `hip-gdn-mma`, `hip-gdn-scan`,
+`indexer-tiled` (no window interaction found).
+
+## 7. Tests run / GPU tests
+
+None. Report-only run: the plan forbids builds and GPU runs, and no test module was named by the
+plan. Everything above is source-level classification against our tree (anchors cited) plus
+upstream bodies/diffstats.
+
+If the manager ports the top items, the upstream test targets seen in the bodies (and our
+equivalents) would be: `poly_tiny_qwen4_bell_direct_*` (doorbell),
+`poly_draft_head_indexed_test` (#617), `poly_regression_test`, `check_nan_safety` /
+`route_test.cu` (#665), `poly_quantized_parity_k1_nr` (#662 — must run on Apple9 hardware, not
+only M5), `metal/poly_tests/memory_growth.cpp` (#650), BasinKV parity T24-T27 +
+`--check-batch`/`--check-stagger` (#657), `test_shared_prefix_persist.py` (#655),
+`serve/test_qwen4.py`, `terminal/tools/test_metal_poly_setup.py`. Our-side equivalents: the QFN
+ctest suite (`engines/qfn`, incl. `verify_parity.cpp`/`spec_verify_parity.cpp`,
+`expert_parity.cpp`, `iq_avx*_parity.cpp`), `serve/test_*.py`, `tools/card_tests/`,
+`tools/test_qwen4_graft.py`.
+
+## 8. Open questions
+
+- **Q1 (HF revision mismatch).** Our MTP pin is `400b9113…` (the 2026-12-07 re-upload;
+  `tools/qwen4/models.json:62`, `tools/qwen4_graft.py:41`). Upstream PR 620 pins
+  `3260a77d…` for `unsloth/Qwen4-35B-A3B-GGUF` and `5ad37d06…` for
+  `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`, cross-checked against HF/hf-mirror/ModelScope at
+  their commit `efb4e66d`. `curl` is denied by policy here, so I cannot tell which revision is
+  the current HF head. Manager action: verify; if `3260a77d…` is newer, a graft-style pin update
+  is needed (our tooling supports it — `qwen4_graft.py` handles exactly this drift class). We do
+  not offer the ISTA-DASLab GSQ-RCO repo.
+- **Q2 (conversation save async-ness).** Whether our conversation turn-save/spill is off the
+  request path is unverified (`conversation_file.cpp` has atomic publish + dir flush; no async
+  writer found). This decides whether #635's async disk cache is a fix or a new feature for us.
+- **Q3 (carry-over from 1209 P10a).** `CUBLAS_WORKSPACE_CONFIG=:4096:8` is set only in
+  `src/mm3/mm3_main.cpp:2505-2509`, not in the QFN engine. Unresolved; not exercised by this
+  window.
+- **Q4 (basinkv wiring, from 1209, now sharper).** Fold the follow-ups into the queued pr557-snapshot
+  port, or re-port from the newer main? This window added six follow-up commits (#626/#627/#648/
+  #653/#657/#663) and a Metal path — the balance tips toward wiring from main.
+
+## 9. Bottom line
+
+The window is dense and almost entirely Mac/Apple-Silicon-focused: 58 non-merge commits, of which
+the Metal clusters (doorbell #628/#629/#666, 16 GB sizing/anti-swap #650/#636/#624, decode
+fusion #652/#654/#647/#625, MTP chain #656/#666) map directly onto the plan's Mac focus list, and
+the three highest-value actions are: port batch-MTP-with-drafts for Metal (#578+#651, our explicit
+gap), take the `--kv-resident` on-card gather (#623, biggest measured win on a shipped feature,
+HIP enablement is ours), and re-baseline the NUMA port onto main (#607, merged). License unchanged
+(MIT). Two bug-guard audits are cheap and target our M2's Apple9 class directly (#662, #665). The
+basinkv wiring decision (Q4) is now six follow-ups deep and should be made before more of the
+cluster lands.
