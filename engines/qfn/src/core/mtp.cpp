@@ -2067,7 +2067,8 @@ int MtpDrafter::draft_poll(int32_t* drafts, std::string& err, int* n_drafts) {
 // sync at the chain's end.  The gate rule (a step launches only while its predecessor's probability clears min_p,
 // chain_rule_ honoured the same way), the PLE prefetch order and the tail sync are draft()'s own - a window the
 // caller launches after the 1 can never meet the chain's K/V writes, as after draft()'s return.  The two g_dt/g_mp
-// diagnostics stay with draft(): the gate's phases differ (no waits here), and the slot path never enables them.
+// diagnostics stay with draft(): the gate's phases differ (no waits here).  The flag is process-global (g_dt reads
+// SAGUARO_DRAFT_TIMING once), so a slot drafter with it on records nothing through the gate - the report counts draft()'s rounds only.
 #if !defined(SAGUARO_GPU_METAL)
 bool MtpDrafter::draft_gate_launch(int T, const int32_t* tokens, int64_t p, int a, float min_p, std::string& err) {
     const OnDevice on_device(device_);
