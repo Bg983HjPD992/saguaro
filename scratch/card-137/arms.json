@@ -1,0 +1,82 @@
+{
+ "note": "card-137's arm registry (SWITCH-TABLE.md is the human table; this is the machine one). One build carries every arm's engine (SAGUARO_TEST_EXE / --build); an arm is one engine start with its env set EXPLICITLY (=1 on / =0 off, never unset - the p40_sweep lesson). exact=true means the port claims greedy token equality on vs off, so the runner gates on it (any diff FAILs). hosts: mangonel = 4x T4 sm_75 CUDA, mortar = RX 9070 XT gfx1201 HIP, paul = P40 sm_61 CUDA 12.x, mac = Metal.",
+ "cases_all": ["solo", "two_chats", "read30k", "read100k", "returning", "edit"],
+ "ports": {
+  "df2-qwen4": {
+   "desc": "port-df2-qwen4: the Qwen4 DFlash2 block drafter (content in 1.3.6). Config needs --draft dflash2 + --draft-model <the RadixArk pack> + --spec 6 --draft-cap 6; DFlash2 is solo-only, so two_chats is the inertness regression (serve refuses DFlash2 and falls back to MTP - output must equal the off arm's).",
+   "hosts": ["mangonel", "mortar", "paul"],
+   "exact": true,
+   "arms": [
+    {"name": "df2-off", "desc": "the Qwen4 DFlash2 drafter off (the refusal stands; MTP drafts)", "env": {"SAGUARO_DF2_QWEN4": "0", "SAGUARO_DF2_FASTDRAFT": "0"}, "exact": false},
+    {"name": "df2-on", "desc": "SAGUARO_DF2_QWEN4=1: the Qwen4 pack under the generalised drafter", "env": {"SAGUARO_DF2_QWEN4": "1", "SAGUARO_DF2_FASTDRAFT": "0"}, "exact": true},
+    {"name": "df2-attn-nc", "desc": "the mask A/B: SAGUARO_DF2_ATTN_MODE=noncausal on the on-arm (acceptance effect, not an exactness claim)", "env": {"SAGUARO_DF2_QWEN4": "1", "SAGUARO_DF2_FASTDRAFT": "0", "SAGUARO_DF2_ATTN_MODE": "noncausal"}, "exact": false}
+   ]
+  },
+  "df2-suffix": {
+   "desc": "port-df2-suffix (pending): the copy-ahead skip + the dynamic vocab band, on top of df2-qwen4's config. exact: both mechanisms are draft-side only; the verify window decides every committed token (upstream: 512/512 bit-exact).",
+   "hosts": ["mangonel", "mortar", "paul"],
+   "exact": true,
+   "arms": [
+    {"name": "fd-off", "desc": "SAGUARO_DF2_FASTDRAFT=0 (the full-head drafter every round)", "env": {"SAGUARO_DF2_QWEN4": "1", "SAGUARO_DF2_FASTDRAFT": "0"}, "exact": false},
+    {"name": "fd-on", "desc": "SAGUARO_DF2_FASTDRAFT=1: the skip (greedy only) + the 131K band", "env": {"SAGUARO_DF2_QWEN4": "1", "SAGUARO_DF2_FASTDRAFT": "1"}, "exact": true}
+   ]
+  },
+  "gfx12-defaults": {
+   "desc": "port-gfx12-defaults (pending): the 9165 table rows (10-row gfx12 arch-defaults) + the 9169 DFlash2 window defaults. MORTAR ONLY (the table is consulted by the HIP build alone). exact: both ports are the bit-exact class (window policy + exact memory motion). The g12-noq8 arm is the branch report's subset check (SAGUARO_Q8_PACKED=0 keeps the rest - apply_arch_defaults keeps a switch the user set).",
+   "hosts": ["mortar"],
+   "exact": true,
+   "arms": [
+    {"name": "g12-off", "desc": "SAGUARO_GFX12_DEFAULTS=0: the whole table + the 9169 block off (the base arm: the escape hatch the table already honours)", "env": {"SAGUARO_GFX12_DEFAULTS": "0"}, "exact": false},
+    {"name": "g12-on", "desc": "the gfx12 defaults on (the 10-row table; the start prints 'gfx12 (RDNA4): 10 exact speed switches')", "env": {"SAGUARO_GFX12_DEFAULTS": "1"}, "exact": true},
+    {"name": "g12-noq8", "desc": "the table on but Q8_PACKED off (the subset check: if the full stack regresses, the four batch switches vs Q8_PACKED alone)", "env": {"SAGUARO_GFX12_DEFAULTS": "1", "SAGUARO_Q8_PACKED": "0"}, "exact": true}
+   ]
+  },
+  "burst-edit": {
+   "desc": "burst-edit (the switches are in 1.3.6; the branch adds docs/design/burst-edit.md + tools/card_tests/burst_edit_ab.py). The edit case is the branch's own starter corpus (corpus.py carries it). exact: the burst switches only choose which window verifies - any token diff FAILs (burst_edit_ab's EXACTNESS gate). Metal NOT applicable. The branch's own tool remains available for the four-arm run with its FIRED gate.",
+   "hosts": ["mangonel", "mortar", "paul"],
+   "exact": true,
+   "arms": [
+    {"name": "burst-off", "desc": "the three burst switches = 0", "env": {"SAGUARO_BURST_EDIT": "0", "SAGUARO_BURST_WIDE": "0", "SAGUARO_BURST_BET": "0"}, "exact": false},
+    {"name": "burst-a", "desc": "burst-a: SAGUARO_BURST_EDIT", "env": {"SAGUARO_BURST_EDIT": "1", "SAGUARO_BURST_WIDE": "0", "SAGUARO_BURST_BET": "0"}, "exact": true},
+    {"name": "burst-w", "desc": "burst-a + wide: SAGUARO_BURST_WIDE (solo verify window to 64)", "env": {"SAGUARO_BURST_EDIT": "1", "SAGUARO_BURST_WIDE": "1", "SAGUARO_BURST_BET": "0"}, "exact": true},
+    {"name": "burst-aw", "desc": "burst-a + wide + bet: SAGUARO_BURST_BET (the AIMD bet)", "env": {"SAGUARO_BURST_EDIT": "1", "SAGUARO_BURST_WIDE": "1", "SAGUARO_BURST_BET": "1"}, "exact": true}
+   ]
+  },
+  "basalt-pa-q4": {
+   "desc": "port-basalt-speed-1211 item #9 (pending): the q4_0 prompt-attn gather's uint4 windows through the register pipeline. T4 (sm_75) only in practice: mode 4 is the --kv q4_0 prompt attention; the config must run --kv q4_0 and SAGUARO_PROMPT_ATTN_Q4_TC=1 (Turing's opt-in). exact: bit-identical (the CPU proof q4_win_parity); unset defaults to PF on for the Turing series, so =0 vs =1 is the arm pair. Items #7/#8 have NO switch (bit-identical, CPU-proven): their A/B is build-vs-build - run this same case set against the branch build and the 1.3.6 build and compare the tables.",
+   "hosts": ["mangonel"],
+   "exact": true,
+   "arms": [
+    {"name": "pa-q4-off", "desc": "SAGUARO_PA_Q4_PREFETCH=0: the scalar gather (the escape hatch)", "env": {"SAGUARO_PA_Q4_PREFETCH": "0"}, "exact": false},
+    {"name": "pa-q4-on", "desc": "SAGUARO_PA_Q4_PREFETCH=1: the uint4 windows through the pipeline", "env": {"SAGUARO_PA_Q4_PREFETCH": "1"}, "exact": true}
+   ]
+  },
+  "t75-fused": {
+   "desc": "port-t75-fused-prompt (base in 1.3.6; W8 + the 9285 downs pending): the fused Turing prompt experts. T4 (sm_75) only. The W8 arm's bit gate is the engine test (prefill_fused_iq_test / ctest prefill_fused_iq_test_sm75_w8 hashes with SAGUARO_PF_FUSED_W8=0 vs =1); at the server level the greedy tokens must still be equal (exact=true). The start-up print 'prompt experts: n of N layers' appears with the switch on and is absent with it off (F-4's gate) - the runner checks the engine log for it.",
+   "hosts": ["mangonel"],
+   "exact": true,
+   "arms": [
+    {"name": "pf-off", "desc": "SAGUARO_PF_FUSED_SM75=0 (the MMQ/DIRECT/KTAIL baseline; the start is silent)", "env": {"SAGUARO_PF_FUSED_SM75": "0", "SAGUARO_PF_FUSED_W8": "0"}, "exact": false},
+    {"name": "pf-on", "desc": "SAGUARO_PF_FUSED_SM75=1: the fused prompt experts on Turing", "env": {"SAGUARO_PF_FUSED_SM75": "1", "SAGUARO_PF_FUSED_W8": "0"}, "exact": true},
+    {"name": "pf-w8", "desc": "the fused experts in the W8 form (the race fix F-1 rides it; the one-shot W8 line must appear)", "env": {"SAGUARO_PF_FUSED_SM75": "1", "SAGUARO_PF_FUSED_W8": "1"}, "exact": true}
+   ]
+  },
+  "conv-reuse": {
+   "desc": "port-conv-reuse (pending): NO off switch (int-137a adds it) - TurnReuse is always on, so there is no on/off arm pair. The single arm runs the common case set on the candidate install; the returning case is its card test (the splice line in the server window, reused_tokens, the negative cases: an edited system prompt and a restart between turns must fall back). Build-vs-build against 1.3.6 if the manager wants the delta.",
+   "hosts": ["mangonel", "mortar", "paul", "mac"],
+   "exact": false,
+   "arms": [
+    {"name": "reuse-as-is", "desc": "the port as it stands (no switch to set; the runner just runs the cases)", "env": {}, "exact": false}
+   ]
+  },
+  "loop-guard-memo": {
+   "desc": "port-maya-1211 item 3 (pending): SAGUARO_LOOP_GUARD_MEMO. Server-side; the measurement is the guard's per-request time on a long agent session (the branch report's card test 3), which the common case set does not cover - run it with the --reps 2 shape and read the server log's guard timing, or the branch report's synthetic 1,700-message history. exact: the decisions are the same with it on (the memos derive the same keys).",
+   "hosts": ["mangonel", "mortar", "paul", "mac"],
+   "exact": true,
+   "arms": [
+    {"name": "memo-off", "desc": "the whole-conversation scans every request", "env": {"SAGUARO_LOOP_GUARD_MEMO": "0"}, "exact": false},
+    {"name": "memo-on", "desc": "the memos on (34 -> 5 ms a request at 1,700 messages upstream)", "env": {"SAGUARO_LOOP_GUARD_MEMO": "1"}, "exact": true}
+   ]
+  }
+ }
+}

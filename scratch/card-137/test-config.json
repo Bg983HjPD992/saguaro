@@ -1,0 +1,6 @@
+{
+ "exe": "/opt/llm/saguaro/engines/qfn/build/saguaro-qfn",
+ "port": 8080,
+ "args": ["--model", "/opt/llm/models/Qwen4-35B-A3B-UD-Q4_K_XL/model.gguf", "--max-context", "1048576", "--spec", "6", "--mtp", "--kv", "int8", "--kv-resident", "32768", "--draft", "dflash2", "--draft-model", "/opt/llm/models/Qwen4-35B-A3B-UD-Q4_K_XL/DFlash2"],
+ "env": {}
+}

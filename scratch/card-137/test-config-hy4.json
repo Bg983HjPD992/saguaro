@@ -1,0 +1,6 @@
+{
+ "exe": "/opt/llm/saguaro/engines/hy4/build/saguaro-hy4",
+ "port": 8080,
+ "args": ["--model", "/opt/llm/models/hy4.gguf", "--max-context", "262144"],
+ "env": {}
+}
