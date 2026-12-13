@@ -12687,7 +12687,15 @@ vs.d_skip_usage = gs.d_skip_usage;
         auto park_clock = [] { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); };
         if (o.conversation_cache_mib < 0) {
             if (o.serve && o.prompt_cache > 0 && o.conversation_cache_slots > 0) {
-                o.conversation_cache_mib = strata::core::auto_conversation_cache_mib(strata::core::available_host_bytes(),
+                std::optional<uint64_t> avail = strata::core::available_host_bytes();
+#if defined(SAGUARO_GPU_METAL)
+                // Metal: the expert arena fills AFTER this sizing (stream_arena, arena_budget); the cache must not take the
+                // RAM the arena will hold, or the two over-commit and macOS pressure shrinks the arena (and decode slows).
+                // The arena's planned size is the same figure the --ple-io auto choice counts (ple_auto_window_bytes).
+                const uint64_t arena_planned = strata::metal_engine::ple_auto_window_bytes();
+                if (arena_planned > 0 && avail && *avail > arena_planned) *avail -= arena_planned;
+#endif
+                o.conversation_cache_mib = strata::core::auto_conversation_cache_mib(avail,
                                                                                     o.conversation_cache_min_free_mib);
                 if (o.conversation_cache_mib > 0)
                     std::fprintf(stderr, "saguaro serve: conversation cache sized from the free RAM: %lld MiB for up to %d parked "
@@ -12696,6 +12704,12 @@ vs.d_skip_usage = gs.d_skip_usage;
                 else
                     std::fprintf(stderr, "saguaro serve: conversation cache off: not enough free RAM to park conversations "
                                          "(--conversation-cache-mib N asks for one anyway)\n");
+#if defined(SAGUARO_GPU_METAL)
+                if (arena_planned > 0)
+                    std::fprintf(stderr, "saguaro serve: the expert arena's planned %.1f GB is counted out of the free RAM before "
+                                         "the cache is sized (the cache and the arena must not over-commit)\n",
+                                 (double) arena_planned / 1e9);
+#endif
             } else {
                 o.conversation_cache_mib = 0;
             }
