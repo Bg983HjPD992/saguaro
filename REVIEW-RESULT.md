@@ -1,167 +1,50 @@
-# REVIEW-RESULT - slot-picture-saves (the 1.3.7-rc1 restart-saves / vision-smoke `disk` gate fix)
+# REVIEW-RESULT - up-basalt-1213 (basalt upstream intake survey since 2026-12-11 21:45 PST)
 
-**Verdict: MERGE.**
+**Verdict: MERGE-WITH-NITS.** The range is the plan's deliverable exactly - one commit adding REPORT-up-basalt-1213.md (1 file, +101), no code, per the plan's "Survey only, no code". Every plan deliverable is present (§0 top 5 / §1 FOR-1.3.7-FINAL / §2 ranked speed-feature / §3 the rest, per-item classifications, exactness cause-and-size where owed, license notes, REPORT committed on this branch, PLAN uncommitted, no attribution lines). The three plan counts reproduce EXACTLY from the worktree's regenerated inputs (258 commits, 238 PRs touched, 69 merged; the state split 150 open / 19 closed-unmerged / 57-merged-in-window re-counted from scratch/jesdga95_basalt.prs.txt to the commit), and ~70 file:line spot-checks across the report hold - both §1 ports' load-bearing claims and all four ALREADY-HAVE audits verified line by line. Findings: one wrong absence-grep (§2 row 5's "no max_pixels in our tree" - the cap shape exists at serve/mm3_vision.py:29/:44/:58+), two citation slips (one off-by-one rc4 dual line, one stale line inherited from 1209), one undisclosed-but-moot plan sub-item (the five-branch skim / tag marking), and three INFO notes. None changes a verdict.
 
-Scope note: REVIEW-BRIEF.md:2 names the base `c2791f85b8da77b6ca7d16b030b5771f3d7ce9c2` - that is HEAD itself (the
-branch's REPORT commit `c2791f85b8`), so the brief's stated range is empty. This review covers the feature range the
-plan and report name: `git diff da6bf91c61..HEAD` (3 commits: `2b2a634c54` the fix, `b32b7327ae` the test,
-`c2791f85b8` the REPORT; 4 files, +192/-19), read-only against PLAN-slot-picture-saves.md and
-REPORT-slot-picture-saves.md. **No correctness bug.** The fix ports the main context's picture-save/restore mechanism
-to batch slots exactly as the plan asks: the slot keeps its conversation's picture keys, every save path carries them,
-the save paths' `sl.img` skips are dropped, and every reuse path still refuses a picture slot by tokens alone. Text
-conversations' behaviour is byte-identical (their keys are empty at every changed site). The plan's two named test
-modules re-ran green here (131 + 191 checks, rc 0, CPU-only build), reproducing the report's counts including the 4
-new picture checks. No findings at nit level or above; three INFO observations (section 7), none a regression and
-none in the plan's scope. The manager's card list (section 8) stands as the report wrote it.
+Reviewed: `git diff cde67168cba1de508992100b75664a22f5af2f84..HEAD` (1 commit `7d97c54a98`; 1 file added: REPORT-up-basalt-1213.md, +101 lines) against PLAN-up-basalt-1213.md and REPORT-up-basalt-1213.md. Read-only review; REVIEW-RESULT.md (replacing the previous review's file of the same name, the house way) is the only file written. No GPU touched (no engine, no CUDA/HIP binary, no nvidia-smi); no tests run - the plan names no test module (survey-only, "no code, no GPU"), matching the report's Tests section ("none were run and none are owed"); this review's checks are all CPU-only reads/greps inside the worktree, scratch/gen_rc4_check.cpp the one temp file written.
 
-## 1. The fix, verified hunk by hunk (generate.cpp unless noted)
+## What the diff is
 
-- **`BSlot.imgs` (16217-16219)** - the slot's conversation picture keys, what the main context keeps as `live_imgs`;
-  `ImgKey` is `strata::core::ConversationImageKey` (2465). Set at the two admission paths - `adm_admit`:
-  `sl.imgs = j.imgs` (21641, after the `sl = BSlot{}` reset at 21632) and the slot-takeover admit path:
-  `sl.imgs = live_imgs` (28403, beside `sl.img = !live_imgs.empty()`); cleared at the two release paths - `slot_end`'s
-  `!keep` (17912) and `keep_stopped_read` (20413, beside its pre-existing `sl.img = false` at 20410). The `keep`
-  path (17909) retains ids and keys together. A released slot can keep a stale `img = true` (pre-existing, unchanged)
-  but `imgs` is cleared and every consumer of the stale pair requires `cached` (false after release, 17908), so it is
-  inert; every re-admission resets both (21632, 20410-20413, 28402-28403).
-- **The saves carry the keys** - `persist_slot` passes `sl.imgs` to `turn_capture` / `park_body` (19208-19210, in place
-  of the removed `static no_imgs`) and to the `already_saved` evict-skip check (19167). `ParkFrom`'s field order
-  (12865-12872: ids, imgs, checks, cvec, loop_key, slot) matches the aggregate initialisers. `turn_capture` /
-  `park_body` feed `f.imgs` into the capture's `ConversationView`s, `h.adopt_imgs` (13295) and
-  `conversations.drop_superseded` (13369) - the main context's own proven mechanism (it passes `live_imgs` at 28584
-  and 28916), so the slot path now writes the same file shape 1.3.6's main-context picture saves wrote.
-  `already_saved` compares the file's `live.imgs` against the slot's (session_dir.cpp:885), so the evict-skip is
-  correct for picture slots (its only production caller, 19167, is the updated one).
-- **The save paths' `sl.img` skips are dropped** - the `sl.cached` computation (17908: a picture slot stays a cache),
-  `turn_tick` (23432), the exit save (28892) and the `persist_slot` `others` list (19155-19156). The `others` change
-  is the right direction: a picture slot is now *excluded* from `others` (`bs[c].cached && !bs[c].img`), because
-  another slot "holding" its tokens proves nothing - two pictures share the placeholder tokens (slot_persist.hpp:20-28;
-  the exclusion only makes saves more likely, the safe direction; for text slots `cached && !img` is `cached`, as
-  before). Exit-save accounting: `on_disk` tests the slot's own `TurnHold` (28867-28870, 28894), not a cross-slot
-  token search, so two same-token picture slots cannot shadow each other there; a picture slot whose ids equal the
-  live conversation is skipped at 28893 because the live path saves it with `live_imgs` (28916); `est_bytes` counts
-  picture slots (28896), so the exit budget covers them.
-- **Every reuse path still refuses a picture slot by tokens alone** - the slot-source scan's `idle_source` gains the
-  explicit `!sl.img` (24861; necessary because `cached` no longer implies it - and the scan is text-only anyway at
-  24856); `adm_deepest_slot`'s `usable` (20523) and `admit_reuse::pick`'s pictures rule (admit_reuse.hpp:75, :88);
-  `adm_held` (20555); `adm_prepare`'s `held` (20917) and `j.resume` (20966); the fast lane (`r.img` refused at
-  21734, `same_conv` at 21754); `slot_solo`'s park-skip (25164); `live_in_slot` (28881) and the main turn save's
-  `in_slot` (28574); the long-prompt fast path (21036). A full `.cached` sweep found no consumer where a now-cached
-  picture slot changes a reuse decision: the remaining `cached` readers are save paths (intended) or reset sites.
-- **`adm_saved` matches by tokens AND picture hashes** (20609-20654) - `conversations.best(ids64, imgs, ...)` (20615,
-  20646; conversation_cache.hpp:466-490 via `conversation_prefix` at :282-294: a saved conversation matches only when
-  every one of its keys is matched in order by the request's, so a token-only lookup never matches a picture file and
-  a different picture's key never does) and `sdir->fetch(ids, imgs, ...)` (20632; session_dir.cpp:1066-1077 via
-  `match` at :851-856, the same rule). The single call site passes the request's keys (`adm_saved(next, j.imgs, ...)`,
-  20922); `j.imgs` is empty for a text request (`adm_load_images` runs only for `j.r.img`, 20887-20890). The reader
-  pool's pre-read stays token-based and is safe: `prefetch_ids` refuses GENI/BGENI (session_dir.cpp:1021), and the
-  inline `submit_fetch` (20619) fires only when `best_tokens(ids, {}, ...)` beats `beat` - a text file's match, whose
-  prefix is causally valid for the picture request (the picture sits in the request's new part; `conversation_prefix`
-  skips request images starting at or past the conversation's end, :289). The job result resolves with `imgs = {}`
-  (session_dir.cpp:989) - recorded as INFO-3.
-- **Key construction is identical on both sides** - the slot path's `adm_load_images` (20832-20839) and the main
-  context's restore (24574-24581) both compute `fnv1a(grid)` then fold the server's `img_keys` (or the embeddings'
-  rows when the server sent none), so a slot save's keys and a follow-up request's keys are the same values - the
-  hash-checked restore matches what the save wrote.
-- **`slot_persist.hpp`** - comment-only: the contract line drops "pictures" from the reasons `cached` is false
-  (:16-17), which is exactly what 17908 now does. No code change.
+One commit, one file: REPORT-up-basalt-1213.md. No code, no generated file (`serve/qfn_engine.py` untouched - the brief's generator rule moot), no tests, no CMake. The brief's code-oriented checks (feature-OFF byte-identical paths, locks, threads, stdout interleaving) have no diff surface; the report's own claims about those mechanisms (the wlock, the FIFO holds, the synchronous checkpoint) were instead spot-checked against the tree - all hold (points 5-6 below).
 
-## 2. Behaviour unchanged where the plan requires it
+## Plan conformance
 
-- **Text conversations are byte-identical**: `sl.imgs` is empty for every text slot, so each changed site reduces to
-  the old code - `ParkFrom{sl.ids, {empty}, ...}` vs the old `no_imgs` (19208-19210), `already_saved(..., {}, ...)`
-  (19167), `conversations.best(ids64, {}, ...)` / `sdir->fetch(ids, {}, ...)` (20615, 20632, 20646), the `others`
-  condition for a text slot (`cached && !img` == `cached`), and the dropped skips are no-ops while `img == false`.
-- **No OFF switch exists and none is owed** - this is a bug fix, unconditional. With `--session-dir` off the save
-  paths are inert (`persist_slot` returns at 19149, `turn_tick` at 23417, the exit save needs `sdir` at 28846); with
-  `o.prompt_cache <= 0` `adm_saved` returns at once (20611). One deliberate new capability: a picture request's slot
-  admission can now restore the *same picture's* conversation from the RAM cache (20615/20646 with keys - before, the
-  `{}` lookup never matched a picture conversation, so picture conversations never came back in slot admission at
-  all); token-only lookups still never match, which the new test's third check pins.
-- **The plan's Bar** - "text conversations' saves unchanged (the 120 s delay, exit flush)": the delay/flush machinery
-  (SessionDir write-behind, `cancel_turn`) is untouched by the diff; the exit flush now also writes picture slots,
-  which is the fix's point. "Off-card tests green": section 5.
+- **Deliverables**: §0 top 5 present (5 items, each with verdict, expected gain on our hardware, agent-hours, risk, section pointer); §1 FOR-1.3.7-FINAL (6 rows: 2 PORT, 4 ALREADY-HAVE/NA with audits closed in-row); §2 FOR-1.3.8 ranked by gain x confidence / cost (11 rows + the not-repeated note); §3 rows 12-33 classify the rest; every row carries an ALREADY-HAVE / NOT-APPLICABLE / PORT / IDEA classification with our file:line opened; exactness cause-and-size stated where an answer can move (§1 row 2's `:9g` flip analysis, §2 row 3's "greedy tokens UNCHANGED"); license handled per plan (both §1 ports are basalt MIT, NOTICE house format verified at NOTICE.md:40/:88/:121/:125/:131-132/:138/:172); the report is committed on this branch (`7d97c54a98`, single named file, no Co-Authored-By/Claude/Assisted-by trailers, author/committer Ken Sanislo); PLAN uncommitted per house convention.
+- **Inputs**: the plan's `plans/q1/upstream-1213/*.txt` are indeed absent (plans/ does not exist - verified); regenerated in-worktree per the 1207/1209/1211/1212 precedent and disclosed (blobless `scratch/basalt` clone - the one network write - plus `gh api` pulls, ksanislo authenticated public reads). The inputs are present and match: scratch/jesdga95_basalt.commits.txt 258 lines, scratch/jesdga95_basalt.prs.txt 238 lines, scratch/basalt_prs_all.tsv 1752 lines, all untracked under scratch/ (gitignored, .gitignore:22 = `scratch/` - verified).
+- **Deviation, disclosed and sound**: the plan named `/data/llm/ref/basalt` as the read-only clone; the report did not touch it (outside the worktree under the run brief) and cloned blobless into scratch/basalt instead - consistent with 1209/1211/1212's identical disclosure.
+- **Gap (NIT-4)**: the plan's RELEASE CODE paragraph (PLAN-up-basalt-1213.md:4) also asks to skim branches qwen4-speed / qwen4-dialect / qwen4-tok / q4-removal / tp-host, to diff the release tags' code ("a release can carry code that never came through a PR"), and to mark each item with the tag it shipped in. The report mentions none of these. Verifiable from the worktree and moot: the scratch clone's remote refs contain none of the five branches (they do not exist upstream - `git -C scratch/basalt branch -a`), its tags stop at v0.7.3 (no newer tag - the plan's own premise, so there is no release tag to diff and nothing has shipped for items to be marked with), and main's full window diff WAS read (the survey itself is that diff, commit-by-commit). The gap is non-disclosure, not missed code; one sentence ("the named branches are absent upstream; tags end at v0.7.3") would have closed it.
 
-## 3. Locks, threads, stdout
+## Verified (each claim re-checked against the tree, not taken on trust)
 
-The diff adds no lock, no thread and no output line. `already_saved` / `turn_in_flight` (19167, 19173) and
-`submit_fetch` / `take_fetch_job` (20616-20620) take SessionDir's `mu_` from the serve thread with no other folder
-lock held - `persist_slot`'s `ConvSyncScope` (19204) comes after the `already_saved` call and is a stream-sync scope,
-not a folder lock; no nested acquire of a non-reentrant lock. `BSlot.imgs` is serve-thread-only: `bs` is touched by
-neither the stdin reader (which reaches only `in_shared` / `sdir`, 15358-15368) nor the folder's writer / reader-pool
-threads. No stdout interleaving change (no new lines; the `already saved` / `saving slot` lines are pre-existing).
+1. **Range and base.** The diff is the report alone. HEAD `cde67168cb` is an ancestor of `v1.3.7-rc4` (merge-base verified); the rc2-rc4 delta is 10 first-parent commits and the report's enumeration of them (the three rc2 merges, rc3, rc4's three Metal-only mtp fixes, the vision-smoke note, the three version bumps) matches `git log --first-parent` exactly. Of every file the report cites, only `engines/qfn/src/program/generate.cpp` differs at rc4 (HEAD..rc4 diff stat: 9 files, generate.cpp +152/-11 = 163 changed lines - the report's numbers reproduce). The report's scratch/gen_rc4.cpp is byte-identical to a fresh `git show v1.3.7-rc4:engines/qfn/src/program/generate.cpp`. The int-137a merge `a20630fb9e` (the 1212 §1 ports) is an ancestor of HEAD. All ten cited port/watch branches exist (`q1-port-basalt-{speed-1211,robustness,memhold,sizing,glm-kv-int8,drafter-graphs,draft-costing,gate-expf}`, `q1-batch-mtp-passes`, `q1-up-basalt-1211/1212`). ref/basalt holds only the gemma4 material its README describes.
+2. **The window and the counts.** In the scratch clone: `35b7a4bb42..986919fe` = 258 commits (exact); tip `986919fe` 2026-12-12 23:01:54 -0500 (exact); the 1212 tip sits 31 minutes before the window start (05:14:16 vs 05:45 UTC - exact); the earliest committer date inside the window is after the start (no boundary violator). The PR split re-counted from scratch/jesdga95_basalt.prs.txt: 150 open / 69 merged (57 with merged_at >= window start) / 19 closed-unmerged = 238 - every number in the report reproduces.
+3. **§1 row 1 (#2392, the load-bearing PORT).** `get_int_b2` is the two-16-bit-load packer at iq_kernels.cu:48-53 (verified); all 28 cited cast-on-register sites opened line by line - every one is the `(const uint8_t*/uint16_t*) &x_packed` shape on a register, including vec_dot_iq1_s_q8_1's :259-260 and the :255 comment "IQ1_S (Qwen4's UD-IQ1_S gate/up)"; moe_mmq.cu:135 (engines/qfn/src/prefill/) and s2_expert_grouped.cu:842 verified; dq_q3_k at :3162 is the dequantize writer (pointer-parameter cast), not a register cast, as the row says; prefill.cpp:4884's cast is host-side; `packed_byte`/`packed_u16`/`packed_s8` are absent from our tree (grep empty - the report's claim). The gate analysis holds and is the report's most load-bearing original claim: mmq_qwen4_parity.cpp:111 runs GGML_TYPE_IQ1_S/IQ1_M/IQ2_XS/IQ3_XXS, while iq_parity.cpp:29's format list and iq_multi_parity.cpp:63 carry IQ1_M and NOT IQ1_S - so mmq_qwen4_parity is indeed the only parity gate on the IQ1_S path, and the manager's card list is correctly built around it. engines/qfn/tools/iq_fixture.py exists (IQ2_XS/Q3_K block layouts + KERNEL_IDS; wording note INFO-3).
+4. **§1 row 2 (#2439, the second PORT).** Both `:g` sites verified verbatim: serve/server.py:2415 (`bias_key = (" logit_bias=" + ... float(b):g ...`) and serve/logit_bias.py:101 (the cached engine_key, same `:g`); the engine side verified: logit_bias.hpp:30 maps `value == -100` to -infinity, :35 the whole-vocab refusal; the GEN feed at generate.cpp:24454/:24515 verified; server.py:1429's docstring ("A bias of -100 bans the token") verified; the adjacent-checked claim holds: penalty_keys (server.py:2447-2476) formats with `!r` (:2463 etc. - full precision, not affected); test_server.py:767-769's existing expectations verified (`logit_bias=7:-100,42:2.5` - still holds under `.9g`, as the row says). The two-sites-together open question 4 is correctly flagged.
+5. **§1 rows 3-6 (the ALREADY-HAVE/NA audits).** Row 3: the df2 CLI-solo gate at generate.cpp:7207 verbatim; per-slot MTP - `slot_mtp` at :7178, per-slot rope/bind at :12355-12356; set_spec_q wired only on the two single-drafter paths (:27779 serve, :30052 CLI) - no batch bank shape exists, NA holds. Row 4: checkpoint_at (:13903) saves inline (:13959-13964) or through ckpt_threads.run (:13957-13958) and StageThreads::run blocks on `done_.wait(lk, ... pending_ == 0)` (:2632); save_part device-syncs before its save (:13941); the adapt thread joins every round (:27928-27930) - the torn-checkpoint race has no async save to outlive the call, AH structural holds. Row 5: qfn_engine.py carries all three pieces - wlock (:1381, comment verbatim), the request write under it with the guard and the PLAN-shutdown-inflight comment (:2011-2015), GEN (:3078-3084) and STOP (:3167-3170) guarded, shutdown close after stop/join (:3361-3366, :3430-3432); the FIFO-held unguarded writers verified (vram :1883's "#533 ... the caller holds the service's FIFO" + :1889; SAVE/RESTORE :3261 with `except OSError` only - the row's own nit-level note is accurate). Row 6: unload() takes every FIFO place non-blockingly (server.py:4719, comment verbatim) then checks busy/queued/active/reload (:4724-4729); the idle daemon (:4754-4771) cannot fire inside a request's hold; ensure_engine's F2 comment (:4514-4545, the reload print at :4530) and the last_request_at refreshes (:8007, :8543) verified - the slow-load-eats-idle-timeout scenario cannot reach the unload path, AH holds. The rc4 dual citations: 7253, 13958, 2633, 27702 all exact (one off-by-one, NIT-2).
+6. **§2/§3 samples (~30 more citations).** native_bf16.cu:269-340 (the _multi_aux family, mmvf_block_size switch 32..256 at :279-289) + bf16_gemv.hpp:53-66 verified; the "no x2048 symbol" grep re-run - empty (rc=1, engines/qfn/src + serve); qsa_prompt_attn.cu:33-36 (G=8, HD=256) / :46-47 (CH=32, THREADS=128) / :50-58 (sm_75 MMA / cp.async sm_80 split) verified; §2 row 3's machinery citations all verified (:27915 mtp.draft, :27561 policy.choose, :27546 wide_skip, :27881-27890 draft_cap, :27558-27560 and :27884-27887 comments verbatim, :1066/:4274-4277 the default-on suffix drafter, :1062-1063's "tool-call JSON" comment, learn_round :18668, :27777-27778 the point-mass rule); kv_q4.hpp:1-12 (576 B vs INT8's 1,056 B, the bench reference, the stream composition at :11-12) + generate.cpp:1180-1181/:4240-4241 verified - q4_0 KV is live and measured, NA holds; vmm.cpp has exactly two CUmemAllocationProp sites, both CU_MEM_LOCATION_TYPE_DEVICE (grep count = 2) - the host-VMM pin class cannot accumulate, §3 row 14 holds; device.cu:189-231 (the DXGI QueryVideoMemoryInfo budget story) verified; expert_cache.hpp:125/:173 ("the cache does not evict" / "never evicts, because eviction policy is a measured question") + expert_cache.cpp:661-674 admit with the #2373 clamp at :671 verified - §3 rows 15/16's no-eviction shape holds; park_release.hpp exists (engines/qfn/include/strata/core/); fused_gr.cu:1654-1657/:1687/:1847-1848 (SAGUARO_HC_Q8_COALESCED windowed reads) verified; dp4a_mmq.cu:253-267 (KL-bounded, "the path changes bits") verified; nv_defaults.cpp:52 (SAGUARO_MMQ_DIRECT) verified; peer_experts.hpp:42-46 (complement-only open) verified; ds4_vision.py:136/:150 (serve/, the vision RLock) verified; frontend.py:1676-1681 (call_marks) verified; server.py:8363-8371 (the held-marker release), :6872 (BDONE), :3223-3246 (the URL fetch with the R7 body limit) and :3241-3245 (the file:// network-path refusal), :9223 (ipaddress - the client allow-list, a different gate) verified - OQ6's statement of our state is accurate; generate.cpp:9143 (the pre-flight free-VRAM read) + :15551 (vram_free_mib on the INFO line) + :2459 (the 36 GDN recurrences) verified; CMakeLists.txt:242+ (the #2280 toolkit-root note) verified and the file is 192 KB; tools/test_repeatable_switches.py, tools/qfn/kl.py, image_arch.hpp exist. The 1209/1211/1212 cross-references are consistent with those branches' reports (1212's gap flag, the port-branch verdicts, the qsa_select citation's 1209 origin - see NIT-3).
+7. **Hygiene.** No secrets in the diff (scan: the only matches are the words "token/tokens" in prose; no gh tokens, keys or credentials anywhere in the report or the commit message); no paths outside the repo read or written (the two network operations - gh api reads and the blobless clone - are disclosed, all artifacts under scratch/); the commit touches exactly its named file; no attribution trailers; the worktree is clean apart from gitignored scratch/; `git check-ignore` behaves in this repo (scratch/bucket.py -> rc 0 via .gitignore:22), which is what makes INFO-1 below notable.
 
-## 4. The generated-file rule
+## Findings
 
-`serve/qfn_engine.py` is not in the diff (the report states it is untouched, and the 4-file stat confirms) - moot.
+**NIT-1 (wrong absence-grep; verdict unchanged, the porter's note improves):** REPORT-up-basalt-1213.md:48 (§2 row 5) says "No cap symbol in our tree (grep: no max_pixels/max-pixels)". False at HEAD: `serve/mm3_vision.py` carries exactly the upstream #2203 cap-and-resize shape for the MiniMax-M3.1-Flash picture path - `Geometry.max_pixels: int = 672 * 672` (:29), the `vision_max_pixels` INFO key (:44), `max_tokens` (:54-56) and `smart_resize` ("image_processor.py's smart_resize ... the pixels within the bounds", :58+) - and `tools/vision/inkling2v_patch.py:264-270` carries an `image_max_pixels` resize-if-above for Inkling 2 (with the range check at tools/test_hy4_pack_gguf.py:152). Both entered via ff5a55718e/4e473dc788, ancestors of HEAD. What DOES hold: the Qwen4 path the row is about (serve/ds4_vision.py - caches the raw bytes by hash, no resize; the GENI upload path) has no cap, and the engine (engines/qfn/) carries no max_pixels symbol (grep re-run). The row's verdict (IDEA/watch, no action, FOR-1.3.8 candidate) is unchanged - if anything the correction makes a future port cheaper (the smart_resize machinery to reuse already exists in serve, and its deterministic-resize property is the same concern the row raises for our conversation cache). The report's §Scope promises every twin claim was verified by opening files at HEAD; this one absence-grep was not - the other absence claims re-run here hold (x2048 empty; packed_* empty; vmm.cpp's two prop sites).
 
-## 5. Tests - re-run here, one module at a time, CPU only
+**NIT-2 (off-by-one rc4 dual line):** REPORT-up-basalt-1213.md:46 cites "generate.cpp:27915 (rc4:28055) `mtp.draft(...)`". HEAD:27915 is the mtp.draft line exactly; in rc4 the call is at :28056 - :28055 is the `drafted = ...` line above it (verified against a fresh `git show v1.3.7-rc4:` read). The report's other rc4 dual citations re-checked here (7253, 13958, 2633, 27702) are all exact, so this looks like a one-line slip, not a method problem.
 
-Build `scratch/build-slot-picture-saves` (the report's; `ninja -n`: no work to do, binaries current with HEAD;
-`SAGUARO_ENABLE_CUDA/HIP/SYCL=OFF`, `GGML_CUDA=OFF`, `SAGUARO_BUILD_CONVERSATION_TESTS=ON` - no GPU touched).
+**NIT-3 (stale line inherited from 1209, disclosure present):** REPORT-up-basalt-1213.md:67 (§3 row 17) repeats 1209's citation "qsa_select.cu:2296's prop.major==7&&minor==5" (the 1209 commit message carries the same line number - the inheritance is disclosed as "1209's open item"). At HEAD the turing gate is at engines/qfn/src/kernels/cuda/qsa_select.cu:2607 (`turing = prop.major == 7 && prop.minor == 5;`, with the cudaDeviceGetAttribute major/minor reads at :2166-2167); :2296 is now the `qsa_block_scores_rows` signature (the file moved in aaf1cebbd3 after 1209's base). The row's verdict (NOT-APPLICABLE - no Blackwell card in the fleet) is unaffected; the porter of 1209's open item 3 should be pointed at :2607.
 
-- **`turn_save_test`: 131 checks passed, rc 0** - the report's count reproduces, the 4 new picture checks among them.
-  The new block (turn_save_test.cpp:475-528) pins the fix at the mechanism level: a 2000-token conversation whose
-  tokens [1500,1564) are `<|image_pad|>` and whose live state and checkpoint carry one `ConversationImageKey` at 1500
-  is saved at its turn (label "slot1", as the engine's slot saves do); a fresh SessionDir (the restart) then resolves
-  three follow-ups - the same picture's key restores it (2000 tokens, ids and imgs equal to what was saved), another
-  picture's key at the same placeholder start is NOT reused, and a token-only lookup does not match either. The
-  placeholders ride the live state AND its checkpoint (:494-497), so the another-picture refusal is pinned by the key
-  alone - tokens and all matching - which is the case the fix turns on (two pictures share those tokens). The block's
-  env reset (MIN_TOKENS/DELAY_S back to 0, :478-479) is necessary and correct: the preceding block leaks 3200/60
-  (:445-446) and the SessionDir ctor re-reads env (session_dir.cpp:145,149), which would otherwise refuse the
-  2000-token save as shorter than 3200.
-- **`session_dir_test`: 191 checks passed, rc 0** - the report's count reproduces.
-- **`slot_persist_test` not run**: the plan names the session/turn-save tests; the `slot_persist.hpp` change is
-  comment-only (verified: the whole diff is the two doc-comment lines at :16-17), so there is no behaviour the module
-  could report differently.
-- **Coverage boundary (disclosed in the report, not a finding)**: the test pins the SessionDir save/restore mechanism
-  the fix relies on; the engine-side wiring (`BSlot.imgs`, `persist_slot` / `adm_saved` passing the keys, the dropped
-  skips) is not exercised off-card - `generate.cpp` needs a GPU to build. The report's syntax-check claim
-  (CUDA 13.1 + fetched ggml headers, zero diagnostics) is taken as disclosed; the card box must compile it (section
-  8). The exit-save path writes through the same `turn_capture` / `write_turn` mechanism the test exercises.
+**NIT-4 (undisclosed-but-moot plan sub-items):** the five-branch skim, the release-tag diff and the tag-marking of the plan's RELEASE CODE paragraph (PLAN-up-basalt-1213.md:4) are not mentioned in the report - see Plan conformance above for why this is moot from the worktree (the branches do not exist upstream; the tags stop at v0.7.3; main's window diff was read in full). Non-disclosure, not missed code; one sentence would have closed it.
 
-## 6. Paths, secrets, commit hygiene
+**INFO-1 (commit-message claim does not reproduce; house-convention staleness):** the commit message says "Named-path force-add ... past the shared info/exclude that names REPORT-*.md (check-ignore rc 0, the house way ...)". `git check-ignore -v` returns rc=1 for both REPORT-up-basalt-1213.md and REVIEW-RESULT.md right now (and the mechanism demonstrably works: scratch/bucket.py -> rc 0 via .gitignore:22). The shared exclude lives in the common gitdir outside this worktree (not inspectable under the run brief), so whether the rule existed at commit time cannot be settled from here; the file is committed and tracked either way, and a plain `git add` works for this review. The same claim appears in the 1211/1212/metal-mapped commit messages - most likely the convention is stale; worth one line in the next run brief rather than any action here.
 
-No paths outside the repo and no secret-shaped strings in the diff (scanned: `/etc|/home|/root|/var|/data|/opt|/tmp|
-password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the REPORT's prose cites no host path either - the mortar
-`/tmp` log path is the PLAN's, untracked). Per-part commits touch exactly their named files (`git show --stat`:
-`2b2a634c54` -> generate.cpp + slot_persist.hpp, `b32b7327ae` -> turn_save_test.cpp, `c2791f85b8` -> the REPORT
-only); no Co-Authored-By / Claude-Session / Assisted-by / Signed-off trailer in any of the three; the PLAN is
-untracked (excluded past info/exclude:1128) as the report states; the REPORT is force-added the house way.
+**INFO-2 (guard tuple mis-stated in an AH row):** REPORT-up-basalt-1213.md:35 (§1 row 5) describes the request-write guard at qfn_engine.py:2011-2015 as "(OSError, ValueError)"; the code catches `(OSError, AttributeError, ValueError)` (serve/qfn_engine.py:2014). The AH verdict is unaffected - all three pieces (wlock, guarded writes, shutdown close after join) are verified present; the GEN/STOP guards the row lists as (OSError, ValueError) are correctly stated (:3080, :3169).
 
-## 7. Observations (INFO - no action owed, nothing blocking)
+**INFO-3 (path wording in §1 row 1):** "its tools/iq_fixture.py fixtures cover IQ2_XS/Q3_K + the MMVQ dot" - the file is engines/qfn/tools/iq_fixture.py (the engine-root-relative reading; it carries the IQ2_XS/Q3_K block layouts and KERNEL_IDS), and the MMVQ-dot coverage lives in iq_parity.cpp itself (:12-16's contract, :88-96's native_mmvq calls against the fixtures). Wording only; the coverage the row claims is real.
 
-- **INFO-1**: a *different* picture with *identical* placeholder tokens taking over a picture slot whose conversation
-  was never turn-saved loses the old one: the takeover save is skipped because `slot_ids_continue(next, sl.ids)` is
-  true by tokens alone (20930; slot_persist.hpp:24). Not a regression - before the fix every picture conversation was
-  lost the same way (the slot was skipped at every save path) - and out of the plan's scope ("drop the `sl.img` skips
-  on the SAVE paths only"; making the continuation check key-aware would extend it). The gate scenario (turn save,
-  restart, hash-checked restore) is covered.
-- **INFO-2**: `adm_decide`'s `own` now counts a picture slot's token overlap (20033 - before, picture slots were never
-  cached, so `own` was 0 for them). Routing-only: `slot_admit_direct` (batch_read.hpp:128-131) is a pure comparison,
-  the admission refuses token resume from a picture slot (20917, 20966) and restores only through the hash-checked
-  lookup, so no wrong-answer path; a same-picture follow-up's `own` is the genuine prefix.
-- **INFO-3**: the fetch job's result resolves with `imgs = {}` (session_dir.cpp:989) and the inline `submit_fetch`
-  passes `{}` (20619) - safe as analysed in section 1 (text-only prefetch, causally valid text prefixes), recorded
-  because the fix's comment at 20617-20618 depends on it.
+## Tests
 
-## 8. The manager's card list
+The plan names no test module (survey-only: "no code, no GPU, no sub-agents"), so none were run here and none are owed - consistent with the report's Tests section ("No tests were run and none are owed: this is a survey, no code changed, nothing was built"). The report's GPU-left-to-the-manager list stands as written and complete, and this review confirms its load-bearing gate claim from the tree: mmq_qwen4_parity is the only parity gate covering IQ1_S (mmq_qwen4_parity.cpp:111; iq_parity/iq_multi_parity carry IQ1_M, not IQ1_S), the #2439 fix owes CPU-only serve tests (no card), and the #2392 build-box audit (which nvcc/cicc compiles the engine) is a question for the manager's build boxes, not a card run. This review adds nothing to that list.
 
-The report's list (REPORT-slot-picture-saves.md:83-89) stands as written and complete: (1) the engine build
-(CUDA/HIP) must compile `generate.cpp` after the fix; (2) the vision-smoke `disk` step on a CUDA host, reporting the
-exact "read back" / "restored N tokens" lines and the per-request reuse for the same-picture and another-picture
-follow-ups (the read-back anchor - `sess_event=read`, session_dir.cpp:1204, rendered by serve/qfn_engine.py:870 as
-"reading ... conversation back from disk" - and the reuse line at generate.cpp:28625-28626 were both verified at the
-cited lines); (3) optionally the `release_gate.py` restart-saves step if the manager asks. This review adds nothing
-to it.
+## House rules
 
----
-
-This review's runs, off-card CPU only, one at a time: `turn_save_test` 131 checks rc 0, `session_dir_test` 191 checks
-rc 0 (the build's binaries, current with HEAD per `ninja -n`). The C++ engine change was read, not compiled
-(`generate.cpp` needs the card box; the report's syntax-check claim stands as disclosed). No GPU touched (no CUDA/HIP
-binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths only, no `cd`, no `git stash`,
-no `git add -A`. REVIEW-RESULT.md is the only file written and committed (force-added past the shared info/exclude
-that names it at line 42, the house way); nothing else edited or committed; scratch files under `scratch/`
-(review_generate.diff, review_full.diff, review_turn_save.stderr, review_session_dir.stderr).
+`serve/qfn_engine.py` untouched (generated-file rule moot - docs-only diff); no locks, threads or stdout lines changed (nothing in the diff touches code); no paths outside the repo and no secrets; the range's only change is the named report file; no attribution trailers; the PLAN stays uncommitted; scratch inputs untracked under scratch/ (gitignored, .gitignore:22); worktree clean at review time. REVIEW-RESULT.md is the only file written and committed (replacing the previous review's file of the same name, the house way); nothing else edited or committed; no GPU touched; no sub-agents; no questions asked; relative paths only, no cd, no git stash, no git add -A.
