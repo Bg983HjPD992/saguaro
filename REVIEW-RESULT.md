@@ -1,167 +1,58 @@
-# REVIEW-RESULT - slot-picture-saves (the 1.3.7-rc1 restart-saves / vision-smoke `disk` gate fix)
+# REVIEW-RESULT - hip-kvgrow-race (branch saguaro/q1-hip-kvgrow-race)
 
-**Verdict: MERGE.**
+Verdict: **MERGE** - the diff (cde67168cb..HEAD: NOTICE.md +8, engines/qfn/src/core/layer.cpp +59, REPORT +156) is a faithful, HIP-gated port of Strata 5173db0965's map-before-write grow ordering to `pool_grow` and `kv_window_map_start`; no correctness bugs found, feature-OFF behaviour provably unchanged, no new locks/threads/stdout lines, generated file untouched. Findings below are nits/informational; none blocks the merge, and the one landing adaptation (138b owes `legacy_memset` in the new HIP arm) is disclosed by the report and verified accurate.
 
-Scope note: REVIEW-BRIEF.md:2 names the base `c2791f85b8da77b6ca7d16b030b5771f3d7ce9c2` - that is HEAD itself (the
-branch's REPORT commit `c2791f85b8`), so the brief's stated range is empty. This review covers the feature range the
-plan and report name: `git diff da6bf91c61..HEAD` (3 commits: `2b2a634c54` the fix, `b32b7327ae` the test,
-`c2791f85b8` the REPORT; 4 files, +192/-19), read-only against PLAN-slot-picture-saves.md and
-REPORT-slot-picture-saves.md. **No correctness bug.** The fix ports the main context's picture-save/restore mechanism
-to batch slots exactly as the plan asks: the slot keeps its conversation's picture keys, every save path carries them,
-the save paths' `sl.img` skips are dropped, and every reuse path still refuses a picture slot by tokens alone. Text
-conversations' behaviour is byte-identical (their keys are empty at every changed site). The plan's two named test
-modules re-ran green here (131 + 191 checks, rc 0, CPU-only build), reproducing the report's counts including the 4
-new picture checks. No findings at nit level or above; three INFO observations (section 7), none a regression and
-none in the plan's scope. The manager's card list (section 8) stands as the report wrote it.
+## What was verified (each item with file:line)
 
-## 1. The fix, verified hunk by hunk (generate.cpp unless noted)
+### 1. The port matches upstream - CORRECT
+- `engines/qfn/src/core/layer.cpp:1468-1500` (pool_grow HIP arm) vs `git show 5173db0965` (engine/src/core/layer.cpp +32): logic line-for-line identical - accumulate every array's fresh chunks (`mapped()` check), `map_range(c0, c1, take)` per array stopping at the first refusal (`mapped_all`), then zero every still-`mapped()` fresh chunk, return `mapped_all`. Only the macro (`SAGUARO_USE_HIP` vs `STRATA_USE_HIP`), the message prefix ("saguaro:" vs "strata:") and comments differ. The map-failure message prints `fresh.size() - had` (layer.cpp:1488) - the same per-array fresh count the `#else` arm prints (layer.cpp:1510).
+- `engines/qfn/src/core/layer.cpp:1714-1735` (kv_window_map_start HIP arm): same shape, with the window's own `kvw_chunks`/`map_range(..., [] { return (VmmChunk) 0; })` as the `#else` arm (layer.cpp:1737-1748); map refusal stays silent as in the base (the base returned false silently too).
+- `take()` consumption is unchanged: same `map_range` calls, same ranges, same array order - only the memsets moved after all maps. `VmmRange::map_range` (engines/qfn/include/strata/core/vmm.hpp:96-120) maps only unmapped chunks of [lo,hi) and keeps "what was mapped stays mapped" on failure (vmm.hpp:111); a failed `commit_run` unmaps+frees again (vmm.hpp:80-82), so the `mapped()` guard in both zeroing loops (layer.cpp:1495, :1733) is exactly right and skips nothing mapped.
+- The macro is HIP-only as claimed: `SAGUARO_USE_HIP=1` is defined only by `engines/qfn/cmake/hip_backend.cmake:106` (the report says "cmake/hip_backend.cmake:106" - path nit, see finding N1); the gfx906-compat path defines `SAGUARO_HIP_GFX906=1` instead (engines/qfn/CMakeLists.txt:309) and never `SAGUARO_USE_HIP`; VMM itself is gated `SAGUARO_USE_HIP && !SAGUARO_HIP_GFX906 && HIP_VERSION_MAJOR >= 6` (engines/qfn/src/core/vmm.cpp:259), matching the report's citation.
 
-- **`BSlot.imgs` (16217-16219)** - the slot's conversation picture keys, what the main context keeps as `live_imgs`;
-  `ImgKey` is `strata::core::ConversationImageKey` (2465). Set at the two admission paths - `adm_admit`:
-  `sl.imgs = j.imgs` (21641, after the `sl = BSlot{}` reset at 21632) and the slot-takeover admit path:
-  `sl.imgs = live_imgs` (28403, beside `sl.img = !live_imgs.empty()`); cleared at the two release paths - `slot_end`'s
-  `!keep` (17912) and `keep_stopped_read` (20413, beside its pre-existing `sl.img = false` at 20410). The `keep`
-  path (17909) retains ids and keys together. A released slot can keep a stale `img = true` (pre-existing, unchanged)
-  but `imgs` is cleared and every consumer of the stale pair requires `cached` (false after release, 17908), so it is
-  inert; every re-admission resets both (21632, 20410-20413, 28402-28403).
-- **The saves carry the keys** - `persist_slot` passes `sl.imgs` to `turn_capture` / `park_body` (19208-19210, in place
-  of the removed `static no_imgs`) and to the `already_saved` evict-skip check (19167). `ParkFrom`'s field order
-  (12865-12872: ids, imgs, checks, cvec, loop_key, slot) matches the aggregate initialisers. `turn_capture` /
-  `park_body` feed `f.imgs` into the capture's `ConversationView`s, `h.adopt_imgs` (13295) and
-  `conversations.drop_superseded` (13369) - the main context's own proven mechanism (it passes `live_imgs` at 28584
-  and 28916), so the slot path now writes the same file shape 1.3.6's main-context picture saves wrote.
-  `already_saved` compares the file's `live.imgs` against the slot's (session_dir.cpp:885), so the evict-skip is
-  correct for picture slots (its only production caller, 19167, is the updated one).
-- **The save paths' `sl.img` skips are dropped** - the `sl.cached` computation (17908: a picture slot stays a cache),
-  `turn_tick` (23432), the exit save (28892) and the `persist_slot` `others` list (19155-19156). The `others` change
-  is the right direction: a picture slot is now *excluded* from `others` (`bs[c].cached && !bs[c].img`), because
-  another slot "holding" its tokens proves nothing - two pictures share the placeholder tokens (slot_persist.hpp:20-28;
-  the exclusion only makes saves more likely, the safe direction; for text slots `cached && !img` is `cached`, as
-  before). Exit-save accounting: `on_disk` tests the slot's own `TurnHold` (28867-28870, 28894), not a cross-slot
-  token search, so two same-token picture slots cannot shadow each other there; a picture slot whose ids equal the
-  live conversation is skipped at 28893 because the live path saves it with `live_imgs` (28916); `est_bytes` counts
-  picture slots (28896), so the exit budget covers them.
-- **Every reuse path still refuses a picture slot by tokens alone** - the slot-source scan's `idle_source` gains the
-  explicit `!sl.img` (24861; necessary because `cached` no longer implies it - and the scan is text-only anyway at
-  24856); `adm_deepest_slot`'s `usable` (20523) and `admit_reuse::pick`'s pictures rule (admit_reuse.hpp:75, :88);
-  `adm_held` (20555); `adm_prepare`'s `held` (20917) and `j.resume` (20966); the fast lane (`r.img` refused at
-  21734, `same_conv` at 21754); `slot_solo`'s park-skip (25164); `live_in_slot` (28881) and the main turn save's
-  `in_slot` (28574); the long-prompt fast path (21036). A full `.cached` sweep found no consumer where a now-cached
-  picture slot changes a reuse decision: the remaining `cached` readers are save paths (intended) or reset sites.
-- **`adm_saved` matches by tokens AND picture hashes** (20609-20654) - `conversations.best(ids64, imgs, ...)` (20615,
-  20646; conversation_cache.hpp:466-490 via `conversation_prefix` at :282-294: a saved conversation matches only when
-  every one of its keys is matched in order by the request's, so a token-only lookup never matches a picture file and
-  a different picture's key never does) and `sdir->fetch(ids, imgs, ...)` (20632; session_dir.cpp:1066-1077 via
-  `match` at :851-856, the same rule). The single call site passes the request's keys (`adm_saved(next, j.imgs, ...)`,
-  20922); `j.imgs` is empty for a text request (`adm_load_images` runs only for `j.r.img`, 20887-20890). The reader
-  pool's pre-read stays token-based and is safe: `prefetch_ids` refuses GENI/BGENI (session_dir.cpp:1021), and the
-  inline `submit_fetch` (20619) fires only when `best_tokens(ids, {}, ...)` beats `beat` - a text file's match, whose
-  prefix is causally valid for the picture request (the picture sits in the request's new part; `conversation_prefix`
-  skips request images starting at or past the conversation's end, :289). The job result resolves with `imgs = {}`
-  (session_dir.cpp:989) - recorded as INFO-3.
-- **Key construction is identical on both sides** - the slot path's `adm_load_images` (20832-20839) and the main
-  context's restore (24574-24581) both compute `fnv1a(grid)` then fold the server's `img_keys` (or the embeddings'
-  rows when the server sent none), so a slot save's keys and a follow-up request's keys are the same values - the
-  hash-checked restore matches what the save wrote.
-- **`slot_persist.hpp`** - comment-only: the contract line drops "pictures" from the reasons `cached` is false
-  (:16-17), which is exactly what 17908 now does. No code change.
+### 2. Feature OFF = byte-identical - CONFIRMED
+- `git diff cde67168..HEAD -- engines/qfn/src/core/layer.cpp` contains **zero** removed or modified lines (only `+` additions and context): the `#else` arms and every other line are the pre-fix code verbatim (checked against `git show cde67168:engines/qfn/src/core/layer.cpp` for both functions). CUDA, gfx906-compat and Metal builds therefore compile byte-identical code - behaviour with the feature off is unchanged by construction.
+- No output change on the HIP path either: memory ends zeroed before any kernel reads it in both arms; only driver op order changes. The plan gates output-changing parts behind a default-off switch; this is not one (upstream shipped it ungated too) - consistent with the plan.
 
-## 2. Behaviour unchanged where the plan requires it
+### 3. Locks / threads / stdout - CLEAN
+- No lock acquired or released by the new code; both call sites are the pre-existing single-threaded init paths (layer.cpp:3416 pool_grow, :3346 kv_window_map_start) and the serving grow `qsa_kv_elastic_grow` (layer.cpp:1548-1552) calls `pool_grow` exactly as before. No nested acquire of a non-reentrant lock is introduced; `map_range`/`cudaMemset` call counts and order are unchanged.
+- No new stdout line; the only prints are the two pre-existing stderr messages in pool_grow's HIP arm (layer.cpp:1487, :1496 - same strings as the `#else` arm), and kv_window_map_start prints nothing as before. No interleaving risk added.
 
-- **Text conversations are byte-identical**: `sl.imgs` is empty for every text slot, so each changed site reduces to
-  the old code - `ParkFrom{sl.ids, {empty}, ...}` vs the old `no_imgs` (19208-19210), `already_saved(..., {}, ...)`
-  (19167), `conversations.best(ids64, {}, ...)` / `sdir->fetch(ids, {}, ...)` (20615, 20632, 20646), the `others`
-  condition for a text slot (`cached && !img` == `cached`), and the dropped skips are no-ops while `img == false`.
-- **No OFF switch exists and none is owed** - this is a bug fix, unconditional. With `--session-dir` off the save
-  paths are inert (`persist_slot` returns at 19149, `turn_tick` at 23417, the exit save needs `sdir` at 28846); with
-  `o.prompt_cache <= 0` `adm_saved` returns at once (20611). One deliberate new capability: a picture request's slot
-  admission can now restore the *same picture's* conversation from the RAM cache (20615/20646 with keys - before, the
-  `{}` lookup never matched a picture conversation, so picture conversations never came back in slot admission at
-  all); token-only lookups still never match, which the new test's third check pins.
-- **The plan's Bar** - "text conversations' saves unchanged (the 120 s delay, exit flush)": the delay/flush machinery
-  (SessionDir write-behind, `cancel_turn`) is untouched by the diff; the exit flush now also writes picture slots,
-  which is the fix's point. "Off-card tests green": section 5.
+### 4. Generated file - UNTOUCHED
+- `serve/qfn_engine.py` is not in the diff (only NOTICE.md, REPORT-hip-kvgrow-race.md, layer.cpp changed). The generator rule is moot; no hand edit of the generated file.
 
-## 3. Locks, threads, stdout
+### 5. The audit's negative findings - VERIFIED ACCURATE
+- Async sites not ported: `follow_fill_locked` fills with `cudaMemsetAsync` (layer.cpp:1877, :1889) and the window-grow loop likewise (layer.cpp:2439) - no synchronous host write between one array's map and the next, so the measured R9700 sequence (sync zero between two maps) genuinely does not occur there. Deferring to the card stress is sound; the budget/rollback logic the report names (refused-array give-back, `refused_budget`) is real (layer.cpp:2409-2437) and correctly identified as the risk of restructuring without evidence.
+- `ExpertCache::grow` does not apply: `grow` maps segments one at a time through `map_segment` with no write between maps (engines/qfn/src/core/expert_cache.cpp:431-459); the non-segmented VMM open maps the whole range in one `map_range` then zeroes once (expert_cache.cpp:525-553, the `cudaMemset` at :549). Confirmed.
+- The report's cited error strings exist: "zeroing the session state failed" (generate.cpp:6711), "the elastic K/V could not reserve or map its pools" (layer.cpp:3417); `tools/card_tests/elastic_start.py` and `cardrun.py` (with `SAGUARO_TEST_EXE`) exist for the manager list.
 
-The diff adds no lock, no thread and no output line. `already_saved` / `turn_in_flight` (19167, 19173) and
-`submit_fetch` / `take_fetch_job` (20616-20620) take SessionDir's `mu_` from the serve thread with no other folder
-lock held - `persist_slot`'s `ConvSyncScope` (19204) comes after the `already_saved` call and is a stream-sync scope,
-not a folder lock; no nested acquire of a non-reentrant lock. `BSlot.imgs` is serve-thread-only: `bs` is touched by
-neither the stdin reader (which reaches only `in_shared` / `sdir`, 15358-15368) nor the folder's writer / reader-pool
-threads. No stdout interleaving change (no new lines; the `already saved` / `saving slot` lines are pre-existing).
+### 6. Tests - the plan names none; what exists passes
+- No CPU test references `pool_grow`/`kv_window_map_start` (the only grep hit, tests/hy4_elastic_test.cpp's `pool_grown_rows`, is hy4's unrelated helper - report's claim confirmed). The paths need the driver's VMM, so no off-card unit test is possible; the report says so and defers to the card list.
+- Re-run in this review: `tools/check_hip_compat.py` rc 0 (one pre-existing SyntaxWarning from the tool itself, unrelated to the diff) and `tools/check_non_linux.py` rc 0 (30/31 checked, mtp.cpp's pre-existing ggml.h skip) - matching the report.
+- The report's g++/nvcc/stub-TU syntax logs exist under scratch/hip-kvgrow/ (syntax-cuda.log, nvcc-syntax.log, kvw_both.cpp, pool_grow_both.cpp, ...). The compiles themselves were NOT re-run here: the CUDA headers live outside the worktree, which this review's rules forbid; the stub-TU sources are present and the diff is a plain preprocessor addition, so the claim is accepted as disclosed.
 
-## 4. The generated-file rule
+### 7. Repo hygiene - CLEAN
+- No paths outside the repo in the diff, no secrets, no GPU use. NOTICE.md's credit paragraph (NOTICE.md:36-43) follows the file's existing convention (same Strata URL/format as the adjacent entries) and names both ported sites. The report's base-disclosure and open questions were checked against git history and are accurate (finding I1).
 
-`serve/qfn_engine.py` is not in the diff (the report states it is untouched, and the 4-file stat confirms) - moot.
+## Findings by severity
 
-## 5. Tests - re-run here, one module at a time, CPU only
+### Blocking
+None.
 
-Build `scratch/build-slot-picture-saves` (the report's; `ninja -n`: no work to do, binaries current with HEAD;
-`SAGUARO_ENABLE_CUDA/HIP/SYCL=OFF`, `GGML_CUDA=OFF`, `SAGUARO_BUILD_CONVERSATION_TESTS=ON` - no GPU touched).
+### Major
+None.
 
-- **`turn_save_test`: 131 checks passed, rc 0** - the report's count reproduces, the 4 new picture checks among them.
-  The new block (turn_save_test.cpp:475-528) pins the fix at the mechanism level: a 2000-token conversation whose
-  tokens [1500,1564) are `<|image_pad|>` and whose live state and checkpoint carry one `ConversationImageKey` at 1500
-  is saved at its turn (label "slot1", as the engine's slot saves do); a fresh SessionDir (the restart) then resolves
-  three follow-ups - the same picture's key restores it (2000 tokens, ids and imgs equal to what was saved), another
-  picture's key at the same placeholder start is NOT reused, and a token-only lookup does not match either. The
-  placeholders ride the live state AND its checkpoint (:494-497), so the another-picture refusal is pinned by the key
-  alone - tokens and all matching - which is the case the fix turns on (two pictures share those tokens). The block's
-  env reset (MIN_TOKENS/DELAY_S back to 0, :478-479) is necessary and correct: the preceding block leaks 3200/60
-  (:445-446) and the SessionDir ctor re-reads env (session_dir.cpp:145,149), which would otherwise refuse the
-  2000-token save as shorter than 3200.
-- **`session_dir_test`: 191 checks passed, rc 0** - the report's count reproduces.
-- **`slot_persist_test` not run**: the plan names the session/turn-save tests; the `slot_persist.hpp` change is
-  comment-only (verified: the whole diff is the two doc-comment lines at :16-17), so there is no behaviour the module
-  could report differently.
-- **Coverage boundary (disclosed in the report, not a finding)**: the test pins the SessionDir save/restore mechanism
-  the fix relies on; the engine-side wiring (`BSlot.imgs`, `persist_slot` / `adm_saved` passing the keys, the dropped
-  skips) is not exercised off-card - `generate.cpp` needs a GPU to build. The report's syntax-check claim
-  (CUDA 13.1 + fetched ggml headers, zero diagnostics) is taken as disclosed; the card box must compile it (section
-  8). The exit-save path writes through the same `turn_capture` / `write_turn` mechanism the test exercises.
+### Minor / informational
+- **I1. Base mismatch (process, disclosed, verified).** The plan names `saguaro/q1-int-138b` as the base; the worktree sits at its ancestor `cde67168cb` (149 commits behind, verified with `git rev-list --count`), and the rc10 tag is an ancestor of neither. The port is correct for THIS tree, but landing on 138b owes one adaptation, which the report's Open question 1 names and which I verified: 138b's `pool_grow` zeroes with `strata::core::legacy_memset` (capture-safe; 138b's layer.cpp:1481) while this tree has no `legacy_memset` at all (grep: zero hits) and uses `cudaMemset` - so the new HIP arm's memset must become `legacy_memset` at merge. `kv_window_map_start` is identical in both trees (verified), so only pool_grow's arm needs the touch. 138b does not already carry the fix (its pool_grow has no `#if`), so no conflict - just the adaptation.
+- **I2. HIP failure-path difference (disclosed, correct).** On a refused map the HIP arms zero what the refused map left mapped before returning false (layer.cpp:1492-1499, :1732-1734), where the `#else` arms returned false immediately (layer.cpp:1511, :1744). This is upstream's documented shape, safe (the chunks are mapped; zeroing mapped memory is valid), and callers treat `false` identically (layer.cpp:3346-3349, :3416-3418, :1550). The success path's final state is identical. No action.
+- **N1. Path nit in the report.** "cmake/hip_backend.cmake:106" should read `engines/qfn/cmake/hip_backend.cmake:106` (the line number is right).
+- **N2. check_hip_compat.py prints a SyntaxWarning** ("'int' object is not callable") while exiting rc 0 - pre-existing tool behaviour, not from this diff; worth a glance next time the tool is touched.
 
-## 6. Paths, secrets, commit hygiene
+## Manager GPU list (from the report, re-verified as plausible; each <= 5 min)
+1. HIP engine build on the card box (the compile gate for the two `SAGUARO_USE_HIP` arms; hipcc absent here). Optionally the CUDA build (the `#else` arms are byte-identical to base - formality).
+2. 9070 XT (mortar, gfx1201) `--kv-grow` cold-start stress via `tools/card_tests/elastic_start.py` / `cardrun.py` (SAGUARO_TEST_EXE = candidate build): PASS = every start reaches READY + one short request, no "hipMemAddressReserve failed" / "zeroing the session state failed" (generate.cpp:6711) / "the elastic K/V could not reserve or map its pools" (layer.cpp:3417) / "could not map|clear" lines, no amdgpu page-fault in dmesg.
+3. Optional: same stress with `SAGUARO_KV_RESIDENT_ELASTIC=1` (exercises kv_window_map_start at every start).
+4. Optional: if item 2 is clean over ~20 starts, the async-fill sites need no change; a fault WITH the map-first arms in place means the map-first restructuring of the named loops (layer.cpp:1873, :1901, :1921ff, :2347ff) is the next port.
 
-No paths outside the repo and no secret-shaped strings in the diff (scanned: `/etc|/home|/root|/var|/data|/opt|/tmp|
-password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the REPORT's prose cites no host path either - the mortar
-`/tmp` log path is the PLAN's, untracked). Per-part commits touch exactly their named files (`git show --stat`:
-`2b2a634c54` -> generate.cpp + slot_persist.hpp, `b32b7327ae` -> turn_save_test.cpp, `c2791f85b8` -> the REPORT
-only); no Co-Authored-By / Claude-Session / Assisted-by / Signed-off trailer in any of the three; the PLAN is
-untracked (excluded past info/exclude:1128) as the report states; the REPORT is force-added the house way.
-
-## 7. Observations (INFO - no action owed, nothing blocking)
-
-- **INFO-1**: a *different* picture with *identical* placeholder tokens taking over a picture slot whose conversation
-  was never turn-saved loses the old one: the takeover save is skipped because `slot_ids_continue(next, sl.ids)` is
-  true by tokens alone (20930; slot_persist.hpp:24). Not a regression - before the fix every picture conversation was
-  lost the same way (the slot was skipped at every save path) - and out of the plan's scope ("drop the `sl.img` skips
-  on the SAVE paths only"; making the continuation check key-aware would extend it). The gate scenario (turn save,
-  restart, hash-checked restore) is covered.
-- **INFO-2**: `adm_decide`'s `own` now counts a picture slot's token overlap (20033 - before, picture slots were never
-  cached, so `own` was 0 for them). Routing-only: `slot_admit_direct` (batch_read.hpp:128-131) is a pure comparison,
-  the admission refuses token resume from a picture slot (20917, 20966) and restores only through the hash-checked
-  lookup, so no wrong-answer path; a same-picture follow-up's `own` is the genuine prefix.
-- **INFO-3**: the fetch job's result resolves with `imgs = {}` (session_dir.cpp:989) and the inline `submit_fetch`
-  passes `{}` (20619) - safe as analysed in section 1 (text-only prefetch, causally valid text prefixes), recorded
-  because the fix's comment at 20617-20618 depends on it.
-
-## 8. The manager's card list
-
-The report's list (REPORT-slot-picture-saves.md:83-89) stands as written and complete: (1) the engine build
-(CUDA/HIP) must compile `generate.cpp` after the fix; (2) the vision-smoke `disk` step on a CUDA host, reporting the
-exact "read back" / "restored N tokens" lines and the per-request reuse for the same-picture and another-picture
-follow-ups (the read-back anchor - `sess_event=read`, session_dir.cpp:1204, rendered by serve/qfn_engine.py:870 as
-"reading ... conversation back from disk" - and the reuse line at generate.cpp:28625-28626 were both verified at the
-cited lines); (3) optionally the `release_gate.py` restart-saves step if the manager asks. This review adds nothing
-to it.
-
----
-
-This review's runs, off-card CPU only, one at a time: `turn_save_test` 131 checks rc 0, `session_dir_test` 191 checks
-rc 0 (the build's binaries, current with HEAD per `ninja -n`). The C++ engine change was read, not compiled
-(`generate.cpp` needs the card box; the report's syntax-check claim stands as disclosed). No GPU touched (no CUDA/HIP
-binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths only, no `cd`, no `git stash`,
-no `git add -A`. REVIEW-RESULT.md is the only file written and committed (force-added past the shared info/exclude
-that names it at line 42, the house way); nothing else edited or committed; scratch files under `scratch/`
-(review_generate.diff, review_full.diff, review_turn_save.stderr, review_session_dir.stderr).
+## Review method notes
+Read-only review: no code edited, no GPU touched, no sub-agents; the two plan-named Python checkers re-run with the venv python; base/138b/upstream comparisons done via git history inside the worktree; base layer.cpp extracted to scratch/review_base_layer.cpp for the byte-identity check. This file (REVIEW-RESULT.md) is the only thing written.
