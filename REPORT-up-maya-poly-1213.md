@@ -192,3 +192,111 @@ GPU re-run (section 4).
   the loaded-but-unused-advertised shape cannot arise. Observation for the GLM-rows work, not an item:
   the wave's `110b54a837`/`aca025a77c` show upstream still tuning their GLM split+draft interaction
   under --parallel; if our GLM rows ever grow a split-draft mode, re-read those two.
+
+## 2. FOR-1.3.8 - the speed/feature items, ranked
+
+Ranked by (expected gain on OUR fleet) x (confidence) / (agent-hours). "IDEA" = Maya license (ideas
+only) or a design pass owed before any build; "PORT" = take the diff with credit (PolyStrata = MIT,
+NOTICE when ported). The small ideas live in 3.3's table, not here.
+
+### 2.1 The GLM HIP RDNA3/4 wave (Maya, ~20 applicable commits of 22) - IDEA, the window's biggest AMD throughput item.
+
+The wave (`b9cd874fcd` auto discrete-lead + integrated-helper split and WMMA GEMMs, `afc4fa05a4`
+large prefill sub-batches + auto MTP/graphs/RDNA GEMV, `e950bda787` RDNA3/4 FP16 WMMA grouped IQ
+prefill with FP16 prompt wire, `d023f84171` padded-prefetch MLA WMMA2 + 32-head INT8 latent
+attention - **2.26x dsa_attn**, `1b89898d66` 8-wave BM=128 grouped IQ prefill 0-ULP exact,
+`f796b37a54` RDNA3 WMMA MLA split attention + wide BF16 router GEMV, `2f5355de2d` vectorised KDA
+prep/out + 2-block/WGP XOR-swizzled RDNA GEMM + **24K Halo prefill window**, `3266d1f6a7` LDS-cached
+16-warp IQ2_XXS gate/up, `3a7817eec4`/`9d2da4d2e4`/`b87b8b6ee7`/`7810ff725b` peer-mailbox decode +
+128-bit mailbox + parallel T-token peer router, `62edae4cf7` draft-peer HIP graph + auto MTP_CHAIN,
+`c177ab2c3c`/`87e7d584bd`/`f5b92a8ae3`/`e2651d149a`/`43194dc86e` the rest) targets exactly our AMD
+card's class: gfx1201 is RDNA4, and the wave's headline numbers are RDNA3/4 WMMA + LDS-cached IQ
+kernels. Two of the 22 are N/A here (`e870fb0d8c`: no `moe_down_dedup`/`HIP_HC2P`; `20819dd7c0`: no
+`block_sum_128`/`win_peer` - 1.3). **Why IDEA and not PORT**: their RDNA path is a separate engine
+branch from our `src/core/glm_multi.cu` + `engines/qfn` HIP build (the wave's files - `glm_hip_kda`,
+peer mailbox, WGP swizzle - have no counterpart here), and the license says ideas only. **The owed
+first step is a baseline**: our GLM-on-gfx1201 decode/prefill speed on the card box (section 4) -
+without it, no item in this row can be sized. Their exactness claims (0-ULP, bit-exact take-two
+defaults) are the bar any reimplementation must meet against our `gr_parity.cpp`-style checks.
+Agent-hours: wave-scale (days, not hours); risk: medium (kernel rewrites on the answer path).
+
+### 2.2 Omni-Tree v2 + SAM + RO15 zero-replay burst + Lattice-DDTree (PolyStrata, MIT) - PORT after a design pass.
+
+The cluster: `886838713` (Omni-Tree v2, RO15 zero-replay burst, 128-slot MoE), `6e9664556` (Omni-Tree
+SAM, MoE-coherent dynamic tree, L36 early commit), `9f2205e50`'s SAM fork threshold (neural drafters
+fork at `sam_match >= 5` so short n-gram repeats stop breaking linear DFlash2/DMTP chains),
+`6c328b25d`/`2a11125a2` (Lattice-DDTree B<=8 tree verify for DFlash2, extended to DMTP), `0aeb3d53d`
+(the Metal RO-GDN verify + Lattice-DDTree port - the structure of the CUDA/Metal split to copy).
+**Ours**: the draft stack is DFlash2 (`src/core/dflash2.cpp`) + MTP/batch MTP
+(`engines/qfn/src/program/generate.cpp:6803`, `--mtp-q4` at `:1077-1078`) + the burst-a/b1/b2 line,
+with `docs/design/burst-edit.md`'s invariants governing anything that touches speculation. The SAM
+fork threshold alone is a ~5-line idea with a measurable acceptance-rate gain (their commit fixes a
+real failure: short repeats breaking linear chains). **Design pass first** (how tree verify composes
+with burst-edit and the hardening queue), then port MIT-credited. Agent-hours: 3-5 days for the
+cluster, ~0.5 for the SAM threshold alone; exactness: acceptance math must stay bit-exact (their
+verify is); risk: medium.
+
+### 2.3 The hy4 RDNA3 wave (Maya, 4 commits + 1 build fix) - IDEA.
+
+`f57ce66295` (RDNA3 WMMA GEMMs + heterogeneous lead+helper parallel split), `068e0f5d34` (native
+RDNA3 WMMA IQ3_XXS/IQ4_XS expert prefill, parallel moe_sort, FP16 prompt wire), `bf5ea0bc72`
+(helper-split HIP graphs, Q8_0 wire, auto attn_sub, BM=128 RDNA3 prefill), `897ac49e7c` (half-chunk
+ping-pong prompt overlap + skip redundant rup q8_rows on helper split; `4b75a801b3` is the CUDA/SYCL
+stub fix for the same helpers). hy4 is ours (`src/hy4/`), and the lead+helper heterogeneous split maps
+onto the 2x/4x T4 boxes and a T4+gfx1201 pair - but same license rule as 2.1: ideas only, baseline
+first (section 4). The half-chunk ping-pong overlap (`897ac49e7c`) is the most portable single idea
+(it is a scheduling change, not a kernel rewrite).
+
+### 2.4 `06772e4a3` - 256-thread full-block Q8_0 GR down + vec8 BF16 GEMV (PolyStrata) - PORT candidate, parity-gated.
+
+No arch gate in the diff (verified: zero `__CUDA_ARCH__` lines). Ours: the GR down is the 128-thread
+VDR=2 kernel (`fused_gr.cu`, per 9f2205e50's parity fix) - a 256-thread full-block variant is a
+throughput idea for the same kernel family. **The caveat is their own**: 9f2205e50 keeps the
+128-thread order so n=1..2 and n>=3 share exact reduction order; any 256-thread variant must preserve
+that or it re-opens the 1.2 class. Gate: `gr_parity.cpp` bitwise multi-vs-single re-run (the 1.2
+audit's coverage). Agent-hours: 1-2 + the parity re-run; risk: low if the order holds, FOR-1.3.8-block
+if not.
+
+### 2.5 `a2d0646474` multi-block DSA top-k + `cd9c898d9b` Volta tier for rows DSA (Maya) - IDEA, verify-first. Two facts from our tree: (a) `1c591884cf`'s TC decode indexer scores are **ALREADY-HAVE** - our `SAGUARO_GLM_DSA_SCORE=2` TC tiled kernel is the CUDA default (`glm_batch.cu:2752`, `:2825-2833`, opened); (b) multi-block top-k selection is absent (zero `DSA_SELECT_MB`/`SELECT_MB` hits) and the rows-attn arch floor is unverified - their `MAYA_GLM_ROWS_ATTN` sm_70 tier exists because their kernel had no Volta path; our WMMA rows anchor `mla_attn_tc2_kernel` (`glm_batch.cu:1235`, opened) is sm_70+, so the T4 box (sm_75) should run it - the verify owed is whether any GLM rows/DSA path silently requires sm_80+ on the 4x T4 rig (the `mvc_mma_*` kernels at `glm_fast.cu:1676`/`:1762` ARE sm_80-gated with a dp4a fall-back - by design, but the rows path deserves the same audit). Agent-hours: 0.5 audit + 1-2 if a tier is owed.
+
+### 2.6 `823d65bef8` - copy back each verify row's top-k instead of the whole row (Maya qwen4moe) - IDEA, verify-first.
+
+Their fix cuts the verify-stage PCIe traffic (whole-row logits readback -> top-k only). Ours: the
+qfn verify->select readback width is UNVERIFIED at line level this run (`verify_kernels.cu` is the
+SSM a/b gates, not the logits path; the direction is `sampler.cu` + the selection in `generate.cpp`)
+- a CPU read of the readback width decides whether there is anything to win. If our readback is
+already top-k-only, this closes ALREADY-HAVE.
+
+### 2.7 `8d7f81de59`'s remaining half - KDA backup on a side stream (Maya) - PORT/IDEA; the event-wait half is ALREADY-HAVE.
+
+Verified this session: their fix (1) (sleep-backoff event waits) is IN our tree at both sites they
+named - `glmfast::wait_event` (`glm_fast_state.hpp:55-65`: 8 spins then 50 us sleeps, the same
+comment's reasoning) and `win_pipe_pick` (`glm_window.cu:1858-1864`). Fix (2) (`MAYA_GLM_KDA_BAK_PARALLEL`:
+the ~150 MB recurrent-state backup on a side stream ordered after the compute stream, overlapping the
+previous round's late tokens) is ABSENT - our `spec_kda_copy` copies on the compute stream `F->cs`
+(`glm_fast_path.cu:9673-9694`, opened). Their own measurement: "individually below measurement noise
+on our canonical bench; the value is the removed CPU waste" - so this is a load-concurrency idea for
+the agent-workload goal, off = the on-stream copy exactly (exactness preserved). One observation for
+the host-overhead work: the fast-path token wait at `glm_fast_path.cu:8976` is still a bare `yield()`
+loop (upstream left it too). Agent-hours: 1-2; risk: low (stream ordering, output-neutral by
+construction).
+
+### 2.8 `c663325349` - pick_path learns the picks' spread per prompt-size class (Maya ds4) - IDEA.
+
+Ours: `pick_path` exists (`ds4_model.cu:23378`, the prompt-size flow pick at `:6140`/`DS4_PICK_MAX`,
+the PC's measured speeds at `:23191`). Their addition: keep the SPREAD of the picks per prompt-size
+class in the times file - routing robustness when several paths are close (exactly the 2x/4x T4 and
+T4+gfx1201 mixed boxes' failure mode under load). Small, output-neutral (a routing table).
+Agent-hours: 1-2; risk: low.
+
+### 2.9 Small ideas that do not rank (full rows in 3.3)
+
+`05e3ad1a7` draft-head fast MMA (ours: `--mtp-q4`, `generate.cpp:1077-1078`); `1e45e8f49e` ROCm
+Tensile-file setup check (ours: `saguaro.py:1576` `rocm_sdk()` is the hook - a missing Tensile file
+for gfx1201 is a silent slow-GEMM trap); `#683` H2D pinned-upload statistics (diagnostic); `6435ea7a8`
+/#613 exact RAM KV block cache (ours: conversation_cache is turn-level; a block-level RAM KV cache is
+a long-context idea); `#680` Swift Qwen4 GSQ-RCO family seed (ours already carries GSQ-RCO packs -
+`engines/qfn/tests/data/native_experts/` - the Swift family is their new pack seed); `c6519db747`
+bound hy4 load-time quantization threads by `--cpu-threads` (theirs: new `hy4_load_threads.hpp`;
+ours: `Lane(o.cpu_threads)` at `hy4_model.cu:5809` bounds the Lane, the load-time quantizer's bound
+is unverified).
