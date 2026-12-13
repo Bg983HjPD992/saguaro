@@ -1711,6 +1711,29 @@ uint64_t kv_window_layout(KvWindow& w, const std::vector<uint64_t>& per, int64_t
 bool kv_window_map_start(KvWindow& w, int64_t slots) {
     const uint64_t G = w.range.granularity();
     const strata::core::OnDevice on(w.dev);
+#if defined(SAGUARO_USE_HIP)
+    // HIP: the same map-before-write ordering as pool_grow's (Strata release 5173db0965, v0.2.30): the window's
+    // arrays sit next to each other in one range (kv_window_layout), so the start step's map-then-zero per array
+    // has the shape the R9700/gfx1201 faulted on - zero one array's chunks, map the next array's, and the first
+    // write there hit an unmapped page although the map had returned success.  Map every array's fresh chunks
+    // first, then zero them; the failure path zeroes what a refused map left mapped (a later grow no longer
+    // counts those as new).  The CUDA, gfx906-compat and Metal builds compile the code as before.
+    std::vector<int64_t> fresh;
+    bool mapped_all = true;
+    for (size_t a = 0; a < w.off.size() && mapped_all; ++a) {
+        const int64_t c0 = (int64_t) (w.off[a] / G);
+        const int64_t c1 = c0 + strata::core::kvw_chunks(slots, w.per_slot[a], G);
+        const size_t had = fresh.size();
+        for (int64_t c = c0; c < c1; ++c)
+            if (!w.range.mapped(c)) fresh.push_back(c);
+        if (fresh.size() == had) continue;
+        if (!w.range.map_range(c0, c1, [] { return (strata::core::VmmChunk) 0; })) mapped_all = false;
+    }
+    for (const int64_t c : fresh)
+        if (w.range.mapped(c) && cudaMemset(w.range.base() + (uint64_t) c * G, 0, (size_t) G) != cudaSuccess)
+            return false;
+    return mapped_all;
+#else
     for (size_t a = 0; a < w.off.size(); ++a) {
         const int64_t c0 = (int64_t) (w.off[a] / G);
         const int64_t c1 = c0 + strata::core::kvw_chunks(slots, w.per_slot[a], G);
@@ -1723,6 +1746,7 @@ bool kv_window_map_start(KvWindow& w, int64_t slots) {
             if (cudaMemset(w.range.base() + (uint64_t) c * G, 0, (size_t) G) != cudaSuccess) return false;
     }
     return true;
+#endif
 }
 /// The window's limits from the load's numbers (the pure helper, kv_resident_elastic.hpp).  page_size is not
 /// part of the limits - the caller applies it at kvw_slots (cells -> slots).
