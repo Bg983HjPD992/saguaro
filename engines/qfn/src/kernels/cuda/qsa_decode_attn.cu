@@ -361,7 +361,9 @@ __global__ void __launch_bounds__(THREADS) attn_chunk_rows_kernel(const float* _
                                                   part_acc, part_m, part_l, n_chunks, cap, scratch_stride);
 }
 
-#if !defined(__HIPCC__)
+// Built on CUDA and on the HIP wave32 backend (SAGUARO_ENABLE_HIP); not on the gfx906 wave64 compat build
+// (SAGUARO_HIP_GFX906), whose 64-lane wavefronts break the kernel's lane = t & 31 / lane + 32 shape.
+#if !defined(SAGUARO_HIP_GFX906)
 // Turing (INT8 pools): attn_chunk_kernel<1> bit for bit, rearranged for the SM's shared-memory pipe, which the
 // default kernel saturates (its time grew with the queries even with the SMs half empty).  Three changes, none to an
 // operand or the order of an operation:
@@ -482,8 +484,11 @@ __global__ void __launch_bounds__(THREADS) attn_chunk_q8_v3_kernel(const float* 
 // too, where it replaces PR #540's attn_chunk_kernel_pre75, which is bit for bit attn_chunk_kernel's like this kernel
 // is (the P40 audit's item 4: the kernel is pure SIMT FP32, no mma, so nothing about it is sm_75-dependent).  There is
 // deliberately no sm_61 default: a P40 sweep decides (tools/card_tests/p40_sweep.sh), and the identity gate checks it.
+// HIP wave32 (the SAGUARO_ENABLE_HIP build, Strata #9519's half): =1 is the ONLY way on - there is no default,
+// because the PR's author did not verify output on AMD and this tree's parity run on a card is pending; the kernel is
+// bit for bit attn_chunk_kernel<1>'s here too (same operands, same order, the same butterfly), so the switch is an
+// A/B, not a behaviour change, until that run says otherwise.  =0 keeps the default kernel.
 bool attn_v3_on() {
-    static int on[16] = {};   // by device ordinal: 0 unknown, 1 yes, -1 no
     static const int env = [] { const char* v = std::getenv("SAGUARO_ATTN_V3"); return v ? (v[0] == '0' ? 0 : 1) : -1; }();
     if (env == 1) {   // named, so a sweep can see from the engine log that the switch took effect on this card
         static const bool said = [] { std::fprintf(stderr, "saguaro attn-v3: int8 decode attention on the v3 kernel (SAGUARO_ATTN_V3=1)\n"); return true; }();
@@ -491,6 +496,10 @@ bool attn_v3_on() {
         return true;
     }
     if (env == 0) return false;
+#if defined(__HIPCC__)
+    return false;   // HIP wave32: opt-in only (SAGUARO_ATTN_V3=1) until the AMD parity run lands
+#else
+    static int on[16] = {};   // by device ordinal: 0 unknown, 1 yes, -1 no
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) return false;
     if (on[dev] == 0) {
@@ -501,6 +510,7 @@ bool attn_v3_on() {
         on[dev] = ok && strata::sm75_default(maj, mnr) ? 1 : -1;   // Turing only, by default since K1 (SAGUARO_SM75_PERF=0 off)
     }
     return on[dev] > 0;
+#endif
 }
 #endif
 
@@ -1091,7 +1101,7 @@ void launch_chunks_batch(const float* q, const QsaAttnPools& pools, const int32_
         }
     } else
 #endif
-#if !defined(__HIPCC__)
+#if !defined(SAGUARO_HIP_GFX906)
     if (kernel < 0 && kv_mode == 1 && attn_v3_on())   // (the parity harness names its kernel: never the environment)
         attn_chunk_q8_v3_kernel<<<grid, THREADS, 0, st>>>(q, pools, ids, steps, (int) s.n_head_kv, (int) s.page_size,
                                                           scale, part_acc, part_m, part_l, n_chunks, (int) cap, stride);
@@ -1283,7 +1293,7 @@ void qsa_decode_attn_step(const float* q, const QsaAttnPools& pools, const int32
     const float scale = 1.0f / sqrtf((float) HD);
     const dim3 grid((unsigned) n_chunks, (unsigned) s.n_head_kv);
     cudaStream_t st = (cudaStream_t) stream;
-#if !defined(__HIPCC__)
+#if !defined(SAGUARO_HIP_GFX906)
     if (kv_mode == 1 && attn_v3_on())
         attn_chunk_q8_v3_kernel<<<grid, THREADS, 0, st>>>(q, pools, ids, step, (int) s.n_head_kv, (int) s.page_size,
                                                           scale, part_acc, part_m, part_l, n_chunks, 0, 0);
