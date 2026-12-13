@@ -12,8 +12,9 @@ sub-agents. Every file:line below was opened in this session. Working data under
 **Window.** 2026-12-11 21:45 PST = 2026-12-12T05:45:00Z. Project Maya `origin/main` moved
 `b770796804` (v1.2.13, the smp-1212 survey's tip) -> `ab431aee28`: 79 commits, of which **13** carry
 committer dates in the window (the plan's count, exact) and 66 are the `glm/sun-split` wave that the
-in-window merge `8a7a111400` brought to main (dated 12-11 16:51-21:09 PST, new to every past survey -
-title-level triage plus targeted verification in 3.2). PolyStrata main moved `0903bdb96` (the
+in-window merge `8a7a111400` (12-11 21:53 PST) brought to main - committer-dated 12-10 10:15 to
+12-11 21:09 PST and unreachable from smp-1212's tip `b770796804`, so new to every past survey
+(title-level triage plus targeted verification in 3.2). PolyStrata main moved `0903bdb96` (the
 up-poly-1211 survey's tip) -> `88dcc0ab1`: **29** commits in the window (the plan's count, exact),
 plus 107 branch-side commits (12-07..12-12) that reached main only through the window's Track 2/3
 merges - their substance is the PRs up-poly-1211 already classified at PR level (3.6).
@@ -257,7 +258,9 @@ that or it re-opens the 1.2 class. Gate: `gr_parity.cpp` bitwise multi-vs-single
 audit's coverage). Agent-hours: 1-2 + the parity re-run; risk: low if the order holds, FOR-1.3.8-block
 if not.
 
-### 2.5 `a2d0646474` multi-block DSA top-k + `cd9c898d9b` Volta tier for rows DSA (Maya) - IDEA, verify-first. Two facts from our tree: (a) `1c591884cf`'s TC decode indexer scores are **ALREADY-HAVE** - our `SAGUARO_GLM_DSA_SCORE=2` TC tiled kernel is the CUDA default (`glm_batch.cu:2752`, `:2825-2833`, opened); (b) multi-block top-k selection is absent (zero `DSA_SELECT_MB`/`SELECT_MB` hits) and the rows-attn arch floor is unverified - their `MAYA_GLM_ROWS_ATTN` sm_70 tier exists because their kernel had no Volta path; our WMMA rows anchor `mla_attn_tc2_kernel` (`glm_batch.cu:1235`, opened) is sm_70+, so the T4 box (sm_75) should run it - the verify owed is whether any GLM rows/DSA path silently requires sm_80+ on the 4x T4 rig (the `mvc_mma_*` kernels at `glm_fast.cu:1676`/`:1762` ARE sm_80-gated with a dp4a fall-back - by design, but the rows path deserves the same audit). Agent-hours: 0.5 audit + 1-2 if a tier is owed.
+### 2.5 `a2d0646474` multi-block DSA top-k + `cd9c898d9b` Volta tier for rows DSA (Maya) - IDEA, verify-first.
+
+Two facts from our tree: (a) `1c591884cf`'s TC decode indexer scores are **ALREADY-HAVE** - our `SAGUARO_GLM_DSA_SCORE=2` TC tiled kernel is the CUDA default (`glm_batch.cu:2752`, `:2825-2833`, opened); (b) multi-block top-k selection is absent (zero `DSA_SELECT_MB`/`SELECT_MB` hits) and the rows-attn arch floor is unverified - their `MAYA_GLM_ROWS_ATTN` sm_70 tier exists because their kernel had no Volta path; our WMMA rows anchor `mla_attn_tc2_kernel` (`glm_batch.cu:1235`, opened) is sm_70+, so the T4 box (sm_75) should run it - the verify owed is whether any GLM rows/DSA path silently requires sm_80+ on the 4x T4 rig (the `mvc_mma_*` kernels at `glm_fast.cu:1676`/`:1762` ARE sm_80-gated - bodies inside `#if`, empty below - with a runtime `mma_ok()` dispatch at `glm_fast.cu:1946`/`:5811-5816` falling back to the non-MMA kernel; by design, but the rows path deserves the same audit). Agent-hours: 0.5 audit + 1-2 if a tier is owed.
 
 ### 2.6 `823d65bef8` - copy back each verify row's top-k instead of the whole row (Maya qwen4moe) - IDEA, verify-first.
 
@@ -300,3 +303,253 @@ a long-context idea); `#680` Swift Qwen4 GSQ-RCO family seed (ours already carri
 bound hy4 load-time quantization threads by `--cpu-threads` (theirs: new `hy4_load_threads.hpp`;
 ours: `Lane(o.cpu_threads)` at `hy4_model.cu:5809` bounds the Lane, the load-time quantizer's bound
 is unverified).
+
+## 3. The rest, classified
+
+One row per hash (the up-basalt-1209 bucket pattern). AH = ALREADY-HAVE (ours at the named file:line,
+opened), NA = NOT-APPLICABLE (reason named), WATCH = re-check if the named condition arises,
+STATUS = classified by an earlier survey (named), docs = documentation/benchmark/release text.
+Maya rows carry the licence rule of section 6 (ideas only unless the manager says otherwise).
+
+### 3.1 Project Maya - the 13 in-window commits (`b770796804..ab431aee28`, committer >= 2026-12-12T05:45Z; count matches the plan)
+
+| hash | verdict | where / why |
+|---|---|---|
+| `8a7a111400` | vehicle | the merge that brought the 66-commit `glm/sun-split` wave to main (keeps GLM PRs #1662-#1667/#1683); its substance is the wave rows below and in 3.2 |
+| `a13f99e2f6` | AH | HIP no-op stubs for the graphs feature (#1590 build fix): ours at `src/ds4/ds4_model.cu:26467-26471` |
+| `e870fb0d8c` | NA | `moe_down_dedup` T=1 FMA order + `HIP_HC2P` gate: neither subsystem exists here (zero hits) |
+| `0105845476` | NA | MSVC portability (`__atomic_store_n` -> atomic fence): no MSVC/Windows in the fleet; the GNU builtins live only inside `#if defined(MAYA_USE_HIP)` (`src/core/glm_window.cu:60-127`) |
+| `fe30bf8203` | docs | Release v1.2.14 VERSION/CHANGELOG |
+| `8e0ab8597c` | docs | v1.2.14 CHANGELOG figures + intel_src_pass line table |
+| `7feea0abca` | AH | `--reserve-gb` on the Ling Models page: the reserve wiring is ours already (`saguaro.py:14041`, `:10133`, the `ffe1a3053b` row) |
+| `110b54a837` | 2.1 | GLM HIP wave (draft off/on split slot layout); also the 1.3 observation on split+draft under --parallel |
+| `aca025a77c` | 2.1 | GLM HIP wave (static-profile refill after prefill lending) |
+| `f796b37a54` | 2.1 | GLM HIP wave (RDNA3 WMMA MLA split attention) |
+| `2f5355de2d` | 2.1 | GLM HIP wave (24K Halo prefill window) |
+| `3266d1f6a7` | 2.1 | GLM HIP wave (LDS-cached IQ2_XXS gate/up) |
+| `ab431aee28` | docs | README speed reports (#1552/#1670/#1676/#1680/#1686) |
+
+### 3.2 Project Maya - the 66-commit wave (arrived via `8a7a111400`; title triage + targeted verification)
+
+**A. GLM HIP RDNA3/4 wave (16 rows; the 6 in-window GLM HIP rows are in 3.1) - section 2.1, IDEA.**
+`b9cd874fcd` (WMMA GEMMs + auto lead/helper split), `afc4fa05a4` (large prefill sub-batches, auto
+MTP/graphs/RDNA GEMV), `e950bda787` (FP16 WMMA grouped IQ prefill, FP16 prompt wire), `d023f84171`
+(2.26x dsa_attn), `1b89898d66` (8-wave BM=128 IQ prefill, 0-ULP), `9d2da4d2e4` (dedup MoE verify +
+128-bit peer mailbox), `3a7817eec4` (peer mailbox + 42-layer Halo peer graphs), `b87b8b6ee7` (vectorized
+glc mailbox, graph-safe mHC), `7810ff725b` (parallel T-token peer router), `62edae4cf7` (draft-peer HIP
+graph, auto MTP_CHAIN), `c177ab2c3c` (BF16 WMMA narrow), `87e7d584bd` (vectorized KDA prep/window),
+`f5b92a8ae3` (zero-idle-warp moe_down), `e2651d149a` (skip empty wait/fetch with helper), `43194dc86e`
+(overlap helper H2D on dedicated stream), `20819dd7c0` NA (1.3: no `block_sum_128`/`win_peer` here).
+
+**B. hy4 RDNA3 wave (5 rows) - section 2.3, IDEA.** `f57ce66295` (WMMA GEMMs + heterogeneous
+lead+helper split), `068e0f5d34` (native RDNA3 WMMA IQ3_XXS/IQ4_XS expert prefill), `bf5ea0bc72`
+(helper-split HIP graphs, Q8_0 wire), `897ac49e7c` (half-chunk ping-pong prompt overlap), `4b75a801b3`
+(the CUDA/SYCL stub fix rides with any port of the four).
+
+**C. The graphs port and its post-port review (9 rows) - top-5 item 3.**
+
+| hash | verdict | where / why |
+|---|---|---|
+| `737e6c1e93` | AH | `MAYA_DS4_GRAPHS=1` ported as the opt-in graphs feature (`d2e72e25aa`; ours `src/ds4/ds4_model.cu`) |
+| `4a41540ff9` | AH | the recap/audit of a window's one traversal: ours at `ds4_model.cu:26463-26465` |
+| `bd041f8c3e` | AH | every member's worker re-feeds its own exec: ours is per-member (`ds4_model.cu:25811` "member %d: the re-feed of entry %zu", opened) |
+| `a602029b35` | AH | `cudaLaunchKernel` mapped for HIP: ours at `include/maya/hip_compat/cuda_runtime.h:105` |
+| `a13f99e2f6` | AH | (3.1 row) HIP stubs |
+| `32acc80255` | NIT | the launch hook installs through a setter (MSVC has no weak symbols): our port's hook shape predates this; rides item 3's sync |
+| `aa26509813` | NIT | **the instantiate's error read AFTER the call** - ours reads `cudaGetLastError()` BEFORE `cudaGraphInstantiateWithFlags` (`ds4_model.cu:26413-26414`, opened): a refusal reports the previous call's state. Item 3. |
+| `07939453c0` | NIT | the match's dot file dropped - ours still writes `graph_dbg.dot` under `graphs_debug()` (`ds4_model.cu:25882-25883`, opened). Item 3. |
+| `cc7cef23e5` | docs | raw_launch joins the Intel port's line table (their line-table bookkeeping) |
+
+**D. ds4 / qwen4moe / ling misc (19 rows).**
+
+| hash | verdict | where / why |
+|---|---|---|
+| `ac58f5ce41` | PORT? | **section 1.1** - the one FOR-1.3.7-FINAL item (ling/hy4 Lane race, wave-side by committer time); licence call owed (open question 2) |
+| `15e2c7a157` | NA | 1.3: the deferred-q rotation bug needs `MAYA_DS4_ATTN_OL`, absent here (zero hits); take the fixed shape if OL is ever ported |
+| `ee95259f8d` | NA | 1.3: their qwen4moe `work_multi` shape absent; qfn has no `--parallel` and batch forces batch MTP (`engines/qfn/src/program/generate.cpp:6803`) |
+| `d96262344b` | NA | 1.3: no mixed-vendor host; failure mode is a streaming fallback |
+| `5bf96bcc14` | NA/WATCH | `MAYA_DS4_FLY_WINDOW` approximate spec verify: no FLy subsystem here (zero `FLY`/`fly_win` hits, opened); re-check if FLy is ever ported |
+| `176ab40e6a` | NA | the late path's ring-slot re-feed: no `LATE_PART`/`late_post` here |
+| `bd76059f5b` | AH | `--tp` that does not split warns (MAYA_DS4_TP_ERROR=1 to harden): ours `tools/test_ds4_tp_uneven.py` |
+| `48c70c9a3e` | AH | uneven `--tp` is an error, not a silent fall-back (TP_FALLBACK=1): same tool |
+| `c663325349` | 2.8 | pick_path learns the picks' spread per prompt-size class; ours `ds4_model.cu:23378` |
+| `2bdada7995` | NA | HIP vision encoder build fix in THEIR `maya.py`/`test_maya_hip.py`; our setup is `saguaro.py` - a card-box build item, not a port |
+| `823d65bef8` | 2.6 | verify-row top-k copyback; our readback width unverified |
+| `b919e2d197` | WATCH | PLE table read into the page cache at load; ours: bounded row cache + prefetch A/B (`engines/qfn/src/program/generate.cpp:739-740`, `:843-845`, opened) - re-check if PLE gather latency shows in agent workloads |
+| `4e46a8b715` | AH | Pascal sm_60/61 allowed in setup/catalog (#1685): ours `tools/qfn_fit.py:36` MIN_CC=60 |
+| `7ecd8f66a6` | NA | gfx1100 takes the RDNA3 prompt paths: no gfx1100 card (ours is gfx1201) |
+| `83f0998d51` | NA | gfx90a (MI200/MI210) wave64 target: no MI200/210 in the fleet |
+| `d3f8a2dd92` | NA | same (test for gfx90a) |
+| `45c924d868` | NA | ik2/sycl Arc B580 decode: no Intel Arc, no SYCL |
+| `315adc2eaa` | NA | Intel ONEAPI_DEVICE_SELECTOR drop: no Intel |
+| `4537647893` | AH | ExitStack in hy4 Drafts tests (Python 3.12 block limit): ours already uses ExitStack |
+
+**E. GLM non-HIP (6 rows).**
+
+| hash | verdict | where / why |
+|---|---|---|
+| `e0a9e6be5c` | NA | 1.3: our head split is EXL3-only (`glm_model.cu:1536-1548`) - the native-pack refusal cannot fire; the feature itself is net-negative on their rig |
+| `8d7f81de59` | AH+IDEA | 2.7: the sleep-backoff half is ours (`glm_fast_state.hpp:55-65`, `glm_window.cu:1858-1864`); the KDA side-stream half is not (`spec_kda_copy` on `F->cs`, `glm_fast_path.cu:9673-9694`) |
+| `1c591884cf` | AH | TC decode indexer scores: ours `SAGUARO_GLM_DSA_SCORE=2` TC tiled kernel is the CUDA default (`glm_batch.cu:2752`, `:2825-2833`, opened) |
+| `cd9c898d9b` | 2.5 | Volta tier for rows DSA (sm_70); our WMMA rows anchor `mla_attn_tc2_kernel` (`glm_batch.cu:1235`) - T4 audit owed |
+| `a2d0646474` | 2.5 | multi-block DSA top-k selection; absent here (zero hits) |
+| `c6519db747` | 2.9 | hy4 load-time quantization threads bound (IDEA-low) |
+
+**F. setup / serve / installer (7 rows).**
+
+| hash | verdict | where / why |
+|---|---|---|
+| `ffe1a3053b` | AH | `--vram-reserve-mib`/`reserve_gb` wired into setup + Models page: ours `saguaro.py:14041`, `:10133` |
+| `3fc27aef84` | AH(partial) | pre-build disk/HF-token/download checks: ours partially (`saguaro.py:2137`, `:4995`, `:5011`) |
+| `1e45e8f49e` | 2.9 | ROCm Tensile-file setup check (IDEA; `saguaro.py:1576` `rocm_sdk()` is the hook) |
+| `35902b3d9b` | NA | AMD multi-GPU picker + 2-GPU split for Inkling 2 Small: no Inkling 2 in the fleet; our multi-GPU setup pre-exists |
+| `15d8e56fe5` | NA | Models page catalog/label alignment: our page is `saguaro.py`'s (the `ffe1a3053b` row); no action |
+| `3fe8d12eb0` | NA | installer tolerates non-UTF-8 product_name: Windows installer path, no Windows in the fleet |
+| `c937f9fc2b` | NA | vswhere sorted by VS version: Windows/MSVC only |
+
+**G. docs / tests / release (9 rows).** `9ea674b7f0` (hy4 attn_sub key map + Qwen4 PARITY.md regen),
+`8f1b276883` (intel LINE_PATCH/KEEP_AMD tables), `b5dc4d8443` (setup docs sync), `dff99fe7fe` (row_top
+GPU regression cases), `1571412dd8` (tiny models before PLE checks), `ab431aee28` (3.1), `8e0ab8597c`
+(3.1), `fe30bf8203` (3.1), `8a7a111400` (3.1) - docs bucket, no action.
+
+### 3.3 PolyStrata - the 29 in-window commits (count matches the plan) + the PR pass
+
+Licence: MIT - credit in NOTICE when ported (section 6).
+
+| hash | verdict | where / why |
+|---|---|---|
+| `9f2205e50` | 1.2 + 2.2 | the GR parity fix (section 1.2 CHECK) AND the Omni-Tree SAM fork threshold (`sam_match >= 5`, section 2.2); also the Q8_planes prefill guard (their engine, NA) |
+| `886838713` | 2.2 | Omni-Tree v2, RO15 zero-replay burst, 128-slot MoE |
+| `0aeb3d53d` | 2.2 | the Metal RO-GDN verify + Lattice-DDTree port (the structure to copy) |
+| `451dcd32f` | AH | respect `g_gr_fast_override` in Q6_K GR-up MMA: ours is the single `gr_fast()` accessor (`fused_gr.cu`) |
+| `2ed0726ce` | NA | 1.3: our wire key is explicit-bools-only (`serve/server.py:2509-2513`, `serve/qfn_engine.py:2003-2006`) |
+| `e8e790d28` | NA | 1.3: no `wrap_reason` anywhere in our serve/ |
+| `1cd980983` | NA | #677 `--vram-pool` expert cache recovery: no `--vram-pool` here |
+| `d562ae115` | NA | 8GB Windows WDDM reserve floor: no 8 GB Windows card |
+| `d7300dee2` | NA | CPU Q3_K/Q4_K 8-row kernels (AVX2) + WDDM floor: AVX-only hosts (12-09 precedent) |
+| `51df0ddfc` | NA | wide_mmvq fast MMA pipeline + Q45K min-sum fix: `__CUDA_ARCH__ >= 800`-gated, no sm_80+ card |
+| `f508e3fae` | NA | TC Q6_K GR-up MMA: sm_80+ gated (same rule) |
+| `c6cb96f3c` | NA | wide_mmvq m16n8k32 TC kernels: sm_80+ gated (gap-side commit; same rule) |
+| `0d6cb833e` | NA | fused shared-expert gate+up+SwiGLU+Q8_1 TC kernel: `__CUDA_ARCH__ >= 800` gate verified in the diff |
+| `06772e4a3` | 2.4 | 256-thread full-block Q8_0 GR down + vec8 BF16 GEMV; no arch gate (verified); parity-gated port candidate |
+| `05e3ad1a7` | 2.9 | native draft head through fast MMA (IDEA; ours `--mtp-q4`, `generate.cpp:1077-1078`) |
+| `24cd977df` | IDEA | Metal M5 Ultra speedups (single-stream K-quant/Q8 decode, staged GR MMA, opt-in RO-GDN): the M5 kernels are NA (our Mac is Apple9/M2-class); staged GR MMA + RO-GDN are idea material for the Metal cluster |
+| `e5d73873f` | IDEA | Metal multi-row GR MMA + batched GQA-4 HD=256 attention: same Metal-cluster rule |
+| `711f9e6b5` | IDEA | Metal M5 Ultra MMA MoE + zero-barrier router + Omni-Tree SAM: the SAM idea folds into 2.2; the M5 kernels NA |
+| `00cfd9ac7` | NA | #672 keep AUTO_PLE_DIRECT opt-in (Windows prefill fix): no such flag/subsystem here |
+| `88dcc0ab1` | NA | 1.3: the DFlash2 L36 event race needs their df2 early-commit tap (absent); the SYCL link stubs are SYCL (NA) |
+| `411e39ef1` | NA | #675 gate==4 +inf/NaN guards in `poly_route_256_t`: their Metal kernel, absent here (zero hits) |
+| `b5b55ddad` | NA | the #675 merge (same row as `411e39ef1`) |
+| `5a6fbeb61` | STATUS | the #674 merge (reasoning_loop_recovery wrap): smp-1212's do-not-repeat list |
+| `7327f603a` | STATUS | #674 itself: smp-1212 |
+| `446d121c7` | vehicle | the Track 2 Wave 2 + Omni-Tree v2 merge (substance: `886838713`/`06772e4a3`/`9f2205e50` rows above) |
+| `07b96c894` | vehicle | the Track 2 Omni-Tree SAM merge (substance: the 2.2 rows) |
+| `b67a66503` | vehicle | the Track 3 M5 Metal merge (substance: `24cd977df` row) |
+| `1d124302a` | vehicle | the Track 2 DFlash2 taps / RO GDN verify / Lattice-DDTree merge (gap-side; substance cross-referenced below) |
+| docs/bench: `1cc7ca06b`, `68b73081c`, `300848c2c`, `548a38ed8`, `c135c5e92` | docs | bench-result paths/merges, settings register - no action |
+
+**The 107-commit gap** (`0903bdb96..`, committer time before the window - the branch-side half of the
+Track 2/3 merges): per the do-not-repeat rule these are NOT re-classified. Their PRs are covered by
+`REPORT-up-poly-1211` (verified against the branch copy `saguaro/q1-up-poly-1211`: #604 AH, #609 AH,
+#613 P9 queued, #616-#668 all carry rows) and smp-1212 (#630/#659/#660/#661/#673/#674). The gap PRs
+that survey did NOT cover are classified above: #594 NA (Windows upload prefetch), #595 docs,
+#671 NA (their `strata_poly_mmq` cmake target), #672 NA (row above), #677 NA (row above), plus the
+new in-window PRs in the table below.
+
+**The PR pass (the plan's 56 updated-in-window; 5 merged: #676/#675/#673/#620/#611).** New rows only
+(everything #604-#668 is STATUS via up-poly-1211/smp-1212; #673/#674 via smp-1212):
+
+| PR | verdict | where / why |
+|---|---|---|
+| #594 | NA | prefetch VRAM experts ahead of Windows uploads: WDDM-specific |
+| #595 | docs | community benchmark (RTX 3060 MTP graft) |
+| #671 | NA | cmake: link `strata_poly_mmq` against host libstdc++ - their target, absent here |
+| #672 | NA | row above (`00cfd9ac7`) |
+| #675 | NA | row above (`411e39ef1`) |
+| #676 | docs | RX 6700 XT bench (merged in-window) |
+| #677 | NA | row above (`1cd980983`) |
+| #678 | docs | Swift-Qwen4 Q4_K_XL bench on RX 6700 XT |
+| #680 | 2.9 | setup: Swift Qwen4 GSQ-RCO family seed (IDEA-low; our GSQ-RCO packs pre-exist) |
+| #681 | docs | Windows CUDA package bench |
+| #682 | NA | `cudaStreamCaptureModeRelaxed` for their HIP inkling2_test: no inkling2 here; the enum is already in our `engines/qfn/metal/include/metal_compat/cuda_runtime.h:50` |
+| #683 | 2.9 | count pinned next-layer expert uploads in H2D statistics (diagnostic IDEA) |
+| #684 | NA | Hungarian locale: no locale system in our serve |
+| #686 | NA | IQ4_XS AVX2 dot prefetch: AVX-only hosts |
+| #687 | NA | Q4_K/Q5_K/Q6_K AVX2 dot prefetch: AVX-only hosts |
+| #689 | docs | RX 6700 XT bench |
+| #690 | NA | poly.14 follow-up (Metal LUT footprint, Windows uncached fallback, BGEN flush, warm-pin budget): the subsystems are theirs |
+| #691 | NA | 1.3: PrefaultPool/RamPolicy - no such subsystem here |
+| #692 | NA | 1.3: multi-row doorbell - our doorbell is the single-shot expert-hit ring (`expert_source.cpp:5422`, `layer.cpp:483`) |
+| #694 | docs | AVX1 Windows bench |
+| #695 | NA | sm_120a ptxas crash workaround: no sm_120 card |
+| #696 | NA | RDNA1 gfx1011/1012 int8 prompt kernel: no RDNA1 card (ours is gfx1201) |
+
+## 4. What the manager's card box owes (GPU steps, in order)
+
+1. **The GLM-on-gfx1201 baseline (mortar)** - decode tok/s + prefill tok/s of OUR current build on
+   gfx1201, standard protocol. Prerequisite for sizing 2.1/2.3; without it the wave is unsizable.
+2. **The 1.2 GR-parity audit** - CPU read of `gr_parity.cpp` coverage (GR_FAST=1 default path, Q8/
+   staged down, n=1..2 vs n>=3). If a gap is found: a GPU re-run on gfx1201 (the card that defaults
+   GR_FAST=1) and the item moves to FOR-1.3.7-FINAL.
+3. **The T4 rows/DSA arch audit (mangonel)** - confirm no GLM rows/DSA path silently requires sm_80+
+   on sm_75 (2.5); a CPU+compile check mostly, a T4 run if a tier is owed.
+4. **After any port** (1.1 race fix, 2.4 GR variant, 2.2 Omni-Tree): the named test suites on the
+   affected cards - hy4_lane_concurrent (1.1, CPU), gr_parity + the engine regression (2.4), the
+   draft-acceptance suites (2.2).
+
+## 5. Open questions (the manager's)
+
+1. **The Maya "76 PRs"**: not reproducible from the public repo at fetch time (159 open, 142
+   non-draft; nearest cutoffs 77 opened since 11-25 / 72 updated since 12-01 / 14 updated in-window).
+   What snapshot/cutoff was the plan's file? This survey covers every PR created or updated in-window
+   plus the carry-overs the window's commits name - if the file had a filter (drafts excluded? a
+   label?), point it at the definition and the delta will be re-checked.
+2. **Section 1.1's licence call**: the plan says Maya code is ideas only, but `ac58f5ce41` is a
+   crash-class fix in fork-shared files, and the two past Maya bug-fix ports (#941 at `a9a359a738`,
+   #1590 at `d2e72e25aa`) landed as credited ports. Port (credited) or idea-only?
+3. **The base mismatch**: the plan names `saguaro/q1-rel-137 (v1.3.7-rc4)`; this run surveyed at
+   `cde67168cb` (1.3.7-rc1 + slot-picture-saves) because that is the worktree's head. Citations name
+   files as THIS head carries them. If the report must be re-based onto rc4 (`8bae015fe3`), say so.
+4. **Section 2.2's design pass**: who owns it, and does Omni-Tree/SAM compose with the burst-a/b1/b2
+   line and `docs/design/burst-edit.md`'s invariants as written, or does the design pass precede the
+   hardening queue too?
+5. **Multi-GPU ling**: does any shipped config run ling with ngpu >= 2 (1.1's reachability)? The port
+   is owed either way (the code ships), but the answer sets the urgency.
+6. **The 1.2 audit's timing**: the only unclosed section-1-class item; CPU-only, ~1 agent-hour. This
+   run or the next?
+
+## 6. Licence
+
+- **PolyStrata/Strata: MIT.** Ported items (2.2's cluster, 2.4, and any 3.3 port) carry credit in
+  NOTICE per the plan.
+- **Project Maya: ideas only** per the plan - sections 2.1/2.3/2.5-2.8 are idea material, not code
+  drops. The single exception proposed is 1.1 (`ac58f5ce41`, crash class, fork-shared files, the
+  #941/#1590 credited-port precedent) - the manager's call (open question 2).
+- No upstream code from either repo was copied into this worktree by this survey (report-only run).
+
+## 7. Record
+
+- Branch `saguaro/q1-up-maya-poly-1213`, base `cde67168cb` (VERSION 1.3.7-rc1 + slot-picture-saves;
+  the plan's rc4 is `8bae015fe3` on `saguaro/q1-rel-137-rc4` - open question 3).
+- Window 2026-12-11 21:45 PST = 2026-12-12T05:45:00Z. Counts verified at fetch: Maya 79 commits on
+  main (`b770796804..ab431aee28`), 13 in-window (matches the plan), 66 via the wave merge `8a7a111400`;
+  PolyStrata 29 in-window commits (matches), 5 PRs merged in-window (#676/#675/#673/#620/#611),
+  56 PRs updated in-window (matches); Maya "76 PRs" NOT reproducible (open question 1).
+- Inputs reconstructed (deviation disclosed in section 0): the plan's `plans/q1/upstream-1213/*`
+  files are absent from the worktree and every ref; the plan's clones are outside the worktree (the
+  run rules forbid reading them). Rebuilt with `gh` (read-only), `git fetch origin`, and a fresh clone
+  at `scratch/polystrata-1213` (main `88dcc0ab1`) - the same deviation the 12-07/12-09/12-11/12-12
+  intakes documented.
+- Method: no per-PR diffs fetched for classification (title + body + tree verification), except the
+  fix commits whose diffs the classification needed (`ac58f5ce41`, `9f2205e50`, `0d6cb833e`,
+  `06772e4a3`, `8d7f81de59`, read from fetched objects). Do-not-repeat lists checked (smp-1212's 38
+  items; up-poly-1211's 76 commits + 80 PRs - verified against the branch copy at
+  `saguaro/q1-up-poly-1211`; the 38 `saguaro/q1-port-*` branches).
+- Working data: `scratch/upstream-1213/` (maya_open_prs.tsv, poly_open_prs.tsv, poly_prs_window.tsv,
+  maya_commits.txt, poly_commits.txt, poly_gap.txt, prev_smp1212.md, prev_poly1211.md, maya_ds4_model.cu)
+  and the clone `scratch/polystrata-1213` - all gitignored.
+- No code changed, nothing built, no GPU touched, no sub-agents, no questions asked mid-run; relative
+  paths only; no `cd`, no `git stash`, no `pkill -f`/`pgrep -f`, no `git add -A`. The PLAN file stays
+  uncommitted; this REPORT is force-added past the shared `info/exclude` (line 1143, the house way -
+  cf. `3ed8498dad`). No attribution trailers. Commits: batch 1 (scope/top-5/section 1), batch 2
+  (section 2), batch 3 (this one).
