@@ -507,6 +507,13 @@ if(SAGUARO_BUILD_TESTS)
   target_include_directories(gemm_autotune_test PRIVATE include)
   add_test(NAME gemm_autotune_test COMMAND gemm_autotune_test)
 
+  # issue #14 (Pascal, SAGUARO_DENSE_F32): the dense F32 route's conversion-buffer reserve - the eligibility test
+  # (dense_f32_min_t) and the sizes Prefill::init takes from the loaded model's largest eligible matrix, pinned for
+  # Qwen4's and Flash-Next's shapes, and the slice bound against the route's own slicing (header-only, no GPU)
+  add_executable(dense_f32_reserve_test tests/prefill/dense_f32_reserve_test.cpp)
+  target_include_directories(dense_f32_reserve_test PRIVATE include)
+  add_test(NAME dense_f32_reserve_test COMMAND dense_f32_reserve_test)
+
   # the auto layer split's minimum stage size (#1616): header-only rule, no GPU
   add_executable(split_rules_test tests/program/split_rules_test.cpp)
   target_include_directories(split_rules_test PRIVATE include)
