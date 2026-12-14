@@ -9033,6 +9033,9 @@ def openai_collect(chunks, logprobs: bool = False) -> dict:
     entries in order - OpenAI's `content`, and `reasoning_content` when there was reasoning."""
     content, reasoning, by_index, last, mcp = [], [], {}, None, []
     lp_content, lp_reasoning = [], []
+    # (#2542: the streamed tool-call pieces merge into list buffers joined once at the end - not a per-piece
+    #  name += / arguments += string concat, quadratic in the pieces of a long agent argument; empty pieces skipped)
+    names, args = {}, {}
     for c in chunks:
         if c is None or c.get("prompt_progress"):  # a heartbeat, a prompt-progress chunk: not answer content
             continue
@@ -9051,15 +9054,23 @@ def openai_collect(chunks, logprobs: bool = False) -> dict:
         content.append(d.get("content") or "")
         reasoning.append(d.get("reasoning_content") or "")
         for tc in d.get("tool_calls") or []:       # streamed calls arrive in pieces: merge them by index
-            cur = by_index.setdefault(tc.get("index", len(by_index)), {"id": None, "type": "function",
-                                                                        "function": {"name": "", "arguments": ""}})
+            i = tc.get("index", len(by_index))
+            cur = by_index.setdefault(i, {"id": None, "type": "function",
+                                          "function": {"name": "", "arguments": ""}})
             cur["id"] = tc.get("id") or cur["id"]
             if tc.get("namespace") is not None:
                 cur["namespace"] = tc["namespace"]
             fn = tc.get("function") or {}
-            cur["function"]["name"] += fn.get("name") or ""
-            cur["function"]["arguments"] += fn.get("arguments") or ""
+            name = fn.get("name") or ""
+            if name:
+                names.setdefault(i, []).append(name)
+            arg = fn.get("arguments") or ""
+            if arg:
+                args.setdefault(i, []).append(arg)
         last = c
+    for i in sorted(by_index):
+        by_index[i]["function"]["name"] = "".join(names.get(i) or ())
+        by_index[i]["function"]["arguments"] = "".join(args.get(i) or ())
     calls = [by_index[i] for i in sorted(by_index)]
     msg = {"role": "assistant", "content": "".join(content) or None}
     if "".join(reasoning):
@@ -9080,6 +9091,10 @@ def openai_collect(chunks, logprobs: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ Anthropic
+_ANTHROPIC_WANT = {"reasoning": "thinking", "content": "text", "tool_call": "tool_use",
+                   "tool_start": "tool_use"}   # (#2542: hoisted - the event-kind mapping, not rebuilt per event)
+
+
 def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, cancel):
     mid = "msg_" + uuid.uuid4().hex[:24]
     yield "message_start", {"type": "message_start", "message": {
@@ -9107,7 +9122,7 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
                     continue
                 if ev.kind == "late_close":
                     continue                            # (#1286: the text before it already went out as text)
-                want = {"reasoning": "thinking", "content": "text", "tool_call": "tool_use", "tool_start": "tool_use"}[ev.kind]
+                want = _ANTHROPIC_WANT[ev.kind]
                 if ev.kind not in ("tool_call", "tool_start") and not ev.text:
                     continue
                 if ev.kind == "tool_start":
@@ -9152,30 +9167,41 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
 
 
 def anthropic_collect(events) -> dict:
-    msg, blocks = None, []
-    for item in events:
-        if item is None:                           # a heartbeat
+    msg, blocks, pieces = None, [], []      # (#2542: the streamed pieces buffer as lists joined once - not a
+    for item in events:                     #  per-piece b["text"] += / b["_json"] = ... + concat, quadratic in
+        if item is None:                    #  the pieces of a long agent argument; empty text pieces skipped)
             continue
         name, e = item
         if name == "message_start":
             msg = e["message"]
         elif name == "content_block_start":
             blocks.append(dict(e["content_block"]))
+            pieces.append({"text": [], "thinking": [], "json": []})
         elif name == "content_block_delta":
-            d, b = e["delta"], blocks[-1]
+            d, b, p = e["delta"], blocks[-1], pieces[-1]
             if d["type"] == "text_delta":
-                b["text"] += d["text"]
+                if d["text"]:
+                    p["text"].append(d["text"])
             elif d["type"] == "thinking_delta":
-                b["thinking"] += d["thinking"]
+                if d["thinking"]:
+                    p["thinking"].append(d["thinking"])
             else:                                  # input_json_delta pieces: parsed when complete
-                b["_json"] = b.get("_json", "") + d["partial_json"]
-        elif name == "content_block_stop" and blocks and "_json" in blocks[-1]:
+                p["json"].append(d["partial_json"])
+        elif name == "content_block_stop" and blocks and pieces[-1]["json"]:
             b = blocks[-1]
-            b["input"] = json.loads(b.pop("_json") or "{}")
+            b["input"] = json.loads("".join(pieces[-1]["json"]) or "{}")
+            pieces[-1]["json"] = []
         elif name == "message_delta":
             msg["stop_reason"] = e["delta"]["stop_reason"]
             msg["stop_sequence"] = e["delta"].get("stop_sequence")
             msg["usage"].update(e["usage"])
+    for b, p in zip(blocks, pieces):
+        if p["text"]:
+            b["text"] += "".join(p["text"])
+        if p["thinking"]:
+            b["thinking"] += "".join(p["thinking"])
+        if p["json"]:                             # (a block the stream never stopped: its pieces, as before)
+            b["_json"] = "".join(p["json"])
     msg["content"] = blocks
     return msg
 

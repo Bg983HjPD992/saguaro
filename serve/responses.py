@@ -327,6 +327,10 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
     incomplete_call = False
     names = {tool["name"] for tool in req.get("tools") or []}
     choice = req.get("tool_choice", "auto")
+    # (#2255's pattern on the generator: the text and the arguments' pieces buffer as lists, joined when the
+    # accumulated text is read - close(), the completed call's check, a response snapshot - instead of
+    # text += piece per delta, quadratic in the pieces of a long agent argument)
+    text_parts, arg_parts = {}, {}
 
     def check_call(call):
         if choice == "none":
@@ -337,6 +341,21 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
             raise ValueError(f"tool_choice requires {choice['name']}, but the model called {call.name}")
         if req.get("parallel_tool_calls") is False and calls and call.id not in calls:
             raise ValueError("parallel_tool_calls=false: generation produced more than one function call")
+
+    def _flush(index):
+        """The buffered pieces joined into their item (the join happens here, when the text is read - not per delta)."""
+        tp, ap = text_parts.pop(index, None), arg_parts.pop(index, None)
+        item = response["output"][index]
+        if tp:
+            item["content"][0]["text"] += "".join(tp)
+        if ap:
+            item["arguments"] += "".join(ap)
+
+    def snapshot():
+        """The response as a snapshot event's payload: every buffered piece joined into its item first."""
+        for index in set(text_parts) | set(arg_parts):
+            _flush(index)
+        return response
 
     def event(name, **data):
         nonlocal sequence
@@ -373,6 +392,7 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
             return
         index, item = current, response["output"][current]
         current = None
+        _flush(index)                                 # (#2255: the buffered pieces join here, once, not per delta)
         fields = {"item_id": item["id"], "output_index": index}
         if item["type"] == "message":
             part = item["content"][0]
@@ -394,7 +414,7 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
             if kind == "ping":
                 yield None
                 if (waited is None or waited()) and time.monotonic() - last[0] >= wait_event_seconds():
-                    yield event("response.in_progress", response=response)   # for clients that count only events
+                    yield event("response.in_progress", response=snapshot())   # for clients that count only events
             elif kind == "event":
                 ev = data
                 if incomplete_call:
@@ -405,7 +425,7 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
                         yield from close()
                         yield from start(want)
                     item = response["output"][current]
-                    item["content"][0]["text"] += ev.text
+                    text_parts.setdefault(current, []).append(ev.text)   # (#2255: buffered, joined when read)
                     name = "response.reasoning_text.delta" if want == "reasoning" else "response.output_text.delta"
                     # (logprobs: the answer's tokens' entries, on the delta and in its part; the reasoning has none)
                     extra = {"logprobs": list(ev.logprobs or [])} if want == "message" else {}
@@ -428,12 +448,14 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
                 elif ev.kind == "tool_args":
                     index = calls[ev.call.id]
                     item = response["output"][index]
-                    item["arguments"] += ev.text
+                    arg_parts.setdefault(index, []).append(ev.text)      # (#2255: buffered, joined when read)
                     yield event("response.function_call_arguments.delta", item_id=item["id"], output_index=index,
                                 delta=ev.text)
                 elif ev.kind == "tool_call":
                     if ev.complete:
-                        item = response["output"][calls[ev.call.id]]
+                        index = calls[ev.call.id]
+                        _flush(index)                 # (#2255: the check reads the joined arguments)
+                        item = response["output"][index]
                         if _arguments(item["arguments"]) != ev.call.arguments:
                             raise ValueError("streamed function arguments differ from the completed call")
                     incomplete_call |= not ev.complete
@@ -457,8 +479,9 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
                 response["usage"] = response_usage(data, prompt_tokens)
                 response["completed_at"] = int(time.time())
                 if persist is not None:
-                    persist(response)
-                yield event("response.incomplete" if incomplete else "response.completed", response=response)
+                    persist(snapshot())
+                yield event("response.incomplete" if incomplete else "response.completed",
+                            response=snapshot())
                 return
         raise ValueError("generation ended without a final result")
     except Exception as exc:
@@ -468,7 +491,7 @@ def response_events(model, req, run, prompt_tokens=0, persist=None, response_id=
         response["error"] = {"code": "server_error", "message": str(exc)}
         if isinstance(exc, OutputValidationError) and exc.done:
             response["usage"] = response_usage(exc.done, prompt_tokens)
-        yield event("response.failed", response=response)
+        yield event("response.failed", response=snapshot())
     finally:
         run.close()
 
