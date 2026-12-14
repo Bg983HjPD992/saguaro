@@ -1141,6 +1141,36 @@ def parse_tool_call(body: str, schema: dict | None = None, notes: list | None = 
 DSML = "｜DSML｜"
 _DSML_ATTR = re.compile(r'(\w+)="([^"]*)"')
 
+# (#2541: hoisted - the JSON encoders and the hold-back matchers are built once, not per value or per
+#  streamed piece.  The encoders are byte for byte what the json.dumps calls they replace produce
+#  (ensure_ascii False/True); the hold matcher is one compiled alternation of a tag set's proper
+#  prefixes, anchored at the end: its leftmost match is the longest suffix that is a proper prefix -
+#  the hold-back length the per-call prefix scans computed, in a single search.)
+_JSON_ENCODER = json.JSONEncoder(ensure_ascii=False)
+_JSON_ENCODER_ASCII = json.JSONEncoder()
+_JSON_DECODER = json.JSONDecoder()      # (#2541: hoisted - _stream's incremental decode, not one per piece)
+_HOLD_CACHE: dict[tuple[str, ...], re.Pattern] = {}
+
+
+def _hold_re(tags: tuple[str, ...]) -> re.Pattern:
+    rx = _HOLD_CACHE.get(tags)
+    if rx is None:
+        prefixes = sorted({t[:n] for t in tags for n in range(1, len(t))}, key=len, reverse=True)
+        rx = re.compile("(?:" + "|".join(re.escape(p) for p in prefixes) + r")\Z")
+        _HOLD_CACHE[tags] = rx
+    return rx
+
+
+def _hold_tail(text: str, tags: tuple[str, ...]) -> int:
+    """The longest suffix of `text` that is a proper prefix of one of `tags` (0 when there is none)."""
+    m = _hold_re(tags).search(text)
+    return len(m.group()) if m else 0
+
+
+# (#2541: the hold tuples hoisted - built once, not per call: the reasoning's end tag, the call's opening
+#  (per parser: a mark parser's call_start is not a "<"), and the value's end)
+_THINK_END_HOLD = (THINK_END,)
+
 
 class DsmlRewriter:
     """DeepSeek-V4.1's tool calls (DSML: `<｜DSML｜ calls>` around `<｜DSML｜ invoke name="N">` blocks of
@@ -1153,16 +1183,18 @@ class DsmlRewriter:
     def __init__(self):
         self.buf = ""
         self.in_calls = self.in_param = False
-        self.parameter_text = ""
-        self.parameter_string = False
+        self.parameter_parts: list[str] = []   # (#2541: the value's pieces buffer as a list joined at the
+        self.parameter_string = False          #  value's end - not a parameter_text += per piece, quadratic
+                                               #  in a long argument's length)
 
     @staticmethod
     def _esc(s: str) -> str:
         """s as JSON string content - character by character, so pieces of a value escape to the whole's escape
         (issue #403) - with `<` as \\u003c (see _tag)."""
-        return json.dumps(s, ensure_ascii=False)[1:-1].replace("<", "\\u003c")
+        return _JSON_ENCODER.encode(s)[1:-1].replace("<", "\\u003c")   # (#2541: the encoder hoisted)
 
     CLOSER = "</" + DSML + " parameter>"    # the only structural token inside a value
+    _CLOSER_HOLD = (CLOSER,)                # (#2541: the hold-back tuple hoisted)
 
     def feed(self, text: str) -> str:
         self.buf += text
@@ -1176,8 +1208,7 @@ class DsmlRewriter:
                 # whole rest of the call into the argument.
                 i = self.buf.find(self.CLOSER)
                 if i < 0:
-                    hold = max((n for n in range(1, min(len(self.CLOSER), len(self.buf)) + 1)
-                                if self.buf.endswith(self.CLOSER[:n])), default=0)
+                    hold = _hold_tail(self.buf, self._CLOSER_HOLD)   # (#2541: the hoisted hold-back matcher)
                     if len(self.buf) > hold:            # a suffix that may still grow into the closer: held
                         out.append(self._plain(self.buf[:len(self.buf) - hold]))
                         self.buf = self.buf[len(self.buf) - hold:]
@@ -1218,17 +1249,17 @@ class DsmlRewriter:
         out as they were written), or a raw value whole, escaped (see _tag)."""
         self.in_param = False
         if self.parameter_string:
-            self.parameter_text = ""
+            self.parameter_parts.clear()
             return '"' + ARG_VAL_END
-        value = self.parameter_text.replace("<", "\\u003c")
-        self.parameter_text = ""
+        value = "".join(self.parameter_parts).replace("<", "\\u003c")
+        self.parameter_parts.clear()
         return value + ARG_VAL_END
 
     def _plain(self, s: str) -> str:
         if self.in_param:
             if self.parameter_string:    # a string value goes out as it is written (issue #403: a long file's
                 return self._esc(s)      # content held to its closing tag left clients without data for minutes)
-            self.parameter_text += s
+            self.parameter_parts.append(s)
             return ""
         return "" if self.in_calls and not self.in_param and not s.strip() else s
 
@@ -1251,11 +1282,11 @@ class DsmlRewriter:
                 # (e.g. a tool writing an XML example). JSON's Unicode escape
                 # keeps those values intact across this internal rewrite.
                 # (a string value: its quotes around the pieces _plain sent as they came)
-                value = '"' if self.parameter_string else self.parameter_text.replace("<", "\\u003c")
-                self.parameter_text = ""
+                value = '"' if self.parameter_string else "".join(self.parameter_parts).replace("<", "\\u003c")
+                self.parameter_parts.clear()
                 return value + ARG_VAL_END
             self.parameter_string = attrs.get("string") == "true"
-            self.parameter_text = ""
+            self.parameter_parts.clear()
             return ARG_KEY + attrs.get("name", "") + ARG_KEY_END + ARG_VAL + ('"' if self.parameter_string else "")
         return tag
 
@@ -1317,20 +1348,26 @@ class MinimaxRewriter:
         self.call = None             # the invoke's tool name
         self.key = None              # the parameter whose value is being read
         self.depth = 0
-        self.vtext = ""
-        self.vstring = self.vnested = False
+        self.vparts: list[str] = []  # (#2541: the value's pieces buffer as a list joined at the value's end -
+        self.vstring = self.vnested = False   #  not a vtext += per piece, quadratic in a long argument's length)
 
     @staticmethod
     def _esc(s: str) -> str:
-        return json.dumps(s, ensure_ascii=False)[1:-1].replace("<", "\\u003c")
+        return _JSON_ENCODER.encode(s)[1:-1].replace("<", "\\u003c")   # (#2541: the encoder hoisted)
 
     def feed(self, text: str) -> str:
         self.buf += text
         out = []
         while self.buf:
+            if "<" not in self.buf and "]" not in self.buf:
+                # (#2541's fast path: no mark can start or stand whole in the buf - all three open with "<",
+                #  and MINIMAX_NS's one-character prefix is "]" - so it is all plain: emit, clear, next piece)
+                out.append(self._plain(self.buf))
+                self.buf = ""
+                break
             hits = [i for i in (self.buf.find(m) for m in self.MARKS) if i >= 0]
             if not hits:
-                keep = max((n for m in self.MARKS for n in range(1, len(m)) if self.buf.endswith(m[:n])), default=0)
+                keep = _hold_tail(self.buf, self.MARKS)   # (#2541: the hoisted hold-back matcher)
                 out.append(self._plain(self.buf[:len(self.buf) - keep]))
                 self.buf = self.buf[len(self.buf) - keep:]
                 break
@@ -1374,7 +1411,7 @@ class MinimaxRewriter:
         if self.key is not None:
             if self.vstring and not self.vnested:
                 return self._esc(s)
-            self.vtext += s
+            self.vparts.append(s)
             return ""
         if self.in_calls:
             return ""                                   # (between the calls' tags: whitespace)
@@ -1391,7 +1428,7 @@ class MinimaxRewriter:
                 return self._esc(MINIMAX_NS + tag)       # (a string: the tags are its text)
             self.depth += -1 if closing else 1
             self.vnested = True
-            self.vtext += MINIMAX_NS + tag
+            self.vparts.append(MINIMAX_NS + tag)
             return ""
         if name == "tool_call":
             self.in_calls = not closing
@@ -1404,7 +1441,8 @@ class MinimaxRewriter:
             self.call = m.group(1) if m else ""
             return "<tool_call>" + self.call
         if self.call is not None and not closing:
-            self.key, self.depth, self.vtext, self.vnested = name, 0, "", False
+            self.key, self.depth, self.vnested = name, 0, False
+            self.vparts = []
             self.vstring = (self.types.get(self.call) or {}).get(name) is True
             return "<arg_key>" + name + "</arg_key><arg_value>" + ('"' if self.vstring else "")
         return self._plain(MINIMAX_NS + tag)
@@ -1413,9 +1451,9 @@ class MinimaxRewriter:
         if self.vstring:
             v = '"'
         elif self.vnested:
-            v = json.dumps(self._parse(self.vtext), ensure_ascii=False).replace("<", "\\u003c")
+            v = _JSON_ENCODER.encode(self._parse("".join(self.vparts))).replace("<", "\\u003c")
         else:
-            v = json.dumps(self._scalar(self.vtext), ensure_ascii=False).replace("<", "\\u003c")
+            v = _JSON_ENCODER.encode(self._scalar("".join(self.vparts))).replace("<", "\\u003c")
         self.key = None
         return v + "</arg_value>"
 
@@ -1557,9 +1595,15 @@ class InklingRewriter:
         self.buf += text
         out = []
         while self.buf:
+            if "<" not in self.buf:
+                # (#2541's fast path: every mark opens with "<" - a buf without one holds no mark and no
+                #  partial mark: it is all plain, emitted and cleared in one step)
+                out.append(self._text(self.buf))
+                self.buf = ""
+                break
             hits = [(i, m) for m in self.MARKS for i in (self.buf.find(m),) if i >= 0]
             if not hits:
-                keep = max((n for m in self.MARKS for n in range(1, len(m)) if self.buf.endswith(m[:n])), default=0)
+                keep = _hold_tail(self.buf, self.MARKS)   # (#2541: the hoisted hold-back matcher)
                 out.append(self._text(self.buf[:len(self.buf) - keep]))
                 self.buf = self.buf[len(self.buf) - keep:]
                 break
@@ -1650,7 +1694,7 @@ class InklingRewriter:
 
     def _stream(self) -> str:
         b, out = self.body, []
-        dec = json.JSONDecoder()
+        dec = _JSON_DECODER                # (#2541: the decoder hoisted - one per call body's scan, not per piece)
         while True:
             if self.st == "head":
                 m = self._HEAD.match(b)
@@ -1718,7 +1762,7 @@ class InklingRewriter:
                     j += 1
                 if j >= len(b) or b[j] not in ",}":
                     break
-                out.append(head + json.dumps(v, ensure_ascii=False).replace("<", "\\u003c") + ARG_VAL_END)
+                out.append(head + _JSON_ENCODER.encode(v).replace("<", "\\u003c") + ARG_VAL_END)
                 self.sp, self.st = e, "akey"
             elif self.st == "astr":
                 j, esc = self.sp, self.esc
@@ -1741,6 +1785,12 @@ class InklingRewriter:
                 self.sp, self.st = j + 1, "akey"
             else:                                # after / off / broken: nothing more streams
                 break
+        if self.sp and self.st != "head":
+            # (#2541: the scanned head is consumed - what sp stands past has gone out or is held as a
+            #  key/value's start; dropping it keeps the body bounded by the unconsumed tail, so the
+            #  body += per piece stays linear in the answer instead of quadratic in the call's length.
+            #  st == "head" keeps the body whole: _call reads it at the end when nothing streamed.)
+            self.body, self.sp = self.body[self.sp:], 0
         return "".join(out)
 
     def _end_call(self, final: bool) -> str:
@@ -1763,7 +1813,7 @@ class InklingRewriter:
                 raise ValueError(self.body)
         except ValueError:
             return self._close() + self.body   # (not a call the parser can read: its text, as the answer's)
-        val = lambda v: json.dumps(v, ensure_ascii=False).replace("<", "\\u003c")   # ("<" occurs in strings only)
+        val = lambda v: _JSON_ENCODER.encode(v).replace("<", "\\u003c")   # ("<" occurs in strings only)
         return (self._close() + CALL_START + name +
                 "".join(ARG_KEY + k + ARG_KEY_END + ARG_VAL + val(v) + ARG_VAL_END for k, v in args.items()) + CALL_END)
 
@@ -1795,15 +1845,16 @@ class ErnieRewriter:
             defs = {**(params.get("definitions") or {}), **(params.get("$defs") or {})}
             self.types[f.get("name")] = {k: may_be_string(v, defs) for k, v in props.items()}
         self.buf = ""
-        self.block = None   # a tool block's text while it is not whole
+        self.block = None   # a tool block's pieces while it is not whole (#2541: a list joined once at the
+                            #  block's end - not a block += per piece, quadratic in a long block)
 
     def _value(self, name: str, key: str, raw: str) -> str:
         if self.types.get(name, {}).get(key, name not in self.types):
-            return json.dumps(raw, ensure_ascii=False)
+            return _JSON_ENCODER.encode(raw)
         try:
-            return json.dumps(json.loads(raw), ensure_ascii=False)
+            return _JSON_ENCODER.encode(json.loads(raw))
         except ValueError:
-            return json.dumps(raw, ensure_ascii=False)
+            return _JSON_ENCODER.encode(raw)
 
     def _calls(self, body: str) -> str:
         out = []
@@ -1821,17 +1872,23 @@ class ErnieRewriter:
             if self.block is not None:   # inside a tool block: until its end
                 j = self.buf.find(ERNIE_CALL_END)
                 if j < 0:
-                    self.block += self.buf
+                    self.block.append(self.buf)
                     self.buf = ""
                     break
-                self.block += self.buf[:j]
+                self.block.append(self.buf[:j])
                 self.buf = self.buf[j + len(ERNIE_CALL_END):]
-                out.append(self._calls(self.block))
+                out.append(self._calls("".join(self.block)))
                 self.block = None
                 continue
+            if "<" not in self.buf:
+                # (#2541's fast path: every mark opens with "<" - a buf without one holds no mark and no
+                #  partial mark: it is all plain, emitted and cleared in one step)
+                out.append(self.buf)
+                self.buf = ""
+                break
             hits = [(i, m) for m in self.MARKS for i in [self.buf.find(m)] if i >= 0]
             if not hits:
-                keep = max((n for m in self.MARKS for n in range(1, len(m)) if self.buf.endswith(m[:n])), default=0)
+                keep = _hold_tail(self.buf, self.MARKS)   # (#2541: the hoisted hold-back matcher)
                 out.append(self.buf[:len(self.buf) - keep])
                 self.buf = self.buf[len(self.buf) - keep:]
                 break
@@ -1843,14 +1900,14 @@ class ErnieRewriter:
             elif m == ERNIE_THINK_END:
                 out.append(THINK_END)
             else:
-                self.block = ""
+                self.block = []
         return "".join(out)
 
     def finish(self) -> str:
         out = self.buf
         self.buf = ""
         if self.block is not None:   # (a block the answer cut short: its whole invokes)
-            out += self._calls(self.block)
+            out += self._calls("".join(self.block))
             self.block = None
         return out
 
@@ -1869,6 +1926,11 @@ class OutputParser:
         # (CALL_MARK) - a <tool_call> written as text, prose about tool calling, stays text
         self.call_marks = call_marks
         self.call_start, self.call_end = (CALL_MARK, CALL_MARK_END) if call_marks else (CALL_START, CALL_END)
+        # (#2541: the content state's "<"-free fast path - a mark parser's call opening is not a "<", so it
+        #  keeps the scan; the hold tuples hoisted once here, not rebuilt per call)
+        self._fast_content = self.call_start.startswith("<")
+        self._hold_call = (self.call_start,)
+        self._hold_call_late = (self.call_start, THINK_END)
         # token_only_end: the vocabulary has the end of thinking as a token (DeepSeek's), so only that token closes the
         # reasoning - the text "</think>" in it does not (a model that quotes the tag while it talks about it, as in
         # the server's own code, would have its reasoning cut there and spill into the answer).  The server closes it
@@ -1995,6 +2057,7 @@ class OutputParser:
         self.sheld_name = None       # #6315: a parameter whose streamed name waits for its value: (kind, written, declared)
         self.sraw_pname = None       # #6315: the parameter name of the value being streamed raw (the flattening reads it)
         self.vend = "</parameter>"   # what ends the value being streamed
+        self._hold_vend = (self.vend,)   # (#2541: kept with the value's end)
 
     def _start_call(self, name: str, out: list, args) -> None:
         # PolyStrata PR 598: a call has come out - a held dead-markup block is the same call written as markup the
@@ -2076,7 +2139,7 @@ class OutputParser:
         pieces = []
         for k, val in fixed.items():
             lead = ("" if self.sfirst else ",") if not pieces else ","
-            pieces.append(lead + json.dumps(k) + ":" + json.dumps(val, ensure_ascii=False))
+            pieces.append(lead + _JSON_ENCODER_ASCII.encode(k) + ":" + _JSON_ENCODER.encode(val))
             self.sset.add(k)
         self.sfirst = False
         return "".join(pieces)
@@ -2111,6 +2174,7 @@ class OutputParser:
                     self._start_call(rest[:b].strip(), out, args)
                     self.sp += b
                     self.glm, self.vend, self.ss = True, ARG_VAL_END, "between"
+                    self._hold_vend = (self.vend,)   # (#2541: kept with the value's end)
             elif self.ss == "between" and self.glm:
                 stripped = rest.lstrip()
                 if not stripped.startswith(ARG_KEY):
@@ -2125,7 +2189,7 @@ class OutputParser:
                 pname = stripped[len(ARG_KEY):k1].strip()
                 self.sp += (len(rest) - len(stripped)) + k1 + len(ARG_KEY_END) + v0 + len(ARG_VAL)
                 if self._repair_hold(pname) is None:   # #6315: a name the repair rewrites waits for its value
-                    prefix = ("" if self.sfirst else ",") + json.dumps(pname) + ":"
+                    prefix = ("" if self.sfirst else ",") + _JSON_ENCODER_ASCII.encode(pname) + ":"
                     if self.scheck_unknown and pname not in self.sdeclared:
                         # Wait for the value before sending an undeclared field to the client.
                         self.sunknown = (pname, prefix)
@@ -2151,7 +2215,7 @@ class OutputParser:
                     pname = stripped[11:b]
                     self.sp += b + 1
                     if self._repair_hold(pname) is None:   # #6315: a name the repair rewrites waits for its value
-                        args(("" if self.sfirst else ",") + json.dumps(pname) + ":")
+                        args(("" if self.sfirst else ",") + _JSON_ENCODER_ASCII.encode(pname) + ":")
                         self.sfirst = False
                     self.sset.add(pname)
                     if self.sdeclared.get(pname) == "string":
@@ -2179,15 +2243,15 @@ class OutputParser:
                     value = rest[:end]
                     if value.endswith("\n") and not self.glm:
                         value = value[:-1]
-                    args(json.dumps(value)[1:-1] + '"')
+                    args(_JSON_ENCODER_ASCII.encode(value)[1:-1] + '"')
                     self.sp += end + len(self.vend)
                     self.ss = "between"
                     continue
-                safe = len(rest) - self._hold(rest, (self.vend,))
+                safe = len(rest) - self._hold(rest, self._hold_vend)
                 if safe > 0 and rest[safe - 1] == "\n" and not self.glm:   # may be the newline before </parameter>
                     safe -= 1
                 if safe > 0:
-                    args(json.dumps(rest[:safe])[1:-1])
+                    args(_JSON_ENCODER_ASCII.encode(rest[:safe])[1:-1])
                     self.sp += safe
                 return out
             elif self.ss == "jstr":
@@ -2237,9 +2301,9 @@ class OutputParser:
                 elif isinstance(v, list) and v and any(not isinstance(x, str) for x in v) \
                         and is_string_array(self.sprops.get(self.sraw_pname)):
                     flat = string_items(v, self.sraw_pname)   # #6315: an array of objects read as its strings
-                    args(self._raw_prefix(v) + json.dumps(flat if flat is not None else v, ensure_ascii=False))
+                    args(self._raw_prefix(v) + _JSON_ENCODER.encode(flat if flat is not None else v))
                 else:
-                    args(self._raw_prefix(v) + json.dumps(v, ensure_ascii=False))
+                    args(self._raw_prefix(v) + _JSON_ENCODER.encode(v))
                 self.sp += end + len(self.vend)
                 self.ss = "between"
             else:
@@ -2260,7 +2324,7 @@ class OutputParser:
             if self.sheld_name is not None:
                 tail += self._repaired_args(value)   # #6315: the held name + the value's text, as the repair reads it
             else:
-                tail += self._raw_prefix(value) + json.dumps(value)
+                tail += self._raw_prefix(value) + _JSON_ENCODER_ASCII.encode(value)
         tail += "}"
         out.append(Event("tool_args", tail, call=self.scall))
         self.ss = "done"
@@ -2268,12 +2332,7 @@ class OutputParser:
 
     def _hold(self, text: str, tags: tuple[str, ...]) -> int:
         """Length of the longest suffix of `text` that is a proper prefix of one of `tags`."""
-        best = 0
-        for tag in tags:
-            for n in range(1, len(tag)):
-                if text.endswith(tag[:n]):
-                    best = max(best, n)
-        return best
+        return _hold_tail(text, tags)   # (#2541: the hoisted hold-back matcher, cached per tag set)
 
     def _close_reasoning_raw(self) -> list[Event]:
         """The model's end-of-thinking token arrived: the reasoning ends there (token_only_end parsers; a text template
@@ -2323,7 +2382,7 @@ class OutputParser:
                         return out
                     i = self.buf.find(THINK_END)
                     if i < 0:
-                        keep = self._hold(self.buf, (THINK_END,))
+                        keep = self._hold(self.buf, _THINK_END_HOLD)
                         if len(self.buf) > keep:
                             out.append(Event("reasoning", self.buf[:len(self.buf) - keep]))
                             self.buf = self.buf[len(self.buf) - keep:]
@@ -2346,7 +2405,7 @@ class OutputParser:
                     continue
                 i = self.buf.find(THINK_END)
                 if i < 0:
-                    keep = self._hold(self.buf, (THINK_END,))
+                    keep = self._hold(self.buf, _THINK_END_HOLD)
                     if len(self.buf) > keep:
                         out.append(self._reasoning(self.buf[:len(self.buf) - keep]))
                         self.buf = self.buf[len(self.buf) - keep:]
@@ -2375,6 +2434,19 @@ class OutputParser:
                         self.buf = ""
                         return out
                     self.buf, self.lead = stripped, False
+                # (#2541's fast path, the content state's: no "<" in the buf - with a mark parser's opening
+                #  excluded - means no call opening, no thinking end and no held markup can stand in it, and
+                #  no THINK_AGAIN: the whole buf is the answer's text.  Emit it, holding back the trailing
+                #  newlines exactly as the scan below holds them (a call's leading newlines are dropped).)
+                if (self._fast_content and "<" not in self.buf and THINK_AGAIN not in self.buf
+                        and not self.late_close and not self._held_markup):
+                    j = len(self.buf)
+                    while j > 0 and self.buf[j - 1] == "\n":
+                        j -= 1
+                    if j > 0:
+                        out.append(Event("content", self._track(self.buf[:j])))
+                        self.buf = self.buf[j:]
+                    return out
                 # PolyStrata PR 598: a held dead-markup block goes out as the answer's text when the reply goes on
                 # past it; a call opening here keeps it held - the mark itself, a call mark still arriving (the buf
                 # a prefix of it, leading whitespace dropped as the call-opening check below drops it), or the mark
@@ -2418,8 +2490,8 @@ class OutputParser:
                 if i < 0:
                     # Hold a partial tag AND the newlines before it: if a tool call follows, they are dropped,
                     # so emitting them early would make streamed and whole outputs differ.
-                    j = len(self.buf) - self._hold(self.buf, (self.call_start, THINK_END) if self.late_close
-                                                   else (self.call_start,))
+                    j = len(self.buf) - self._hold(self.buf, self._hold_call_late if self.late_close
+                                                   else self._hold_call)
                     while j > 0 and self.buf[j - 1] == "\n":
                         j -= 1
                     if self._held_markup:
