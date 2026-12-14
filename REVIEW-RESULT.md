@@ -1,159 +1,118 @@
-VERDICT: MERGE-WITH-NITS
+# REVIEW-RESULT - port-metrics-running
 
-# REVIEW-RESULT - int-1310a (the first 1.3.10 integration -> v1.3.10-beta.1)
+**Verdict: MERGE-WITH-NITS**
 
-Reviewed `git diff 29b4387f77c9bfd8a05d72b5db7cd836dc330e3d..HEAD` (13 commits: 8 merges + 1 fix + 1 version +
-the report) read-only against PLAN-int-1310a.md and REPORT-int-1310a.md. The merge mechanics are sound: every
-branch's tree content landed identical to its reviewed branch tip (verified by per-file diffs against each branch
-ref: bench/card-138 and tools/qwen4/engram_check.py identical to their tips; the gfx12, grid-pad, sysprompt and
-lookup-skip files likewise, the only HEAD-side deltas being the other merges' own additions), the conflict
-resolutions are right (merge 1's native_mmvq.hpp comment keeps both 1.3.9's native_mmvq_il sentence and the
-branch's CUDA/HIP split; merge 5's emptiness proven - the branch's two tools/ blobs are byte-identical to v1.3.9's,
-f205a1d7bb / 3003d5c1d3 on both sides), and the tree carries no branch REPORT/PLAN/REVIEW/FIX-REPORT/SWITCH-TABLE
-or scratch file (git ls-files: the only match is the plan's one allowed force-add, REPORT-int-1310a.md). No
-correctness bug found. Two MEDIUMs are record/decision items for the manager, not code defects. No GPU touched by
-this review; all runs CPU-only, one module at a time, outputs under scratch/review-*.
+## Scope
 
-## FINDINGS
+`git diff bb4060d8ad9b2a6fd36d512b2cfeb6c4be53054b..HEAD` = one commit (a0298e4000), one file:
+REPORT-port-metrics-running.md (+147; verified with `git diff --stat` and `git show --stat`). No code,
+no build file, no generated file, no NOTICE.md, no tests. The report's verdict is DOES-NOT-APPLY /
+ALREADY-HAVE for Basalt #2609 - the plan's only scope item (PLAN-port-metrics-running.md:3-8) - so
+this review is of the verdict and its evidence, not of code.
 
-### MEDIUM-1 - the step-9 (port-serve-perf-r5) record is stale: the branch's review EXISTS and passed, after the integration reached step 9 but before its report was written.
+## The verdict holds (every cited file:line re-checked independently at this base)
 
-The plan gates step 9 on "its review has passed when you reach this step (check sup/STATUS.md or its
-REVIEW-RESULT*.md)". REPORT-int-1310a.md:60-64 and :204-206 state the branch "carries no REVIEW-RESULT*.md",
-that no review record exists "anywhere in the repository's history (searched every ref's tree and the full log)",
-and the version commit (0c56ab0a1a) calls it "unreviewed". All three are false as of those commits' own
-timestamps: `saguaro/q1-port-serve-perf-r5`'s tip IS 90fde8bb7a "port-serve-perf-r5: REVIEW-RESULT -
-MERGE-WITH-NITS" (verdict passed, nits only), committed 2026-12-14 09:28:18 -0800 (branch reflog), i.e. AFTER
-the step-8 merge (738d07be21, 09:09:13) but BEFORE the fix commit (09:19:47 is before it - the step-9 check
-almost certainly ran there), the version commit (09:37:10) and the report commit (09:45:04). The skip decision was
-defensible when made (the review landed ~19 min after step 8), but the report's present-tense claim is now
-verifiably wrong and the plan's gate condition is MET today: the branch is a clean four-file merge on the 1.3.9
-base (serve/frontend.py, serve/responses.py, serve/server.py, serve/test_streaming_parity.py) whose own review
-ran the full serve suite green CPU-only. Manager action: either merge perf-r5 as a follow-up now that its review
-has passed, or record the timing; do not leave the report's "no review record exists" standing as the record.
+- /metrics carries the asked running requests: serve/server.py:6502-6504 (metrics() docstring),
+  :6548 (`live["queued"]`, `live["active"]`, "(answering at once: --parallel)"), :6514-6515 (active,
+  writing), :6509 + :6563 (reading_n), :6564 (chats), :6581-6582 (conversations /
+  conversation_sessions); `self.active` serve/server.py:4165; `_chats_list` serve/server.py:5933-5977
+  (docstring :5934-5937: "one row per request queued or with the engine ... ids stable for the
+  request's life").
+- The same payload carries the slots: serve/server.py:6443 (`slots = max(multi, batch, 1)`),
+  :6483-6485 (`context.capacity.slots`), docstring :6418-6419 (QFN's `--batch 8`, MiniMax's
+  `--parallel 2`).
+- The Now-card join: serve/web/monitor.js:277 (cap = m.context.capacity), :325 (card header
+  `${cap.slots} slots`), :326-327 (Writing/Reading/Queued counters directly under it), :314-322/:330
+  (the per-request rows).
+- The "asked" reading: FairLock serve/server.py:445 ("waiters get the engine in the order they
+  asked").
+- Prometheus gauges: serve/server.py:6682-6683 (`llamacpp:requests_processing` / `requests_deferred`).
+- Per-slot surfaces: GET /slots serve/server.py:10301-10311 (`is_processing`); `turn_fact`
+  serve/server.py:3978-3987 (slot fact; hook wiring :8035); serve/turn_record.py:20/:25 (slot in
+  FIELDS/_INT, schema 1); GET /metrics/turns serve/server.py:10155-10158; GET /v1/status
+  serve/server.py:6753 (places), :6766 (`concurrency.serving`), :6779-6785 (`activity.in_flight`,
+  `queue.waiting`/`places`).
+- Pinning tests exist and assert the claimed shapes (read, not run - see checklist):
+  serve/test_right_now.py:1-5/:61-95 (two chats plus a queued one, stable ids, per-chat state and
+  rates); serve/test_context_panel.py:112-126 (`capacity.slots` 8 for `multi=8` and for `batch=8`,
+  the docstring at :124 "the batch slots are the engine's chat slots"); serve/test_dashboard.py:2001
+  (the page-logic fixture carries `context.capacity.slots: 8` through the Monitor render, :2003-2005).
+- Source recovery: both cited commits exist; the restored scratch copies are byte-identical to the
+  blobs (diff against `git show 71f05ad696:REPORT-up-sweep-1213b.md` and `git show
+  7d97c54a98:REPORT-up-basalt-1213.md` - both clean). The item sits at up-sweep-1213b:418-419, the
+  §2.6 header at :384; "our monitor is the engine-facts fold" sits at prev-basalt-1213.md:71 (row
+  21, citing 1211 row 11), as the report claims. The PR body's absence is corroborated: `git log
+  --all` for any 2609/PR-body file is empty.
+- NOTICE.md Basalt credits exist where claimed: :57, :104-105, :136-137 (grep -n verified).
 
-### MEDIUM-2 - check-sysprompt-ckpt merged with NO review and NO report record anywhere, and its switch ships ON by default.
+The DOES-NOT-APPLY verdict follows the plan's own rule (PLAN-port-metrics-running.md:11: "if we
+already have it or it cannot apply, REPORT verdict DOES-NOT-APPLY with file:line evidence, no
+code"). The idea's observability substance - the asked running requests reported beside the slots in
+/metrics - is in the tree: both figures in the same /metrics payload (live.* and
+context.capacity.slots) and literally adjacent on the Monitor Now card, the "engine-facts fold" the
+idea was aimed beside. The report's disclosed nuance (REPORT-port-metrics-running.md:85-90: in the
+JSON the two sit in two sections; a literal single-key merge would be a new field) is the only
+candidate gap against a literal reading of the one-liner, and the report routes it honestly to the
+manager (open questions, REPORT:129-137). The item is an idea-level runner-up (up-sweep-1213b §2.6,
+"below the top 5") with no PR body in the repo, so porting a new field on that basis would be
+over-porting. Verdict sound; no code is the right outcome.
 
-Verified: `git log --all` carries only the branch's two code commits (97a9cfd50b, abb7e18656) - no REPORT
-(its commit message names one never committed; the report's open question 3) and no REVIEW-RESULT for it exists
-on any ref; sup/STATUS.md does not exist in the tree or history. Yet SAGUARO_CACHE_ROOT_RUN is on by default
-(engines/qfn/src/program/generate.cpp:14179-14183, :27266-27270), so production prompt-cache root placement
-changes by default with no card measurement behind it. The plan's rule reads "every new switch keeps its branch's
-default (off unless its report proved exact + faster on a card)": the main clause supports the ON ship (the
-branch shipped ON; REPORT-int-1310a.md:216-218 discloses it), but the parenthetical's "proved" evidence cannot be
-checked because no report exists. The code itself is sound - leading_run_end is pure and header-only
-(root_boundary.hpp:56-70), pinned by root_boundary_test's 17 checks (all pass here), the read scan and both
-retention root_length calls take the same switch so saved and pinned roots agree (generate.cpp:14196-14197,
-:14234-14235, :27274-27281; conv_cache.hpp:102-113), and the =0 arm reproduces the old first-boundary scan
-line-for-line (generate.cpp:27278-27280). Manager action: sign off the default-ON ship explicitly or hold the
-production rollout behind the report's card item 4 before beta.1 reaches a card.
+## Brief checklist
 
-### NIT-1 - three dangling references to files the integration rules kept out of the tree.
+- Correctness bugs: none - no code changed.
+- Feature-OFF byte-identical paths: trivially satisfied - the diff adds no code path.
+- Locks / nested acquire / threads / stdout interleaving: N/A - no new lock, thread or print surface.
+- Generated file: serve/qfn_engine.py and engines/qfn/serve/server.py untouched (the diff is the
+  report only); the source+generator rule is moot.
+- Tests that really exercise the change: N/A (no change). The plan names no test module
+  (PLAN-port-metrics-running.md:13: "No card time, no full test suite"), so per this run's
+  constraint none were run, and the report's none-run decision (REPORT:117-121) is correct. The
+  three pinning modules above are unchanged by this diff (no test file in it), so their state at the
+  base carries; their assertions were verified by reading.
+- Paths outside the repo / secrets: none. The report names the out-of-tree source path only to
+  disclose it was NOT read (REPORT:94-96); every evidence source is in-repo git history. No
+  secrets or tokens in the report (public repo URLs only).
+- Commit hygiene: a0298e4000 contains exactly one file; no attribution trailers in the commit
+  message; scratch/ untracked and ignored (`git status --porcelain --ignored scratch/` -> `!!
+  scratch/`), per the plan's work-file rule; PLAN and REVIEW-BRIEF uncommitted (tree clean).
+- GPU: nothing to build or run; no GPU use implied by the diff. Card test owed: none, agreed
+  (REPORT:123-127).
 
-docs/SETTINGS.md:2500 ("the proof: REPORT-gfx12-q8-onecopy.md"), engines/qfn/src/kernels/cuda/native_mmvq.cu:2420
-("See REPORT-gfx12-q8-onecopy.md.") and engines/qfn/include/strata/kernels/grid_pad.hpp:13
-("(REPORT-port-grid-pad.md)") cite report files that are deliberately not in the tree. The merge removed the same
-class of reference from native_mmvq.hpp's comment (REPORT-int-1310a.md:21-23) but these three survived; a reader
-of the tree cannot follow them.
+## Findings
 
-### NIT-2 - missing trailing newlines at end of file.
+### MEDIUM
 
-engines/qfn/include/strata/program/root_boundary.hpp (new file; last byte 'm', xxd-verified) and
-engines/qfn/include/strata/kernels/q8_one_copy_rule.hpp (last byte 's'). The q8_one_copy_rule.hpp one is the
-branch's own disclosed NIT-1 (branch review ee48a97f4f, left as the branch shipped it, per the report); the
-root_boundary.hpp one is new in this integration and was not disclosed by either the branch or the report.
+None.
 
-### INFO-1 - the merged generate.cpp has never been compiled by anyone; the two ROOT_RUN statics are in different scopes (checked), so the first full compile of the combination rides the manager's build list.
+### NIT
 
-SAGUARO_SFX_SKIP (merge 2) and SAGUARO_CACHE_ROOT_RUN (merge 4) landed in the same file from two branches each
-compiled individually (the lookup-skip rebase's report claims a clean nvcc 13.1 compile of its own version; the
-sysprompt branch carries no compile evidence). This host has no nvcc/hipcc and the report lists the compile-only
-check as owed - confirmed. I verified by inspection the one collision the combination could create: the two
-`static const bool root_run` definitions (generate.cpp:14179 and :27266) sit in different nested scopes ~13,000
-lines apart, so no redefinition; both are C++11 magic statics (thread-safe init, no lock). Everything else in the
-combined diff is switch-gated additive code reviewed on its own branch.
+1. REPORT-port-metrics-running.md:82 - the section-7 citation "(up-sweep-1214 §3.1 item 10)" is not
+   listed in the source-recovery disclosure (REPORT:92-108), which names only the two restored
+   reports. The citation itself is accurate and in-repo reproducible - verified at
+   186dcafef3:REPORT-up-sweep-1214.md:512 ("10. **Strata #9676** (`/metrics` pcie_frac) -
+   observability idea beside our engine-facts fold.", inside §3.1 at :471) - so only the disclosure
+   is incomplete, not the evidence.
+2. REPORT-port-metrics-running.md:61-62 - "every turn record carries the batch slot its request was
+   admitted to" overstates: schema 1 says a field the engine did not report is null, never a guess
+   (serve/turn_record.py:6-7), and `turn_fact` sets the slot only when a driver passes one
+   (serve/server.py:3982-3983, hook wiring :8035). The field is on every record; its value is
+   populated only where the engine reports it. The section is the supplementary "narrowest reading"
+   cover, not the core verdict, and the cited evidence itself shows the conditionality.
 
-### INFO-2 - every plan-named off-card test re-run here, green, counts reproducing the report.
+### INFO
 
-Built from the merged tree (cmake Release, SAGUARO_BUILD_TESTS=ON, incremental rebuild of the report's
-scratch/build-int1310a: rc 0, zero warnings/errors). C++, one at a time: q8_one_copy_rule_test ok,
-suffix_drafter_test OK, window_plan_test all passed, mtp_pass_rows_test ok, grid_pad_test ok, root_boundary_test
-OK (17 checks), conv_cache_test PASS - all rc 0. Python: tools/gen_env_switch_table.py --check rc 0 (the
-regenerated table is current - the fix commit's claim holds); tools/test_repeatable_switches.py 5 OK;
-tools/test_settings_doc.py OK; serve.test_update (TMPDIR under scratch/) 31 OK (the VERSION/CHANGELOG agreement);
-tools/check_hip_compat.py rc 0; tools/check_non_linux.py 31 of 32 rc 0 (the mtp.cpp skip pre-existing);
-tools.qwen4.test_ckpt_reuse_bench (CUDA_VISIBLE_DEVICES empty) 17 OK; bench/card-138/test_card138.py 36 OK;
-tools/qwen4/engram_check.py --selftest 9/9. The full ctest set was NOT re-run (the plan names the merged
-branches' own tests, not the whole set); the report's 125-test result stands as written, and its pre-existing-
-failure claim is corroborated: `git log v1.3.9..HEAD -- "*pool*"` is empty (no commit in the range touches pool
-code).
+1. The process footer's shared info/exclude line numbers (REPORT:145-147: "line 1279", "line
+   1278") are not verifiable from inside this worktree - .git is a gitdir file (linked worktree), so
+   the shared exclude lives in the common dir outside the worktree, which this review must not read.
+   No contradiction: the force-add mechanism is proven by a0298e4000 existing with the report file.
+2. up-sweep-1213b §2.6 actually spans :384 to :436 (## 3 begins at :437); the report's ":384-435"
+   (REPORT:98) is one line short at the tail. Immaterial.
 
-### INFO-3 - the merge-2 rebase branch itself carries no review; its origin branch's clean MERGE review covers the same four commits.
+## Review process
 
-saguaro/q1-lookup-skip-rebase has no REVIEW-RESULT of its own, but saguaro/q1-port-lookup-drafter-skip's review
-(41f3242391, verdict MERGE, "no findings at nit level or above") reviewed exactly the four cherry-picked commits,
-and the rebase's REPORT discloses its one conflict resolution (fix 3's generate.cpp hunk, keeping both the MTP
-round declarations and the skip flag). HEAD's generate.cpp differs from the rebase tip only by merge 4's ROOT_RUN
-additions (diffed), so nothing of the reviewed content was altered. Acceptable; noted for the record.
-
-## Verified clean per the brief
-
-- **Feature OFF byte-identical.** Merge 1: q8_one_copy_matrix_ok with hip=false reduces to the pre-branch
-  condition (q8_one_copy_rule.hpp:38-44); native_q8_0_one_copy() on HIP returns false with the env unset exactly
-  as 1.3.9 did (native_mmvq.cu:2413-2425 vs the old `return false;`); one_copy_count == 0 prints nothing.
-  Merge 2: every new path gated on sfx_skip > 0 - plan()'s lookup_alone/continue/w/agreement
-  (window_plan.hpp:117-127, with the switch off reducing to the old `s.n_draft <= 0` continue and the old
-  agreement check), plan_slot's follow gate (generate.cpp:16607-16616, off = the old early return), plan_round's
-  lesson gate (:16638-16644), the pump's skip block (:18885-18908), the counters and the idle line
-  (:18945, :19450-19454). Merge 3: grid_pad_apply is the identity with the switch off, on a CUDA build, or off
-  gfx12 (grid_pad.hpp:60-80); the new kernel entry guards never fire at unpadded geometry (the grids are exact).
-  Merge 4: root_run=false reproduces the old first-boundary scan in both the read scan and root_length
-  (conv_cache.hpp's default argument is false; conv_cache_test passes unmodified). The one feature-independent
-  change is bf16_gemv_fp32_mmvf_multi's new n_out > INT_MAX refusal (native_bf16.cu:305-307) - the branch's
-  disclosed FIX-REPORT item, unreachable at real sizes, host-side only.
-- **Locks/threads/stdout.** No new lock anywhere in the diff; no nested acquire. The new statics are C++11
-  magic statics; grid_pad_apply's static state[16] is device-query cache written once per device from the launch
-  path (the branch's reviewed design). New output lines: the one-copy load log (single-threaded load), the SFX_SKIP
-  idle line (pump thread, beside the existing stats - the branch review's finding), the engram tool's single
-  stdout. No interleaving surface added.
-- **Generated file.** serve/qfn_engine.py and engines/qfn/serve/server.py untouched (diff file list);
-  serve/env_switches.py carries exactly the three new names (SAGUARO_CACHE_ROOT_RUN, SAGUARO_GRID_PAD,
-  SAGUARO_SFX_SKIP) and `gen_env_switch_table.py --check` passes - the regeneration rule held, including the fix
-  commit's catch of the merge-4 miss.
-- **Tests exercise the change.** root_boundary_test pins leading_run_end across folds/runs/limits/invalid inputs;
-  grid_pad_test pins grid_pad_blocks' pad arithmetic (incl. the below-one-slot 4095/4094 cases); window_plan_test
-  and suffix_drafter_test pin the skip's window and predicate; q8_one_copy_rule_test pins the per-matrix decision
-  including the DENSE_MMQ guard. The engine wiring itself (generate.cpp's pump, native_dense.cpp's upload) has no
-  off-card test - inherent (GPU pump), disclosed on each branch, and the card list in REPORT-int-1310a.md:146-195
-  covers it per switch with arms, shapes and bars.
-- **Tree hygiene.** No agent work file in the tree beyond the allowed REPORT-int-1310a.md; the added-files list
-  (`git diff --name-only --diff-filter=A v1.3.9 HEAD`) is the report's 11 files plus that report - matches
-  REPORT-int-1310a.md:138-144 exactly. No attribution trailers in any of the 13 commits (grep clean); tree clean
-  before this review; worktree-internal paths only (the bench tool's box-runtime paths - /tmp/mangonel.hold, the
-  :8080/:8081 URLs - are the tool's card-box contract, disclosed and reviewed on its branch); no secrets (the
-  card-138 key handling was verified by its branch review and its 36-check module re-passes here).
-- **Version/CHANGELOG.** VERSION = 1.3.10-beta.1; the CHANGELOG's 1.3.10 section has one bullet per tree-changing
-  merge (six), measured numbers only where a card measured them (the grid-pad bullet attributes upstream's
-  +14.6-22 % as upstream's; "not yet measured" elsewhere), no host or person names; no bullet for the empty merge
-  or the two unmerged branches - as the plan and the report say. serve.test_update's 31 OK (re-run here) covers
-  the VERSION/CHANGELOG agreement.
-- **Report accuracy otherwise.** The merges' conflict descriptions, the merge-breakage fix (c4ad775d00), the
-  card list and open questions all check out against the tree and history; the only false statement found is
-  MEDIUM-1's "no review record exists".
-
-## What this review ran (CPU-only, one at a time)
-
-Incremental cmake rebuild of scratch/build-int1310a (rc 0, zero warnings); the seven named C++ tests above;
-gen_env_switch_table --check; test_repeatable_switches; test_settings_doc; serve.test_update; check_hip_compat;
-check_non_linux; test_ckpt_reuse_bench; test_card138; engram_check --selftest - all green, outputs under
-scratch/review-*.txt. No GPU of any kind: no CUDA/HIP binary built or run, no engine, no nvidia-smi.
-
-## GPU left to the manager (unchanged from the report's list, REPORT-int-1310a.md:146-195, plus these additions)
-
-The report's seven owed items stand as written. This review adds: (1) the first full compile of the MERGED
-generate.cpp (SFX_SKIP + ROOT_RUN together - INFO-1) rides ahead of every card item that uses it; (2) the
-step-9 decision (MEDIUM-1) and the ROOT_RUN default-ON sign-off (MEDIUM-2) are the manager's before beta.1
-reaches a production card.
-
-REVIEW-RESULT.md is the only file written by this review; nothing else edited or committed; no GPU touched; no
-sub-agents; relative paths only; no cd, no git stash, no git add -A; scratch files under scratch/.
+No GPU of any kind (nothing built, no engine, no nvidia-smi); no tests run (the plan names no test
+module and no code changed); no sub-agents; no questions asked; relative paths only, no cd, no git
+stash, no git add -A; nothing outside the worktree read, listed or written (the out-of-tree path is
+named only to confirm it was not read); REVIEW-RESULT.md the only file written and committed
+(named-path, force-added past the shared info/exclude if the ignore rule names it, the house way);
+no attribution trailers.
