@@ -14,7 +14,11 @@ DONE, BADM with the refusal marker, T / BT / BDONE):
   * a refusal with nothing running fails the request honestly (ram -> EngineOutOfRam, solo -> EngineOutOfVram);
   * a refusal with another request running waits for its end, retries the slot, and the answer completes across
     both admissions;
-  * an unmarked BADM 0 (a device refusal - the engine's own word, not a memory one) ends the request as before;
+  * an unmarked BADM 0 (a device refusal - the engine's own word, not a memory one) still never waits or retries
+    (only the memory markers do), but it no longer ends silently either: the request wanted more than its one
+    token, so it ends on a ValueError naming the cut (issue #4's follow-up - run() records finish "error", never
+    the 1.3.4 bug's silent 1-token "length" the client reads as max tokens); a request that asked for exactly
+    that one token, or an engine DONE of stop / cancel, ends as before;
   * several requests no slot has room for each fail honestly and leave the engine clean for the next one.
 Plus the scope pins: the engine source speaks the marker, and the setup's one-card check (saguaro.py's
 qfn_parallel_slot_check) refuses --parallel N where a slot cannot hold the context it allows.
@@ -45,6 +49,9 @@ why = None
 if "--fail-why" in args:
     why = args[args.index("--fail-why") + 1]      # "" : the unmarked BADM (a device refusal, not a memory one)
 once = "--fail-once" in args
+fin = "length"                                    # the refusal's DONE finish: "stop" pins the EOS-shaped end
+if "--fin" in args:
+    fin = args[args.index("--fin") + 1]
 log = open(args[args.index("--log") + 1], "a")
 def note(s):
     log.write(s + "\n"); log.flush()
@@ -95,7 +102,7 @@ while True:
             print(f"T {REPLY[made]}", flush=True)        # the first token, made before the refusal
             made += 1
             held[:] = ids + REPLY[:made]
-            print(f"DONE {made} {len(ids)} 5.0 1.0 length 0 0 {reuse} 0 0 0 0 0.0 {got} 0", flush=True)
+            print(f"DONE {made} {len(ids)} 5.0 1.0 {fin} 0 0 {reuse} 0 0 0 0 0.0 {got} 0", flush=True)
             print(f"BADM {slot} 0" + (f" {why}" if why else ""), flush=True)   # the slot could not hold it
             continue
         # the admission goes on in the slot: its first token on the control lines, then the slot's own BT lines
@@ -131,15 +138,16 @@ class BatchAdmitFallback(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_request(self, why, ids=None, max_new=MAX_NEW, busy_other=False, fail_once=True):
+    def run_request(self, why, ids=None, max_new=MAX_NEW, busy_other=False, fail_once=True, fin="length"):
         """One request against the fake engine whose admission refuses as `why` ("" : the unmarked BADM; None would
         mean no refusal at all, which --fail-why is not given for).  With `fail_once` the retry goes on; without it
         every admission refuses.  `busy_other`: another slot is busy for a moment, so the wait has something to wait
-        for (the request waits for it to end and says why).  Returns (tokens, the engine's last figures snapshotted
-        before unload, printed, exception, the slot_busy map)."""
+        for (the request waits for it to end and says why).  `fin`: the refusal's DONE finish ("length" as the
+        engine's admission ends it, "stop" for the EOS-shaped end).  Returns (tokens, the engine's last figures
+        snapshotted before unload, printed, exception, the slot_busy map)."""
         real = QE.subprocess.Popen
         said = io.StringIO()
-        extra = ["--fail-why", why] + (["--fail-once"] if fail_once else [])
+        extra = ["--fail-why", why, "--fin", fin] + (["--fail-once"] if fail_once else [])
 
         def popen(cmd, **kw):
             return real([sys.executable, str(self.script), *extra, *cmd[1:]], **kw)
@@ -167,7 +175,7 @@ class BatchAdmitFallback(unittest.TestCase):
                                                   {}, threading.Event()):
                         if t is not None:
                             out.append(t)
-                except EngineOutOfVram as e:            # (EngineOutOfRam is an EngineOutOfVram)
+                except ValueError as e:                  # (EngineOutOfVram / EngineOutOfRam are ValueErrors too)
                     raised = e
             finally:
                 last = dict(eng.last or {})            # (unload() resets it: the figures are taken first)
@@ -227,15 +235,46 @@ class BatchAdmitFallback(unittest.TestCase):
                 pass
         self.assertEqual((eng.slot_busy, eng.slot_claims, eng.no_room), ([False, True], {1}, 0))
 
-    def test_an_unmarked_refusal_ends_the_request_as_before(self):
-        """The scope pin: a BADM 0 without a marker is the engine's own word for a failure that is not a
-        memory refusal (a device sync, ...) - the request ends as it always did.  Only the memory refusals
-        ('ram', 'solo') wait and try again."""
-        out, last, said, raised, _ = self.run_request("")
-        self.assertIsNone(raised)
-        self.assertEqual(out, [REPLY[0]])                       # its one token, as 1.3.4 ended it
-        self.assertEqual(last["finish"], "length")
+    def test_an_unmarked_refusal_ends_the_request_honestly(self):
+        """The scope pin, issue #4's follow-up: a BADM 0 without a marker is the engine's own word for a failure
+        that is not a memory refusal (a device sync, ...) - it still never waits or tries again (only 'ram' /
+        'solo' do), but the request wanted more than its one token, so it no longer ends silently: it ends on a
+        ValueError naming the cut - run() records it as an error, never as the token limit (the 1.3.4 bug's shape:
+        a 1-token answer with finish length the client reads as max tokens).  The first token stands (it went
+        out), the engine is left clean, and no second admission is sent."""
+        out, last, said, raised, busy = self.run_request("", fail_once=False)
+        self.assertIsInstance(raised, ValueError)
+        self.assertNotIsInstance(raised, EngineOutOfVram)        # (no memory marker: no wait, no retry)
+        self.assertEqual(out, [REPLY[0]])                        # its first token, as 1.3.4 ended it
+        self.assertIn("not at its token limit", str(raised))
+        self.assertIn(f"after {len(out)} of {MAX_NEW} tokens", str(raised))
         self.assertNotIn("could not hold this conversation", said)
+        self.assertFalse(any(busy))
+        log = self.log.read_text().splitlines()
+        self.assertEqual(len([ln for ln in log if ln.startswith("BGEN")]), 1)   # (the refusal, and no retry)
+        self.assertFalse([ln for ln in log if ln.startswith("GEN")], log)
+        self.log.write_text("")
+
+    def test_a_request_that_asked_for_one_token_ends_as_before(self):
+        """The legitimate shape: the request asked for one token and got it - the unmarked BADM 0 after it is the
+        engine's admission's own end, not a cut: no error, the answer stands with the engine's finish."""
+        out, last, said, raised, busy = self.run_request("", max_new=1, fail_once=False)
+        self.assertIsNone(raised)
+        self.assertEqual(out, [REPLY[0]])
+        self.assertEqual(last["finish"], "length")
+        self.assertFalse(any(busy))
+        self.log.write_text("")
+
+    def test_an_end_of_turn_first_token_is_not_a_cut(self):
+        """The engine's DONE saying stop (its first token was the end of the turn) ends the request as the
+        model's own word - never an error: the unmarked BADM 0 after it is the admission's end, and the finish
+        is the engine's stop."""
+        out, last, said, raised, busy = self.run_request("", fin="stop", fail_once=False)
+        self.assertIsNone(raised)
+        self.assertEqual(out, [REPLY[0]])
+        self.assertEqual(last["finish"], "stop")
+        self.assertFalse(any(busy))
+        self.log.write_text("")
 
 
 NO_ROOM = r'''import sys, time
@@ -328,6 +367,15 @@ class EngineSpeaksIt(unittest.TestCase):
         self.assertIn('err.find("the slot budget (SAGUARO_ELASTIC_SLOTS_MIB) has no room") != std::string::npos', src)
         self.assertIn('err.rfind("no VRAM is left", 0) == 0', src)
         self.assertIn('adm_ram ? " ram" : adm_solo ? " solo" : ""', src)
+
+    def test_the_takeover_handoff_classifies_its_memory_refusals_too(self):
+        """issue #4's follow-up: with SAGUARO_SLOT_TAKEOVER the admission's fit/save refusals say "ram" / "solo"
+        as the serial copy's do - a VRAM or slot-budget refusal there is never an unmarked BADM 0 that ends the
+        request after its one token (the landing's restore failure stays unmarked: a device failure)."""
+        src = (ROOT / "engines/qfn/src/program/generate.cpp").read_text(encoding="utf-8")
+        self.assertIn('adm_solo = adm_ram || se.rfind("no VRAM is left", 0) == 0', src)
+        self.assertIn('se.find("the slot budget (SAGUARO_ELASTIC_SLOTS_MIB) has no room") != std::string::npos', src)
+        self.assertEqual(src.count('adm_solo = adm_ram || se.rfind("no VRAM is left", 0) == 0'), 2)
 
 
 class SetupOneCardCheck(unittest.TestCase):

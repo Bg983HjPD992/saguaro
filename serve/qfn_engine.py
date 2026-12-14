@@ -2631,6 +2631,20 @@ class StrataEngine:
                         break
                     if not cont and self._yielded is not None and self._yielded[0] == slot and not cancel.is_set():
                         continue                            # gave way: again once the shorter request is in
+                    if not cont and adm_why is None and not cancel.is_set() \
+                            and self._done_finish() == "length" and len(out) < int(max_new):
+                        # issue #4's remaining shape (the 1.3.5 fallback classifies the memory refusals; this is
+                        # what is left of them): the engine ended the request at its admission's own token - not
+                        # a memory refusal (those say ram / solo and are waited on above, and only they wait),
+                        # and the request wanted more than this: the answer is cut short by an engine failure
+                        # (a device refusal or the like - the engine's log says which).  Never a silent one-token
+                        # "length" the client reads as max tokens (#827's shape, this engine's own): the request
+                        # ends on this ValueError - run() records it as an error, not as the token limit.  The
+                        # request asked for this one token (len(out) >= max_new), or the engine's own word was
+                        # stop / cancel (above, or the cancel check): those ends stand as they are.
+                        raise ValueError(f"this request ended after {len(out)} of {int(max_new)} tokens, not at "
+                                         "its token limit: the engine's batch slot took the conversation neither "
+                                         "- a refusal that is not memory (the engine's log says which)")
                     break
                 if again:
                     again = False
