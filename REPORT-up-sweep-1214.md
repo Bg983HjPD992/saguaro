@@ -12,11 +12,11 @@ fixes always first. Base: this worktree's HEAD `6741fa171e` (Saguaro 1.3.9).
 **Headline: one genuinely new, directly-applicable speed item - Strata #8809 measures DFlash2 as the
 faster drafter for Qwen4-35B-A3B on gfx1201 by +26-30% decode after long prompts (Radeon AI PRO R9700,
 the same architecture as mortar) - and our tree refuses DFlash2 under `--serve` on every architecture
-(`engines/qfn/src/program/generate.cpp:7272`, `strata_control/drafting.py:147`), so the served path
+(`engines/qfn/src/program/generate.cpp:7272`, `strata_control/drafting.py:146`), so the served path
 cannot take that win today; the CLI opt-in (`SAGUARO_DF2_QWEN4=1`) already carries the block-input taps
 (#8806's class is ALREADY-HAVE). One new wrong-output-class agent item: basalt #2628 - a tool call cut
 at the token cap is returned as answer text, and our `OutputParser.finish()` documents exactly that
-behavior (`serve/frontend.py:2563`). The rest is ALREADY-HAVE (six items closed with anchors this run),
+behavior (`serve/frontend.py:2563`). The rest is ALREADY-HAVE (three items closed with anchors this run),
 DOES-NOT-APPLY with reason, or idea/design-reference. Nothing in this window displaces the standing
 queue (shortlist-138's top 10, up-forks-1213's top 8).**
 
@@ -46,7 +46,7 @@ queue (shortlist-138's top 10, up-forks-1213's top 8).**
 - **Method**: `gh api` pulls - per-repo PR lists (state=all, sort=updated, filtered to
   updated_at >= 2026-12-14T03:15Z), main-commit ranges tip..current-tip for all four repos, tags +
   releases, the branch lists (Maya's eight branches checked individually), and the PR bodies + the
-  load-bearing diffs read for the engine-relevant items (`scratch/up-sweep-1214/bodies/*.txt`, 56
+  load-bearing diffs read for the engine-relevant items (`scratch/up-sweep-1214/bodies/*.txt`, 62
   bodies). Issues were not swept separately (the surveys' precedent).
 - **Window contents**: Strata main `68d642db54..53f58154dc` = 46 commits (the W1 series, pushed
   12-14T10:37Z; = the v0.2.31 tag - app-layer only, §4), 91 PRs updated, 0 merges outside W1. Maya
@@ -59,13 +59,13 @@ queue (shortlist-138's top 10, up-forks-1213's top 8).**
 - **Licence**: no ports performed (survey only). When ported: Strata/PolyStrata/basalt MIT credit in
   NOTICE (already carries all three); Project Maya code = idea only (the plan's standing rule).
 - Working data under `scratch/up-sweep-1214/` (gitignored): the six recovered reports, the five PR
-  lists + the new-number diff, the four main-commit JSONs, the v0.2.31 file list, and `bodies/` (the
-  56 PR bodies read).
+  lists + the new-number diff, the three main-commit JSONs (basalt/poly/strata; Maya unmoved, none
+  fetched), the v0.2.31 file list, and `bodies/` (the 62 PR bodies read).
 
 ## 1. Crash / wrong-output / hang class first (each with our file:line and whether it applies)
 
 **No new FOR-1.3.9-FINAL item this window.** One new CHECK (wrong-output/agent class, applies to our
-tree by reading), three CHECK items folded into the standing watch-stream audit, six ALREADY-HAVE
+tree by reading), three CHECK items folded into the standing watch-stream audit, three ALREADY-HAVE
 closures with anchors this run, and the rest DOES-NOT-APPLY with reason. The standing FINAL items are
 unchanged: shortlist-138's queue stands (1.3.9 shipped its top fixes; its §3 list and up-forks-1213's
 top 8 keep their standing).
@@ -87,7 +87,8 @@ top 8 keep their standing).
   cap: `serve/server.py:8618` (`for ev in with_lp(parser.finish(), was)`), with `finish` opening at
   `"length"` (`serve/server.py:7932`) and the engine's end winning only when it differs
   (`serve/server.py:8444-8451`). The 1.3.9 fixes (#8073 the call-inside-thinking, #6315/#9599 the
-  schema repair) do not touch this path; the hold-back (#2299 class, `serve/frontend.py:1958-1975`)
+  schema repair) do not touch this path; the hold-back (#2299 class, `serve/frontend.py:2269` `_hold`,
+  the written-marker hold-back at `:2313-2349`, the call_start hold at `:2421`)
   has no room to retry at the cap, exactly their analysis. Whether OUR served replies actually ship the
   partial markup (vs some server-side filter) the audit decides - the reading says the class is ours.
 - **Action (CHECK, CPU-only, ~1 agent-hour)**: reproduce their shape (one `write_file` tool,
@@ -164,8 +165,8 @@ top 8 keep their standing).
   `["number","string"]` when one branch is `"string"` (a branch with any other key stays a JSON
   value); fixed in both the C++ grammar and the Python parameter decoder.
 - **Our state (ALREADY-HAVE, verified)**: our string-admission test already reads union branches -
-  `serve/frontend.py:1267-1290` `may_be_string()` ("an anyOf / oneOf with such an alternative" at
-  `:1277-1280`, allOf-at-every-part at `:1282-1284`), used by the parser's string/value decision (the
+  `serve/frontend.py:1268-1290` `may_be_string()` ("an anyOf / oneOf with such an alternative" at
+  `:1278-1280`, allOf-at-every-part at `:1281-1283`), used by the parser's string/value decision (the
   MinimaxRewriter note at `:1300` and the nullable-string/union comment there); the schema path reads
   anyOf at `serve/response_schema.py:117-119`. The declared-type repair (`declared_type`,
   `serve/frontend.py:902-910`) deliberately stops at the top-level "type" - the safe direction their
@@ -320,8 +321,8 @@ new item; §2.2-§2.5 are what the window adds beside it. The two matched-number
   `SAGUARO_DF2_QWEN4=1` opts Qwen4's block drafter in (`generate.cpp:3815-3827`), and DFlash2 is
   **refused under --serve/--batch/layer-split on every architecture** (`generate.cpp:7272`: "it is for
   one card and the CLI run (not --serve, --batch or a layer split) in this build";
-  `engines/qfn/strata_control/drafting.py:147` `ENGINE_SERVES_DFLASH2 = False` with the flip note at
-  `:141-146`). Ken's workloads are served.
+  `engines/qfn/strata_control/drafting.py:146` `ENGINE_SERVES_DFLASH2 = False` with the flip note at
+  `:141-145`). Ken's workloads are served.
 - **The switch**: two halves - (a) the measured half: CLI A/B on mortar with `SAGUARO_DF2_QWEN4=1
   --draft dflash2 --draft-model <RadixArk pack>` vs the served MTP on long agent prompts; (b) the
   engineering half: serve-mode DFlash2 (their #8809's control-layer enablement is trivial next to our
