@@ -927,10 +927,10 @@ fi
 case "$DISK_MARGIN" in (*[!0-9]*|"") echo "DISK_MARGIN wants a whole number, got '$DISK_MARGIN'"; exit 1 ;; esac
 if [ -n "$NEED_GB" ]; then
     case "$NEED_GB" in (*[!0-9]*|"") echo "--need-gb wants a whole number of GB, got '$NEED_GB'"; exit 1 ;; esac
-    NEED=$(( NEED_GB * 1024 * 1024 * 1024 ))
+    NEED=$(( 10#$NEED_GB * 1024 * 1024 * 1024 ))   # 10#: a leading zero is decimal, not octal
     WHY="$NEED bytes (--need-gb override)"
 else
-    NEED=$(( PER_SESSION * DISK_MARGIN ))
+    NEED=$(( PER_SESSION * 10#$DISK_MARGIN ))      # 10#: same - "010" is 10, never octal
     WHY="$WHY x $DISK_MARGIN margin"
 fi
 printf 'disk: the sweep keeps ONE arm'"'"'s session folder on disk at once (each is removed the moment its server\n'

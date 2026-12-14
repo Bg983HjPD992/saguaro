@@ -241,6 +241,17 @@ class SweepDiskTest(unittest.TestCase):
         self.assertEqual(need, 20 * 1024 * 1024 * 1024 * 3)
         self.assertIn("20 GB", out)
 
+    def test_leading_zero_margin_and_need_gb_are_read_as_decimal_not_octal(self):
+        cfg = self.fake_cfg_with_sessions("cfgdisk4", {"conv1/slot-0.bin": 1000000})
+        need, _ = self.disk_need_from_dry_run(cfg, env={"DISK_MARGIN": "010"})
+        self.assertEqual(need, 10 * 1000000)              # "010" is ten, not octal eight
+        need, _ = self.disk_need_from_dry_run(cfg, env={"DISK_MARGIN": "08"})
+        self.assertEqual(need, 8 * 1000000)               # "08" used to die "value too great for base"
+        need, _ = self.disk_need_from_dry_run(cfg, extra_args=["--need-gb", "050"])
+        self.assertEqual(need, 50 * 1024 * 1024 * 1024)   # "050" is fifty, not forty GiB
+        need, _ = self.disk_need_from_dry_run(cfg, extra_args=["--need-gb", "08"])
+        self.assertEqual(need, 8 * 1024 * 1024 * 1024)
+
     def test_bad_margin_and_need_gb_are_refused(self):
         p = sweep(["--dry-run"], env={"CFG": str(SCRATCH / "fake.json"), "DISK_MARGIN": "x"})
         self.assertNotEqual(p.returncode, 0)
