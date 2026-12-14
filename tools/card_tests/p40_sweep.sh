@@ -925,8 +925,14 @@ else
     WHY="one arm's session folder: 20 GB, the config's session size is unknown"
 fi
 case "$DISK_MARGIN" in (*[!0-9]*|"") echo "DISK_MARGIN wants a whole number, got '$DISK_MARGIN'"; exit 1 ;; esac
+if [ "$(( 10#$DISK_MARGIN ))" -lt 1 ]; then   # 0 would make NEED 0 and the gate always pass: never silently off
+    echo "DISK_MARGIN wants 1 or more (0 would disable the disk gate), got '$DISK_MARGIN'"; exit 1
+fi
 if [ -n "$NEED_GB" ]; then
     case "$NEED_GB" in (*[!0-9]*|"") echo "--need-gb wants a whole number of GB, got '$NEED_GB'"; exit 1 ;; esac
+    if [ "$(( 10#$NEED_GB ))" -lt 1 ]; then
+        echo "--need-gb wants 1 or more GB (0 would disable the disk gate), got '$NEED_GB'"; exit 1
+    fi
     NEED=$(( 10#$NEED_GB * 1024 * 1024 * 1024 ))   # 10#: a leading zero is decimal, not octal
     WHY="$NEED bytes (--need-gb override)"
 else

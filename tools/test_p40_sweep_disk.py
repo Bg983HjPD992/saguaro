@@ -260,6 +260,16 @@ class SweepDiskTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("--need-gb wants a whole number of GB", p.stderr + p.stdout)
 
+    def test_zero_margin_and_need_gb_are_refused_not_silently_off(self):
+        # 0 would make NEED 0 and space_gate always pass - a deliberate DISK_MARGIN=0 / --need-gb 0 must
+        # be refused, not silently disable the disk gate
+        p = sweep(["--dry-run"], env={"CFG": str(SCRATCH / "fake.json"), "DISK_MARGIN": "0"})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("DISK_MARGIN wants 1 or more", p.stderr + p.stdout)
+        p = sweep(["--dry-run", "--need-gb", "0"], env={"CFG": str(SCRATCH / "fake.json")})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--need-gb wants 1 or more", p.stderr + p.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
