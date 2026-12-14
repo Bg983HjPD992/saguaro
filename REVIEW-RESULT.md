@@ -1,167 +1,89 @@
-# REVIEW-RESULT - slot-picture-saves (the 1.3.7-rc1 restart-saves / vision-smoke `disk` gate fix)
+# REVIEW-RESULT - check-restore-settle
 
-**Verdict: MERGE.**
+**Verdict: MERGE-WITH-NITS.** The reviewed range cde67168cba1..HEAD is one commit (7efe191edc)
+adding REPORT-check-restore-settle.md (+145, the sole file) - a docs-only CHECK deliverable with no
+code change, matching the plan's "Shipped in: their main (gap merge). Our tree: no change owed
+absent the audit finding" and the report's "Does not apply ... no code change owed" verdict. The
+verdict and every load-bearing file:line claim were re-verified in this worktree and hold; three
+trivial line-citation nits and one undisclosed Metal-path caveat found below, none verdict-changing.
 
-Scope note: REVIEW-BRIEF.md:2 names the base `c2791f85b8da77b6ca7d16b030b5771f3d7ce9c2` - that is HEAD itself (the
-branch's REPORT commit `c2791f85b8`), so the brief's stated range is empty. This review covers the feature range the
-plan and report name: `git diff da6bf91c61..HEAD` (3 commits: `2b2a634c54` the fix, `b32b7327ae` the test,
-`c2791f85b8` the REPORT; 4 files, +192/-19), read-only against PLAN-slot-picture-saves.md and
-REPORT-slot-picture-saves.md. **No correctness bug.** The fix ports the main context's picture-save/restore mechanism
-to batch slots exactly as the plan asks: the slot keeps its conversation's picture keys, every save path carries them,
-the save paths' `sl.img` skips are dropped, and every reuse path still refuses a picture slot by tokens alone. Text
-conversations' behaviour is byte-identical (their keys are empty at every changed site). The plan's two named test
-modules re-ran green here (131 + 191 checks, rc 0, CPU-only build), reproducing the report's counts including the 4
-new picture checks. No findings at nit level or above; three INFO observations (section 7), none a regression and
-none in the plan's scope. The manager's card list (section 8) stands as the report wrote it.
+## What was re-verified (all CONFIRMED unless noted)
 
-## 1. The fix, verified hunk by hunk (generate.cpp unless noted)
+- **The diff is the report alone**: git diff --stat cde67168cb..HEAD = 1 file, +145; worktree clean;
+  scratch/REPORT-shortlist-138.md exists and is ignored (.gitignore:22); the report commit carries no
+  attribution trailers.
+- **S1 no twin symbols**: grep -rn "commit_settle|pipe_land" src engines tools = 0 hits, as opened.
+- **S2 save path synchronous**: StageThreads::run generate.cpp:2616-2634, the blocking
+  done_.wait(lk, ...) exactly at :2632; the prior audit commit 4be85ceeef exists in history as cited.
+- **S3 restore drains**: conversation_checkpoint_restore conversation_state.cpp:252 with the pre-copy
+  sync(error) at :264 (exact); sync :37-48 (exact) -> device_sync() (capture_lock.hpp:50-58, full
+  cudaDeviceSynchronize under the capture lock, override-aware) exactly as described; copy_to_slot
+  :17957 + sync :17968 (exact); direct_slot_copy :16554 + sync_all :16557-16561 + first call :16568
+  (exact); read-thread restore under ConvSyncScope(slot_writers()) at :21355/:21369 with
+  checkpoint_restore at :21374 (exact); setup-thread restore :22148-22149 with checkpoint_restore at
+  :22160 (exact); slot_writers :20148-20157 (exact) pushing commit_events at :20154; takeover_restore
+  :19262 with its quiescent-slot comment at :19258-19261 (exact); live_from_checks restores at
+  :13701/:13704 (exact); ConvStreams::run's per-event cudaEventSynchronize at :2497 (exact,
+  device-filtered); commit_events verify.hpp:284-286 (exact) enumerating ALL dcommit_ev_ entries per
+  device. The report's correction of the plan's "serve thread" wording (three entries run on
+  admission worker/read/setup threads) checks out.
+- **S4 deferred-commit lifecycle**: commit_deferred verify.cpp:5053, graph launch on cs_ :5112,
+  cudaEventRecord(ev, cs_) :5120 (ev = dcommit_ev_[hbase] :5093), dcommit_live_[hbase] = true :5124
+  (all exact); batch_launch_rows (verify.cpp:4893) waits dcommit_ev_ at :4918-4920 (report's
+  :4917-4921 range contains it); the batch-pump callers generate.cpp:18568/:19010 and the
+  batch_launch_ready gates :18696/:18930/:18994 are all exact. The sync-before-restore argument that
+  closes the ordering question is sound: every restore entry drains first, so a deferred commit's rows
+  land before the restored bytes overwrite them.
+- **S5 shortlist linkage**: scratch/REPORT-shortlist-138.md:57-90 names the racing sites
+  "verify.cpp:5053/:5120, generate.cpp:2497/:20148-20157/:22148" exactly as the report says, and
+  commit_events' stream-independent enumeration (verify.hpp:284-286) does preserve the narrowed-sync
+  drain across the watch-stream rewire, so OQ-1's expected-yes is right.
+- **History citations**: 4be85ceeef (the 1213 review) and 0d2cbe255f (the shortlist) both resolve in
+  git log.
 
-- **`BSlot.imgs` (16217-16219)** - the slot's conversation picture keys, what the main context keeps as `live_imgs`;
-  `ImgKey` is `strata::core::ConversationImageKey` (2465). Set at the two admission paths - `adm_admit`:
-  `sl.imgs = j.imgs` (21641, after the `sl = BSlot{}` reset at 21632) and the slot-takeover admit path:
-  `sl.imgs = live_imgs` (28403, beside `sl.img = !live_imgs.empty()`); cleared at the two release paths - `slot_end`'s
-  `!keep` (17912) and `keep_stopped_read` (20413, beside its pre-existing `sl.img = false` at 20410). The `keep`
-  path (17909) retains ids and keys together. A released slot can keep a stale `img = true` (pre-existing, unchanged)
-  but `imgs` is cleared and every consumer of the stale pair requires `cached` (false after release, 17908), so it is
-  inert; every re-admission resets both (21632, 20410-20413, 28402-28403).
-- **The saves carry the keys** - `persist_slot` passes `sl.imgs` to `turn_capture` / `park_body` (19208-19210, in place
-  of the removed `static no_imgs`) and to the `already_saved` evict-skip check (19167). `ParkFrom`'s field order
-  (12865-12872: ids, imgs, checks, cvec, loop_key, slot) matches the aggregate initialisers. `turn_capture` /
-  `park_body` feed `f.imgs` into the capture's `ConversationView`s, `h.adopt_imgs` (13295) and
-  `conversations.drop_superseded` (13369) - the main context's own proven mechanism (it passes `live_imgs` at 28584
-  and 28916), so the slot path now writes the same file shape 1.3.6's main-context picture saves wrote.
-  `already_saved` compares the file's `live.imgs` against the slot's (session_dir.cpp:885), so the evict-skip is
-  correct for picture slots (its only production caller, 19167, is the updated one).
-- **The save paths' `sl.img` skips are dropped** - the `sl.cached` computation (17908: a picture slot stays a cache),
-  `turn_tick` (23432), the exit save (28892) and the `persist_slot` `others` list (19155-19156). The `others` change
-  is the right direction: a picture slot is now *excluded* from `others` (`bs[c].cached && !bs[c].img`), because
-  another slot "holding" its tokens proves nothing - two pictures share the placeholder tokens (slot_persist.hpp:20-28;
-  the exclusion only makes saves more likely, the safe direction; for text slots `cached && !img` is `cached`, as
-  before). Exit-save accounting: `on_disk` tests the slot's own `TurnHold` (28867-28870, 28894), not a cross-slot
-  token search, so two same-token picture slots cannot shadow each other there; a picture slot whose ids equal the
-  live conversation is skipped at 28893 because the live path saves it with `live_imgs` (28916); `est_bytes` counts
-  picture slots (28896), so the exit budget covers them.
-- **Every reuse path still refuses a picture slot by tokens alone** - the slot-source scan's `idle_source` gains the
-  explicit `!sl.img` (24861; necessary because `cached` no longer implies it - and the scan is text-only anyway at
-  24856); `adm_deepest_slot`'s `usable` (20523) and `admit_reuse::pick`'s pictures rule (admit_reuse.hpp:75, :88);
-  `adm_held` (20555); `adm_prepare`'s `held` (20917) and `j.resume` (20966); the fast lane (`r.img` refused at
-  21734, `same_conv` at 21754); `slot_solo`'s park-skip (25164); `live_in_slot` (28881) and the main turn save's
-  `in_slot` (28574); the long-prompt fast path (21036). A full `.cached` sweep found no consumer where a now-cached
-  picture slot changes a reuse decision: the remaining `cached` readers are save paths (intended) or reset sites.
-- **`adm_saved` matches by tokens AND picture hashes** (20609-20654) - `conversations.best(ids64, imgs, ...)` (20615,
-  20646; conversation_cache.hpp:466-490 via `conversation_prefix` at :282-294: a saved conversation matches only when
-  every one of its keys is matched in order by the request's, so a token-only lookup never matches a picture file and
-  a different picture's key never does) and `sdir->fetch(ids, imgs, ...)` (20632; session_dir.cpp:1066-1077 via
-  `match` at :851-856, the same rule). The single call site passes the request's keys (`adm_saved(next, j.imgs, ...)`,
-  20922); `j.imgs` is empty for a text request (`adm_load_images` runs only for `j.r.img`, 20887-20890). The reader
-  pool's pre-read stays token-based and is safe: `prefetch_ids` refuses GENI/BGENI (session_dir.cpp:1021), and the
-  inline `submit_fetch` (20619) fires only when `best_tokens(ids, {}, ...)` beats `beat` - a text file's match, whose
-  prefix is causally valid for the picture request (the picture sits in the request's new part; `conversation_prefix`
-  skips request images starting at or past the conversation's end, :289). The job result resolves with `imgs = {}`
-  (session_dir.cpp:989) - recorded as INFO-3.
-- **Key construction is identical on both sides** - the slot path's `adm_load_images` (20832-20839) and the main
-  context's restore (24574-24581) both compute `fnv1a(grid)` then fold the server's `img_keys` (or the embeddings'
-  rows when the server sent none), so a slot save's keys and a follow-up request's keys are the same values - the
-  hash-checked restore matches what the save wrote.
-- **`slot_persist.hpp`** - comment-only: the contract line drops "pictures" from the reasons `cached` is false
-  (:16-17), which is exactly what 17908 now does. No code change.
+## Findings by severity
 
-## 2. Behaviour unchanged where the plan requires it
+### NIT-1 (REPORT S3, three line citations off by one-to-two)
 
-- **Text conversations are byte-identical**: `sl.imgs` is empty for every text slot, so each changed site reduces to
-  the old code - `ParkFrom{sl.ids, {empty}, ...}` vs the old `no_imgs` (19208-19210), `already_saved(..., {}, ...)`
-  (19167), `conversations.best(ids64, {}, ...)` / `sdir->fetch(ids, {}, ...)` (20615, 20632, 20646), the `others`
-  condition for a text slot (`cached && !img` == `cached`), and the dropped skips are no-ops while `img == false`.
-- **No OFF switch exists and none is owed** - this is a bug fix, unconditional. With `--session-dir` off the save
-  paths are inert (`persist_slot` returns at 19149, `turn_tick` at 23417, the exit save needs `sdir` at 28846); with
-  `o.prompt_cache <= 0` `adm_saved` returns at once (20611). One deliberate new capability: a picture request's slot
-  admission can now restore the *same picture's* conversation from the RAM cache (20615/20646 with keys - before, the
-  `{}` lookup never matched a picture conversation, so picture conversations never came back in slot admission at
-  all); token-only lookups still never match, which the new test's third check pins.
-- **The plan's Bar** - "text conversations' saves unchanged (the 120 s delay, exit flush)": the delay/flush machinery
-  (SessionDir write-behind, `cancel_turn`) is untouched by the diff; the exit flush now also writes picture slots,
-  which is the fix's point. "Off-card tests green": section 5.
+- "copy_from_slot (:18003, :18014)": the lambda is at :18003 but its device_sync is at :18015.
+- "copy_slot_into (:18060, :18071)": the lambda is at :18060 but its device_sync is at :18073.
+- "ConvStreams::run (generate.cpp:2488-2500)": the struct/run span 2487-2499 (the load-bearing
+  cudaEventSynchronize at :2497 is exact). No claim changes; the copies do sync as stated.
 
-## 3. Locks, threads, stdout
+### NIT-2 (REPORT S3 "every restore entry drains" - one path not mentioned)
 
-The diff adds no lock, no thread and no output line. `already_saved` / `turn_in_flight` (19167, 19173) and
-`submit_fetch` / `take_fetch_job` (20616-20620) take SessionDir's `mu_` from the serve thread with no other folder
-lock held - `persist_slot`'s `ConvSyncScope` (19204) comes after the `already_saved` call and is a stream-sync scope,
-not a folder lock; no nested acquire of a non-reentrant lock. `BSlot.imgs` is serve-thread-only: `bs` is touched by
-neither the stdin reader (which reaches only `in_shared` / `sdir`, 15358-15368) nor the folder's writer / reader-pool
-threads. No stdout interleaving change (no new lines; the `already saved` / `saving slot` lines are pre-existing).
+conversation_checkpoint_restore has a SAGUARO_GPU_METAL early-return at conversation_state.cpp:255-260
+that calls metal_engine::window_checkpoint_restore BEFORE the :264 sync. That build shape is outside
+this CUDA tree's review scope (and the plan names no Metal work), but the report's unqualified "every
+restore entry drains in-flight GPU work before it writes restored state" should carry the Metal
+caveat for the watch-stream audit's completeness.
 
-## 4. The generated-file rule
+### NIT-3 (REPORT OQ-1, wording)
 
-`serve/qfn_engine.py` is not in the diff (the report states it is untouched, and the 4-file stat confirms) - moot.
+"the map is keyed by event, not stream" - dcommit_ev_ is keyed by hbase (verify.cpp:5093;
+verify.hpp:284-286 iterates it). The substance holds: commit_events enumerates the events whatever
+stream records them, so the narrowed-sync drain survives the rewire.
 
-## 5. Tests - re-run here, one module at a time, CPU only
+## Brief-checklist compliance
 
-Build `scratch/build-slot-picture-saves` (the report's; `ninja -n`: no work to do, binaries current with HEAD;
-`SAGUARO_ENABLE_CUDA/HIP/SYCL=OFF`, `GGML_CUDA=OFF`, `SAGUARO_BUILD_CONVERSATION_TESTS=ON` - no GPU touched).
+- Correctness bugs: none (no code in the diff; the audited ordering property holds by construction).
+- Behaviour with the feature OFF unchanged: trivially - no code, no generated file touched
+  (serve/qfn_engine.py absent from the diff).
+- Locks/threads/stdout: no changes; the report's thread analysis (serve vs read/setup/takeover
+  threads, ConvSyncScope) matches the code at the cited lines.
+- Tests that exercise the change: the plan names no test module and the run changes no code; the
+  report's "Tests run: NONE" with that justification is correct. No CPU-only module was owed.
+- No paths outside the repo, no secrets: the report's only external references are git-history
+  objects inside this worktree and the two upstream commit ids (4be85ceeef, 0d2cbe255f) that resolve
+  locally; prose tokens only, no secrets.
+- GPU: nothing in the diff builds or runs anything; the report leaves its GPU list empty with reason
+  (the watch-stream item's card gate already stands on the manager's list).
 
-- **`turn_save_test`: 131 checks passed, rc 0** - the report's count reproduces, the 4 new picture checks among them.
-  The new block (turn_save_test.cpp:475-528) pins the fix at the mechanism level: a 2000-token conversation whose
-  tokens [1500,1564) are `<|image_pad|>` and whose live state and checkpoint carry one `ConversationImageKey` at 1500
-  is saved at its turn (label "slot1", as the engine's slot saves do); a fresh SessionDir (the restart) then resolves
-  three follow-ups - the same picture's key restores it (2000 tokens, ids and imgs equal to what was saved), another
-  picture's key at the same placeholder start is NOT reused, and a token-only lookup does not match either. The
-  placeholders ride the live state AND its checkpoint (:494-497), so the another-picture refusal is pinned by the key
-  alone - tokens and all matching - which is the case the fix turns on (two pictures share those tokens). The block's
-  env reset (MIN_TOKENS/DELAY_S back to 0, :478-479) is necessary and correct: the preceding block leaks 3200/60
-  (:445-446) and the SessionDir ctor re-reads env (session_dir.cpp:145,149), which would otherwise refuse the
-  2000-token save as shorter than 3200.
-- **`session_dir_test`: 191 checks passed, rc 0** - the report's count reproduces.
-- **`slot_persist_test` not run**: the plan names the session/turn-save tests; the `slot_persist.hpp` change is
-  comment-only (verified: the whole diff is the two doc-comment lines at :16-17), so there is no behaviour the module
-  could report differently.
-- **Coverage boundary (disclosed in the report, not a finding)**: the test pins the SessionDir save/restore mechanism
-  the fix relies on; the engine-side wiring (`BSlot.imgs`, `persist_slot` / `adm_saved` passing the keys, the dropped
-  skips) is not exercised off-card - `generate.cpp` needs a GPU to build. The report's syntax-check claim
-  (CUDA 13.1 + fetched ggml headers, zero diagnostics) is taken as disclosed; the card box must compile it (section
-  8). The exit-save path writes through the same `turn_capture` / `write_turn` mechanism the test exercises.
+## GPU tests left to the manager
 
-## 6. Paths, secrets, commit hygiene
+None added by this review. The watch-stream item's existing card gate (greedy tokens equal
+watch-on/off; the SAGUARO_KV_VERIFY long state-check run; the 132-mount shape) already covers the
+restore-ordering property per the report's S5/OQ-1, and this review confirms that linkage.
 
-No paths outside the repo and no secret-shaped strings in the diff (scanned: `/etc|/home|/root|/var|/data|/opt|/tmp|
-password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the REPORT's prose cites no host path either - the mortar
-`/tmp` log path is the PLAN's, untracked). Per-part commits touch exactly their named files (`git show --stat`:
-`2b2a634c54` -> generate.cpp + slot_persist.hpp, `b32b7327ae` -> turn_save_test.cpp, `c2791f85b8` -> the REPORT
-only); no Co-Authored-By / Claude-Session / Assisted-by / Signed-off trailer in any of the three; the PLAN is
-untracked (excluded past info/exclude:1128) as the report states; the REPORT is force-added the house way.
-
-## 7. Observations (INFO - no action owed, nothing blocking)
-
-- **INFO-1**: a *different* picture with *identical* placeholder tokens taking over a picture slot whose conversation
-  was never turn-saved loses the old one: the takeover save is skipped because `slot_ids_continue(next, sl.ids)` is
-  true by tokens alone (20930; slot_persist.hpp:24). Not a regression - before the fix every picture conversation was
-  lost the same way (the slot was skipped at every save path) - and out of the plan's scope ("drop the `sl.img` skips
-  on the SAVE paths only"; making the continuation check key-aware would extend it). The gate scenario (turn save,
-  restart, hash-checked restore) is covered.
-- **INFO-2**: `adm_decide`'s `own` now counts a picture slot's token overlap (20033 - before, picture slots were never
-  cached, so `own` was 0 for them). Routing-only: `slot_admit_direct` (batch_read.hpp:128-131) is a pure comparison,
-  the admission refuses token resume from a picture slot (20917, 20966) and restores only through the hash-checked
-  lookup, so no wrong-answer path; a same-picture follow-up's `own` is the genuine prefix.
-- **INFO-3**: the fetch job's result resolves with `imgs = {}` (session_dir.cpp:989) and the inline `submit_fetch`
-  passes `{}` (20619) - safe as analysed in section 1 (text-only prefetch, causally valid text prefixes), recorded
-  because the fix's comment at 20617-20618 depends on it.
-
-## 8. The manager's card list
-
-The report's list (REPORT-slot-picture-saves.md:83-89) stands as written and complete: (1) the engine build
-(CUDA/HIP) must compile `generate.cpp` after the fix; (2) the vision-smoke `disk` step on a CUDA host, reporting the
-exact "read back" / "restored N tokens" lines and the per-request reuse for the same-picture and another-picture
-follow-ups (the read-back anchor - `sess_event=read`, session_dir.cpp:1204, rendered by serve/qfn_engine.py:870 as
-"reading ... conversation back from disk" - and the reuse line at generate.cpp:28625-28626 were both verified at the
-cited lines); (3) optionally the `release_gate.py` restart-saves step if the manager asks. This review adds nothing
-to it.
-
----
-
-This review's runs, off-card CPU only, one at a time: `turn_save_test` 131 checks rc 0, `session_dir_test` 191 checks
-rc 0 (the build's binaries, current with HEAD per `ninja -n`). The C++ engine change was read, not compiled
-(`generate.cpp` needs the card box; the report's syntax-check claim stands as disclosed). No GPU touched (no CUDA/HIP
-binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths only, no `cd`, no `git stash`,
-no `git add -A`. REVIEW-RESULT.md is the only file written and committed (force-added past the shared info/exclude
-that names it at line 42, the house way); nothing else edited or committed; scratch files under `scratch/`
-(review_generate.diff, review_full.diff, review_turn_save.stderr, review_session_dir.stderr).
+REVIEW-RESULT.md is the only file written and committed; nothing else edited or committed; no GPU
+touched; no sub-agents; relative paths only, no cd, no git stash, no git add -A.
