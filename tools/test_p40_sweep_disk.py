@@ -13,8 +13,12 @@ extracted from the script and run in a temp dir:
   * an arm's sessions.* folder goes the moment the arm is done, and finish() - wired to EXIT, INT and TERM -
     removes every one of them, so Ctrl-C cannot leave folders behind; only logs, configs and runs.jsonl stay;
   * before a single server starts, space_gate refuses (one line) when the filesystem under --out cannot hold
-    TOTAL arms x the session size the config can write (session_size_estimate reads the config's own session
-    folder; 20 GB per arm when it says nothing), and the run ends by printing its folder's byte count.
+    ONE arm's session folder x DISK_MARGIN (default 3) - what the sweep keeps on disk AT ONCE, since every arm's
+    sessions.* folder is removed the moment that arm's server stops - not every arm's (session_size_estimate
+    reads the config's own session folder; 20 GB per arm when it says nothing), and --need-gb GB overrides the
+    whole number; --dry-run prints the need before it exits, so the sizing is checkable with no card at all
+    (issue #4 follow-up: the old TOTAL x folder check refused a 90-run x 4.3 GB = 388 GB plan against 380 GB
+    free); the run still ends by printing its folder's byte count.
 
     /opt/llm/saguaro/.venv/bin/python tools/test_p40_sweep_disk.py    (or python3; needs bash and df)"""
 import json
@@ -200,8 +204,50 @@ class SweepDiskTest(unittest.TestCase):
 
     def test_the_end_print_and_the_gate_call_are_in_the_script(self):
         src = script_text()
-        self.assertIn('space_gate "$DIR" "$(( TOTAL * PER_SESSION ))"', src)
+        self.assertIn('space_gate "$DIR" "$NEED" "$WHY"', src)
+        self.assertNotIn("TOTAL * PER_SESSION", src)   # the old every-arm sizing is gone (issue #4 follow-up)
         self.assertIn('holds $(run_folder_bytes "$DIR") bytes', src)
+
+    # ---- the gate's sizing: ONE arm's folder x the margin, --need-gb over it, --dry-run shows the number ----------
+    def disk_need_from_dry_run(self, cfg, extra_args=(), env=None):
+        """drive --dry-run (no card, no server) and read the 'needs N bytes' figure the gate computed."""
+        p = sweep(["--dry-run"] + list(extra_args), env=dict({"CFG": str(cfg)}, **(env or {})))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        m = re.search(r"needs (\d+) bytes under ", p.stdout)
+        self.assertIsNotNone(m, p.stdout)
+        return int(m.group(1)), p.stdout
+
+    def test_disk_need_is_one_folder_x_margin_not_every_arm(self):
+        cfg = self.fake_cfg_with_sessions("cfgdisk", {"conv1/slot-0.bin": 4300000000 // 1000,
+                                                      "conv1/slot-0.meta": 90})
+        need, out = self.disk_need_from_dry_run(cfg)
+        self.assertEqual(need, 4300000 * 3)            # the config's biggest file x DISK_MARGIN's default 3
+        self.assertIn("x 3 margin", out)
+        self.assertNotIn("TOTAL arms", out)            # the old every-arm wording is gone
+
+    def test_disk_margin_env_changes_the_multiplier(self):
+        cfg = self.fake_cfg_with_sessions("cfgdisk2", {"conv1/slot-0.bin": 1000000})
+        need, _ = self.disk_need_from_dry_run(cfg, env={"DISK_MARGIN": "5"})
+        self.assertEqual(need, 5000000)
+
+    def test_need_gb_overrides_the_computed_number(self):
+        cfg = self.fake_cfg_with_sessions("cfgdisk3", {"conv1/slot-0.bin": 1000000})
+        need, out = self.disk_need_from_dry_run(cfg, extra_args=["--need-gb", "50"])
+        self.assertEqual(need, 50 * 1024 * 1024 * 1024)
+        self.assertIn("--need-gb override", out)
+
+    def test_unknown_session_folder_falls_back_to_20gb_x_margin(self):
+        need, out = self.disk_need_from_dry_run(SCRATCH / "fake.json")   # "{}": no session folder
+        self.assertEqual(need, 20 * 1024 * 1024 * 1024 * 3)
+        self.assertIn("20 GB", out)
+
+    def test_bad_margin_and_need_gb_are_refused(self):
+        p = sweep(["--dry-run"], env={"CFG": str(SCRATCH / "fake.json"), "DISK_MARGIN": "x"})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("DISK_MARGIN wants a whole number", p.stderr + p.stdout)
+        p = sweep(["--dry-run", "--need-gb", "abc"], env={"CFG": str(SCRATCH / "fake.json")})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--need-gb wants a whole number of GB", p.stderr + p.stdout)
 
 
 if __name__ == "__main__":
