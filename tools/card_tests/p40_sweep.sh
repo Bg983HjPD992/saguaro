@@ -6,7 +6,9 @@
 #
 #   CFG=/path/to/saguaro-<model>.json ./tools/card_tests/p40_sweep.sh
 #   CFG=... ./tools/card_tests/p40_sweep.sh --only SAGUARO_ATTN_V3=1,SAGUARO_ARGMAX_ROWS_SM61=1 --pairs 3
-#   CFG=... ./tools/card_tests/p40_sweep.sh --dry-run                # the plan (switches, runs, wall estimate) only
+#   CFG=... ./tools/card_tests/p40_sweep.sh --dry-run                # the plan (switches, runs, wall estimate, the
+#                                                                    # disk need) only - no card, no server, nothing started
+#   CFG=... ./tools/card_tests/p40_sweep.sh --need-gb GB ...         # override the disk gate's computed need (GB)
 #   ./tools/card_tests/p40_sweep.sh --check-only                     # just the llama-swap gate: is the P40 free?
 #   CFG=... ./tools/card_tests/p40_sweep.sh --report-only            # the table from a finished or lost run's runs.jsonl
 #                                                                    # (name its folder: --out <that folder>)
@@ -143,9 +145,12 @@
 # 12-02 run from Paul's install left 189 GB of session folders inside it).  Every arm's and every warm pass's
 # session folder is removed the moment that arm's server stops, and all of them on the EXIT path (Ctrl-C included):
 # only the logs, the test configs and runs.jsonl stay.  Before the first server starts, the filesystem under --out
-# must be able to hold every arm's session folder at once (the config's own session folder sizes one arm, 20 GB when
-# the config does not say) - one STOP line otherwise; and the run ends by printing the bytes its folder holds.
-# The live box's config, log and sessions are only read.
+# must be able to hold what the sweep keeps on disk AT ONCE - ONE arm's session folder, never every arm's (each is
+# removed the moment its server stops, so two arms' folders never coexist): the config's own session folder sizes it
+# (20 GB when the config does not say), times DISK_MARGIN (default 3: one arm writes up to len(CONTEXTS)+4
+# conversations - the warm-up, each context, the three identity probes - plus this run's logs), --need-gb GB
+# overrides the number - one STOP line otherwise, and --dry-run prints the need.  The run ends by printing the bytes
+# its folder holds.  The live box's config, log and sessions are only read.
 # The cards are the config's own `gpu` (the server passes it as CUDA_VISIBLE_DEVICES with CUDA_DEVICE_ORDER=PCI_BUS_ID,
 # so they are nvidia-smi's numbers): every card must be one nvidia-smi calls a P40 (ALLOW_OTHER_GPU=1 for another
 # sm_6x box) and answer as compute capability 6.x, so a sweep - one card or a split - is all-sm_6x.  A second GPU
@@ -209,6 +214,8 @@ DECODE=${DECODE:-128}                 # tokens answered per measured request
 ID_TOKENS=${ID_TOKENS:-32}            # greedy tokens per identity probe
 READY_S=${READY_S:-2400}              # the model-load budget (31 GiB box, possibly cold file cache)
 QFN_BUILD=${QFN_BUILD:-}              # a build folder with qsa_pattn_parity in it (optional, for the PATTN gate)
+DISK_MARGIN=${DISK_MARGIN:-3}         # the disk gate's margin over ONE arm's session folder (see the gate below)
+NEED_GB=${NEED_GB:-}                  # --need-gb: override the disk gate's computed need, in GB
 DRY=0
 REPORT_ONLY=0
 CHECK_ONLY=0
@@ -219,6 +226,7 @@ while [ $# -gt 0 ]; do
         --out-inside) OUT_INSIDE=1; shift ;;
         --only) ONLY=${2:?--only wants NAME[=value](,NAME[=value]...)}; shift 2 ;;
         --pairs) PAIRS=${2:?--pairs wants a number}; shift 2 ;;
+        --need-gb) NEED_GB=${2:?--need-gb wants a whole number of GB}; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         --warm) WARM=1; shift ;;
         --lock-clocks) LOCK_CLOCKS=1; shift ;;
@@ -899,20 +907,37 @@ printf 'warm-ups: %s throwaway full pass(es) (--warm: %s)   clock lock: %s\n' \
 printf 'rough wall time: %.1f h (a run is the model load plus its reads; --only / PAIRS= / CONTEXTS= scope it)\n' \
     "$(awk -v n="$TOTAL" -v s="$RUN_SECONDS" -v w="$EXTRA" -v ws="$WARM_SECONDS" 'BEGIN { printf "%.1f", (n*s + w*ws) / 3600 }')"
 for s in "${SW[@]}"; do printf '  %s\n' "$s"; done
-[ "$DRY" = 1 ] && exit 0          # the plan alone: no card, no llama-swap, nothing started
-
 # ---- the disk gate (12-02: the sweep filled an install and then the box to 99%): before anything starts, the ----
-# ---- filesystem under --out must be able to hold EVERY arm's session folder at once - the worst case the ----
-# ---- per-arm cleanup above is meant to never reach, so a box that cannot hold it never starts the sweep at all
+# ---- filesystem under --out must be able to hold what the sweep keeps on disk AT ONCE - and that is ONE arm's ----
+# ---- session folder, not every arm's: run_one and warm_run remove each arm's sessions.* folder the moment that ----
+# ---- arm's server is stopped, the sweep loop is sequential, and finish() on EXIT/INT/TERM clears any leftovers, ----
+# ---- so two arms' folders never coexist.  The old check asked for TOTAL x the folder size (the worst case the ----
+# ---- per-arm cleanup is meant to never reach) and so refused a legitimate run: 90 planned runs x a 4.3 GB save ----
+# ---- = 388 GB against 380 GB free, when the run's real peak was ONE folder.  The estimate stays the config's ----
+# ---- own session folder (its biggest single file; 20 GB when the config says nothing), times DISK_MARGIN: one ----
+# ---- arm writes up to len(CONTEXTS)+4 conversations - the warm-up, each context, the three identity probes - ----
+# ---- each up to a slot's size, plus this run's logs.  --need-gb GB (or NEED_GB=) overrides the whole number. ----
 PER_SESSION=$(session_size_estimate) || PER_SESSION=""
 if [ -n "$PER_SESSION" ]; then
-    WHY="$TOTAL arms x $PER_SESSION bytes (the config's own session folder)"
+    WHY="one arm's session folder: $PER_SESSION bytes, the config's own session folder's biggest file"
 else
     PER_SESSION=$(( 20 * 1024 * 1024 * 1024 ))
-    WHY="$TOTAL arms x 20 GB (the config's session size is unknown)"
+    WHY="one arm's session folder: 20 GB, the config's session size is unknown"
 fi
+case "$DISK_MARGIN" in (*[!0-9]*|"") echo "DISK_MARGIN wants a whole number, got '$DISK_MARGIN'"; exit 1 ;; esac
+if [ -n "$NEED_GB" ]; then
+    case "$NEED_GB" in (*[!0-9]*|"") echo "--need-gb wants a whole number of GB, got '$NEED_GB'"; exit 1 ;; esac
+    NEED=$(( NEED_GB * 1024 * 1024 * 1024 ))
+    WHY="$NEED bytes (--need-gb override)"
+else
+    NEED=$(( PER_SESSION * DISK_MARGIN ))
+    WHY="$WHY x $DISK_MARGIN margin"
+fi
+printf 'disk: the sweep keeps ONE arm'"'"'s session folder on disk at once (each is removed the moment its server\n'
+printf '  stops; finish() clears the rest on EXIT/INT/TERM): needs %s bytes under %s (%s)\n' "$NEED" "$OUT" "$WHY"
+[ "$DRY" = 1 ] && exit 0          # the plan alone: no card, no llama-swap, nothing started
 mkdir -p "$DIR" || fail "cannot write $DIR"
-space_gate "$DIR" "$(( TOTAL * PER_SESSION ))" "$WHY" || exit 1
+space_gate "$DIR" "$NEED" "$WHY" || exit 1
 
 # ---- the card guard: the config's own gpu - ONE card, or a SPLIT of sm_6x cards (issue #4's 2x P40).  Every card ----
 # ---- of the list must be a P40 (ALLOW_OTHER_GPU=1 for another sm_6x box) and, when nvidia-smi answers it, a 6.x ----
