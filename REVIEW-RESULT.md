@@ -1,167 +1,150 @@
-# REVIEW-RESULT - slot-picture-saves (the 1.3.7-rc1 restart-saves / vision-smoke `disk` gate fix)
+# REVIEW-RESULT - mac-arena-pressure (the 1.3.8 Metal conversation-cache vs expert-arena over-commit fix)
 
 **Verdict: MERGE.**
 
-Scope note: REVIEW-BRIEF.md:2 names the base `c2791f85b8da77b6ca7d16b030b5771f3d7ce9c2` - that is HEAD itself (the
-branch's REPORT commit `c2791f85b8`), so the brief's stated range is empty. This review covers the feature range the
-plan and report name: `git diff da6bf91c61..HEAD` (3 commits: `2b2a634c54` the fix, `b32b7327ae` the test,
-`c2791f85b8` the REPORT; 4 files, +192/-19), read-only against PLAN-slot-picture-saves.md and
-REPORT-slot-picture-saves.md. **No correctness bug.** The fix ports the main context's picture-save/restore mechanism
-to batch slots exactly as the plan asks: the slot keeps its conversation's picture keys, every save path carries them,
-the save paths' `sl.img` skips are dropped, and every reuse path still refuses a picture slot by tokens alone. Text
-conversations' behaviour is byte-identical (their keys are empty at every changed site). The plan's two named test
-modules re-ran green here (131 + 191 checks, rc 0, CPU-only build), reproducing the report's counts including the 4
-new picture checks. No findings at nit level or above; three INFO observations (section 7), none a regression and
-none in the plan's scope. The manager's card list (section 8) stands as the report wrote it.
+Scope: `git diff cde67168cba1de508992100b75664a22f5af2f84..HEAD` - 2 commits (`ccb5eed575` the fix, `994f44c6c5` the
+REPORT), 2 files, +102/-1: `engines/qfn/src/program/generate.cpp` (+15/-1) and `REPORT-mac-arena-pressure.md` (new).
+The base `cde67168` is the previous run's (slot-picture-saves) REVIEW-RESULT commit; the range is non-empty. Reviewed
+read-only against PLAN-mac-arena-pressure.md and REPORT-mac-arena-pressure.md. **No correctness bug.** The fix does
+what the plan asks in its one code part: on Metal, the conversation cache's auto budget now counts the expert
+arena's planned size out of the free RAM before sizing (generate.cpp:12690-12699), via the existing
+`ple_auto_window_bytes()` hook - the same figure `--ple-io auto` already counts (generate.cpp:7746) - so the cache
+and the arena no longer size independently off the same free RAM. The plan's give-way half is verified already wired
+(section 3): no second code change was owed, and the report's claim checks out line by line. Behaviour off Metal is
+unchanged (section 2). No findings at nit level or above; four INFO observations (section 6). The plan's Mac
+measurements (4-conversation load decode tok/s + arena GB before/after, single-chat unchanged) could not run here -
+this host has no Mac and no GPU - and are left to the manager (section 7); the report says exactly that and lists
+them. No test modules were run: the plan names none, and the change is Metal-guarded driver code with no off-Metal
+harness (the arithmetic it feeds is covered by existing tests, INFO-3).
 
 ## 1. The fix, verified hunk by hunk (generate.cpp unless noted)
 
-- **`BSlot.imgs` (16217-16219)** - the slot's conversation picture keys, what the main context keeps as `live_imgs`;
-  `ImgKey` is `strata::core::ConversationImageKey` (2465). Set at the two admission paths - `adm_admit`:
-  `sl.imgs = j.imgs` (21641, after the `sl = BSlot{}` reset at 21632) and the slot-takeover admit path:
-  `sl.imgs = live_imgs` (28403, beside `sl.img = !live_imgs.empty()`); cleared at the two release paths - `slot_end`'s
-  `!keep` (17912) and `keep_stopped_read` (20413, beside its pre-existing `sl.img = false` at 20410). The `keep`
-  path (17909) retains ids and keys together. A released slot can keep a stale `img = true` (pre-existing, unchanged)
-  but `imgs` is cleared and every consumer of the stale pair requires `cached` (false after release, 17908), so it is
-  inert; every re-admission resets both (21632, 20410-20413, 28402-28403).
-- **The saves carry the keys** - `persist_slot` passes `sl.imgs` to `turn_capture` / `park_body` (19208-19210, in place
-  of the removed `static no_imgs`) and to the `already_saved` evict-skip check (19167). `ParkFrom`'s field order
-  (12865-12872: ids, imgs, checks, cvec, loop_key, slot) matches the aggregate initialisers. `turn_capture` /
-  `park_body` feed `f.imgs` into the capture's `ConversationView`s, `h.adopt_imgs` (13295) and
-  `conversations.drop_superseded` (13369) - the main context's own proven mechanism (it passes `live_imgs` at 28584
-  and 28916), so the slot path now writes the same file shape 1.3.6's main-context picture saves wrote.
-  `already_saved` compares the file's `live.imgs` against the slot's (session_dir.cpp:885), so the evict-skip is
-  correct for picture slots (its only production caller, 19167, is the updated one).
-- **The save paths' `sl.img` skips are dropped** - the `sl.cached` computation (17908: a picture slot stays a cache),
-  `turn_tick` (23432), the exit save (28892) and the `persist_slot` `others` list (19155-19156). The `others` change
-  is the right direction: a picture slot is now *excluded* from `others` (`bs[c].cached && !bs[c].img`), because
-  another slot "holding" its tokens proves nothing - two pictures share the placeholder tokens (slot_persist.hpp:20-28;
-  the exclusion only makes saves more likely, the safe direction; for text slots `cached && !img` is `cached`, as
-  before). Exit-save accounting: `on_disk` tests the slot's own `TurnHold` (28867-28870, 28894), not a cross-slot
-  token search, so two same-token picture slots cannot shadow each other there; a picture slot whose ids equal the
-  live conversation is skipped at 28893 because the live path saves it with `live_imgs` (28916); `est_bytes` counts
-  picture slots (28896), so the exit budget covers them.
-- **Every reuse path still refuses a picture slot by tokens alone** - the slot-source scan's `idle_source` gains the
-  explicit `!sl.img` (24861; necessary because `cached` no longer implies it - and the scan is text-only anyway at
-  24856); `adm_deepest_slot`'s `usable` (20523) and `admit_reuse::pick`'s pictures rule (admit_reuse.hpp:75, :88);
-  `adm_held` (20555); `adm_prepare`'s `held` (20917) and `j.resume` (20966); the fast lane (`r.img` refused at
-  21734, `same_conv` at 21754); `slot_solo`'s park-skip (25164); `live_in_slot` (28881) and the main turn save's
-  `in_slot` (28574); the long-prompt fast path (21036). A full `.cached` sweep found no consumer where a now-cached
-  picture slot changes a reuse decision: the remaining `cached` readers are save paths (intended) or reset sites.
-- **`adm_saved` matches by tokens AND picture hashes** (20609-20654) - `conversations.best(ids64, imgs, ...)` (20615,
-  20646; conversation_cache.hpp:466-490 via `conversation_prefix` at :282-294: a saved conversation matches only when
-  every one of its keys is matched in order by the request's, so a token-only lookup never matches a picture file and
-  a different picture's key never does) and `sdir->fetch(ids, imgs, ...)` (20632; session_dir.cpp:1066-1077 via
-  `match` at :851-856, the same rule). The single call site passes the request's keys (`adm_saved(next, j.imgs, ...)`,
-  20922); `j.imgs` is empty for a text request (`adm_load_images` runs only for `j.r.img`, 20887-20890). The reader
-  pool's pre-read stays token-based and is safe: `prefetch_ids` refuses GENI/BGENI (session_dir.cpp:1021), and the
-  inline `submit_fetch` (20619) fires only when `best_tokens(ids, {}, ...)` beats `beat` - a text file's match, whose
-  prefix is causally valid for the picture request (the picture sits in the request's new part; `conversation_prefix`
-  skips request images starting at or past the conversation's end, :289). The job result resolves with `imgs = {}`
-  (session_dir.cpp:989) - recorded as INFO-3.
-- **Key construction is identical on both sides** - the slot path's `adm_load_images` (20832-20839) and the main
-  context's restore (24574-24581) both compute `fnv1a(grid)` then fold the server's `img_keys` (or the embeddings'
-  rows when the server sent none), so a slot save's keys and a follow-up request's keys are the same values - the
-  hash-checked restore matches what the save wrote.
-- **`slot_persist.hpp`** - comment-only: the contract line drops "pictures" from the reasons `cached` is false
-  (:16-17), which is exactly what 17908 now does. No code change.
+- **The sizing block (12688-12715)** - reached only when `--conversation-cache-mib`/`SAGUARO_PARK_MIB` were not
+  given (`o.conversation_cache_mib < 0`, the default -1 at :1007), `o.serve`, `o.prompt_cache > 0` and
+  `o.conversation_cache_slots > 0` (default 4, :1018): the rc9 default-serve scenario the plan describes. Explicit
+  values skip the block entirely, so an operator's `--conversation-cache-mib N` is untouched by the fix.
+- **The subtraction (12690-12697)** - `avail = available_host_bytes()` (:12690, unguarded but see section 2), then
+  under `#if defined(SAGUARO_GPU_METAL)`: `arena_planned = strata::metal_engine::ple_auto_window_bytes()` (:12695),
+  subtracted from `*avail` only when `arena_planned > 0 && avail && *avail > arena_planned` (:12696); the sized cache
+  then takes 40% of the remainder above the 2560 MiB floor, capped at 8 GiB
+  (`auto_conversation_cache_mib`, conversation_memory.hpp:70-78 - unchanged). The declared-then-subtracted form keeps
+  the non-Metal call semantically identical to the old inline `auto_conversation_cache_mib(available_host_bytes(), ...)`.
+- **The hook returns the right figure** - `ple_auto_window_bytes` (window.cpp:3523-3545): 0 when the shard is unset or
+  unopenable (:3526 - the fix then subtracts nothing, exactly the report's note); a resident pack's mapped bytes
+  (:3528-3533); a streamed pack's `arena_budget(am)` with `am.available = mac_avail_now()` (:3541-3545) - the arena's
+  own planning rule (arena_budget.h:112-118: min of the GPU, RAM and footprint terms, 1 GB floor), the same function
+  the fill-time path uses. The declaration at generate.cpp:195 is under the same `SAGUARO_GPU_METAL` guard as the call
+  (pre-existing, unchanged by this diff).
+- **Ordering is right** - `set_model_shard(o.native_preset)` runs at the top of main (generate.cpp:4518, "BEFORE ANYTHING
+  ELSE"), long before the sizing block (12688) in the same `main`, so `g_shard1` is set when the hook reads it; the
+  hook opens the shard itself (window.cpp:3526) and mutates nothing global (`add_merged_views` works on the local
+  `gguf::File`), so the extra call at serve start is one file open, no side effects, no new state.
+- **The report line (12707-12712)** - a stderr line stating the arena's planned GB counted out, in the engine's own
+  1e9-byte GB convention (`%.1f`, `(double) arena_planned / 1e9`), adjacent to the pre-existing sizing/off lines
+  (12700-12706). The report quotes it correctly.
+- **Scope of the change** - the diff is exactly the two hunks above plus the REPORT; `auto_conversation_cache_mib`,
+  `arena_budget`, `ple_auto_window_bytes`, the park machinery and `serve/qfn_engine.py` are all untouched (diff stat:
+  2 files). Per-part commits: `ccb5eed575` touches only generate.cpp, `994f44c6c5` only the REPORT (named paths, no
+  `git add -A` residue), no attribution trailers in either message.
 
-## 2. Behaviour unchanged where the plan requires it
+## 2. Behaviour with the feature OFF is unchanged
 
-- **Text conversations are byte-identical**: `sl.imgs` is empty for every text slot, so each changed site reduces to
-  the old code - `ParkFrom{sl.ids, {empty}, ...}` vs the old `no_imgs` (19208-19210), `already_saved(..., {}, ...)`
-  (19167), `conversations.best(ids64, {}, ...)` / `sdir->fetch(ids, {}, ...)` (20615, 20632, 20646), the `others`
-  condition for a text slot (`cached && !img` == `cached`), and the dropped skips are no-ops while `img == false`.
-- **No OFF switch exists and none is owed** - this is a bug fix, unconditional. With `--session-dir` off the save
-  paths are inert (`persist_slot` returns at 19149, `turn_tick` at 23417, the exit save needs `sdir` at 28846); with
-  `o.prompt_cache <= 0` `adm_saved` returns at once (20611). One deliberate new capability: a picture request's slot
-  admission can now restore the *same picture's* conversation from the RAM cache (20615/20646 with keys - before, the
-  `{}` lookup never matched a picture conversation, so picture conversations never came back in slot admission at
-  all); token-only lookups still never match, which the new test's third check pins.
-- **The plan's Bar** - "text conversations' saves unchanged (the 120 s delay, exit flush)": the delay/flush machinery
-  (SessionDir write-behind, `cancel_turn`) is untouched by the diff; the exit flush now also writes picture slots,
-  which is the fix's point. "Off-card tests green": section 5.
+- Both new hunks are inside `#if defined(SAGUARO_GPU_METAL)` (12691-12697, 12707-12712); the macro is defined only by
+  the Metal build (engines/qfn/metal/CMakeLists.txt:62, `strata_gpu_metal PUBLIC SAGUARO_GPU_METAL=1`, which
+  generate.cpp's target links at :131-133). On CUDA/HIP/SYCL/CPU builds the preprocessor removes every new line: the
+  only unguarded edit is the local-variable form at 12690/12698-12699, which passes the very same
+  `std::optional<uint64_t>` value the old inline call passed (the callee takes it by value) - semantically identical.
+- Verified by compile, not just by eye: `g++ -fsyntax-only -std=c++20` over generate.cpp passes rc 0 with the new
+  headers/defines both WITHOUT `SAGUARO_GPU_METAL` (the off path) and WITH `-DSAGUARO_GPU_METAL=1 -DSAGUARO_NATIVE_EXPERTS=1`
+  plus `metal_compat` first on the include path (the guarded path; the shim `metal/include/metal_compat/cuda_runtime.h`
+  makes the CUDA names compile on Linux). This is a syntax check on x86-64 Linux, not a Metal build - the real Metal
+  build is macOS-only (engines/qfn/metal/CMakeLists.txt:18-20) and stays with the manager (section 7).
+- Within a Metal build, every no-op branch of the fix reduces to the old behaviour: shard unknown/unopenable or
+  `mac_avail_now()` failure -> `arena_planned == 0` -> no subtraction (window.cpp:3526, :3545); the subtraction only
+  ever shrinks `*avail`, so the cache budget is monotonically <= the pre-fix size - the fix cannot introduce a new
+  over-commit, only remove one.
 
-## 3. Locks, threads, stdout
+## 3. The give-way half (plan: "give way when macOS pressure rises") - verified already wired, as the report claims
 
-The diff adds no lock, no thread and no output line. `already_saved` / `turn_in_flight` (19167, 19173) and
-`submit_fetch` / `take_fetch_job` (20616-20620) take SessionDir's `mu_` from the serve thread with no other folder
-lock held - `persist_slot`'s `ConvSyncScope` (19204) comes after the `already_saved` call and is a stream-sync scope,
-not a folder lock; no nested acquire of a non-reentrant lock. `BSlot.imgs` is serve-thread-only: `bs` is touched by
-neither the stdin reader (which reaches only `in_shared` / `sdir`, 15358-15368) nor the folder's writer / reader-pool
-threads. No stdout interleaving change (no new lines; the `already saved` / `saving slot` lines are pre-existing).
+- `park_tick` samples `sample_host_memory()` (generate.cpp:23223) and `host_swap_used_bytes()` (:23251); both have
+  `__APPLE__` paths - `sample_host_memory` via `mac_host_memory` (conversation_memory.cpp:362-369;
+  mac_memory.hpp:20-45: `kern.memorystatus_level`, page-count fallback) and `host_swap_used_bytes` gated on the
+  kernel's pressure level (conversation_memory.cpp:286-295).
+- `pk::pressure_need` (park_policy.hpp:163-171) reads `available`, `severe(available)` (:130) and `swap_high(swap_used)`
+  (:140-144) - no PSI term - so it fires on macOS; the PSI-only `stalls` path beside it stays inert there.
+- The `rp_stage` ladder monitor (generate.cpp:15806-15830) samples `detail::host_available_memory`, whose `__APPLE__`
+  branch reads free + inactive + purgeable via `host_statistics64` (expert_source.cpp:473-482) against the 2 GiB bar
+  (host_pressure.hpp:48, :63-66); PSI (`/proc/pressure/memory` unreadable -> nullopt, 15813-15815) and pswpin
+  (`/proc/vmstat` unreadable -> nullopt, host_pressure.hpp:88-90) drop out of the OR on macOS. The Metal engine's own
+  arena give-way (`pressure_step`/`arena_shrink`/`arena_grow`, arena_budget.h:126-152, used at window.cpp:3420/3452)
+  is pre-existing and unchanged.
+- So the report's "no additional code change was needed" is correct: the sizing was the missing part, and the
+  pressure-response paths it leans on are all live on macOS.
 
-## 4. The generated-file rule
+## 4. Locks, threads, stdout interleaving
 
-`serve/qfn_engine.py` is not in the diff (the report states it is untouched, and the 4-file stat confirms) - moot.
+- No new lock, no new thread, no atomic. The new stderr line runs once at serve start on the serve thread, before the
+  `ConversationCache` is constructed (12716-12718) and before the request and `rp_stage` monitor threads start
+  (15806+); its neighbours (12700-12706) are stderr too, so no stdout/stderr interleaving changes. The stdout `INFO`
+  lines (park_pool at 12682-12685, ram_pressure_stage at 15806) are untouched.
+- The hook call at 12695 reads `g_shard1` written at 4518 on the same thread with no intervening concurrency - no race.
 
-## 5. Tests - re-run here, one module at a time, CPU only
+## 5. Generated file, paths, secrets
 
-Build `scratch/build-slot-picture-saves` (the report's; `ninja -n`: no work to do, binaries current with HEAD;
-`SAGUARO_ENABLE_CUDA/HIP/SYCL=OFF`, `GGML_CUDA=OFF`, `SAGUARO_BUILD_CONVERSATION_TESTS=ON` - no GPU touched).
+- `serve/qfn_engine.py` is untouched (the generated-file rule is moot for this diff). No path outside the repo and no
+  secret appears in the diff; the report's own citations are all in-repo file:line. My scratch output stayed under
+  `scratch/` (two syntax-check logs).
 
-- **`turn_save_test`: 131 checks passed, rc 0** - the report's count reproduces, the 4 new picture checks among them.
-  The new block (turn_save_test.cpp:475-528) pins the fix at the mechanism level: a 2000-token conversation whose
-  tokens [1500,1564) are `<|image_pad|>` and whose live state and checkpoint carry one `ConversationImageKey` at 1500
-  is saved at its turn (label "slot1", as the engine's slot saves do); a fresh SessionDir (the restart) then resolves
-  three follow-ups - the same picture's key restores it (2000 tokens, ids and imgs equal to what was saved), another
-  picture's key at the same placeholder start is NOT reused, and a token-only lookup does not match either. The
-  placeholders ride the live state AND its checkpoint (:494-497), so the another-picture refusal is pinned by the key
-  alone - tokens and all matching - which is the case the fix turns on (two pictures share those tokens). The block's
-  env reset (MIN_TOKENS/DELAY_S back to 0, :478-479) is necessary and correct: the preceding block leaks 3200/60
-  (:445-446) and the SessionDir ctor re-reads env (session_dir.cpp:145,149), which would otherwise refuse the
-  2000-token save as shorter than 3200.
-- **`session_dir_test`: 191 checks passed, rc 0** - the report's count reproduces.
-- **`slot_persist_test` not run**: the plan names the session/turn-save tests; the `slot_persist.hpp` change is
-  comment-only (verified: the whole diff is the two doc-comment lines at :16-17), so there is no behaviour the module
-  could report differently.
-- **Coverage boundary (disclosed in the report, not a finding)**: the test pins the SessionDir save/restore mechanism
-  the fix relies on; the engine-side wiring (`BSlot.imgs`, `persist_slot` / `adm_saved` passing the keys, the dropped
-  skips) is not exercised off-card - `generate.cpp` needs a GPU to build. The report's syntax-check claim
-  (CUDA 13.1 + fetched ggml headers, zero diagnostics) is taken as disclosed; the card box must compile it (section
-  8). The exit-save path writes through the same `turn_capture` / `write_turn` mechanism the test exercises.
+## 6. Findings
 
-## 6. Paths, secrets, commit hygiene
+None at nit level or above. INFO observations, none a regression:
 
-No paths outside the repo and no secret-shaped strings in the diff (scanned: `/etc|/home|/root|/var|/data|/opt|/tmp|
-password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the REPORT's prose cites no host path either - the mortar
-`/tmp` log path is the PLAN's, untracked). Per-part commits touch exactly their named files (`git show --stat`:
-`2b2a634c54` -> generate.cpp + slot_persist.hpp, `b32b7327ae` -> turn_save_test.cpp, `c2791f85b8` -> the REPORT
-only); no Co-Authored-By / Claude-Session / Assisted-by / Signed-off trailer in any of the three; the PLAN is
-untracked (excluded past info/exclude:1128) as the report states; the REPORT is force-added the house way.
+- **INFO-1 - the subtraction mixes two "available" metrics.** `avail` is `available_host_bytes()` =
+  `kern.memorystatus_level`% of RAM (mac_memory.hpp:34-40 via conversation_memory.cpp:372-376), while
+  `arena_planned` is computed from `mac_avail_now()` = free + purgeable + min(inactive+spec, file-backed)
+  (window.cpp:3280-3287, arena_budget.h:105-108). The two can differ by GBs (the level counts file cache and
+  compressor headroom; the page sum does not). Direction is not guaranteed, but the error only moves the cache budget
+  (section 2: monotonic shrink vs the old code), and the fill-time rechecks (`arena_shrink`/`arena_grow` at
+  window.cpp:3420/3452, `pressure_tick`) plus `park_tick` bound any residual. Related, same direction: for a RESIDENT
+  pack the hook returns the mapped bytes (window.cpp:3528-3533), which are clean file pages macOS drops without
+  pressure (arena_budget.h's own comment) - subtracting them is conservative (a smaller cache than strictly needed),
+  not unsafe. Worth one look at the Mac numbers if the cache comes out smaller than expected.
+- **INFO-2 - the new stderr line prints whenever `arena_planned > 0`**, even when the subtraction did not apply
+  (`avail` nullopt, or `*avail <= arena_planned`, 12696): it would say "counted out" although nothing was. Cosmetic;
+  the normal case (free RAM above the arena's plan) is exactly what it describes.
+- **INFO-3 - no automated test exercises the new lines.** They are Metal-guarded driver code in generate.cpp, which
+  has no off-Metal test harness (the CPU test targets compile `conversation_memory.cpp` etc., not generate.cpp -
+  engines/qfn/CMakeLists.txt:188-190); the arithmetic they feed is covered by the unchanged
+  `conversation_memory_test.cpp:54-61` (`auto_conversation_cache_mib`: floor, 40%, 8 GiB cap) and
+  `metal/tests/arena_budget_test.cpp` (the `arena_budget` rule). The report discloses this and the plan names no test
+  module, so nothing was owed; if a future touch wants a pin, the subtraction is the kind of two-line arithmetic the
+  tree tests by extracting it (the `arena_budget.h` pattern) - not worth doing now for a guarded one-liner.
+- **INFO-4 - on a Mac where the arena's plan eats most of the free RAM, the auto cache can size to 0 (off)** - e.g.
+  `avail - arena_planned - 2560 MiB` under ~2.5 GiB leaves 40% below the 1 GiB minimum (conversation_memory.hpp:77),
+  and the existing "conversation cache off" line prints. That is the plan's give-way working as designed, but the
+  manager should note it when reading the Mac numbers: a smaller-or-off cache on the test box is the fix, not a
+  regression, provided the arena holds and decode recovers.
 
-## 7. Observations (INFO - no action owed, nothing blocking)
+## 7. The manager's list (GPU / Mac 12-13 - nothing here touched a GPU)
 
-- **INFO-1**: a *different* picture with *identical* placeholder tokens taking over a picture slot whose conversation
-  was never turn-saved loses the old one: the takeover save is skipped because `slot_ids_continue(next, sl.ids)` is
-  true by tokens alone (20930; slot_persist.hpp:24). Not a regression - before the fix every picture conversation was
-  lost the same way (the slot was skipped at every save path) - and out of the plan's scope ("drop the `sl.img` skips
-  on the SAVE paths only"; making the continuation check key-aware would extend it). The gate scenario (turn save,
-  restart, hash-checked restore) is covered.
-- **INFO-2**: `adm_decide`'s `own` now counts a picture slot's token overlap (20033 - before, picture slots were never
-  cached, so `own` was 0 for them). Routing-only: `slot_admit_direct` (batch_read.hpp:128-131) is a pure comparison,
-  the admission refuses token resume from a picture slot (20917, 20966) and restores only through the hash-checked
-  lookup, so no wrong-answer path; a same-picture follow-up's `own` is the genuine prefix.
-- **INFO-3**: the fetch job's result resolves with `imgs = {}` (session_dir.cpp:989) and the inline `submit_fetch`
-  passes `{}` (20619) - safe as analysed in section 1 (text-only prefetch, causally valid text prefixes), recorded
-  because the fix's comment at 20617-20618 depends on it.
+1. **Build the Metal engine on the Mac** (`cmake -S engines/qfn/metal -B build-metal -G Ninja -DCMAKE_BUILD_TYPE=Release
+   -DMETAL_CPP_DIR=... -DSAGUARO_GGML_DIR=...`, engines/qfn/metal/CMakeLists.txt:8-11): the Linux syntax check (both
+   guard states, rc 0) does not prove the macOS/Metal build; `strata` (generate.cpp) compiles there with
+   `SAGUARO_GPU_METAL=1` via strata_gpu_metal (metal/CMakeLists.txt:62, :131).
+2. **The plan's measurements, before vs after this fix, on Mac 12-13** (the report's own list, which I verified
+   against the code): 4-conversation load - decode tok/s per slot and arena GB; expected: the arena holds near its
+   planned ~14.4 GB instead of being shrunk to 5.4-6.9 GB by pressure, and each slot's ~7 tok/s recovers. Single-chat
+   unchanged.
+3. **The two serve-start stderr lines**: "saguaro serve: conversation cache sized from the free RAM: X MiB ..." with X
+   below rc9's 6-7 GB (40% of what is left after the arena's plan and the 2560 MiB floor, capped at 8 GiB), and
+   "saguaro serve: the expert arena's planned X.X GB is counted out of the free RAM before the cache is sized ..."
+   (generate.cpp:12700-12712). If the cache comes out off entirely, see INFO-4 before treating it as a fault.
+4. Any GPU load runs on the Mac box; the cards on this host serve other work - this review ran CPU-only checks
+   (`-fsyntax-only`) and nothing else.
 
-## 8. The manager's card list
+## 8. Process notes
 
-The report's list (REPORT-slot-picture-saves.md:83-89) stands as written and complete: (1) the engine build
-(CUDA/HIP) must compile `generate.cpp` after the fix; (2) the vision-smoke `disk` step on a CUDA host, reporting the
-exact "read back" / "restored N tokens" lines and the per-request reuse for the same-picture and another-picture
-follow-ups (the read-back anchor - `sess_event=read`, session_dir.cpp:1204, rendered by serve/qfn_engine.py:870 as
-"reading ... conversation back from disk" - and the reuse line at generate.cpp:28625-28626 were both verified at the
-cited lines); (3) optionally the `release_gate.py` restart-saves step if the manager asks. This review adds nothing
-to it.
-
----
-
-This review's runs, off-card CPU only, one at a time: `turn_save_test` 131 checks rc 0, `session_dir_test` 191 checks
-rc 0 (the build's binaries, current with HEAD per `ninja -n`). The C++ engine change was read, not compiled
-(`generate.cpp` needs the card box; the report's syntax-check claim stands as disclosed). No GPU touched (no CUDA/HIP
-binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths only, no `cd`, no `git stash`,
-no `git add -A`. REVIEW-RESULT.md is the only file written and committed (force-added past the shared info/exclude
-that names it at line 42, the house way); nothing else edited or committed; scratch files under `scratch/`
-(review_generate.diff, review_full.diff, review_turn_save.stderr, review_session_dir.stderr).
+REVIEW-RESULT.md is the only file written and committed; nothing else edited or committed (the coder's two commits
+stand as they are). No sub-agents; no questions asked; relative paths only; no `cd`, no `git stash`, no `git add -A`;
+no GPU touched, no CUDA/HIP binary or engine run; scratch output under `scratch/` only. The plan names no test
+module, so none was run (INFO-3 covers the testing question).
