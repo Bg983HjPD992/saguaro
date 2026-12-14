@@ -1,6 +1,7 @@
 // src/prefill/gemm.cu - see include/strata/prefill/gemm.hpp.
 #include "strata/prefill/gemm.hpp"
 #include "strata/prefill/gemm_autotune.hpp"
+#include "strata/prefill/dense_f32.hpp"
 #include "strata/kernels/dequant_bf16.hpp"
 #include "strata/core/compiled_geo.hpp"
 #include "strata/program/repeatable.hpp"
@@ -1042,7 +1043,8 @@ int bf16_path() {
     if (forced >= 0) return forced != 0 ? 1 : 0;
     return cc < 75 ? 1 : 0;
 }
-constexpr int64_t kXSliceElems = 16ll << 20;   // 32 MiB of FP16 activations per slice (64 MiB as fp32)
+// (kXSliceElems - the conversion buffers' activation slice - is strata/prefill/dense_f32.hpp's: the route's reserve
+// sizing reads it from there too, issue #14)
 
 #if defined(SAGUARO_PRE75_BUILD)
 // ---- Pascal, opt-in (SAGUARO_DENSE_F32=1): the dense projections' FP16-operand GEMMs as cublasSgemm ----------------
@@ -1079,25 +1081,8 @@ bool dense_f32_on() {
     const int cc = current_cc();
     return cc >= 60 && cc < 70;
 }
-// The smallest T taken for a weight of N rows and K columns (0: never): the measured shapes only - the 2560-column
-// qkv (10240 rows), query (12288) and gate (6144) projections and the 2560-row output projections (6144 and 4096
-// columns), each from a T where the FP32 route (its conversions included) is the faster one or within ~7% of the FP16
-// call (the gate projection below ~1300 tokens, the 4096-column output projection near 4096) and well above the T
-// where the two stop agreeing bitwise.  Every other shape (a row slice of a weight too) keeps the FP16 call.
-int64_t dense_f32_min_t(int64_t N, int64_t K) {
-    if (strata::geo::kQwen4) {
-        // Qwen4's like shapes (qkv / query 8192 x 2048, gate 4096 x 2048, out 2048 x 4096): the same thresholds, not yet
-        // measured on a P40 - run gemm_f32_parity before turning SAGUARO_DENSE_F32 on
-        if (K == 2048 && N == 8192) return 256;
-        if (K == 2048 && N == 4096) return 512;
-        if (N == 2048 && K == 4096) return 4096;
-        return 0;
-    }
-    if (K == 2560 && (N == 10240 || N == 12288)) return 256;
-    if (K == 2560 && N == 6144) return 512;
-    if (N == 2560 && (K == 6144 || K == 4096)) return 4096;
-    return 0;
-}
+// (dense_f32_min_t - the route's eligibility test - is strata/prefill/dense_f32.hpp's: Prefill::init sizes the
+// conversion-buffer reserve from the loaded model's largest eligible matrix with the same function, issue #14)
 
 // ---- Tesla P100 (sm_60): the FP16 GEMMs on HFMA2 (SAGUARO_HGEMM_SM60, on by default on compute capability 6.0) -----
 // GP100 runs FP16 at twice its FP32 rate (packed half2 FMA) and has no tensor cores; cuBLAS's FP16-operand call with
@@ -1325,7 +1310,11 @@ bool Gemm::rdna2_sgemm(const uint16_t* X, const uint16_t* W, float* Y, int64_t T
 // stall-132: the conversion buffers at their largest - the activation slice for chunks of up to T rows (K up to k_max),
 // the weight for a matrix of w_elems - taken at a quiet point (the stage's init: no verify window exists yet), so no
 // later chunk grows them beside a running window.  false: no room now (they grow at first use, as before).
-bool Gemm::reserve_bf16(int64_t T, int64_t k_max, int64_t w_elems) {
+// `f32_w_elems` / `f32_x_elems` (issue #14): the dense F32 route's (SAGUARO_DENSE_F32) buffers for the loaded model's
+// largest eligible matrix - the FP32 weight copy and the activation slice at its largest (dense_f32.hpp, sized by
+// Prefill::init with the route's own eligibility test) - taken only when the route is on and only in a build where it
+// exists (the reserve missed them once: the route's 8192 x 2048 weight copy grew 8 -> 64 MiB beside running windows).
+bool Gemm::reserve_bf16(int64_t T, int64_t k_max, int64_t w_elems, int64_t f32_w_elems, int64_t f32_x_elems) {
     bool ok = true;
 #if !defined(__HIPCC__)
     const int path = bf16_path();
@@ -1334,9 +1323,17 @@ bool Gemm::reserve_bf16(int64_t T, int64_t k_max, int64_t w_elems) {
         if (T > 0 && k_max > 0) ok = grow(tc_x_, tc_x_elems_, mult * std::min<int64_t>(T * k_max, kXSliceElems), retired_);
         if (w_elems > 0) ok = grow(tc_w_, tc_w_elems_, mult * w_elems, retired_) && ok;
     }
+#if defined(SAGUARO_PRE75_BUILD)
+    // The route reuses these same two buffers for its FP32 copies (Gemm::f16, SAGUARO_DENSE_F32): grow them to what it
+    // will ask of them, only when the route is on (dense_f32_on: the switch and the card's compute capability)
+    if (dense_f32_on()) {
+        if (f32_w_elems > 0) ok = grow(tc_w_, tc_w_elems_, f32_w_elems, retired_) && ok;
+        if (f32_x_elems > 0) ok = grow(tc_x_, tc_x_elems_, f32_x_elems, retired_) && ok;
+    }
+#endif
     reserved_ = true;
 #else
-    (void) T; (void) k_max; (void) w_elems;
+    (void) T; (void) k_max; (void) w_elems; (void) f32_w_elems; (void) f32_x_elems;
 #endif
     release_retired();
     return ok;

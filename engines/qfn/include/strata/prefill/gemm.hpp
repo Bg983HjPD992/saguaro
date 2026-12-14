@@ -79,7 +79,10 @@ public:
     /// (K <= k_max), the weight for a matrix of w_elems - taken at a quiet point so no chunk grows them beside a verify
     /// window (a grow there used to cudaFree, which waits for the whole device).  false: no VRAM for them now (they
     /// grow at first use).  Frees what grow() retired.
-    bool reserve_bf16(int64_t T, int64_t k_max, int64_t w_elems = 0);
+    /// `f32_w_elems` / `f32_x_elems` (issue #14): the dense F32 route's (SAGUARO_DENSE_F32, Pascal) conversion buffers
+    /// for the loaded model's largest eligible matrix - the FP32 weight copy and the activation slice at its largest
+    /// (dense_f32.hpp) - taken only where the build has the route and the route is on; ignored elsewhere.
+    bool reserve_bf16(int64_t T, int64_t k_max, int64_t w_elems = 0, int64_t f32_w_elems = 0, int64_t f32_x_elems = 0);
     /// Frees the buffers a grow retired (a cudaFree: call only where no window can be in flight on this device).
     void release_retired();
     size_t retired_count() const { return retired_.size(); }

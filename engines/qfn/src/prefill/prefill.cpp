@@ -60,6 +60,7 @@
 #include "strata/kernels/qsa_prompt_attn.hpp"
 #include "strata/kernels/qsa_select.hpp"
 #include "strata/prefill/gemm.hpp"
+#include "strata/prefill/dense_f32.hpp"   // issue #14: the dense F32 route's eligibility test and reserve sizing
 #include "strata/prefill/moe_fused.hpp"
 #include "strata/prefill/moe_fused_iq.hpp"
 #include "strata/prefill/moe_mmq.hpp"
@@ -1862,16 +1863,27 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
         // (a 6-token chunk takes the hc up projection that the fused upmix takes for long ones - the 16:29 stall)
         int64_t k_max = std::max<int64_t>({(int64_t) g.hc * g.n_embd, (int64_t) g.n_embd, (int64_t) LR});
         int64_t w_max = 0;
+        // issue #14: the dense F32 route (SAGUARO_DENSE_F32, Pascal) reuses these same buffers for the FP32 copies of
+        // the FP16-operand GEMMs' weights, and the reserve did not count them (Qwen4's 8192 x 2048 weight copy: the
+        // buffer grew 8 -> 64 MiB beside running verify windows).  Size them here from the loaded model's own matrices
+        // - the route's eligibility test, dense_f32_min_t - the largest weight copy and the largest activation slice
+        // bound over the eligible column counts; reserve_bf16 takes them only where the route is on
+        int64_t f32_w = 0, f32_x = 0;
         for (const auto& kv : wt.all()) {
             const core::WeightRef& w = kv.second;
             int layer = -1;
-            if (w.kind != core::WeightKind::Bf16InF32 || w.data == nullptr ||
-                std::sscanf(kv.first.c_str(), "blk.%d.", &layer) != 1 || layer < stage_lb_ || layer >= stage_le_)
+            if (std::sscanf(kv.first.c_str(), "blk.%d.", &layer) != 1 || layer < stage_lb_ || layer >= stage_le_)
                 continue;
-            w_max = std::max<int64_t>(w_max, w.elements);
-            k_max = std::max<int64_t>(k_max, w.ne0);
+            if (w.kind == core::WeightKind::Bf16InF32 && w.data != nullptr) {
+                w_max = std::max<int64_t>(w_max, w.elements);
+                k_max = std::max<int64_t>(k_max, w.ne0);
+            }
+            if (dense_f32_min_t(w.ne1, w.ne0) > 0) {
+                f32_w = std::max<int64_t>(f32_w, dense_f32_w_elems(w.ne1, w.ne0));
+                f32_x = std::max<int64_t>(f32_x, dense_f32_x_elems(w.ne0));
+            }
         }
-        if (!m.gemm.reserve_bf16((int64_t) T, k_max, w_max)) {
+        if (!m.gemm.reserve_bf16((int64_t) T, k_max, w_max, f32_w, f32_x)) {
             (void) cudaGetLastError();
             std::fprintf(stderr, "saguaro prefill: the BF16 conversion buffers (%lld-token chunks, %lld MiB of weight) "
                                  "could not be taken now (they grow at first use)\n", (long long) T,
