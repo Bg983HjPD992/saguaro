@@ -147,9 +147,11 @@
 # only the logs, the test configs and runs.jsonl stay.  Before the first server starts, the filesystem under --out
 # must be able to hold what the sweep keeps on disk AT ONCE - ONE arm's session folder, never every arm's (each is
 # removed the moment its server stops, so two arms' folders never coexist): the config's own session folder sizes it
-# (20 GB when the config does not say), times DISK_MARGIN (default 3: one arm writes up to len(CONTEXTS)+4
-# conversations - the warm-up, each context, the three identity probes - plus this run's logs), --need-gb GB
-# overrides the number - one STOP line otherwise, and --dry-run prints the need.  The run ends by printing the bytes
+# (20 GB when the config does not say), times DISK_MARGIN (default 3: the estimate is the arm's biggest single
+# file, and although the arm writes up to len(CONTEXTS)+4 conversations, only the largest context approaches a
+# full slot - the warm-up, the short contexts and the 32-token probes write far less - so x3 covers the rest of
+# the folder plus this run's logs), --need-gb GB overrides the number - one STOP line otherwise, and --dry-run
+# prints the need.  The run ends by printing the bytes
 # its folder holds.  The live box's config, log and sessions are only read.
 # The cards are the config's own `gpu` (the server passes it as CUDA_VISIBLE_DEVICES with CUDA_DEVICE_ORDER=PCI_BUS_ID,
 # so they are nvidia-smi's numbers): every card must be one nvidia-smi calls a P40 (ALLOW_OTHER_GPU=1 for another
@@ -914,9 +916,10 @@ for s in "${SW[@]}"; do printf '  %s\n' "$s"; done
 # ---- so two arms' folders never coexist.  The old check asked for TOTAL x the folder size (the worst case the ----
 # ---- per-arm cleanup is meant to never reach) and so refused a legitimate run: 90 planned runs x a 4.3 GB save ----
 # ---- = 388 GB against 380 GB free, when the run's real peak was ONE folder.  The estimate stays the config's ----
-# ---- own session folder (its biggest single file; 20 GB when the config says nothing), times DISK_MARGIN: one ----
-# ---- arm writes up to len(CONTEXTS)+4 conversations - the warm-up, each context, the three identity probes - ----
-# ---- each up to a slot's size, plus this run's logs.  --need-gb GB (or NEED_GB=) overrides the whole number. ----
+# ---- own session folder (its biggest single file; 20 GB when the config says nothing), times DISK_MARGIN: ----
+# ---- the arm writes up to len(CONTEXTS)+4 conversations, but only the largest context approaches a full slot ----
+# ---- (the warm-up, the short contexts and the 32-token probes write far less), so x3 covers the rest of the ----
+# ---- folder plus this run's logs.  --need-gb GB (or NEED_GB=) overrides the whole number.  Both knobs 1 or more. ----
 PER_SESSION=$(session_size_estimate) || PER_SESSION=""
 if [ -n "$PER_SESSION" ]; then
     WHY="one arm's session folder: $PER_SESSION bytes, the config's own session folder's biggest file"

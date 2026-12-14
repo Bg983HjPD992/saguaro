@@ -38,10 +38,11 @@ So the true concurrent peak is ONE arm's session folder. (Pinned by the module's
 ## The fix (tools/card_tests/p40_sweep.sh)
 
 1. **Sizing**: `need = per-arm-folder-estimate x DISK_MARGIN`, default `DISK_MARGIN=3`. The estimate is
-   unchanged (the config's session folder's biggest single file; 20 GB fallback). The margin covers what one
-   arm's folder can hold beyond its biggest file - up to `len(CONTEXTS)+4` conversations (the warm-up, each
-   measured context, the three identity probes), each up to a slot's size - plus the run's logs. The old
-   `TOTAL * PER_SESSION` line is gone; the gate-call test now asserts its absence.
+   unchanged (the config's session folder's biggest single file; 20 GB fallback). The arm does write up to
+   `len(CONTEXTS)+4` conversations (the warm-up, each measured context, the three identity probes), but only
+   the largest context approaches a full slot - the warm-up, the short contexts and the 32-token probes write
+   far less - so one arm's folder is usually well under 3x its biggest file, and the margin then also covers
+   the run's logs. The old `TOTAL * PER_SESSION` line is gone; the gate-call test now asserts its absence.
 2. **Override**: `--need-gb GB` (or `NEED_GB=` env) replaces the whole computed number; `DISK_MARGIN=` changes
    the multiplier. Both are validated (a non-whole-number value is refused with a named message, rc 1) rather
    than trusted into the arithmetic.
@@ -96,9 +97,9 @@ the gate for real when the manager runs one.
 
 ## Open questions
 
-1. **DISK_MARGIN=3 is a judgement, not a measurement.** It covers one arm's up-to-7 conversations plus logs
-   over the biggest-single-file estimate; a box whose conversations are all near the slot maximum could want
-   more. The env var and the run-folder byte count at the end of a real sweep are the tuning data; raising
+1. **DISK_MARGIN=3 is a judgement, not a measurement.** It rests on only the largest context approaching a
+   full slot (the rest of the arm's conversations write far less); a box whose conversations are all near the
+   slot maximum could want more. The env var and the run-folder byte count at the end of a real sweep are the tuning data; raising
    the default is a one-line change if a real run shows the margin thin.
 2. **The 20 GB fallback** (config names no readable session folder) is unchanged from before, now also x3
    (60 GiB). It is conservative; `--need-gb` is the operator's escape if it ever bites.
