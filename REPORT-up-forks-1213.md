@@ -226,9 +226,110 @@ Skipped per the plan's filter: #33161 constant V load length when the head dim i
 | I13 **Server/model misc (one-liners)** | 3915c7e8b2b8 (#3153), f64fd9a54d4b (#3146), d6960b3b0d2e (#3098), 5388da210029 (#3145), a9db9fbac065 (#3154), fc2fda322673 (#3156), f73b7562da99 (#3112), eaff6fb0b90f (#3107) | #3153 wrap an out-of-range id_slot as llama.cpp does; #3146 server return_tokens; #3098 reasoning_effort "off" closes thinking; #3145 no stale state on recurrent and hybrid models; #3154 interleave the merged up/gate experts ONCE per model; #3156 BF16 cuBLAS matmul writes F32 output directly; #3112 fix dup on CUDA; #3107 do not repack qwen4exp ple_conv1d with -rtr (the graph reads it one column at a time through views; repacked BF16_R16 aborts in ggml_compute_forward_dup at startup) | #3153 ~ our slot-id validation (frontend.py class); #3146 API feature, our /v1 shapes differ - SKIP; #3098 joins the #9197 thinking-repeat lead (§1.2); #3145 AUDIT our GDN/dmtp recurrent state reset on slot reuse (dmtp.cpp:315 sliding_window); #3154 our expert layout is load-time (expert_source) - ALREADY-HAVE-ish; #3156 our bf16_gemv already writes fp32 (mtp.cpp:1419/:1423 `bf16_gemv_fp32_mmvf`) - ALREADY-HAVE; #3112/#3107 ggml dup/repack infrastructure - no counterpart, SKIP | various | S |
 | I14 **Skipped (no counterpart / N-A / new models)** | 66905ddcd73c + 1f0f6b536f14 (Dory 1.0 looped nGPT + its KV improvements), 9bec6ec1abc4 (MiniCPM5-MoE), 36b1274ddc14 (bailingmoe3 LingLoop variants), 30c36cd0b6b1/166a600deea5/4f7e45d2a029/7013f054d05e (Arm iqk: BF16 K/V + softcap mask fix, Q4_1 K-cache via q8_1 Q, F16xF16 rows<32 fix, vector activation tails), b4d02540d1c7 (#3129 single-token sink normalization), df57a7d0bcc3 (#3138 SWA KV trim dropping keys inside the window), 0af42f7cc83f (mtmd FA default off), 8863ed2df2b5 (Windows build), acb18b1da8df (#3115 CUB MaxPairs), 6a5d03ca8e7d (#3125 minor indexer opt), 0f40c5d1c7e1 + 8863ed2df2b5 (#3128 CPU grouped indexer top_k) | - | the Arm iqk set targets Arm CPUs - our CPU hosts are AVX1-only Xeon (DIVERGENCE.md:45-48), no Arm counterpart; #3129 sink: no attention sink in our models (zero "sink" hits in qsa_decode_attn.cu/qsa_prompt_attn.cu/glm_fast_path.cu - ds4_model.cu's "sinkhorn" is the HC Sinkhorn, a different thing); #3138 SWA KV trim: our KV trim is MEMORY-level host-registration trim/grow (layer.cpp:682-969, P124e), no key eviction found - the class has no counterpart UNLESS a key-dropping trim is ever added; GLM dflash's window (glm_dflash.cu:1044) is an attention window - audit note that its mask/scan honors it; #3115 CUB MaxPairs is the argmax class - closed by C1 (§2.1, our sampler maps no-candidate to 0 at every site); #3128 CPU indexer top_k: our indexer runs CUDA-side, no CPU counterpart on our hosts; new models (Dory/MiniCPM5/LingLoop): roadmap reference only | - | - |
 
-### 3.5 §3 tally
+### 3.4 §3 tally
 
 - **ALREADY-HAVE (verified against our tree):** I3's attention-tap half (dflash2.cu:812/:821/:837/:35), I13's #3154 (load-time layout) + #3156 (bf16_gemv_fp32_mmvf mtp.cpp:1419/:1423), I14's #3115 (argmax class closed by C1) + #3129/#3138 (no sink / no key-eviction counterpart) - 5 items.
 - **AUDIT:** I2 (MMVQ short rows vs our table selection), I3 (#3116 grammar-once + logit-order, #3139 selector repack), I6 (glm5next pooled-indexer re-pooling - the strongest: a fills-with-context decode slowdown class on GLM), I7 (HIP top-k >1024 columns), I8 (#3141 QSA bias construction), I12 (#3149 MTP sampler state) - 6 items.
 - **IDEA:** I1 (IQ shift-and-mask - S, bit-identical, 10+ verified sites in the same-named functions), I4 (DS4 HC rms_norm+mixes fusion - M-L, upstream default-on since #3135, no counterpart in our tree), I5 (prompt HC fusion), I9 (cold load - M, measured 62.7->45 s upstream on the DS4 class, both halves map), I10 (MoE overlap window - L design), I11 (IQ4_NT - roadmap) - 6 items.
 - **New top-8 candidates from §3:** I9 cold load (measured upstream, maps to our startup + the standing PLE gap), I4 DS4 HC fusion (upstream default-on, nothing in our tree), I6 glm5next indexer cache (GLM decode throughput), I1 IQ shift-and-mask (cheap, bit-identical, exact function-name match).
+
+## 4. The top 8 overall
+
+Ranked per the plan: crash/wrong-output fixes first, then throughput for 1-2 chats + agent workloads on OUR four boxes (mangonel 4x T4 sm_75 / mortar RX 9070 XT gfx1201 / paul P40 sm_61 / Mac Metal), then TTFT. Each brief is five lines: class+source / why-it-matters / our anchor / action+cost / host+rank-reason.
+
+**1. F2 - the DS4 cross-device Engram staging barrier + queued-for-room END** (§1.4 F2; miomao656/basalt 90ca50d379ed, e551a7c0beee, 52c748ad51f1, 2aa5405e6926, fd420d48f70f)
+- Class: HANG/RACE - "an Engram staging piece waits for every card's copy out of it, not just this card's"; a request queued for room should END, not hang; a stall names its layer; a failed prompt gives its short-prompt workspaces back.
+- Why: DS4 runs LAYER-SPLIT on 2x/4x T4 - if a staging slot's reuse waits only for THIS device's copy, a cross-device race can hang or corrupt the split; the single-device half is already closed (ds4_model.cu:7799 ring_free wait, :7292 filled sync).
+- Our anchor: ds4_model.cu:852 - the per-device wording "of the chunk whose copies out of the slot THIS DEVICE last issued" is the open question; room-wait bounded by serve/test_room_wait_bound.py (audit the queued-for-room END, not the WAIT); stall naming already exists (:856-857, §1.5 item 4).
+- Action: S-M static trace of the eg_copied_seq path across devices FIRST; if the barrier is missing, port the wait shape; the --stall-stacks dump + workspace-return are small follow-ons.
+- Hosts: mangonel 2x/4x T4, paul. Rank reason: hang class is the worst outcome on the fleet's primary multi-GPU shape - first per the plan's crash-fixes-first rule.
+
+**2. C5 - the fusion-reuse audit** (§2.1 C5; llama.cpp #34108 a420321aa41a, #34163 5feeada592b0, #34089 7b9a6d7ec0d2)
+- Class: WRONG OUTPUT - a fusion that fires across a REUSED/aliased intermediate tensor writes the wrong value; llama.cpp fixed three such bugs in one week (two fusions too strict -> missed speedups, one overlap check too loose -> wrong output).
+- Why: three upstream bugs in one week is a signal the class is easy to get wrong; our tree fuses aggressively (GR/hc, ik2 conv+RMS, GDN conv, graph capture) and one site already documents the aliasing rule by hand.
+- Our anchor: fused_gr.cu:64/:140/:211 (sigmoid fused into GR), verify.cpp:838 (HC-Q8 coalesced read), ik2_kernels.cu:501-505 (conv4_fused - "y must not alias x" comment at :504 - the discipline exists HERE) + :609/:709/:763 (FUSED_RMS), graph capture generate.cpp:17.
+- Action: M static audit - one pass over fused_gr + ik2 + graph capture with the three upstream fixes as the checklist; no code change until a gap is found.
+- Hosts: all. Rank reason: wrong-output class, second per the crash-fixes-first rule (after the hang class, which is worse than wrong).
+
+**3. I12 - MTP sampler state after a rejected draft** (§3.3 I12; ik_llama #3149 791709b2e9d9)
+- Class: WRONG OUTPUT - "keep the sampler state after a rejected draft": a draft that is rejected AFTER advancing penalty/history state corrupts the next sample.
+- Why: our dflash2/MTP drafts run on every engine; a rejection that rolls the token back but not the sampler state yields a silently wrong token - the worst kind of bug to chase.
+- Our anchor: mtp.cpp/dmtp.cpp/verify.cpp (the reject path); the sampler's penalty bitmap is built from history (sampler.cu:130-152) - if history advanced for a rejected draft, every subsequent sample is biased; companions (b) sample the pending MTP token only when needed + (c) bound KV-cell scans by used_max are the perf halves.
+- Action: M static audit of the reject path's state rollback; then a small port of (a), and (b)/(c) as cheap follow-ons.
+- Hosts: all (MTP/dflash2 runs everywhere). Rank reason: wrong-output class on the hottest path (every speculative token).
+
+**4. I7 - HIP top-k ncols > 1024 crash** (§3.1 I7; ik_llama #3124 391409655e4f)
+- Class: CRASH - upstream's top-k select kernel crashed above 1024 columns on HIP; fixed by enabling the k_topk_select path on HIP.
+- Why: our vocab is 248,320 and QSA block counts GROW WITH CONTEXT - the >1024 regime is exactly our long-context decode (256K-1M --kv-resident range); mortar is the only HIP box, so a limit there is a long-context crash on gfx1201.
+- Our anchor: block_topk_kernel/block_topk_reg_kernel (qsa_select.cu:162/:1148, radix-threshold, ties to lowest index) + route_topk<256,8> (native_router.cu:434); the HIP build compiles the same kernels.
+- Action: S static audit of the top-k kernels' column handling on the HIP build; a mortar smoke at 256K context if a limit is found (manager §9).
+- Hosts: mortar. Rank reason: crash class, and the cheapest crash audit on the list.
+
+**5. F1 - the <64-SM class** (§1.4 F1; huimengya/basalt-5060ti-turbo d9d98bcc2cca, antoinewakim/Basalt-4090, SkyVence 04257c9d, DarthCY-K)
+- Class: THROUGHPUT - spin/read-ahead/wave shapes tuned for big GPUs cost small ones; antoinewakim measured decode 31-36 -> 92-93 tok/s on Ada by dropping lazy read-ahead beside the MoE combine; huimengya disables the 32-SM lazy-commit cseen/L2-prefetch spin on <64-SM GPUs; SkyVence drops pair-rows L2 prefetch + the wide router kernel below sm_90.
+- Why: T4 = 40 SM and P40 = 14 SM - FIVE of our six GPUs are <64 SM; the class applies to the fleet's primary boxes directly, and the measured deltas are the largest of any item in this report.
+- Our anchor: verify.cpp:3417-3423 (the 20 s spin window), :606/:1249 (wait_flag_ge), :5013-5030 (the deferred-commit path); NT512 (shortlist §3 - "the gain mechanism - fewer blocks than SMs - is exactly the few-SM case") is the same class already queued.
+- Action: M audit of our verify/prefill for spin-and-read-ahead shapes that assume many SMs, then card A/B on mangonel + paul (GPU tests -> manager §9; the Ada numbers are a reference class, not a prediction for sm_75/61).
+- Hosts: mangonel + paul. Rank reason: first throughput item - biggest measured deltas, most GPUs affected.
+
+**6. I4 - the DS4 HC rms_norm + mixes GEMM fusion** (§3.1 I4; ik_llama #3088 15145d4fa3d4, #3089 b8ca6dabb7fb, #3135 a56174ce2ad2)
+- Class: THROUGHPUT - upstream fuses the HC rms_norm with the small mixes GEMM (k_rms_norm_mul_mat_partial: split-K partial products + sum-of-squares in ONE pass; k_rms_norm_mul_mat_final: fixed-order deterministic reduce + scale), computes the HC pre-Sinkhorn INSIDE the fused kernel, and made it default-on (#3135).
+- Why: their <=32-row shape is exactly our decode+verify batches; upstream runs it by default and we carry NO counterpart (zero hits for rms_norm_mul/rms_mm/norm_mul_mat) - our hc_fuse (ds4_model.cu:4581/:16249) fuses a different chain and the sqrt-softplus router (ds4_model.cu:10) is unfused.
+- Our anchor: ds4_model.cu:4581/:16249 (hc_fuse - the different fusion), :10 (sqrt-softplus router), fused_gr.cu (the GR-side fusion that exists); the parity question is upstream's "not bitwise identical" disclosure vs our strict-verify discipline.
+- Action: M-L port decision - replicate their fixed-order final reduce first, then a parity run (greedy 8/8 identical class, their own gate); if parity fails, reject the port.
+- Hosts: mangonel/paul (DS4). Rank reason: the strongest §3 port candidate - upstream-default, measured, no counterpart.
+
+**7. I3 - the DFlash2 + grammar slowdown** (§3.1 I3; ik_llama #3116 6b7f59784e9c; tap half ALREADY-HAVE)
+- Class: THROUGHPUT (AGENT WORKLOADS) - upstream's DFlash2 decode WITH A GRAMMAR was slow; fixed by applying the grammar ONCE on the grammar-first path + checking the grammar in logit order when top_k leads.
+- Why: agent workloads are grammar-heavy (tool-call structure) and dflash2+grammar is our agent decode path; a per-step grammar re-apply or a wrong-order check is a silent multiplier on every tool-calling turn.
+- Our anchor: dflash2.cu:812/:821/:837/:35 (the tap family - ALREADY-HAVE, verified), sampler.cu:282-378 (the top_k path the logit-order rule touches), serve/frontend.py + loop_guard.py (the grammar side); #3139 (do not repack the DFlash2 selector tables) joins as a repack audit.
+- Action: M static audit - grammar applied once per step? checked in logit order when top_k leads? any selector-table repack per use?; then a small port.
+- Hosts: all. Rank reason: throughput on the agent workload the fleet exists for.
+
+**8. I9 - faster cold load + the standing PLE gap** (§3.2 I9; ik_llama #3096 3fb19c50e710; §1.5 item 9)
+- Class: TTFT - upstream: parallel pinned-buffer prefault (MADV_POPULATE_WRITE SERIALIZES ~40 GB/s regardless of threads; parallel touching ~120 GB/s; 387 GiB 10.7 -> 3.4 s) + 8-thread interleaved 64 MiB O_DIRECT split reads for tensors >= 16 GiB (read phase 36.6 -> 30.2 s); net on DS4.1 UD-IQ3_S 424 GB RAID0: server ready 62.7 -> 45 s with greedy answers 8/8 IDENTICAL.
+- Why: cold-start latency on the big-pack hosts AND first-token latency on a cold conversation cache (agent restarts, Ken's resume goal) - the PLE reader has NO O_DIRECT at all (§1.5 item 9, corroborated by P5 + NightRain233 + Maya #1668), so cold PLE reads are buffered single-threaded today.
+- Our anchor: expert_source.cpp:772/:782/:805/:880 (the O_DIRECT tier EXISTS - #286/#3237 - but zero prefault/split-read hits) + pinned.cu:1 (the pinned arena, no prefault); ple_reader.cpp (the gap).
+- Action: M port - prefault threads + split O_DIRECT reads into the expert loader; a separate S for O_DIRECT in ple_reader; their 8/8-identical gate is our parity gate.
+- Hosts: all (startup) + TTFT on cold caches. Rank reason: first TTFT item, measured on exactly our model class.
+
+**Runners-up (one line each, not top-8):** I6 glm5next indexer-key cache (§3.1 - the fills-with-context GLM decode slowdown; AUDIT glm_fast_path.cu:8361-8382 first - if we re-pool all k-pools per step this ranks 5th on GLM hosts); I1 IQ shift-and-mask (§3.1 - S, bit-identical, exact function-name match, 10+ verified sites; bundle with any IQ-kernel touch); I8 #3141 QSA bias construction (§3.1 - multi-seq wrong-output audit); Q3+I2+S2/#9686 (mortar MMVQ<->MMQ crossover + HIP Wave32 IL - measure before porting); §1's six parent-PR leads #9686/#9703/#2492/#9197/#8565/#1355-class (flagged for dedup against up-sweep-1213b, which is unreadable from this worktree); F11 image-fetch default-off (§1.4 - the ready-made security mitigation for shortlist #2168, Ken's call); F10 every-N-tokens prompt checkpoints (§1.4 - finer resume granularity, their revert says the grid form is tricky); K4/I5 fused_gr coverage audit (§2.4/§3.1 - bundle with C5); I10 MoE overlap window (§3.2 - L design for the DS4 RAM tier); I11 IQ4_NT (§3.2 - roadmap, prototype).
+
+## 5. Changes
+
+No engine, source, test or serve file was changed - the plan is read + rank only, no code. The sole artifact is this report, committed in four batches: `30a66eedad` (§0-§1 the fork sweep + the ALREADY-HAVE ledger), `19aa610aa8` (§2 llama.cpp), `ad9c93ee56` (§3 ik_llama.cpp), and this final batch (§4-§9). Constraints honored throughout: no GPU of any kind, no sub-agents, no questions asked, relative paths only (plus the pre-approved venv python), never any path outside the worktree, no `cd`/`cd ..`/`git stash`/`pkill -f`/`pgrep -f`, scratch only under `./scratch/`, `git add` named-path only (never `-A`), the report force-added past the shared `.git/info/exclude` that names it (line 1233, the house way), no Co-Authored-By/Claude-Session/Assisted-by trailers, `serve/qfn_engine.py` untouched.
+
+## 6. Files
+
+- **Artifact (committed):** `REPORT-up-forks-1213.md` - §0 scope/inputs/method, §1.1-1.5 the fork sweep (per-parent tables + the ALREADY-HAVE ledger), §2 llama.cpp (2.1-2.5), §3 ik_llama.cpp (3.1-3.5), §4 the top 8, §5-§9 this section.
+- **Scratch (under `scratch/up-forks-1213/`, not committed):** `fork_heads.py` + `do_compare.py` (the two reusable gh scripts - batched GraphQL ref heads, threaded compare with trimmed jq), `cmp/*.json` (per-fork compare results), `forks_*.tsv`/`cand_*.tsv`/`diverged_*.tsv` (the fork lists + ahead>0 candidates), `triage.txt`/`deep1.txt`/`deep2.txt`/`deep3.txt` (the deep reads), `prev-shortlist-138.md`/`prev-strata-1213.md`/`prev-maya-poly-1213.md`/`prev-basalt-1213.md` (the skip-list extracted via `git show`), `report-draft.md`, `llama_cuda.tsv`/`llama_metal.tsv`/`ik_llama.tsv` (the §2/§3 commit lists).
+- **Nothing else:** no engine file, no header, no test, no serve file, no doc was edited or created outside the report + scratch.
+
+## 7. Tests run and results
+
+NONE - by design. The plan is read + rank only (no code, no GPU) and names no test module; the run brief permits running ONLY test modules the plan names, so nothing was run. Every ALREADY-HAVE / anchor claim in this report was instead verified STATICALLY this run by grep/read at the cited line - the load-bearing ones: `sampler.cu:184/:269/:378/:623` (no-candidate -> 0 at every argmax output site) + `logit_bias.hpp:30/:34` (the -100 -> -inf map + the whole-vocab-ban refusal); `iq_kernels.cu:169/:228/:256/:279` (the same-named vec_dot functions) + `:173/:232/:260/:283` (the old byte-pointer extraction #3155 replaces); `dflash2.cu:35/:812/:821/:837` (the tap family); `ds4_model.cu:10/:566/:600/:4581/:16249` (sqrt-softplus router, sinkhorn params, hc_fuse) + zero hits for rms_norm_mul/rms_mm/norm_mul_mat; `expert_source.cpp:772/:782/:805/:880` (the O_DIRECT tier) + zero prefault/POPULATE_WRITE/interleav hits in expert_source.cpp + pinned.cu; `ple_reader.cpp` (zero O_DIRECT - the gap stands); `glm_fast_path.cu:1901/:8361-8382` (pooled indexer keys); `qsa_decode_attn.cu:8-9/:27-29/:36-39/:373` (Q8/Q4 KV includes, fixed HD, full-width warp_sum, selected cells); `verify.cpp:2045-2073` (idx_pooled indexer buffers); `fused_gr.cu:64/:140/:211` (sigmoid-into-GR); `ik2_kernels.cu:501-505/:609` (conv4_fused + the aliasing comment, FUSED_RMS); `pinned.cu:1` (P2.S1 arena); `native_moe.cu:44` (no single-expert path); `moe_mmq_tab.hpp:1` (SAGUARO_MMQ_DIRECT); `tools/check_hip_compat.py` (exists); `gdn_conv_fuse_test.cpp`/`gdn_chunk_parity.cpp`/`gdn_parity.cpp`/`mmvf_rows_parity.cpp` (exist); `layer.cpp:682-969` (memory-level KV trim, no key eviction); zero "sink" hits in the QSA/GLM attention paths. Runtime verification is the manager's GPU list (§9).
+
+## 8. Open questions
+
+1. **Dedup against up-sweep-1213b:** that worktree is unreadable from here (off-limits under the run brief). §1's six parent-PR leads (#9686, #9703, #2492, #9197, #8565, #1355-class) and any §2/§3 item that sweep may have covered need a dedup pass by the manager. Per the plan, up-sweep-1213b covers the four main repos since 12-13 13:00 PST while this sweep covers 12-06..12-13, so overlap should be small - but that is the plan's claim, not a verified fact.
+2. **Strata fork reach:** 1000 of 7062 Strata forks were read (the API's fork list sorts by CREATION, so forks created before ~12-05 are out of reach; disclosed limit). Maya (592), PolyStrata (357) and basalt (1164) lists were complete.
+3. **F2 the cross-device barrier:** does our layer-split DS4 staging-slot reuse wait for EVERY card's copy? The per-device wording at ds4_model.cu:852 suggests not; needs a static trace or a card-box stress (manager §9 item 8).
+4. **I4 parity:** is a fixed-order-but-not-bitwise-identical HC fusion acceptable under our strict-verify discipline? (The dp4a-bits precedent, F5, says the shape can pass; Ken's call.)
+5. **I6:** do we re-pool ALL k-pools per decode step (glm_fast_path.cu:8361-8382)? The answer decides whether the fills-with-context GLM slowdown is ours too.
+6. **F11 image-fetch:** the security posture of server.py:3223-3246 (urlopen at :3229, the data:/http/local rule at :3253) is Ken's call (shortlist #2168).
+7. **Q3/I2/S2/#9686:** which MMVQ shape wins at gfx1201's row counts is unknown until measured - measure the crossover before porting anything.
+8. **I11 IQ4_NT:** a prototype upstream; revisit if it matures, nothing to do now.
+
+## 9. GPU tests left for the manager
+
+No GPU was touched in this run. The card-box list, in rank order:
+
+1. **F1 (mangonel 4x T4 + paul P40):** A/B decode tok/s with/without the lazy-commit cseen/L2-prefetch spin on <64-SM (verify.cpp:3417-3423 window, :5013-5030 deferred commit); the NT512 few-SM case; antoinewakim's 31-36 -> 92-93 is an Ada-measured reference class, not a prediction for sm_75/61.
+2. **I4 (DS4 hosts):** after any HC rms_norm+mixes fusion port (if accepted), decode+verify tok/s A/B + the parity run (greedy 8/8 identical class); reject the port if parity fails.
+3. **I7 (mortar):** long-context top-k smoke at 256K-1M (block_topk/block_topk_reg + route_topk) to confirm or deny a >1024-column limit on the HIP build.
+4. **Q3+I2+S2/#9686 (mortar):** MMVQ<->MMQ crossover measurement at decode row counts 1-14; the HIP Wave32 IL rows A/B (#9686); the short-rows kernel shape (their HIP launch-bounds exclusion is a shape data point).
+5. **I9 (DS4 RAID0 host):** cold-start server-ready timing before/after the prefault threads + split O_DIRECT reads; the greedy 8/8 identical check.
+6. **I6 (GLM hosts):** decode tok/s vs context length (the fill curve) to confirm or deny the re-pool slowdown.
+7. **I3 (all hosts):** dflash2+grammar decode tok/s on agent-shaped (tool-call grammar) workloads, before/after the grammar-once fix (if ported).
+8. **F2 (mangonel/paul 2x/4x T4):** DS4 layer-split stress - the queued-for-room END behavior + the Engram staging-barrier trace (hang-class confirmation).
+9. **C5/I12/I8:** static audits first (§4 items 2/3 + the I8 runner-up); runtime parity tests on the affected kernels only after a gap is found - the manager's call.
