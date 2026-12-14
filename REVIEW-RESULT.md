@@ -1,167 +1,195 @@
-# REVIEW-RESULT - slot-picture-saves (the 1.3.7-rc1 restart-saves / vision-smoke `disk` gate fix)
+# REVIEW-RESULT - check-toolcall-in-think (Strata #8073 - a Qwen4 turn's tool calls written inside its thinking are lost as reasoning)
 
 **Verdict: MERGE.**
 
-Scope note: REVIEW-BRIEF.md:2 names the base `c2791f85b8da77b6ca7d16b030b5771f3d7ce9c2` - that is HEAD itself (the
-branch's REPORT commit `c2791f85b8`), so the brief's stated range is empty. This review covers the feature range the
-plan and report name: `git diff da6bf91c61..HEAD` (3 commits: `2b2a634c54` the fix, `b32b7327ae` the test,
-`c2791f85b8` the REPORT; 4 files, +192/-19), read-only against PLAN-slot-picture-saves.md and
-REPORT-slot-picture-saves.md. **No correctness bug.** The fix ports the main context's picture-save/restore mechanism
-to batch slots exactly as the plan asks: the slot keeps its conversation's picture keys, every save path carries them,
-the save paths' `sl.img` skips are dropped, and every reuse path still refuses a picture slot by tokens alone. Text
-conversations' behaviour is byte-identical (their keys are empty at every changed site). The plan's two named test
-modules re-ran green here (131 + 191 checks, rc 0, CPU-only build), reproducing the report's counts including the 4
-new picture checks. No findings at nit level or above; three INFO observations (section 7), none a regression and
-none in the plan's scope. The manager's card list (section 8) stands as the report wrote it.
+Scope note: this review covers `git diff cde67168cba1de508992100b75664a22f5af2f84..HEAD` (3 commits: `e2287ee5f9`
+the fix - `serve/frontend.py` +37/-4, `serve/server.py` +7/-2; `9be522d8e1` the tests - `serve/test_qwen4_tool_tags.py`
++104/-0; `8b375b7ae9` the REPORT +179/-0; code +148/-6 over 3 files, exactly as REPORT:8 states), read-only against
+PLAN-check-toolcall-in-think.md and REPORT-check-toolcall-in-think.md. **No correctness bug.** The CHECK's "calls
+lost" branch is the right one and I reproduced it independently: at base, the parser loses every call of the
+#8073 shapes (`calls=[]` for S1/S2/S3 at all widths), and the turn-end salvage compensates only for a single
+trailing call (REPORT:40-42's claim verified in the code - the salvage keeps just the last `tool_call`,
+serve/server.py:8390-8393). The port is minimal and exact - a marker-keyed hold-back with a direct-call-chain gate
+in the parser (serve/frontend.py:2050-2087) plus a narrow salvage guard (serve/server.py:8381-8389) - scoped so
+nothing outside Qwen4's shape changes: non-`call_marks` token parsers take an early return that is the old code
+verbatim (2060-2064), and the guard is a no-op wherever `Service.call_marks` is empty, which is every non-Qwen4
+engine (server.py:4275-4276). The 7 new tests really pin the change - my red run against the base source fails
+exactly the four tests REPORT:109-115 names and passes the other three - and all nine modules of the report's table
+re-ran green here, one at a time, CPU-only, with matching counts including both pre-existing skip sets. No findings
+at nit level or above; four INFO observations (section 8), none blocking. The report's GPU list (none) stands.
 
-## 1. The fix, verified hunk by hunk (generate.cpp unless noted)
+## 1. The parser fix, verified hunk by hunk (serve/frontend.py)
 
-- **`BSlot.imgs` (16217-16219)** - the slot's conversation picture keys, what the main context keeps as `live_imgs`;
-  `ImgKey` is `strata::core::ConversationImageKey` (2465). Set at the two admission paths - `adm_admit`:
-  `sl.imgs = j.imgs` (21641, after the `sl = BSlot{}` reset at 21632) and the slot-takeover admit path:
-  `sl.imgs = live_imgs` (28403, beside `sl.img = !live_imgs.empty()`); cleared at the two release paths - `slot_end`'s
-  `!keep` (17912) and `keep_stopped_read` (20413, beside its pre-existing `sl.img = false` at 20410). The `keep`
-  path (17909) retains ids and keys together. A released slot can keep a stale `img = true` (pre-existing, unchanged)
-  but `imgs` is cleared and every consumer of the stale pair requires `cached` (false after release, 17908), so it is
-  inert; every re-admission resets both (21632, 20410-20413, 28402-28403).
-- **The saves carry the keys** - `persist_slot` passes `sl.imgs` to `turn_capture` / `park_body` (19208-19210, in place
-  of the removed `static no_imgs`) and to the `already_saved` evict-skip check (19167). `ParkFrom`'s field order
-  (12865-12872: ids, imgs, checks, cvec, loop_key, slot) matches the aggregate initialisers. `turn_capture` /
-  `park_body` feed `f.imgs` into the capture's `ConversationView`s, `h.adopt_imgs` (13295) and
-  `conversations.drop_superseded` (13369) - the main context's own proven mechanism (it passes `live_imgs` at 28584
-  and 28916), so the slot path now writes the same file shape 1.3.6's main-context picture saves wrote.
-  `already_saved` compares the file's `live.imgs` against the slot's (session_dir.cpp:885), so the evict-skip is
-  correct for picture slots (its only production caller, 19167, is the updated one).
-- **The save paths' `sl.img` skips are dropped** - the `sl.cached` computation (17908: a picture slot stays a cache),
-  `turn_tick` (23432), the exit save (28892) and the `persist_slot` `others` list (19155-19156). The `others` change
-  is the right direction: a picture slot is now *excluded* from `others` (`bs[c].cached && !bs[c].img`), because
-  another slot "holding" its tokens proves nothing - two pictures share the placeholder tokens (slot_persist.hpp:20-28;
-  the exclusion only makes saves more likely, the safe direction; for text slots `cached && !img` is `cached`, as
-  before). Exit-save accounting: `on_disk` tests the slot's own `TurnHold` (28867-28870, 28894), not a cross-slot
-  token search, so two same-token picture slots cannot shadow each other there; a picture slot whose ids equal the
-  live conversation is skipped at 28893 because the live path saves it with `live_imgs` (28916); `est_bytes` counts
-  picture slots (28896), so the exit budget covers them.
-- **Every reuse path still refuses a picture slot by tokens alone** - the slot-source scan's `idle_source` gains the
-  explicit `!sl.img` (24861; necessary because `cached` no longer implies it - and the scan is text-only anyway at
-  24856); `adm_deepest_slot`'s `usable` (20523) and `admit_reuse::pick`'s pictures rule (admit_reuse.hpp:75, :88);
-  `adm_held` (20555); `adm_prepare`'s `held` (20917) and `j.resume` (20966); the fast lane (`r.img` refused at
-  21734, `same_conv` at 21754); `slot_solo`'s park-skip (25164); `live_in_slot` (28881) and the main turn save's
-  `in_slot` (28574); the long-prompt fast path (21036). A full `.cached` sweep found no consumer where a now-cached
-  picture slot changes a reuse decision: the remaining `cached` readers are save paths (intended) or reset sites.
-- **`adm_saved` matches by tokens AND picture hashes** (20609-20654) - `conversations.best(ids64, imgs, ...)` (20615,
-  20646; conversation_cache.hpp:466-490 via `conversation_prefix` at :282-294: a saved conversation matches only when
-  every one of its keys is matched in order by the request's, so a token-only lookup never matches a picture file and
-  a different picture's key never does) and `sdir->fetch(ids, imgs, ...)` (20632; session_dir.cpp:1066-1077 via
-  `match` at :851-856, the same rule). The single call site passes the request's keys (`adm_saved(next, j.imgs, ...)`,
-  20922); `j.imgs` is empty for a text request (`adm_load_images` runs only for `j.r.img`, 20887-20890). The reader
-  pool's pre-read stays token-based and is safe: `prefetch_ids` refuses GENI/BGENI (session_dir.cpp:1021), and the
-  inline `submit_fetch` (20619) fires only when `best_tokens(ids, {}, ...)` beats `beat` - a text file's match, whose
-  prefix is causally valid for the picture request (the picture sits in the request's new part; `conversation_prefix`
-  skips request images starting at or past the conversation's end, :289). The job result resolves with `imgs = {}`
-  (session_dir.cpp:989) - recorded as INFO-3.
-- **Key construction is identical on both sides** - the slot path's `adm_load_images` (20832-20839) and the main
-  context's restore (24574-24581) both compute `fnv1a(grid)` then fold the server's `img_keys` (or the embeddings'
-  rows when the server sent none), so a slot save's keys and a follow-up request's keys are the same values - the
-  hash-checked restore matches what the save wrote.
-- **`slot_persist.hpp`** - comment-only: the contract line drops "pictures" from the reasons `cached` is false
-  (:16-17), which is exactly what 17908 now does. No code change.
+- **The new branch (2050-2087)** sits inside `if self.token_only_end:` in `_feed`'s reasoning state, reached only
+  where `self.call_marks` - Qwen4 alone (server.py:4275-4276 builds the marks dict only for `template.qwen4` with
+  both call ids; the parser's `call_marks` flag at 7873 follows it). Trace of the four arms:
+  - **marker absent (2065-2071)**: `self._hold(self.buf, (THINK_END,))` (2010-2017) holds the longest suffix that
+    is a proper prefix of `</think>` (<=7 chars) and emits the rest as reasoning - the marker split across feeds is
+    completed by the next piece before the decision (verified at width 1 by the tests).
+  - **marker present, call mark directly after (2072-2082)**: the text before the marker goes out as reasoning;
+    `tail = after.lstrip()`; `tail.startswith(self.call_start)` - the mark is one character (`CALL_MARK = "\ue0f0"`,
+    frontend.py:852), so this is exactly "the first non-whitespace piece after the marker is the mark", the plan's
+    "only whitespace between" - close the reasoning (`state, lead = "content", True`, `fence/line/ticks` reset -
+    the same reset `_close_reasoning_raw` does at 2026-2027), drop the marker, `continue` into the content branch,
+    which reads the call at the mark (2158-2197). Whitespace between marker and mark is dropped, not emitted
+    (2192-2194: `buf[:i].strip()` empty -> no content event) - streamed and whole agree. The `in_code` quoted-call
+    exemption is already mark-blind (2180: `and not self.call_marks`), so a mark is never treated as a quoted tag.
+  - **marker present, nothing but whitespace after, not final (2083-2084)**: hold; the next piece or `finish()`
+    decides. `finish()` flushes the hold as reasoning (`_finish_raw` 2281-2289) - the `final=True` re-feed at
+    2269-2270 is `quoted_think_end`-only and Qwen4 never sets it (7864: `glm_effort`), so the hold leaves by 2281;
+    the marker is not lost at end of stream.
+  - **marker present, any other text (2085-2087)**: release `THINK_END` as reasoning and continue in reasoning -
+    the quote/draft case; a later marker in the same buffer is re-found on the next loop iteration (the marker is
+    consumed each pass, so no spin; every iteration either consumes the 8-char marker or returns).
+- **The gate reads all calls after the marker** (S2's both edits), because the call is read in the parser's normal
+  stream path - not re-parsed once at turn end - which is exactly what the salvage could not do (8390-8393 keeps
+  only the last). REPORT:69-71's claim verified.
+- **`_think_tail` is not tracked on this path** (raw `Event("reasoning", ...)` instead of `self._reasoning`):
+  `_think_tail` feeds only the `quoted_think_end` arm (2099-2108), which a `token_only_end` parser never reaches -
+  the old branch emitted raw events here too, so nothing is lost.
+- **Marks left in reasoning still go out as tag text** - `_shown` (2292-2299) unmarks every reasoning/content event
+  for `call_marks` parsers, unchanged; the salvage's text parser and the client see `<tool_call>`/`</tool_call>`.
+- **A side benefit, observed in my runs**: on the positive shape the parser now ends the reasoning at the written
+  marker, so the engine's EOS lands in content state and the think-restart machinery (server.py:8187-8239) does not
+  fire - at base the same turn printed "an end-of-turn marker inside it is a quote - going on with the thinking
+  (1. of 2)" (scratch/red_run.log) and after the fix it is gone (scratch/green_tool_tags.log). INFO-4.
 
-## 2. Behaviour unchanged where the plan requires it
+## 2. The salvage guard, verified (serve/server.py:8381-8389)
 
-- **Text conversations are byte-identical**: `sl.imgs` is empty for every text slot, so each changed site reduces to
-  the old code - `ParkFrom{sl.ids, {empty}, ...}` vs the old `no_imgs` (19208-19210), `already_saved(..., {}, ...)`
-  (19167), `conversations.best(ids64, {}, ...)` / `sdir->fetch(ids, {}, ...)` (20615, 20632, 20646), the `others`
-  condition for a text slot (`cached && !img` == `cached`), and the dropped skips are no-ops while `img == false`.
-- **No OFF switch exists and none is owed** - this is a bug fix, unconditional. With `--session-dir` off the save
-  paths are inert (`persist_slot` returns at 19149, `turn_tick` at 23417, the exit save needs `sdir` at 28846); with
-  `o.prompt_cache <= 0` `adm_saved` returns at once (20611). One deliberate new capability: a picture request's slot
-  admission can now restore the *same picture's* conversation from the RAM cache (20615/20646 with keys - before, the
-  `{}` lookup never matched a picture conversation, so picture conversations never came back in slot admission at
-  all); token-only lookups still never match, which the new test's third check pins.
-- **The plan's Bar** - "text conversations' saves unchanged (the 120 s delay, exit flush)": the delay/flush machinery
-  (SessionDir write-behind, `cancel_turn`) is untouched by the diff; the exit flush now also writes picture slots,
-  which is the fix's point. "Off-card tests green": section 5.
+- **The guard**: `not called and thought.rstrip().endswith(CALL_END) and not (self.call_marks and THINK_END in
+  thought)`. `Service.call_marks` is a dict, non-empty only for Qwen4 (4275-4276), so for every other engine the
+  added conjunct is falsy and the condition reduces to the old one verbatim - the DeepSeek salvage path is
+  unchanged (REPORT:86-88's claim verified).
+- **The guard's premise holds on Qwen4**: a call the parser read in-stream sets `called` (8350), so the salvage is
+  never reached for it; `THINK_END in thought` exactly when the parser released a written marker as reasoning -
+  the call-chain path consumes the marker (2077-2082), so a marker that keyed a read call is not in `thought`.
+  A trailing call the parser did not read is therefore one after prose between the marker and the call - the PR's
+  negative - and the guard keeps it text (the note path at 8397-8402 prints the pre-existing line and sends
+  `THINK_STOP_NOTE`; my green run shows exactly that line for the negative test).
+- **The DeepSeek-style salvage still works on Qwen4** when no marker was written: `thought` holds no `THINK_END`,
+  the guard passes, and the fresh `new_parser(False, marks=False)` (8391) reads the text tags - unchanged.
+- **The restart-off boundary is disclosed, not hidden**: with think-restart armed (production Qwen4 + thinking,
+  7049-7054) an EOS landing in a still-reasoning parser resumes the turn (8187-8239, `close_reasoning` at 8211 on
+  the last restart), so the salvage is not the only reader there; the guard covers the restart-off/exhausted case,
+  which `test_serving_the_negative_stays_text_when_the_think_restart_is_off` pins (test file 218-221, 233-238).
+  REPORT:164-174 states both. INFO-3 records the one shape where pre-fix salvage would have read a call and the
+  guard now keeps it text.
 
-## 3. Locks, threads, stdout
+## 3. Behaviour with the feature OFF is unchanged (byte-identical paths)
 
-The diff adds no lock, no thread and no output line. `already_saved` / `turn_in_flight` (19167, 19173) and
-`submit_fetch` / `take_fetch_job` (20616-20620) take SessionDir's `mu_` from the serve thread with no other folder
-lock held - `persist_slot`'s `ConvSyncScope` (19204) comes after the `already_saved` call and is a stream-sync scope,
-not a folder lock; no nested acquire of a non-reentrant lock. `BSlot.imgs` is serve-thread-only: `bs` is touched by
-neither the stdin reader (which reaches only `in_shared` / `sdir`, 15358-15368) nor the folder's writer / reader-pool
-threads. No stdout interleaving change (no new lines; the `already saved` / `saving slot` lines are pre-existing).
+- **`token_only_end=False` parsers**: the new code is entirely inside `if self.token_only_end:` - untouched.
+- **`token_only_end=True, call_marks=False` (DeepSeek, GLM, MiniMax, Hy4)**: `if not self.call_marks:` (2060)
+  runs the old four statements verbatim (emit `buf` as reasoning, clear, return) - same events, same order.
+- **Non-Qwen4 salvage**: empty `call_marks` dict -> guard no-op (section 2).
+- **Qwen4 with thinking off**: the parser opens in content state; the reasoning branch is unreachable.
+- **Qwen4 without an end-of-thinking token** (`think_end_id` None -> `token_only_end` False at 7845-7863): old path.
+- The shared-token engines re-ran green as the report says (section 6): ds41-conformant 36, MiniMax 13 (skipped=1),
+  Hy4 34 (skipped=3) - the skip sets are identical at base (my base-tree runs), so none of the skips is new.
 
-## 4. The generated-file rule
+## 4. Locks, threads, stdout
 
-`serve/qfn_engine.py` is not in the diff (the report states it is untouched, and the 4-file stat confirms) - moot.
+The diff adds no lock, no thread and no new output line; nothing is acquired anywhere in the changed paths (pure
+parser/server-logic on the serve thread). The one stdout change is reachability: the pre-existing
+"a tool call written in the thinking was not read out of it" line (8399) now fires on the Qwen4 negative shape,
+where the salvage used to read the call silently - a single pre-existing `print(..., flush=True)`, the same
+mechanism as every `[saguaro]` line; no new interleaving class.
 
-## 5. Tests - re-run here, one module at a time, CPU only
+## 5. The generated-file rule
 
-Build `scratch/build-slot-picture-saves` (the report's; `ninja -n`: no work to do, binaries current with HEAD;
-`SAGUARO_ENABLE_CUDA/HIP/SYCL=OFF`, `GGML_CUDA=OFF`, `SAGUARO_BUILD_CONVERSATION_TESTS=ON` - no GPU touched).
+`serve/qfn_engine.py` is not in the diff (`git diff --numstat`: only `serve/frontend.py`, `serve/server.py`,
+`serve/test_qwen4_tool_tags.py`, `REPORT-check-toolcall-in-think.md`) - the rule is moot; no hand-edit, no
+generator run owed.
 
-- **`turn_save_test`: 131 checks passed, rc 0** - the report's count reproduces, the 4 new picture checks among them.
-  The new block (turn_save_test.cpp:475-528) pins the fix at the mechanism level: a 2000-token conversation whose
-  tokens [1500,1564) are `<|image_pad|>` and whose live state and checkpoint carry one `ConversationImageKey` at 1500
-  is saved at its turn (label "slot1", as the engine's slot saves do); a fresh SessionDir (the restart) then resolves
-  three follow-ups - the same picture's key restores it (2000 tokens, ids and imgs equal to what was saved), another
-  picture's key at the same placeholder start is NOT reused, and a token-only lookup does not match either. The
-  placeholders ride the live state AND its checkpoint (:494-497), so the another-picture refusal is pinned by the key
-  alone - tokens and all matching - which is the case the fix turns on (two pictures share those tokens). The block's
-  env reset (MIN_TOKENS/DELAY_S back to 0, :478-479) is necessary and correct: the preceding block leaks 3200/60
-  (:445-446) and the SessionDir ctor re-reads env (session_dir.cpp:145,149), which would otherwise refuse the
-  2000-token save as shorter than 3200.
-- **`session_dir_test`: 191 checks passed, rc 0** - the report's count reproduces.
-- **`slot_persist_test` not run**: the plan names the session/turn-save tests; the `slot_persist.hpp` change is
-  comment-only (verified: the whole diff is the two doc-comment lines at :16-17), so there is no behaviour the module
-  could report differently.
-- **Coverage boundary (disclosed in the report, not a finding)**: the test pins the SessionDir save/restore mechanism
-  the fix relies on; the engine-side wiring (`BSlot.imgs`, `persist_slot` / `adm_saved` passing the keys, the dropped
-  skips) is not exercised off-card - `generate.cpp` needs a GPU to build. The report's syntax-check claim
-  (CUDA 13.1 + fetched ggml headers, zero diagnostics) is taken as disclosed; the card box must compile it (section
-  8). The exit-save path writes through the same `turn_capture` / `write_turn` mechanism the test exercises.
+## 6. Tests - re-run here, one module at a time, CPU only (the report's nine)
 
-## 6. Paths, secrets, commit hygiene
+All nine of the report's modules (REPORT:119-131) re-ran green in the worktree, counts reproducing exactly:
 
-No paths outside the repo and no secret-shaped strings in the diff (scanned: `/etc|/home|/root|/var|/data|/opt|/tmp|
-password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the REPORT's prose cites no host path either - the mortar
-`/tmp` log path is the PLAN's, untracked). Per-part commits touch exactly their named files (`git show --stat`:
-`2b2a634c54` -> generate.cpp + slot_persist.hpp, `b32b7327ae` -> turn_save_test.cpp, `c2791f85b8` -> the REPORT
-only); no Co-Authored-By / Claude-Session / Assisted-by / Signed-off trailer in any of the three; the PLAN is
-untracked (excluded past info/exclude:1128) as the report states; the REPORT is force-added the house way.
+| module | result here | report |
+|---|---|---|
+| `serve.test_qwen4_tool_tags` | 19 OK (0.6 s) | 19 OK (12 base + 7 new) |
+| `serve.test_qwen4_frontend` | 14 OK (2.0 s) | 14 OK |
+| `serve.test_qwen4_tool_markup` | 8 OK (0.1 s) | 8 OK |
+| `serve.test_loop_guard` | 79 OK (17.2 s) | 79 OK |
+| `serve.test_tools` | 29 OK (2.1 s) | 29 OK |
+| `serve.test_server` | 247 OK (52.2 s) | 247 OK |
+| `serve.test_ds41_conformance` | 36 OK (1.6 s) | 36 OK |
+| `serve.test_minimax_frontend` | 13 OK skipped=1 (2.6 s) | 13 OK skipped=1 |
+| `serve.test_hy4_frontend` | 34 OK skipped=3 (4.8 s) | 34 OK skipped=3 |
 
-## 7. Observations (INFO - no action owed, nothing blocking)
+- **The skips are pre-existing**: MiniMax's one is "transformers' chat template renderer is not installed"
+  (test_minimax_frontend.py:204) and Hy4's three are the `checked_config_effort` (#807) and two logprobs skips -
+  the identical set skipped when I ran both modules against the base tree (scratch/red). (My base extraction
+  additionally skipped Hy4's `test_engine_reads_the_keys` - environmental: it needs `src/hy4/hy4_main.cpp`
+  (test_hy4_frontend.py:295-297), absent from the scratch extraction, present in the worktree where the test runs
+  and passes.)
+- **The tests really exercise the change - red run reproduced**: I extracted the base tree (`serve/`, `tools/`,
+  `saguaro_version.py`, `data/api-prices.json` at `cde67168`) into `scratch/red/`, dropped in the HEAD test file,
+  and ran it: 19 tests, exactly the four REPORT:109-115 names fail - `test_a_call_written_right_after_the_marker_is_read`,
+  `test_two_calls_after_the_marker_are_both_read`, `test_stream_tools_off_reads_the_call_too` (the parser fix) and
+  `test_serving_the_negative_stays_text_when_the_think_restart_is_off` (the salvage guard) - and the other three
+  pass either way (S3/S4 were text pre-fix; the end-to-end positive is caught by the salvage crutch). The pins are
+  pins. (scratch/red_run.log)
+- **The test shape is the production shape**: `ProseEngine` writes the end marker as ordinary text bytes and the
+  call tags as vocabulary tokens the server maps to marks (test file 83-94, 209-224; server.py:8173-8174), on the
+  production config (`call_marks=True, token_only_end=True` at the parser level; `svc.engine_kind = "qfn"` at the
+  server level the way the factory sets it, 12769). Widths 1, 5 and whole and `stream_tools` on and off are all
+  covered by `ThinkMarkerCall` (174-207), as the plan names. The harness (`serve/test_qwen4_frontend.py`) is
+  byte-identical to base - the new class only adds.
+- **The audit corpus caveat stands as disclosed** (REPORT:159-163): the PR's thirteen captured stops and two
+  negatives are not in this worktree, so the shapes are reconstructed from the plan's description
+  (`scratch/audit_8073.py` - present, in-repo paths only, no secrets; S1-S4 match the plan's live example, the two
+  negatives and the quoted-marker regression). The fix is verified against the reconstruction; the manager can drop
+  the real corpus through the same module unchanged.
 
-- **INFO-1**: a *different* picture with *identical* placeholder tokens taking over a picture slot whose conversation
-  was never turn-saved loses the old one: the takeover save is skipped because `slot_ids_continue(next, sl.ids)` is
-  true by tokens alone (20930; slot_persist.hpp:24). Not a regression - before the fix every picture conversation was
-  lost the same way (the slot was skipped at every save path) - and out of the plan's scope ("drop the `sl.img` skips
-  on the SAVE paths only"; making the continuation check key-aware would extend it). The gate scenario (turn save,
-  restart, hash-checked restore) is covered.
-- **INFO-2**: `adm_decide`'s `own` now counts a picture slot's token overlap (20033 - before, picture slots were never
-  cached, so `own` was 0 for them). Routing-only: `slot_admit_direct` (batch_read.hpp:128-131) is a pure comparison,
-  the admission refuses token resume from a picture slot (20917, 20966) and restores only through the hash-checked
-  lookup, so no wrong-answer path; a same-picture follow-up's `own` is the genuine prefix.
-- **INFO-3**: the fetch job's result resolves with `imgs = {}` (session_dir.cpp:989) and the inline `submit_fetch`
-  passes `{}` (20619) - safe as analysed in section 1 (text-only prefetch, causally valid text prefixes), recorded
-  because the fix's comment at 20617-20618 depends on it.
+## 7. Paths, secrets, commit hygiene
 
-## 8. The manager's card list
+- No paths outside the repo and no secret-shaped strings in the diff (scanned the full `cde67168..HEAD` diff for
+  `/etc|/home|/root|/var/|/data/|/opt/|/tmp/|password|secret|api[_-]?key|PRIVATE KEY` - zero hits; the test's
+  `/src/a.py`, `/src/b.py` are fake fixture paths). The report's prose cites no host path either.
+- Per-part commits touch exactly their named files (`git show --stat`: `e2287ee5f9` -> frontend.py + server.py,
+  `9be522d8e1` -> test_qwen4_tool_tags.py, `8b375b7ae9` -> the REPORT only); no Co-Authored-By / Claude-Session /
+  Assisted-by / Signed-off trailers in any of the three (`git log --format='%(trailers)'` empty); author Ken
+  Sanislo throughout, the house way.
+- The coder's scratch artifacts (`scratch/audit_8073.py`, `check_edit_parse.py`, `trace_negative.py`,
+  `frontend_fixed.bak`, `server_fixed.bak`) are untracked (scratch/ is gitignored, .gitignore:22) and clean: the
+  two `.bak` files are byte-identical to the HEAD sources (`diff -q`), the scripts use in-repo paths only.
 
-The report's list (REPORT-slot-picture-saves.md:83-89) stands as written and complete: (1) the engine build
-(CUDA/HIP) must compile `generate.cpp` after the fix; (2) the vision-smoke `disk` step on a CUDA host, reporting the
-exact "read back" / "restored N tokens" lines and the per-request reuse for the same-picture and another-picture
-follow-ups (the read-back anchor - `sess_event=read`, session_dir.cpp:1204, rendered by serve/qfn_engine.py:870 as
-"reading ... conversation back from disk" - and the reuse line at generate.cpp:28625-28626 were both verified at the
-cited lines); (3) optionally the `release_gate.py` restart-saves step if the manager asks. This review adds nothing
-to it.
+## 8. Observations (INFO - no action owed, nothing blocking)
+
+- **INFO-1**: REPORT:14 cites `serve/server.py:12764` for the `engine_kind` assignment - that is the base tree's
+  line number; post-fix it is 12769 (the guard hunk's +5 shifts everything below :8389). Every other server.py
+  citation in the report (8372, 8381-8389, 8390-8393, 4276, 7049-7054, 8187-8239) is correct post-fix. The report
+  mixes base and post-fix line numbering in one parenthetical; harmless.
+- **INFO-2**: the new branch can hold back a bounded piece of reasoning the old code emitted immediately - a
+  partial `</think>` prefix (<=7 chars, 2065-2071) or a whole marker plus trailing whitespace (2083-2084).
+  `finish()` flushes it on every normal end (2281-2289), but the error-exit paths that raise before
+  `parser.finish()` (EngineDied 8416-8427, the non-finite ValueError 8428-8447) drop it: <=8 chars of reasoning on
+  paths where the client gets an error anyway, and the same hold class as the pre-existing partial-tag holds
+  (2088-2094, 2158-2174). Not blocking.
+- **INFO-3**: one shape where pre-fix salvage read a call and the guard now keeps it text: a marker written as a
+  quote mid-reasoning, then a genuine call, the turn ending in a still-reasoning parser with think-restart off or
+  exhausted. This is the PR's negative design ("a call after prose between the closer and the call stays text",
+  the plan's words) and the report discloses it (REPORT:164-174); with think-restart armed - the production Qwen4 +
+  thinking config - the restart mechanism (8187-8239) is the reader, not the salvage. Recorded, not a defect.
+- **INFO-4**: the positive shape's think-restart print is gone (base: "an end-of-turn marker inside it is a quote -
+  going on with the thinking (1. of 2)"; fix: absent - scratch/red_run.log vs scratch/green_tool_tags.log): the
+  parser now ends the reasoning at the written marker, so the EOS lands in content state. An improvement consistent
+  with the fix's design, observed in my red/green runs.
+
+## 9. The manager's card list
+
+The report's list (REPORT:176-179: none - a parser/server-logic change verified entirely on CPU, no engine, CUDA/HIP
+or on-card behaviour) stands as written; this review adds nothing to it. `serve/qfn_engine.py` is untouched, so no
+engine build is owed by this change.
 
 ---
 
-This review's runs, off-card CPU only, one at a time: `turn_save_test` 131 checks rc 0, `session_dir_test` 191 checks
-rc 0 (the build's binaries, current with HEAD per `ninja -n`). The C++ engine change was read, not compiled
-(`generate.cpp` needs the card box; the report's syntax-check claim stands as disclosed). No GPU touched (no CUDA/HIP
-binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths only, no `cd`, no `git stash`,
-no `git add -A`. REVIEW-RESULT.md is the only file written and committed (force-added past the shared info/exclude
-that names it at line 42, the house way); nothing else edited or committed; scratch files under `scratch/`
-(review_generate.diff, review_full.diff, review_turn_save.stderr, review_session_dir.stderr).
+This review's runs, off-card CPU only, one at a time: the red run (base tree + HEAD tests) 19 tests / 4 failures -
+exactly the report's four pins; the worktree's nine modules green with the report's counts (19, 14, 8, 79, 29, 247,
+36, 13 skipped=1, 34 skipped=3); the two skip modules re-run at base to confirm the skip sets are pre-existing. No
+GPU touched (no CUDA/HIP binary, no engine, no `nvidia-smi`); no sub-agents; no questions asked; relative paths
+only, no `cd`, no `git stash`, no `git add -A`. REVIEW-RESULT.md is the only file written and committed; nothing
+else edited or committed; scratch files under `scratch/` (scratch/red/ - the base-tree extraction, red_run.log,
+red_minimax.log, red_hy4.log, red_hy4_v.log, green_tool_tags.log, green_qwen4_frontend.log, green_tool_markup.log,
+green_loop_guard.log, green_tools.log, green_server.log, green_ds41.log, green_minimax.log, green_hy4.log,
+green_hy4_v.log).
