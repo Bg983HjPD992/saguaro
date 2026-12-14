@@ -301,7 +301,7 @@ No engine, source, test or serve file was changed - the plan is read + rank only
 
 ## 6. Files
 
-- **Artifact (committed):** `REPORT-up-forks-1213.md` - §0 scope/inputs/method, §1.1-1.5 the fork sweep (per-parent tables + the ALREADY-HAVE ledger), §2 llama.cpp (2.1-2.5), §3 ik_llama.cpp (3.1-3.5), §4 the top 8, §5-§9 this section.
+- **Artifact (committed):** `REPORT-up-forks-1213.md` - §0 scope/inputs/method, §1.1-1.5 the fork sweep (per-parent tables + the ALREADY-HAVE ledger), §2 llama.cpp (2.1-2.5), §3 ik_llama.cpp (3.1-3.4), §4 the top 8, §5-§9 this section.
 - **Scratch (under `scratch/up-forks-1213/`, not committed):** `fork_heads.py` + `do_compare.py` (the two reusable gh scripts - batched GraphQL ref heads, threaded compare with trimmed jq), `cmp/*.json` (per-fork compare results), `forks_*.tsv`/`cand_*.tsv`/`diverged_*.tsv` (the fork lists + ahead>0 candidates), `triage.txt`/`deep1.txt`/`deep2.txt`/`deep3.txt` (the deep reads), `prev-shortlist-138.md`/`prev-strata-1213.md`/`prev-maya-poly-1213.md`/`prev-basalt-1213.md` (the skip-list extracted via `git show`), `report-draft.md`, `llama_cuda.tsv`/`llama_metal.tsv`/`ik_llama.tsv` (the §2/§3 commit lists).
 - **Nothing else:** no engine file, no header, no test, no serve file, no doc was edited or created outside the report + scratch.
 
