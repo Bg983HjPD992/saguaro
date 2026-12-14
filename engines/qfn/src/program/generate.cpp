@@ -29000,7 +29000,9 @@ vs.d_skip_usage = gs.d_skip_usage;
                 // BADM <slot> 0 ram: the solo session still holds it (no RAM for the slot).
                 // BADM <slot> 0 solo: a VRAM / slot-budget refusal - same, the server continues it solo
                 // (batch-admit-fallback).  No marker: the request ends here as the engine said (a device
-                // refusal, nonfinite, ...) - never a memory refusal (that one says solo or ram).
+                // refusal, nonfinite, ...) - never a memory refusal (that one says solo or ram).  The
+                // server ends an unmarked one visibly (issue #4's follow-up: serve/qfn_engine.py's
+                // generate_batched raises naming the cut, never a silent 1-token "length").
                 if (!takeover)
                     std::printf("BADM %d %d%s\n", admit_slot, cont ? 1 : 0,
                                 adm_ram ? " ram" : adm_solo ? " solo" : "");
