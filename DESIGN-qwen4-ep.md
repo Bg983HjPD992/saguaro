@@ -356,3 +356,204 @@ Two more DS4 facts worth carrying:
   can do better than that.
 
 ---
+
+## 3. The Qwen4 options
+
+### 3.0 The bytes every option is judged on
+
+Geometry (engines/qfn/include/strata/core/geometry.hpp:86-105): `n_embd` 2048, 40 layers, `hc` 4,
+256 experts top 8, `n_ff` = `n_ff_shexp` = 512, one MTP block. The pack
+(`tools/qwen4/models.json`, `models.35b-a3b`): 24,719,106,144 B of weights + 11,520,258,240 B of
+n-gram table; 35 B parameters, 3 B active.
+
+    one expert      3 * 2048 * 512            = 3,145,728 params
+    all experts     40 * 256 * that           = 32.21 B params   (92 % of the model)
+    shared expert   40 * that                 =  0.126 B
+    average bpw     24.72 GB * 8 / 35 B       =  5.65            (docs/MODELS.md:404 says ~5.7)
+    expert blob     3,145,728 * 5.65 / 8      =  2.22 MB
+    all experts     32.21 B * 5.65 / 8        = 22.75 GB
+    not experts     24.72 - 22.75 - 0.09      =  1.88 GB         (attention, GDN, norms, router,
+                                                                  hyper-connections, embed + head)
+
+Per token (the weights a window reads once, whatever T is - §1.5):
+
+| | bytes | share | who can split it |
+|---|---:|---:|---|
+| routed experts, 8 of 256 x 40 layers | 710 MB | 31 % | **EP** |
+| shared expert, 40 layers | 89 MB | 4 % | EP or TP |
+| output head, 248320 x 2048 | 359 MB | 15 % | TP (vocab) |
+| attention / GDN / norms / router / hc | ~1.16 GB | 50 % | TP only |
+| **total** | **~2.32 GB** | | |
+
+**The routed experts are about a third of what a token reads.** That single number caps every expert-
+parallel option: even a free exchange leaves two thirds of the bytes on one card at a time.
+
+Calibration. The 2x T4 run of this model with every expert in VRAM measures 97.9 tok/s
+(docs/BENCHMARKS.md:38) -> 10.21 ms a token -> **227 GB/s effective, 71 % of the T4's 320 GB/s peak**
+(ref/DESIGN-per-arch-kernels.md:14). The 4x T4 run at 92 tok/s (CHANGELOG.md:701) -> 10.87 ms ->
+213 GB/s, 67 %. Both figures are used below as "the effective bandwidth per card that is working";
+they are estimates fitted to two measurements, not measurements of a split.
+
+A second fit, from the 2-cards-against-4 comparison of §1.7: if the 6 % gap between 97.9 and 92 is
+real and is per stage boundary, each extra boundary costs ~0.33 ms - 3 % of a 10.87 ms token. The
+hand-offs are therefore *not* the problem, and no EP design fixes them. (The gap is within run-to-run
+spread; treat 0.33 ms as an upper bound.)
+
+**The unknown that decides everything.** 92 tok/s is consistent with two very different windows:
+a window of one token reading 2.32 GB at 213 GB/s (bandwidth-bound), or a window of ~3 tokens
+reading the same 2.32 GB at 71 GB/s with the rest spent on launches, attention, the head, the
+sampling and the MTP draft (overhead-bound). The available numbers cannot tell them apart, and the
+two readings give different answers to this whole plan. **§5 is the measurement that separates
+them; §3.5 gives both.**
+
+### 3.1 (a) EP across all four - every card holds a quarter of every layer's experts
+
+**Placement.** A static re-partition at load: each card holds 64 of every layer's 256 experts
+(22.75 GB / 4 = 5.69 GB), chosen by the routing profile's heat exactly as DS4's `ep_select` chooses
+from the CPU lane (src/ds4/ds4_model.cu:18348-18385) and `ep_select_pool` greedily fills
+(src/ds4/ds4_ep.hpp:66-76). The dense stays where the layer split put it. The router is unchanged -
+the same top-8 is picked, computed elsewhere.
+
+**The exchange, per layer per window.** The owner publishes `x` (T x 2048 floats); each card computes
+its experts' output rows and they are combined. Two forms:
+
+| form | what crosses | per layer, T = 1 | per window (40 layers) | exact? |
+|---|---|---:|---:|---|
+| partial sum (DS4's) | each card's weighted partial, T x n_embd | 3 x 8 KiB in | 960 KiB | no - the MoE sum's grouping changes |
+| **rows** (the peer path's) | each card's experts' output rows, ~2 x T x n_embd | 3 x 16 KiB in | 1.88 MiB | **yes** (§4.2) |
+
+A ring reduce-scatter + all-gather over four cards moves `2 * (N-1)/N * S = 1.5 S` per card per layer
+instead - 12 KiB at T = 1, 480 KiB a token - but only in the partial-sum form.
+
+**Sync points.** Two per layer (publish, combine) = **80 per window**, independent of T. On the host
+they are DS4's two spins (src/ds4/ds4_model.cu:18448 and :28230); on the QFN side they belong in the
+captured window graph, beside `wait_handoff` (engines/qfn/src/core/verify.cpp:1510), so the host does
+not pay them.
+
+**P2P vs host on mangonel.** A 4-ring `0->1->2->3->0` crosses the QPI exactly twice - the minimum for
+a ring spanning both sockets (ref/TOPOLOGY.md:26-27). Inside a pair P2P works (ref/TOPOLOGY.md:24);
+across pairs **QPI cannot route PCIe peer-to-peer TLPs at all** (ref/TOPOLOGY.md:23). So two of the
+four hops are host-memory at ~6 GB/s. DS4's answer to this is `SAGUARO_DS4_AR_P2P` - the group's
+buffers in its first GPU's memory, reached by peer access - but it refuses unless every member's BAR1
+is at least 1 GiB (docs/SETTINGS.md:1593), and a T4's BAR1 is 256 MiB, so on mangonel it would fall
+back to host memory. `SAGUARO_DS4_PEER_VMM` (docs/SETTINGS.md:1595, `cuMemCreate` + `cuMemSetAccess`
+granted to the partner alone) is the way round it and does not exist in engines/qfn yet.
+
+**VRAM / expert room.** None. 5.69 GB of experts per card is what the 11,22,33 split already puts on
+cards 0-2 (11 layers x 256 x 2.22 MB = 6.25 GB) and *more* than card 3's 7 layers (3.98 GB). EP is a
+re-partition of a fixed room, not an addition - unlike DS4, whose pool is taken out of the owner's own
+expert room (src/ds4/ds4_model.cu:18328-18337). **Side benefit: it balances the four cards**, which
+today's split does not (11/11/11/7 layers, and the last card also runs the head and the drafter).
+The exchange buffers are DS4-sized and tiny: `ep_res` at 64 x 16 x 2048 x 4 = 8 MiB
+(src/ds4/ds4_model.cu:18393-18396).
+
+**What it costs.** The adaptive VRAM tier and the RAM tier stop being able to rebalance for the EP'd
+layers - the partition is static. On 4x T4 with ~9 GB free a card that is neutral (everything fits);
+on a tighter box it is a real loss and the switch must refuse.
+
+**MTP verify and multi-chat.** The sync count is per layer per window, so a T = 4 verify window
+amortises it 4x against T = 1, and a `--batch S` window amortises it Sx (§1.6). **EP's relative gain
+grows with the window size** - it helps the drafted and the batched cases more than the plain one.
+At `kVerifyWideMaxT` = 64 (engines/qfn/include/strata/kernels/verify_kernels.hpp:29) the wire is 64x
+but the syncs are not, and the per-token exchange cost collapses.
+
+**Estimate.** Bytes-equivalent 0.66 + 0.34/4 = **0.745** of today's window; exchange ~0.55 ms a
+window (80 syncs at 5-7 us, plus 480 KiB of wire at 6-8 GB/s).
+
+### 3.2 (b) Pair EP like DS4 - two pairs, the layer split between them, EP inside a pair
+
+**Placement.** `SAGUARO_DS4_EP_PAIRS`'s shape exactly (src/ds4/ds4_ep.hpp:27-54, default `0:1,2:3`):
+pair A (CUDA0, CUDA1) owns layers 0-19, pair B (CUDA2, CUDA3) owns 20-39. Inside a pair each card
+holds half of every one of its pair's layers' experts. **No cross-socket traffic per layer** - the
+plan's stated reason for this option, and it is real (ref/TOPOLOGY.md:23).
+
+**The exchange.** A 2-way reduce inside a pair: `2 * (1/2) * S = S` per card per layer, 8 KiB at
+T = 1, 320 KiB a token - a third of (a)'s wire, and every hop is P2P-able (ref/TOPOLOGY.md:24), so
+~3 us a sync instead of ~6.
+
+**The dense.** Both cards of a pair need every layer of the pair's attention, so it is **replicated**:
+each card reads its half's 0.76 GB. No wall-time gain, 2x the VRAM, and - the part that matters on
+this box - **2x the energy per token on cards that self-limit around 70 W** (ref/TOPOLOGY.md:4-5).
+Today three of the four cards are idle during a token; this option puts two to work on the same
+bytes.
+
+**VRAM.** 5.69 GB of experts + 0.76 GB of replicated dense = 6.45 GB a card, against today's
+6.25/3.98. Fits, barely, on a 16 GB T4 with the K/V and the buffers.
+
+**MTP verify and multi-chat.** Same shape as (a): the syncs are per layer per window, amortised by T
+and by S. But there are only 20 layers per half, so half the syncs of (a) - and no cross-socket hops.
+
+**Estimate.** Bytes-equivalent 2 x (0.33 + 0.17/2) = **0.828** of today's window; exchange ~0.27 ms.
+**Worse than (a) on bytes**, better on transport. The replicated dense is the reason: (b) pays for
+the experts twice and gains nothing on the attention.
+
+### 3.3 (c) TP of the attention and the shared parts
+
+Split the dense across the cards instead of the experts: the QKV/O projections, the GDN recurrence,
+the hyper-connection streams, the shared expert and the head, each card holding a slice. The routed
+experts stay with the layer-split owner (no EP), or join the same group.
+
+**The exchange.** Two all-reduces per layer - one after the attention block, one after the MoE block -
+over the hyper-connection residual, `hc * n_embd` = 8192 floats = **32 KiB a token** (the hand-off's
+own payload size, verify.hpp:223). A ring all-reduce over four: `1.5 * 32 KiB` = 48 KiB a card a
+layer, **1.88 MiB a token**, and **80 syncs a window** - the same count as (a), at 1.5-4x the bytes.
+
+**Why it is hard here, specifically.** Qwen4's dense is not a plain transformer block:
+- 30 of the 40 layers are GDN (engines/qfn/include/strata/core/geometry.hpp:90-93), a *recurrence*
+  whose state is per head - splitting it means splitting the state, and ref/DESIGN-per-arch-kernels.md:44
+  fixes the recurrence in FP32 everywhere with the tensor-core form only where TCs exist "since it
+  changes bits";
+- the 10 QSA layers carry an indexer (`idx_q_heads` 4, `idx_key_dim` 128, `idx_top_k` 2048,
+  geometry.hpp:94-98) whose selection is a gather over the whole key set;
+- `hc` = 4 hyper-connection streams with a low-rank mixer (geometry.hpp:50, :98) mean the residual is
+  4x wide and every projection is 4-stream;
+- the head is 248320 x 2048 and the sampling, the penalties and the NaN guard all read its rows
+  (verify.cpp:4030-4065).
+
+None of this exists in engines/qfn today: there is no `--tp` and no tensor-parallel code path in the
+QFN engine (the DS4 engine has one, `SAGUARO_DS4_TP_*`, docs/SETTINGS.md:1552-1571). **This is a new
+kernel family, not a change to the split.**
+
+**Estimate.** With the experts left on the owner: bytes-equivalent 0.66/4 + 0.34 = **0.505**;
+exchange ~1.03 ms. With the experts in the same group (option (d)): **0.250**.
+
+### 3.4 (d) Hybrid
+
+The hybrid worth building is **(a) now, (c) later**: EP is a re-partition of data that is already on
+the cards and reuses the peer path that already exists (§1.3); TP is a new kernel family. They are
+also composable - the EP group and the TP group can be the same four cards, and (a)'s exchange
+buffers are the right shape for (c)'s all-reduces.
+
+The hybrid *not* worth building is (b): it is worse than (a) on bytes and it duplicates the dense
+work on power-capped cards.
+
+### 3.5 The estimates
+
+Normalised to today's window `W` (unknown - §3.0) and the exchange computed absolutely.
+"BB" = the bandwidth-bound reading (W = 10.87 ms at 92 tok/s, one token a window);
+"OB" = the overhead-bound reading (W = 32.6 ms, ~3 tokens a window, the bytes at 71 GB/s).
+
+| option | bytes / W | exchange / window | BB | OB | vs 92 |
+|---|---:|---:|---:|---:|---|
+| today (4-way layer split) | 1.000 | - | 10.87 ms | 32.6 ms | 92 |
+| **(a) EP 4-way, dense on owner** | 0.745 | 0.55 ms | 8.65 ms | 24.84 ms | **+26 % / +31 %** |
+| (b) pair EP, dense replicated | 0.828 | 0.27 ms | 9.27 ms | 27.26 ms | +17 % / +20 % |
+| (c) TP dense 4-way, experts on owner | 0.505 | 1.03 ms | 6.56 ms | 17.62 ms | +66 % / +85 % |
+| **(d) EP + TP 4-way** | 0.250 | 1.03 ms | 3.75 ms | 9.18 ms | **+190 % / +255 %** |
+
+Read the table with §3.0's caveat attached:
+
+- **The OB column is the optimistic one, not the pessimistic.** If the window is overhead-bound, the
+  bytes are not what costs, and dividing them by four divides nothing. The OB numbers above assume
+  the byte term still scales; if the overhead is per *layer* it does not, and (a) collapses to
+  roughly its sync saving - a few per cent - while (d) collapses with it.
+- **Every number assumes the 67-71 % of peak holds when four cards work at once.** It may not: the
+  T4s self-limit around 70 W (ref/TOPOLOGY.md:4), today three of the four are idle during a token,
+  and an EP design puts all four to work. If the box is power-limited the gain is below the roofline
+  by however much the clocks drop. The 92 tok/s figure is with the clocks locked
+  (CHANGELOG.md:701), which helps but does not remove the cap.
+- **(a) is the only option in the table that is a data re-partition plus an existing code path.**
+  (c) and (d) are new kernels. Their numbers are the ones worth aiming at; (a) is the one worth
+  building first, and only if §5 says the experts are a third of the window.
+
+---
