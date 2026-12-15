@@ -919,27 +919,33 @@ def reply_words(msg) -> str:
     return (words + " " + " ".join(calls)).strip()
 
 
-def reply_reasoned(ids, gen, hist, think_ends) -> bool:
-    """Whether a remembered reply carried reasoning - the narrowed splice's second question
+def reply_reasoning_len(ids, gen, hist, think_ends) -> int:
+    """How many of a remembered reply's tokens are its reasoning - the narrowed splice's second question
     (PLAN-turnreuse-narrow): a reply whose reasoning the template would drop must not go back in, a reply
     that had none may.  Read off the reply's own tokens and the prompt it was made in:
     - a think-end token in the reply: the reasoning is what came before it - none when the reply opens with
       the close (the model closed the block without thinking);
     - no think-end in the reply: either the prompt closed the block itself (thinking off - the generation
       prompt's last token is the close) or the reply was cut inside the reasoning (the generation prompt ends
-      on the OPEN block).  The tail tells them apart; anything else counts as reasoning - the safe side, the
-      splice falls back rather than put reasoning back where the template drops it.
+      on the OPEN block, and the whole reply so far is reasoning).  The tail tells them apart; anything else
+      counts as reasoning - the safe side, the splice falls back rather than put reasoning back where the
+      template drops it.
     `think_ends` empty (a tokenizer that names no end-of-thinking token): no reasoning shape is expressible,
     so no reply is treated as reasoned - the narrowed rule then changes nothing (disclosed in the report)."""
     if not think_ends:
-        return False
+        return 0
     for i, t in enumerate(gen or ()):
         if t in think_ends:
-            return i > 0
+            return i
     tail = ids[hist:] if isinstance(hist, int) and not isinstance(hist, bool) and 0 <= hist <= len(ids or ()) else ()
     if tail and tail[-1] in think_ends:
-        return False                        # (thinking off: the prompt closed the block; the reply is the answer)
-    return True                             # (cut mid-reasoning, or the shape is unknown: the safe side)
+        return 0                                # (thinking off: the prompt closed the block; the reply is the answer)
+    return len(gen or ())                       # (cut mid-reasoning, or the shape is unknown: the safe side)
+
+
+def reply_reasoned(ids, gen, hist, think_ends) -> bool:
+    """Whether a remembered reply carried reasoning (reply_reasoning_len > 0) - the narrowed rule's question."""
+    return reply_reasoning_len(ids, gen, hist, think_ends) > 0
 
 
 class TurnReuse:
@@ -968,6 +974,11 @@ class TurnReuse:
         self.ring: collections.deque = collections.deque(maxlen=self.keep)
         self.lock = threading.Lock()
         self.hits = 0                              # turns whose reply went back in as the engine's own tokens
+        self.saved = 0                             # (PLAN-turnreuse-narrow) the prompt tokens the hits put back as the
+                                                   #  engine's own - the prefix the slot's cache serves (what the engine
+                                                   #  actually skipped is its own read figures' to say)
+        self.reasoning = 0                         # (PLAN-turnreuse-narrow) of those, the replies' reasoning tokens -
+                                                   #  0 whenever a user message follows (the narrowed rule refuses those)
         self.missed: collections.Counter = collections.Counter()   # why a splice did not happen (a /metrics figure)
 
     def remember(self, ids, gen, gen_tail, messages, hist=None) -> None:
@@ -1043,7 +1054,8 @@ class TurnReuse:
             if not isinstance(back, dict) or back.get("role") != "assistant":
                 why = why or "no reply carried back"
                 continue
-            if keep is False and reply_reasoned(ids, gen, hist, think_ends):
+            n_reason = reply_reasoning_len(ids, gen, hist, think_ends)
+            if keep is False and n_reason:
                 # (the narrowed rule: the template drops this reply's reasoning in the new prompt - a user
                 #  message follows it - so the engine's own tokens must not put it back.  The plain render
                 #  follows: the engine re-reads from there, as trained.)
@@ -1066,15 +1078,20 @@ class TurnReuse:
             if len(out) != len(prompt):       # (REVIEW-RESULT L3: a verbatim client - it sent the engine's own
                 with self.lock:               #  tokens back, so the splice hands back the prompt unchanged and
                     self.hits += 1            #  prepare keeps it as it is: counting that would overstate hits)
+                    self.saved += len(ids) + len(gen)   # (PLAN-turnreuse-narrow: the prefix the slot's cache serves)
+                    self.reasoning += n_reason          #  ... and of it, the reply's reasoning tokens (0 whenever
+            else:                                       #   a user message follows - the narrowed rule above)
+                with self.lock:
+                    self.missed["a verbatim client"] += 1
             return out, len(gen)
         with self.lock:
             self.missed[why or "nothing remembered"] += 1
         return None
 
     def figures(self) -> dict:
-        """/metrics: how often the re-injection happened, and why it did not when it could have."""
+        """/metrics: how often the re-injection happened, what it put back, and why it did not when it could have."""
         with self.lock:
-            return {"kept": len(self.ring), "hits": self.hits,
+            return {"kept": len(self.ring), "hits": self.hits, "saved": self.saved, "reasoning": self.reasoning,
                     "missed": {k: v for k, v in sorted(self.missed.items())}}
 
 

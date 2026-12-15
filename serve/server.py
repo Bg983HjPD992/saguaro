@@ -316,6 +316,11 @@ def turn_splice_on() -> bool:
     return os.environ.get("SAGUARO_TURN_SPLICE", "") == "1"
 
 
+# PLAN-turnreuse-narrow: how often the splice's figures go to the log as one line (Service.start_turn_splice_watch) -
+# and only when they moved since the last line, so an idle server says nothing
+TURN_SPLICE_LOG_S = 300.0
+
+
 def text_file_limit(context: int) -> int:
     """The largest text file the chat page attaches (#635): the context holds at most this many bytes of text (about 4
     bytes a token), at least the 512 KB the page always took and at most 16 MB.  The page sends the file as text, so
@@ -5407,6 +5412,8 @@ class Service:
             if isinstance(self.engine, StrataEngine):
                 self.engine.gpu_busy = self._gpu_busy     # the stall watchdog's third sign of work
         self.start_queue_watch()
+        if turn_splice_on():                              # (PLAN-turnreuse-narrow: the splice's figures, when on)
+            self.start_turn_splice_watch()
 
     def touch_telemetry(self) -> None:
         """A request starts: the hardware sampler returns to its once-a-second pace now (an idle server samples slower)."""
@@ -5449,6 +5456,41 @@ class Service:
 
         self._queue_watch = threading.Thread(target=loop, daemon=True, name="strata-queue-watch")
         self._queue_watch.start()
+
+    def start_turn_splice_watch(self):
+        """PLAN-turnreuse-narrow: the splice's figures as one log line every TURN_SPLICE_LOG_S - and only when they
+        moved since the last line, so an idle server says nothing.  The counters are on GET /metrics (turn_reuse) the
+        whole time; this is the record a run's log keeps of what the splice did (fired, passed over by reason, tokens
+        saved, reasoning tokens - the last 0 whenever a user message follows, the narrowed rule's own figure)."""
+        if getattr(self, "_turn_splice_watch", None) is not None:
+            return
+        turns = getattr(self.engine, "turn_reuse", None)
+        if turns is None:
+            return
+
+        def snapshot(fig):
+            return (fig["kept"], fig["hits"], fig["saved"], fig["reasoning"], tuple(fig["missed"].items()))
+
+        def loop():
+            last = snapshot(turns.figures())
+            while True:
+                time.sleep(TURN_SPLICE_LOG_S)
+                try:
+                    fig = turns.figures()
+                except Exception:  # noqa: BLE001 - a diagnostic must never end the thread
+                    continue
+                now = snapshot(fig)
+                if now == last:
+                    continue
+                last = now
+                over = ", ".join(f"{k} x{v}" for k, v in fig["missed"].items()) or "nothing"
+                print(f"[saguaro] turn splice: {fig['hits']} hit(s), {fig['saved']} prompt tokens put back as the "
+                      f"engine's own ({fig['reasoning']} of them reasoning; 0 whenever a user message follows), "
+                      f"{fig['kept']} turn(s) remembered, passed over: {over}. GET /metrics (turn_reuse).",
+                      flush=True)
+
+        self._turn_splice_watch = threading.Thread(target=loop, daemon=True, name="strata-turn-splice-watch")
+        self._turn_splice_watch.start()
 
     def _gpu_busy(self) -> bool:
         """Any of the engine's GPUs busier than STALL_GPU_BUSY in the telemetry's last sample (one a second)."""
@@ -6646,13 +6688,15 @@ class Service:
                 tiers["ram_gaveback_gb"] = round(gb, 2)
         hw = dict(tel["now"])
         cards = hw.pop("vram", None)                      # (each card's processes: for the GPU map only)
+        turn_reuse = getattr(self.engine, "turn_reuse", None)   # (PLAN-turnreuse-narrow: the splice's figures)
         return {"engine": engine, "live": live, "tiers": tiers, "gpu_map": self._gpu_map(cards),
                 "context": self._engine_context(convs),   # (the engine's Context panel: PLAN-context-panel)
                 "requests": hist[::-1][:None if all_requests else 12],
                 "requests_kept": len(hist), "totals": totals, "loop_guard": guard, "hardware": hw,
                 "hardware_static":
                 tel["static"], "history": tel["history"], "time": now, "reload": reload, "storage": self.storage(),
-                "savings": self.savings.summary() if self.savings is not None else None}
+                "savings": self.savings.summary() if self.savings is not None else None,
+                "turn_reuse": turn_reuse.figures() if turn_reuse is not None else None}
 
     def _gpu_map(self, cards):
         """What fills each GPU (serve/gpu_map.py): the engine's VRAM lines and NVML's cards, with the engine's and the
