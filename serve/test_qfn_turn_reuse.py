@@ -15,6 +15,11 @@ The turns below are recorded shapes, not hand-made tokens: opencode's (an assist
 reasoning_content, its tool-call arguments re-ordered) and Hermes' (the answer wrapped in its own tags, the
 whitespace folded).  CPU only: no GPU, no real engine - the batch protocol is spoken by a fake engine behind the
 real StrataEngine, as in test_qfn_finish_slot.py.
+
+PLAN-turnreuse-eos added the reply's other end: the one that ends at the engine's EOS - where the consumer stops
+the answer and leaves (server.py's stop-token break), the BDONE behind it is read at the generator's finally
+(#1869), and the record must be made there too (before, only the decode loop's BDONE branch remembered, so an
+EOS-ended reply's splice never fired).
 """
 import contextlib
 import io
@@ -81,6 +86,65 @@ while not quit_.is_set():
         window()
 print("bye", flush=True)
 '''
+
+# The same fake slot, but the answer ends on the engine's own EOS (248046, <|im_end|>: in serve/qfn_engine.py's
+# EOS_IDS and the server's stop_ids alike): the consumer stops the answer there and leaves, and the BDONE behind
+# it is read at the generator's finally (#1869) - the path PLAN-turnreuse-eos fixes.  The tokens and the BDONE's
+# finish are the builder's (fake_eos): "nonfinite" pins the guard - such a BDONE remembers nothing, as the
+# decode loop's does (it raises there before remembering).
+FAKE_EOS = r'''import queue, sys, threading, time
+args = sys.argv[1:]
+slots = int(args[args.index("--batch") + 1]) if "--batch" in args else 0
+lines, quit_ = queue.Queue(), threading.Event()
+def reader():
+    for l in sys.stdin:
+        l = l.strip()
+        if l == "QUIT":
+            quit_.set()
+        elif l:
+            lines.put(l)
+    lines.put(None)
+threading.Thread(target=reader, daemon=True).start()
+print(f"INFO engine=0.1.50 batch_slots={slots}", flush=True)
+print("READY 262144 stop", flush=True)
+active = {}
+def window():
+    for b in sorted(active):
+        left, produced = active[b]
+        if not left:
+            continue
+        t = left.pop(0)
+        produced += 1
+        print(f"BT {b} {t}", flush=True)
+        if not left:
+            print(f"BDONE {b} {produced} __FINISH__ 1.0", flush=True)
+            del active[b]
+        else:
+            active[b] = [left, produced]
+        time.sleep(0.01)
+while not quit_.is_set():
+    try:
+        line = lines.get(timeout=0.02)
+    except queue.Empty:
+        line = ""
+    if line and line.startswith("BGEN "):
+        f = line.split()
+        print("T 65", flush=True)                                # the admission's own token: 'A'
+        print("DONE 1 8 5.0 10.0 length 0 0 0", flush=True)
+        active[int(f[1])] = [__TOKENS__, 1]                      # 'B'..'D', then the engine's EOS
+        print(f"BADM {f[1]} 1", flush=True)
+        continue
+    if not line:
+        window()
+print("bye", flush=True)
+'''
+
+
+def fake_eos(tokens=(66, 67, 68, 248046), finish="stop"):
+    """FAKE_EOS with the answer's tokens and the slot's BDONE finish (the default: a reply ending at the
+    engine's EOS, <|im_end|> 248046)."""
+    return FAKE_EOS.replace("__TOKENS__", repr(list(tokens))).replace("__FINISH__", finish)
+
 
 SYS = "You are a coding agent. Answer with the tools you have."
 
@@ -334,14 +398,50 @@ class QfnTok(ByteTokenizer):
     special_ids = {}
 
 
+class EosTok(ByteTokenizer):
+    """ByteTokenizer with the two turn-end tokens at the real engine's ids (serve/qfn_engine.py's EOS_IDS:
+    <|endoftext|> 248044, <|im_end|> 248046 - the pack vocabulary's, as the frozen prompt set's commit records):
+    the server stops the answer at them (its stop_ids are the specials' single-token encodings), and the engine's
+    driver reads the BDONE that follows them when the consumer leaves (#1869) - the path PLAN-turnreuse-eos
+    fixes.  (ByteTokenizer's own ids are 256 + the token's position; the engine's EOS_IDS are not.)  Text only:
+    `plain` (the image pads' protection) is not supported."""
+
+    ENCODE_IDS = {"<|im_start|>": 256, "<|im_end|>": 248046, "<|endoftext|>": 248044,
+                  "<|vision_start|>": 259, "<|image_pad|>": 260, "<|vision_end|>": 261}
+    special_tokens = dict(ENCODE_IDS)      # (the same six specials ByteTokenizer has, at these ids)
+    special_ids = {"eos": 248046}          # the service's eos_ids: an EOS token is never a "quoted" marker
+
+    def encode(self, text, parse_special=False, plain=()):
+        if not parse_special:
+            return list(text.encode("utf-8"))
+        out, i, n = [], 0, len(text)
+        while i < n:
+            for s, tid in self.ENCODE_IDS.items():
+                if text.startswith(s, i):
+                    out.append(tid)
+                    i += len(s)
+                    break
+            else:
+                out.extend(text[i].encode("utf-8"))
+                i += 1
+        return out
+
+    def decode(self, ids, errors="replace"):
+        by_id = {v: k for k, v in self.ENCODE_IDS.items()}
+        raw = bytearray()
+        for t in ids:
+            raw += by_id[t].encode() if t in by_id else bytes([t])
+        return raw.decode("utf-8", errors=errors)
+
+
 class EngineRemembers(unittest.TestCase):
     """The real StrataEngine, behind a fake engine that speaks the batch protocol: a turn answered by a slot is
     remembered by its tokens, and the next request of that conversation splices."""
 
-    def _engine(self):
+    def _engine(self, script_src=FAKE):
         tmp = tempfile.TemporaryDirectory()
         script = Path(tmp.name) / "fake_strata.py"
-        script.write_text(FAKE, encoding="utf-8")
+        script.write_text(script_src, encoding="utf-8")
         real = qe.subprocess.Popen
         with mock.patch.object(qe.subprocess, "Popen",
                                lambda cmd, **kw: real([sys.executable, str(script), *cmd[1:]], **kw)):
@@ -431,6 +531,75 @@ class EngineRemembers(unittest.TestCase):
                 engine.restart()
             self.assertFalse(engine.turn_reuse.ready())
             self.assertEqual(engine.turn_reuse.figures()["kept"], 0)
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    def test_a_reply_that_ends_at_the_stop_token_is_remembered_too(self):
+        # (PLAN-turnreuse-eos: the ordinary end of a completed reply - the engine's EOS - is where the consumer
+        #  stops the answer and leaves (server.py's stop-token break), and the BDONE behind it is read at the
+        #  generator's finally (#1869).  The record must be made there too: before, only the decode loop's BDONE
+        #  branch remembered, so an EOS-ended reply was never spliced - no "the engine's own" line in any run
+        #  (mac-note-0321).)
+        engine, tmp = self._engine(fake_eos())
+        tok = EosTok()
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        svc.engine_kind = "qfn"
+        svc.fifo.set_capacity(2)
+        try:
+            with engine.slot_cv:
+                engine.slot_busy[0] = True          # not alone: the request goes to a batch slot, not the main context
+            body = {"messages": [{"role": "system", "content": SYS},
+                                 {"role": "user", "content": "list the files"}], "max_tokens": 32000}
+            msgs, schemas, kw = openai_to_messages(body)
+            ids, thinking, max_new = svc.prepare(msgs, schemas, kw, 32000)
+            self.assertFalse(engine.turn_reuse.ready())               # nothing remembered before the first turn
+            body = {**body, "_turn": kw.get("_turn"), "_gen_tail": kw.get("_gen_tail")}
+            out = openai_collect(openai_chunks(svc, body, ids, thinking, schemas, max_new, threading.Event()))
+            # the consumer stopped at the stop token: the answer ended "stop", and the finally read the BDONE
+            # behind it (the slot's figures, #1869 - the same BDONE the record is made from)
+            self.assertEqual(engine.last.get("finish"), "stop")
+            self.assertTrue(engine.turn_reuse.ready(),
+                            "the reply ended at the stop token and was never remembered (PLAN-turnreuse-eos)")
+            rec = engine.turn_reuse.ring[-1]
+            self.assertEqual(rec["ids"], ids)                    # the prompt as it was sent
+            self.assertEqual(rec["gen"], [65, 66, 67, 68, 248046])   # every token the slot wrote, the EOS included
+            # the client sends the reply back re-rendered: the next request splices the engine's own tokens in
+            back = {"role": "assistant", "content": "ABCD"}
+            msgs2 = msgs + [back, {"role": "user", "content": "thanks"}]
+            ids2, thinking2, max_new2 = svc.prepare(msgs2, schemas, {}, 32000)
+            self.assertEqual(engine.turn_reuse.figures()["hits"], 1)
+            self.assertEqual(ids2[:len(rec["ids"]) + len(rec["gen"])], rec["ids"] + rec["gen"])
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    def test_a_reply_whose_bdone_says_nonfinite_is_not_remembered(self):
+        # (the guard's other side, mirroring the decode loop: a BDONE that says the engine dropped the slot's
+        #  state (#879) remembers nothing - the request's figures still take the BDONE, and the reply stands as
+        #  the client got it)
+        engine, tmp = self._engine(fake_eos(finish="nonfinite"))
+        tok = EosTok()
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        svc.engine_kind = "qfn"
+        svc.fifo.set_capacity(2)
+        try:
+            with engine.slot_cv:
+                engine.slot_busy[0] = True          # not alone: the request goes to a batch slot, not the main context
+            body = {"messages": [{"role": "system", "content": SYS},
+                                 {"role": "user", "content": "list the files"}], "max_tokens": 32000}
+            msgs, schemas, kw = openai_to_messages(body)
+            ids, thinking, max_new = svc.prepare(msgs, schemas, kw, 32000)
+            body = {**body, "_turn": kw.get("_turn"), "_gen_tail": kw.get("_gen_tail")}
+            openai_collect(openai_chunks(svc, body, ids, thinking, schemas, max_new, threading.Event()))
+            self.assertEqual(engine.last.get("finish"), "nonfinite")    # (the finally did read the BDONE)
+            self.assertFalse(engine.turn_reuse.ready())                 # ... and it remembered nothing
         finally:
             try:
                 engine.unload()
