@@ -42,6 +42,10 @@ Back to the [README](../README.md).
   model's first card by default; `--vision-gpu N` at the setup (the config's `"vision"` entry's `"gpu": N`) runs it
   on a card of your choice instead - [SETTINGS.md](SETTINGS.md).
 - **From another device:** `./saguaro.sh --setup --host 0.0.0.0 --api-key <secret>`. Always set a key.
+- **Files you already downloaded:** `./saguaro.sh --setup --model-dir <folder>` uses what is in `<folder>` - for
+  Qwen4-35B-A3B its quant's `.gguf` shards are found by their names or by their content (size + sha256, as
+  `--import-model` reads them): the pack is written beside them, nothing is downloaded, and with no `--model` the
+  model is the folder's.
 - **Tuning:** `./saguaro.sh --calibrate` tunes the engine to your hardware in 10-15 minutes. Every setting:
   [SETTINGS.md](SETTINGS.md).
 - **Repeatable answers:** drafting proposes tokens and the verify step decides which are kept, so an answer with
