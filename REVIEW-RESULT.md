@@ -1,200 +1,173 @@
-# REVIEW-RESULT - port-sm61-expert-grp-v2
+# REVIEW-RESULT - sm61-grp-kl-gap
 
 VERDICT: MERGE-WITH-NITS
 
-Reviewed `git diff 4ecdd93718d6f551c7647612e3fd86866eabee26..HEAD` (3 commits: 377e8d9077 the Q8_0 kernel + dispatch
-heads + parity extension, 94169b3848 the docs, 4f3c23fb7d the REPORT) against PLAN-port-sm61-expert-grp-v2.md and
-REPORT-port-sm61-expert-grp-v2.md. No code was edited; this file is the only write. No GPU of any kind was touched
-(no CUDA/HIP test binary, no engine, no nvidia-smi; no nvcc or ROCm on this box); every check below is CPU-only, run
-one at a time. The delivered diff is technically sound - the Q8_0 port is correct as far as source-level and
-CPU-mirror verification can take it, the off path is byte-identical by the v1 construction, the docs' numbers all
-trace to ref/issue-16-comment2.md, and every CPU claim in the REPORT reproduces. The one finding that needs the
-manager's decision before merge is MEDIUM-1: the plan's two UPDATE items (dated Ken 12-14) are carried nowhere in
-the diff and named nowhere in the REPORT - with timeline evidence that they arrived after the coder's run, this is
-a scope question to dispose, not a defect in what was delivered.
+Reviewed `git diff fceb529710a22141984b5fcaa10175f8db3470a3..HEAD` (2 commits: 29a2e0e392 the CPU reference test
+engines/qfn/tests/core/sm61_grp_math_test.cpp + its engines/qfn/CMakeLists.txt registration, 223abca841
+REPORT-sm61-grp-kl-gap.md; 3 files, +796/-0) against PLAN-sm61-grp-kl-gap.md and REPORT-sm61-grp-kl-gap.md. No code was
+edited; this file is the only write. No GPU of any kind was touched (no CUDA/HIP test binary, no engine, no
+nvidia-smi; no nvcc or ROCm on this box); every check below is CPU-only, run one at a time. The diff is sound: the test
+is a faithful transcription of both kernels' math - I re-verified every transcribed expression line for line against
+the real sources (below) - it builds warning-free under the project's own flags at both C++17 and C++20, runs with 0
+failures, and reproduces all eight of the REPORT's relative-L1 numbers exactly; the feature-OFF path is untouched (the
+diff adds no runtime code, serve/qfn_engine.py and every generated file are out of the diff); the REPORT's card
+figures trace to ref/kl-compare.txt digit for digit and its citations check out at HEAD. The plan's question ("find
+EVERY difference in what is computed") is answered with one difference - the summation order - and the honest caveat
+that the amplification story is argued, not measured on the device: the GPU parity test that settles it has never been
+run and is listed for the manager below. Five NITs, all documentation-level (stale line anchors in the test's comments,
+two overstatements of the test's scope/fidelity, one wrong side-comment, one strict-aliasing note); no correctness
+finding, nothing blocking.
 
 ## Findings
 
-### MEDIUM-1 - the plan's UPDATE and UPDATE 2 (PLAN-port-sm61-expert-grp-v2.md:15-16) are unimplemented and unmentioned; the manager must dispose
+### NIT-1 - the test's source anchors for iq_kernels.cu are stale at four places (content faithful, line numbers off)
 
-The plan as it stands carries two items beyond steps 1-4, and the diff carries neither:
+- engines/qfn/tests/core/sm61_grp_math_test.cpp:241 cites "row_dot (iq_kernels.cu:846-855) ... warp_sum
+  (:838-844)". At HEAD row_dot is iq_kernels.cu:831-840 and warp_sum :820-828; :846-855 is mmvq_kernel.
+- sm61_grp_math_test.cpp:89 cites k_scale_min at "iq_kernels.cu:394-405"; the function is at :392-402.
+- sm61_grp_math_test.cpp:135 cites vec_dot_q5_K_q8_1_impl_vmmq at ":369-393"; it ends at :390.
+- sm61_grp_math_test.cpp:81 cites get_int_b2/get_int_b4 at ":50-54"; get_int_b2 is :50-55 and get_int_b4 :56.
 
-- **UPDATE (PLAN:15) - the sm_61 default, prepared.** "If the P40 card test shows it faster, SAGUARO_SM61_EXPERT_GRP
-  becomes an sm_61 DEFAULT (all four types, Q8_0 included). Prepare that: write the sm_61 table row and its docs as a
-  separate last commit, so the manager can keep or drop it after the card test." No such commit exists: the sm_61
-  defaults table (engines/qfn/src/core/nv_defaults.cpp:69-87, the `mj == 6 && mn == 1` branch) still carries only
-  SAGUARO_PATTN_SM60 (:78) and SAGUARO_DENSE_F32 (:85), and the docs keep the switch opt-in. Note the table's own
-  entry rule (:71-75's comment: a switch joins "only when it is faster on a P40 AND its greedy tokens equal the
-  default's (GDN_CHUNK changes bits, so never)") excludes this non-bitwise switch by its own terms - v1's REPORT open
-  question 5 recorded exactly that ("the sm_61 defaults rule can never admit a non-bitwise switch"), and the UPDATE
-  overrides it with Ken's rationale ("it rounds less than row_dot"). The prepared-commit shape is the right way to
-  hold that decision open; it was not written.
-- **UPDATE 2 (PLAN:16) - the sm_75 opt-in.** "Let SAGUARO_SM61_EXPERT_GRP=1 run on sm_75 (T4) as an OPT-IN only (no
-  T4 table change): widen the gate to cc 6.1 and 7.5, same kernels (dp4a is native on both), tolerance test covers
-  both." The gate still admits 6.1 only (engines/qfn/src/kernels/cuda/sm61_expert_grp.cuh:200,
-  `maj == 6 && mnr == 1 ? 2 : 1`), the parity test still skips off 6.1
-  (engines/qfn/src/kernels/sm61_expert_grp_parity.cpp:340-343, and its :13-14 header), and the docs still say
-  sm_61-only (docs/SETTINGS.md's row, NOTICE.md's "sm_61-gated"). No widening, no T4 arm.
+The transcribed code itself matches the real sources at every one of these (verified expression for expression, below),
+so nothing is wrong with the test - only its comments would send a reader to the wrong lines. The other anchors I
+checked are exact (vec_dot_q4_K_q8_1_impl_vmmq :352-368, vec_dot_q4_K_q8_1 :403-426, vec_dot_q5_K_q8_1 :427-454,
+vec_dot_q6_K :563-594, vec_dot_q8_0 :595-604, Fmt :769-783, kSm61GrpBlk sm61_expert_grp.cuh:32, kernel :35-177,
+staging :63-70, reduction :169-170).
 
-**Timeline evidence that these arrived after the coder's run** (stated because it decides the disposition): the
-separate PLAN-UPDATE-port-sm61-expert-grp-v2.md (untracked) has mtime 22:46:41 - inside the coder's active window
-(first scratch artifact 22:40:58, first commit 23:06:04); the PLAN file's own mtime, 23:16:53, coincides to the
-second with REVIEW-BRIEF.md and opencode.json - the review setup; and the REPORT (committed 23:16:05) mentions
-neither UPDATE, addresses nor disclaims them. The coder's v1 pattern was to act on UPDATEs it had (0298247c42,
-de066da65e and 59cca1cf7b each carry "UPDATE 2's item ..." in their messages), so the REPORT's silence is most
-consistent with the UPDATEs never having been re-issued to it. This review cannot prove which side of the coder's
-run the append to PLAN happened on - hence a manager decision, not a fix demand:
+### NIT-2 - REPORT §3 overstates the test's scope: output indexing is not in the test
 
-- **(a)** confirm the UPDATEs postdate the run and re-issue them as a follow-up task. UPDATE 2 is small: widen
-  `sm61_grp_cc_ok` (sm61_expert_grp.cuh:200) to (6,1) or (7,5), widen the parity test's skip and header
-  (sm61_expert_grp_parity.cpp:13-14, :340-343) to run both cc's, update the docs rows; the manager's own item is the
-  mangonel A/B against the T4 staged family (EXPERT_V2K/KQ_SPLIT). One card-side fact for it: CC 7.5 also carries
-  64 KB shared per SM, so the Q8_0 gate/up instantiation's ~37 KB (INFO-2) gives one block per SM on T4 too.
-- **(b)** treat them as in-scope for this branch and direct them here - the delivered code is the right base for
-  both (the kernel is type-templated and the cc gate is one condition).
+REPORT-sm61-grp-kl-gap.md:55-57 lists among the test's transcriptions "the W-lane xor reduction :170, the gate/up and
+down output indexing :171-174". The committed test does not transcribe the output indexing: sm61_grp_row
+(sm61_grp_math_test.cpp:266-387) returns the row's dot product and run_type (:528-565) compares per-row values; no
+output-array indexing appears anywhere in the file. The source-reading claim in REPORT §4's split row is itself
+correct (sm61_expert_grp.cuh:171-174 vs native_gu_kernel's write iq_kernels.cu:2052-2053 and the down write
+iq_kernels.cu:2314), but it is reading-level only - the device-level check of output indexing is the parity test,
+which has never run. Worth one clause in §3 so the test's coverage is not over-read.
 
-Either way the diff merges: no correctness defect, the off path unchanged, and UPDATE 1's card-test condition has
-not been met anyway (no card time was taken this run - REPORT §5.5).
+### NIT-3 - the test's "ROW is a 16-byte multiple" side-comment is false for Q6_K down
 
-### NIT-1 - the T == 8 instantiation keeps an s_b it never uses (sm61_expert_grp.cuh:45, :69, :103-122)
+sm61_grp_math_test.cpp:263-264: "every ROW for these types and shapes is a 16-byte multiple, so the alignment `odd`
+sees is the same for every sub". For Q6_K down, ROW = 2 * kSm61GrpBlk<14> = 420, and 420 % 16 = 4 (sm61_expert_grp.cuh:40,
+:75, :79). Harmless for the test's result - it models sub = 0, whose `bo`/`odd` the test reproduces exactly
+(sm61_grp_math_test.cpp:294, :297) - and the kernel's per-row `odd` varying with sub is correct behaviour (each row is
+parsed at its own bit offset; I checked the Q6_K/Q8_0 funnel reads stay inside the row image for every sub of the
+covered shapes, including the last row of the image). But the comment's claim is wrong as stated, and a future reader
+could lean on it.
 
-The reporter's `if constexpr (T != 8)` guard on the staged activation sums (sm61_expert_grp.cuh:69) is taken as
-written (REPORT §3), but the `__shared__ int s_b[NH]` declaration (:45) stays for every T: the Q8_0 branch
-(:103-122) reads no s_b, so the instantiation carries 512 unused shared bytes (GU; inside the ~37 KB figure). No
-occupancy change (37888 vs 37376 both land one block per CC 6.x SM's 64 KB), and the shape is the reporter's own -
-harmless, noted for completeness, no action owed.
+### NIT-4 - the quantizer transcription is sequential where the device is a butterfly (harmless, comment slightly overstates)
 
-### INFO-1 - check_hip_compat.py's SyntaxWarning on this box is pre-existing, not this diff's
+quantize_q8_1_row (sm61_grp_math_test.cpp:391-418) computes amax/sum with a sequential fmax/sum over the 32 values;
+the device's q8_1_store (iq_kernels.cu:2911-2923) reduces them with the 32-lane xor butterfly - different rounding of
+the block scale/sum. This cannot move the test's conclusion (both kernels consume the identical stored q8_1 blocks,
+and the exact reference reads the stored fp16 d and int8 codes, so the quantizer's own rounding is common-mode), and
+the clamp/roundf/±127/ds arithmetic does match q8_1_finite.hpp's q8_1_finite/q8_1_quant/q8_1_ds exactly. But the
+header comment (sm61_grp_math_test.cpp:6-8, and REPORT §3's "the kernel's own q8_1_store arithmetic") implies a
+fidelity the reduction order does not have. One clause would fix it.
 
-`tools/check_hip_compat.py` prints `<string>:1: SyntaxWarning: 'int' object is not callable` on this box's Python
-3.13 while still exiting 0 with its pass line. Traced: the tool's `_eval_if` (tools/check_hip_compat.py:156) evals
-`#if __has_include(...)` conditions as `0(...)` - triggered by include/maya/hip_compat/cublas_v2.h. The tool is
-untouched by this diff, the diff adds no #if directive, and none of the four changed code files contains
-__has_include. Recorded so a future run does not read it as a new regression.
+### NIT-5 - strict-aliasing reinterpret_casts in the GRP branches (no action)
 
-### INFO-2 - the shared-memory arithmetic behind REPORT §3's occupancy flag, re-checked
+The GRP branches load uint8_t/uint32 storage through reinterpret_cast (sm61_grp_math_test.cpp:298-299, :317, :321,
+:332 and the block_q4_K/q5_K casts at :334, :355), technically UB but the universal CUDA idiom - the kernel itself
+does the same on shared memory (sm61_expert_grp.cuh:76, :80-81, :107, :122). GCC -O2 handles it; both my builds are
+clean. Recorded so nobody re-litigates it.
 
-Q8_0 gate/up static shared per block: 34816 (s_w, WQ*4 uint32 = 2176*16) + 2048 (s_q) + 512 (s_d) + 512 (s_b) =
-37888 B, inside the 48 KB per-block static limit as the REPORT says; against CC 6.x's 64 KB shared per SM, two
-blocks do not fit (75776 > 65536), so the Q8_0 instantiation runs one block per SM where the Q6_K (~29.3 KB) and
-Q5_K (~25 KB) ones fit two - the occupancy effect the REPORT routes to the card test, confirmed arithmetically. The
-down instantiation (~18 KB) is unaffected.
+### INFO-1 - the REPORT's /tmp disclosure (REPORT:197-200)
 
-## What was verified (with the evidence)
+An earlier session wrote seven lines of in-repo source to /tmp/x (outside the repo) and left the file in place.
+Disclosed, in-repo content only, no secret; I did not touch it and did not verify its presence. Recorded for the
+manager's log; the constraints' own remedy (further /tmp contact to delete) was correctly not taken.
 
-**The Q8_0 branch is correct as far as this box can establish** (sm61_expert_grp.cuh:103-122), checked line by
-line:
+### INFO-2 - two unverifiable-from-here / trivial report statements
 
-- Indexing: `bo = sub * ROW + kb * BB` is a 16-byte multiple for T == 8 (BB 272 = 16*17, ROW 2176 = 16*136 GU /
-  544 = 16*34 down), so `o = bo + 34 * (k & 7)` has o mod 4 in {0, 2} and `odd = ((o + 2) & 2) << 3` is exactly 16
-  for an even block index m = k & 7 and 0 for an odd one - the REPORT §3's claim, re-derived.
-- Extraction: `lp = s_w + ((o + 2) >> 2)` plus the 64-bit shift chain equals `__funnelshift_r(l, l1, odd)` for
-  odd in {0, 16} (the tree's own HIP rule's form, 5d990bee00); reproduced here: 200000 cases, both shifts, 0 fails.
-  The extracted 32 bytes equal the block's qs at BOTH alignments, and the `j == 7 && !odd ? 0u : lp[j + 1]` guard
-  bounds every read: for m odd at the row's last block the guarded word would cross the image end; for m even
-  (m <= 6) lp[8]'s bytes o+32..o+36 sit in the next block, which exists, and stay inside WQ*16 (max word index
-  8695 < 8704 GU, 4343 < 4352 down). The d read (`__half2float` at byte o, o always even) is a natural 16-bit
-  load.
-- Pairing and scales: s_q[2k]/s_q[2k+1] through the int4 view are activation block k's 32 q8_1 values in order
-  (the staging at :63-69 puts block (tid >> 1)'s half (tid & 1) in slot tid); u[j] pairs with qs bytes [4j, 4j+4);
-  `s_d[2 * k]` is block k's scale (threads 2k and 2k+1 stage the same xb's `ds[0]`) - term for term the fallback
-  `vec_dot_q8_0_q8_1`'s `d8_0 * d8_1 * sumi` (iq_kernels.cu:595-604, `__low2float(bq8_1->ds)` included). The int32
-  accumulator is bounded: |a| <= 32 * 128 * 128 = 524288.
-- kSm61GrpBlk (:32): `T == 8 ? 8 * 34` first, the rest reordered from the reporter's - the same mapping for
-  T in {8, 12, 13, 14} (8 -> 272, 12 -> 144, 13 -> 176, 14 -> 210), verified equivalent.
+REPORT:193-194's "force-added past the shared info/exclude" cannot be checked from inside this worktree (the gitdir's
+exclude lives outside it; both files are committed and tracked either way, so it is moot). REPORT §2's
+"up_off = n_ff * gu_row, down_off = 2 * n_ff * gu_row, iq_kernels.cu:5256" puts up_off one line early (it is at
+:5255, down_off at :5256). No impact.
 
-**Port fidelity (the plan's steps 1-2).** The reporter's v2 T == 8 branch (ref/issue-16-comment2.md:223-243) vs
-this tree's: identical but for the one required transformation (the 64-bit shift for `__funnelshift_r`) and the
-comments - their v2 verbatim would indeed reintroduce the 5d990bee00 HIP blocker, as REPORT §3 says. Their dispatch
-heads (ref/issue-16-comment2.md:137, :147) match iq_kernels.cu:4654 and :4748 character for character. The v1 -> v2
-diff was re-derived from the two extractions (scratch/v1.cuh.txt, scratch/v2.cuh.txt): the Q5_K and Q6_K branch
-bodies are byte-identical, the v2 diff touches only the header comment, kSm61GrpBlk, the s_b guard and the two new
-branches - step 1's confirmation holds at source level (SASS itself needs the card box's nvcc; REPORT §6.3 owns
-that). The Q4_K verdict re-verified: scratch/q4k_theirs.txt vs scratch/q4k_ours.txt differ in exactly one line, the
-static_assert, and ours is strictly stronger - it pins dm @ 0 / scales @ 4 / qs @ 16, the layout the branch's uint4
-load at bb + 16 and `k_scale_min(b->scales, ...)` assume (block_q4_K confirmed at ggml-common.h:329-337). Keeping
-ours meets the plan's rule (theirs not flawed, ours not worse, their line weaker - adopting it would be churn).
+## What I verified (the basis of the verdict)
 
-**The wiring around the branch.** STRATA_GU_FMTS / STRATA_D_FMTS carry X(8) (iq_kernels.cu:797-798), Fmt<8> and
-vec_dot_q8_0_q8_1 exist (:782-783, :595), iq_row_bytes case 8 = (n/32) * 34 (:5112), is_iq(8) in both arms
-(:3461/:3463), and the grouped switches take type 8 through the two lists (:6019, :6043) - the instantiation the
-new heads call already existed, as REPORT §3 says. The alignment gate holds for every Q8_0 shape: down_off =
-2 * n_ff * gu_row (iq_kernels.cu:5256) = 2 * 512 * 2176 = 2228224 = 16 * 139264 for gu type 8, and all four gu
-rows (1152 / 1408 / 1680 / 2176) are 16-byte multiples, so no covered type combination is declined by
-`L.down_off % 16` (sm61_expert_grp.cuh:209). The kernel-side base check + byte-copy fallback is type-agnostic
-(:55-60) and fills the same shared memory the branch reads; ROW * RB is a 16-byte multiple for both halves, so
-`r0 * ROW` keeps the fast path's alignment (REPORT §3's arithmetic re-checked).
+**The test really exercises the change** - the plan's method ("transcribe both paths' per-row math and compare per
+quant type") is implemented faithfully. Line-for-line re-verification at HEAD:
 
-**The parity test really exercises the change.** types = {8, 12, 13, 14} (sm61_expert_grp_parity.cpp:351-355,
-14 under the default build's SAGUARO_Q6K_EXPERTS, CMakeLists.txt:105) give 16 gate/up x down pairs x 2 plans = 32
-tolerance cases at the house 3e-2 bound, 14 of them exercising T == 8 in at least one half (the 7 pairs containing
-8 x 2 plans) - counted, matching REPORT §3. The ref record count moves 20 -> 34 and the check arm's magic/count
-validation refuses a stale file loudly (:295-299). random_rows handles type 8 correctly: block_values(8) = 32
-(:83, pre-existing), a finite fp16 d written at every 34-byte block's offset 0 with qs left random (:93-102; the
-34-byte stride lands on block boundaries because both row sizes are 34-byte multiples - 544 = 16*34, 2176 = 64*34),
-and the comment now says so (:85-87). The bitwise arms (the 2560 declined shape, Q2_0 both halves - type 42 fails
-the heads' if constexpr, so the fall-through is total) and the (13, 13) zero-blob fallback case are unchanged;
-REPORT §3's reason a Q8_0 fallback case would add nothing is sound (the byte-copy path has no T-dependent code and
-zero blobs zero every term regardless of branch). The ctest registration is the v1 one, comment updated
-(CMakeLists.txt:1486-1499).
+- GRP path vs engines/qfn/src/kernels/cuda/sm61_expert_grp.cuh: staging sm61_grp_math_test.cpp:278-288 vs
+  sm61_expert_grp.cuh:63-70 (tid < NH, p = qs + 4*(tid&1), s_d = __low2float(xb->ds) via ds32()'s first-4-bytes read,
+  s_b's dp4a-with-0x01010101 chain); Q6_K :296-318 vs :77-102 (h/c/q/odd, base/lp/hp word indices, the 64-bit shift
+  funnel in place of __funnelshift_r, the a0/a1 nibble-or-qh masks, `a0 -= s_b[h0] << 5`, sc at bb+192+8h+2c+q with
+  sc[0]/sc[4], d at bb+208); Q8_0 :319-332 vs :103-122 (o = bo + 34*(k&7), odd = ((o+2)&2)<<3, the `j == 7 && !odd`
+  guard, s_d[2*k]); Q4_K :333-352 vs :123-143 and Q5_K :353-376 vs :144-166 (p/q, lw/hw word indices, the Q5_K
+  `(vh << 4) & 0x10101010` / `(vh << 3) & 0x10101010` pair - identical in both files, my first reading conflated the
+  Q6_K masks and is corrected here - k_scale_min at 2*p, __half22float2(b->dm) via h22f2(ds32(b)), the dm.x/s_b term);
+  the W-lane xor reduction :381-385 vs :169-170; kSm61GrpBlk test:117 vs :32; the launch declines (tail_off, shape,
+  cc, down_off % 16) sm61_expert_grp.cuh:208-209 as REPORT §4 states.
+- Default path vs engines/qfn/src/kernels/cuda/iq_kernels.cu: FmtT test:111-115 vs Fmt<12/13/14/8> :768-783
+  (qk/ipb/step identical); row_dot test:242-260 vs :831-840 + warp_sum :820-828 (32-lane k-stride, kbx/ipb,
+  iqs = step*(k%ipb), x + kbx*(qk/32), the 16..1 xor tree simulated with the per-level snapshot the butterfly needs);
+  the per-warp-one-row structure of native_gu_kernel :2025-2056 (row_dot called with lane, one row per warp);
+  vec_dot_q4_K/q5_K/q6_K/q8_0 test:121-233 vs :352-368/:369-390/:403-426/:427-454/:563-594/:595-604 - every mask,
+  shift, dp4a chain order (including Q4_K's u[2i+1]-first vs Q5_K's u[2i]-first dot nesting), k_scale_min
+  (test:90-100 vs :392-402 verbatim) and get_int_b2/b4 (test:82-87 vs :50-56, the LE 16-bit-pair load equal to the
+  4-byte load) match; the dispatch claims of REPORT §2 check out: kq_type includes 8 (:872), kq_split_on reads
+  SAGUARO_KQ_SPLIT not SAGUARO_MMQ_KQ (:874), the split_off branch runs native_gu_kernel/native_down_kernel
+  (:4669-4670, :4759-4760), the GRP heads sit ahead of every other gate (:4654, :4748), gu_nt512 is default-off off
+  cc 12.0/8.9 hence off on sm_61 (:3975-3990), up_off/down_off at :5255-5256.
+- Quantizer vs include/strata/kernels/q8_1_finite.hpp: q8_1_finite's >65504 copysign clamp, q8_1_quant's
+  amax == 0 -> 0 / roundf / ±127 clamp, q8_1_ds's both-halves clamp - all matched (test:391-418); the block structs
+  and the union-naming note (test:67-75) match third_party/ggml/ggml-common.h:251-269/:327-356/:362-368 and the
+  GGML_COMMON_DECL_CPP `data` vs CUDA-anonymous-union macros at :13-22/:35-48.
+- The test's exact reference layout agrees with both kernels' extraction layouts at ~1e-7 for all four types - the
+  triple agreement (grp ≈ def ≈ exact) is the evidence that no pairing/term differs; a wrong layout would sit at
+  O(0.1..1) and fail the 3e-3 bound.
 
-**Feature-OFF is byte-identical by the v1 construction.** The heads sit ahead of every existing gate and
-`sm61_grp_launch` returns false on its first test with the switch off (sm61_expert_grp.cuh:208); the TG == 8 /
-TD == 8 additions only add a false-returning call inside launch_gu<8> / launch_down<8>, whose fall-through is the
-pre-existing code. No new lock, no new thread; the only stdout/stderr surface is the start-up line, which prints
-only when the switch is read on, one line, through the same read-once magic static as v1 (sm61_expert_grp.cuh:180-186,
-the string now names Q8_0) - no new interleaving surface.
+**Run results (the plan's named module, CPU-only, one at a time).** Built with the project's own flags -
+`g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror` and the same at `-std=c++20` (the project standard,
+engines/qfn/CMakeLists.txt:72) - zero warnings, both binaries (scratch/review_grp_math17, scratch/review_grp_math20);
+both run exit 0, "0 failures". All eight relative-L1 numbers reproduce the REPORT §3 table exactly (Q4_K GU
+8.484e-08 / down 1.236e-07, Q5_K GU 1.242e-07 / down 1.154e-07, Q6_K GU 1.232e-07 / down 6.087e-08, Q8_0 GU
+1.286e-07 / down 1.039e-07; n = 36 = 12 rows x 3 tokens per type/half). The REPORT's scratch/extract corroboration
+artifacts are present and consistent (grp_kloop.inc carries the verbatim `(vh << 3) & 0x10101010u` line); uncommitted
+as stated - my verdict does not rest on them, since I verified the transcription directly.
 
-**Generated files.** serve/qfn_engine.py and serve/env_switches.py are untouched (neither is in the diff's seven
-files); no new SAGUARO_* switch is introduced (the kernel reads the existing one in the kernel TU), so no
-regeneration is owed: tools/gen_env_switch_table.py --check rc 0 re-run.
+**CMake registration.** engines/qfn/CMakeLists.txt:2292-2305: under SAGUARO_NATIVE_EXPERTS -> SAGUARO_BUILD_TESTS
+(:2277) beside df2_head_q4_test/dequant_q5_1_test, include dirs engines/qfn/include + engines/qfn/third_party/ggml
+(both exist, header-only), strata_warnings (:401-415, -Wall -Wextra, -Werror under SAGUARO_WERROR), -ffp-contract=off
+per source, add_test name unique in the tree, no GPU/runtime dependency - it runs anywhere the suite builds.
 
-**Docs vs the plan and the reference.** The SETTINGS.md row and NOTICE.md paragraph carry the plan's step-4 facts
-(types Q4_K / Q5_K / Q6_K / Q8_0, not token-identical, sm_61 only, credit as in v1) and every quoted number traces
-to ref/issue-16-comment2.md: the 2x P40 decode +15..+24 % (UD-Q4_K_XL, :15-21) and Q8_0 +22..+46 % (:15-21, third
-column), the 8.7K / 35.5K reads flat (:22-23, :76-77), 1834 vs 1830 right of 1860 on the 620-question set (:94),
-and the JSON +9 -> +18 % over the v1 patch (:28, quoted in REPORT §2). The coverage claims (UD-Q6_K's Q8_0 layer
-joins, a Q8_0 quant's experts join) follow from the dispatch heads plus the pre-existing type-8 wiring above.
+**Feature OFF unchanged / locks / threads / stdout / generated files.** The diff adds no runtime code: no engine
+path, no switch, no log line. serve/qfn_engine.py and every generated file are out of the diff (name-only list: the
+REPORT, CMakeLists.txt, the test). The test is single-threaded, takes no locks, prints only its own lines from its own
+process - no interleaving surface. git diff --check clean. Commits 29a2e0e392 / 223abca841 each name their files,
+carry no Co-Authored-By/Claude-Session/Assisted-by trailers (grep count 0), and their messages match the content.
 
-**Commit hygiene.** Three commits, each touching exactly its named files (377e8d9077: the .cuh, iq_kernels.cu, the
-parity test, the CMakeLists comment; 94169b3848: NOTICE.md + docs/SETTINGS.md; 4f3c23fb7d: the REPORT alone,
-force-added past the shared info/exclude's REPORT-*.md rule, the house way); no Co-Authored-By / Claude-Session /
-Assisted-by trailers (grep over the three messages: none); the 257 added lines carry no out-of-repo path and no
-secret (scan: 0 hits). Steps 1-2 carrying no commit of their own is disclosed and sound (a confirmation and a
-keep-ours verdict change no file; their record is 377e8d9077's message and REPORT §1-§2).
+**The REPORT's card-side citations.** ref/kl-compare.txt matches REPORT §1 digit for digit (base-vs-base KL 0.000000 /
+top-1 100.00% / 0 flips; base-vs-GRP mean KL 0.051477, p99 0.98145, max 12.4722, top-1 94.63%, 332 flips, confident
+98.17%, PPL -0.18%, first-token KL 0.035887, 6178 positions, FAIL). ref/cfg-grp1.json carries
+SAGUARO_SM61_EXPERT_GRP=1 (:54). tools/qfn/kl.py:26's RULE is the pass rule §7.2 states (mean KL 0.01 / top-1 0.98 /
+confident 0.995 / conf_gap 0.5 / PPL +0.5% / first-token 0.01) and --env is applied last (:195-199), so the base arm's
+override works as described. The parity-test citations hold: sm61_expert_grp_parity.cpp:16-19's requantisation
+rationale quoted verbatim; the ctest fixtures at CMakeLists.txt:1496-1501 order the dump arm (env =0) before the check
+arm (env =1); "32 tolerance cases, 14 exercising Q8_0 in at least one half" is right for the default build
+(SAGUARO_Q6K_EXPERTS ON, CMakeLists.txt:105 - the types list sm61_expert_grp_parity.cpp:351-355 carries 14 under that
+define: 4x4x2 = 32, and 16 - 3x3 = 7 per plan carry type 8). The §5 decision rule and the §6 source-level exclusions
+(sync structure at sm61_expert_grp.cuh:52/:62/:71, the Q8_0 guard at :115, the ~37 KB shared estimate for Q8_0 GU)
+are consistent with the sources as read; §5's honesty about what a CPU mirror cannot exclude (a GPU-only execution
+effect) is the right caveat and the parity run is correctly named as the decider.
 
-**Tests run here, CPU-only, one at a time - every REPORT claim reproduces:**
+## GPU tests owed to the manager (none run here)
 
-1. scratch/q80_check.cpp rebuilt `-std=c++20 -O1 -fsanitize=address,undefined -Wall -Wextra` and run: 0 failures -
-   the extraction equals qs at both alignments, the int32 accumulator equals the exact int64 sum, the float term
-   sits within 1e-5 relative of the exact double reference, no read past the image (both shapes, 120 images,
-   exactly-sized 16-byte-aligned allocations), plus the 200000-case shift-form check. (The harness mirrors the
-   branch line for line; its reference is written from the block layout, not from the branch's own arithmetic.)
-2. The parity test's host syntax with the stub header (scratch/stub/cuda_runtime.h): `g++ -std=c++20 -fsyntax-only
-   -Wall -Wextra` clean with SAGUARO_Q6K_EXPERTS on and off (the v1 method; the real nvcc compile is owed).
-3. tools/check_hip_compat.py rc 0 (with INFO-1's pre-existing warning); tools/check_pre75.py rc 0, 185 sources.
-4. tools/test_settings_doc.py 5 OK; tools/test_tuning_doc.py 3 OK; tools/gen_env_switch_table.py --check rc 0.
+1. **The settling test - REPORT §7.1**: `ctest --test-dir <build> -R sm61_expert_grp -V` on the P40 (cc 6.1), both
+   arms (the fixtures order them). Read the per-case relative L1 against REPORT §5's decision rule: ~1e-7..1e-3
+   confirms amplified re-ordering (no bug); O(1) names a GPU-only extraction bug (first suspects per v2 REPORT §5.3:
+   the Q8_0 `(o + 2) >> 2` / `odd` block indexing and the `s_d[2 * k]` scale). 32 tolerance cases + 2 bitwise cases
+   under the default SAGUARO_Q6K_EXPERTS=ON.
+2. **The KL confirmation flow - REPORT §7.2** (kl.py build once, the two run arms with the session-folder caveat,
+   compare), if card-level KL evidence is wanted beyond the parity test.
+3. Carried over from the v2 review, unchanged: the sm_61 CUDA compile of the kernel (no nvcc on this box) and the
+   P40 load matrix.
 
-## GPU / card tests owed to the manager (none run here)
+## Constraints observed
 
-REPORT §5's list is endorsed as written and complete for this diff: (1) the sm_61 CUDA compile (nvcc 12.x - CUDA 13
-dropped Pascal): the T == 8 branch, its static_asserts and the dispatch edits are uncompiled anywhere; (2) the HIP
-compile (or tools/hip_syntax_check.py with ROCm) - the shift-form transformation is the 5d990bee00 blocker's gate
-and their v2 verbatim would fail it; (3) `ctest -R sm61_expert_grp` on a P40, both arms - the 32 tolerance cases
-(the 14 Q8_0 ones gate the new branch's numerics; if one fails, REPORT §5.3's first suspects - the `(o + 2) >> 2` /
-`odd` indexing and the `s_d[2 * k]` scale - are the right places to look), the bitwise arms, the fallback; (4) the
-full engine build + the existing expert tests with the switch off; (5) the plan's P40 card load exactly as REPORT
-§5.5 spells it out (UD-Q4_K_XL, UD-Q6_K, a Q8_0 quant if the box has one; off vs on with the same binary, 1-4
-chats, 8K/32K reads with an EMPTY session folder per load - the reporter's session-folder trap noted; KL vs
-default and the checkable-question sets as the accuracy gate; greedy equality not expected), the reporter's numbers
-labelled theirs until re-measured. If MEDIUM-1's disposition (a) or (b) directs UPDATE 2, add: the sm_75 compile,
-the parity test's widened arms on a T4, and the manager's mangonel A/B against the T4 staged family. UPDATE 1's
-table row stays gated on item (5)'s outcome whichever way it is disposed.
-
-## Process
-
-REVIEW-RESULT.md is the only file written and committed (named-path force-add past the shared info/exclude that
-names it, the house way); nothing else edited or committed; no GPU (no CUDA/HIP test binaries, no engine, no
-nvidia-smi); no sub-agents; no questions asked; relative paths only; no cd / cd ..; no git stash; no git add -A;
-scratch/ holds this review's artifacts (the rebuilt scratch/q80_check_review, scratch/review_added.txt,
-scratch/chc_copy.py - gitignored, left in place as evidence, alongside the coder's own).
+No GPU of any kind was touched (no CUDA/HIP test binary, no engine, no nvidia-smi; no nvcc or ROCm on this box). The
+plan's named test module built and ran CPU-only, one at a time, under scratch/ (scratch/review_grp_math17,
+scratch/review_grp_math20; the coder's scratch/extract and prior binaries left in place). Relative paths only; no cd,
+no git stash, no pkill/pgrep; no sub-agents; no questions asked. REVIEW-RESULT.md the only file written and committed
+(named path, the house way); no code edited; no GPU tests run.
