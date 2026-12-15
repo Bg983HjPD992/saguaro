@@ -1391,6 +1391,21 @@ other types, MiniMax's kernels and AMD (HIP) are unchanged.
 | --- | --- | --- |
 | `SAGUARO_DS4_IQ_PERSIST` | on (CUDA, compute capability 8.0 and up) | `0`: the full grids for IQ1_S / IQ1_M / IQ2_S as before (a block a tile, each loading the codebook); the same answers; `1` turns them on for older cards too (a V100 runs about 2% slower with them). `SAGUARO_DS4_IQ_RP=4` or `SAGUARO_DS4_IQ_AHEAD=1` also keep the full grids for the IQ1 types' token kernels |
 
+## DeepSeek: INT8 tensor-core experts on the card (opt-in)
+
+DeepSeek decode with EP and 2-4 chats plus a DSpark window routes that many rows an expert a step: a window's expert
+group of >= 8 entries has the shape Qwen4's sm75 expert mma took (`SAGUARO_SM75_EXPERT_MMA`, engines/qfn). On a
+compute-7.5-and-newer card such groups can run their gate / up and down on the card's INT8 tensor cores
+(`mma.sync` m8n8k16) instead of the staged dp4a kernels - the weights stay in their GGUF blocks, the activations the
+q8 quantizer's own, every 32-value chunk accumulated in exact int32 with the FP32 per-block scale step after
+(`src/ds4/ds4_sm75_mma.hpp`, the Qwen4 arithmetic ported to DeepSeek's grouped decode-window experts). The integer
+side is exact and order-free; the float scale step regroups against the dp4a path's, so the answers shift slightly -
+the `SAGUARO_MMQ_DP4A` class, opt-in.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `SAGUARO_DS4_EXPERT_MMA` | off (until the card test) | `1`: on compute-7.5-and-newer cards, CUDA builds only, a decode / verify window's expert groups of >= 8 entries run their gate / up and down on the card's INT8 tensor cores - the six types of a UD-IQ2_XXS pack's routed experts (IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, Q2_K, IQ1_S), the clamped SwiGLU's one pass only. The smaller groups in the same call keep the staged dp4a kernels' bit-for-bit row dot. The float scale step REGROUPS against the dp4a path's (the integer side exact and order-free) - the answers shift slightly, the `SAGUARO_MMQ_DP4A` class, opt-in. `SAGUARO_DS4_EXPERT_MMA_MIN` (8) is the entries threshold; the first fire prints one stderr line (the card, the threshold, the types, the geometry, the capture state) - the card test's proof it ran. Pinned CPU-side by `ds4_sm75_mma_test`, parity on the card by `ds4_iq_mma_test` (built by name). HIP / RDNA never does |
+
 ## DeepSeek: IQ4_NL experts
 
 A pack whose experts are IQ4_NL (ggml type 20, blocks of 32 values) loads: the GPU kernels take them on every path
