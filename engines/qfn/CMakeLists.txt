@@ -2289,6 +2289,20 @@ if(SAGUARO_NATIVE_EXPERTS)
     target_link_libraries(df2_head_q4_test PRIVATE ggml-base)
     set_source_files_properties(tests/core/df2_head_q4_test.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
     add_test(NAME df2_head_q4_test COMMAND df2_head_q4_test)
+    # SAGUARO_SM61_EXPERT_GRP's grouped dp4a kernel math (src/kernels/cuda/sm61_expert_grp.cuh's sm61_grp_kernel)
+    # against the per-entry kernel math it replaces (native_gu_kernel / native_down_kernel -> row_dot -> Fmt<T>::dot =
+    # vec_dot_q4_K_q8_1 / vec_dot_q5_K_q8_1 / vec_dot_q6_K_q8_1 / vec_dot_q8_0_q8_1), both transcribed line for line and
+    # run side by side on the CPU on Qwen4's expert shape (n_embd 2048, n_ff 512), Q4_K / Q5_K / Q6_K / Q8_0, gate/up and
+    # down, each against an exact float64 reference - the plan's per-type localiser for the P40 KL gap (ref/kl-compare.txt),
+    # which the GPU parity test's 3e-2 bound is too loose to narrow to a type.  -ffp-contract=off keeps the noise floor at
+    # the re-ordering itself (the host's FMA must not move it).  No GPU, no model; self-contained (ggml-common.h's block
+    # layouts and f16_bits.hpp's conversions are header-only), linked to strata_warnings for the house -Wall -Wextra.
+    add_executable(sm61_grp_math_test tests/core/sm61_grp_math_test.cpp)
+    target_include_directories(sm61_grp_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+                                                          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ggml)
+    target_link_libraries(sm61_grp_math_test PRIVATE strata_warnings)
+    set_source_files_properties(tests/core/sm61_grp_math_test.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    add_test(NAME sm61_grp_math_test COMMAND sm61_grp_math_test)
     if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
       # SAGUARO_MTP_HEAD2's pick (src/kernels/cuda/mtp_head2.cu, ported from PolyStrata's ef3f90eab q4_head2_*)
       # against a host reference - ggml's Q6_K decode times the input, in double - on random Q6_K rows: the planted
