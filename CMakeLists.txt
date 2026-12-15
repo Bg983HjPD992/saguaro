@@ -1195,6 +1195,22 @@ int main() {
     target_include_directories(ds4_iq_host_test PRIVATE third_party/ggml)
     target_link_libraries(ds4_iq_host_test PRIVATE maya_kernels_cpu)
     add_test(NAME ds4_iq_host_test COMMAND ds4_iq_host_test)
+    # the INT8 tensor-core (mma.sync m8n8k16 s8.s8.s32) expert-decode arithmetic for DeepSeek's GGUF low-bit routed
+    # experts on sm_75+ (src/ds4/ds4_sm75_mma.hpp, SAGUARO_DS4_EXPERT_MMA) pinned on CPU: code_at / frag_* / scales /
+    # step - the codes and scales against ggml's dequantize_row_* bit for bit, the mma's fragment words against
+    # code_at, the integer bounds, and the mma path's row sum against the canonical dp4a walk and a double reference.
+    # Host code only, no GPU, no model.  -ffp-contract=off pins the roundings (the device pins the same steps with
+    # __fmul_rn / __fadd_rn / __fsub_rn)
+    add_executable(ds4_sm75_mma_test tests/ds4_sm75_mma_test.cpp)
+    target_include_directories(ds4_sm75_mma_test PRIVATE third_party/ggml)
+    target_link_libraries(ds4_sm75_mma_test PRIVATE maya_kernels_cpu)
+    if(NOT MSVC)
+      target_compile_options(ds4_sm75_mma_test PRIVATE -ffp-contract=off)
+    else()
+      target_compile_options(ds4_sm75_mma_test PRIVATE /fp:strict)
+    endif()
+    add_test(NAME ds4_sm75_mma_test COMMAND ds4_sm75_mma_test)
+    set_tests_properties(ds4_sm75_mma_test PROPERTIES TIMEOUT 300)
     # X11: the tuned dense Q6_K mat-vec's bits (ds4_q6k_mmv.hpp, SAGUARO_DS4_Q6K_MMV): the two bodies' codes, their
     # per-value ggml-order decode, whole rows through the lane walk and the warp butterfly, and the lane invariants,
     # bit for bit - host code only, no GPU, no model, no ggml.  -ffp-contract=off pins the roundings (the device pins
