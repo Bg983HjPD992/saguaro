@@ -220,3 +220,139 @@ the plan asks for it, and the arithmetic is worth having - but §3.5 and §4.1 w
 this.
 
 ---
+## 2. How DS4's expert parallel works
+
+`SAGUARO_DS4_EP=1`, default off, on mangonel's 4x T4 since 12-03: decode solo 12 -> 23 tok/s, 2 chats
+15.7 -> 26.4, 4 chats 16.9 -> 31, a 32K read ~5 % slower (CHANGELOG.md:575-577,
+docs/SETTINGS.md:1053). The arithmetic that is shared with the tests lives in src/ds4/ds4_ep.hpp
+(pairs, the share's limit, the pool's greedy pick, the swappability rule - CPU only,
+tests/ds4_ep_test.cpp); the machinery is in src/ds4/ds4_model.cu and src/ds4/ds4_kernels.cu.
+
+### 2.1 What it is, in one sentence
+
+**Each paired card keeps a pool of its partner's layers' hottest CPU-lane experts; in decode the
+partner computes those picks on a stream of its own and the owner adds the partial after its own sum**
+(src/ds4/ds4_model.cu:2131-2133). The experts stay *the owner's* everywhere else - RAM copy, prompt
+path, host-routed path - and only decode's async routing hands them over (ds4_model.cu:18254-18262).
+
+### 2.2 Placement
+
+`ep_reserve` (ds4_model.cu:18265-18345), called at load before the expert placement (:5845):
+
+- **What it refuses** (:18276-18285): the helper GPU, `DS4_TP_GGUF_UNEVEN`, `DS4_RECENT` (or
+  `DS4_LAND`'s 32 on a GGUF), a non-GGUF pack, and **sync decode / `DS4_ASYNC_T < 16` - "EP runs on
+  async windows only"**. The live features it runs beside (the reader, borrow + lend shadow /
+  FAT_LENT, elastic take, prefetch, read help, the expert cache's swaps) are named in one INFO line
+  (:18287-18293).
+- **The pairs** (`SAGUARO_DS4_EP_PAIRS`, default `0:1,2:3`, CUDA ids): `ep_parse_pairs`
+  (ds4_ep.hpp:27-54) - each pair two different layer devices, each device in exactly one pair. The
+  pair is the unit of trust: the exchange stays inside a socket pair where P2P works.
+- **The pool's room** (`SAGUARO_DS4_EP_SHARE`, default 0.5, allowed 0.05..0.95 - `ep_share_ok`,
+  ds4_ep.hpp:17-21): each paired card takes `share * (free - keep_b) * vram_experts` bytes, 256-byte
+  aligned, **out of its own expert room** (ds4_model.cu:18328-18337). So the partner's experts
+  displace the owner's own - this is a re-partition of a fixed room, not an addition.
+- One load-time consequence is recorded as a comment (:18339): `xfer_wait1(true)`, because "a
+  partner's 64-block hand-off spin kept its EP kernels off the card: the hang of 11-15".
+
+`ep_select` (ds4_model.cu:18348-18385), after `place_experts`: for each card with an owner, collect
+the owner's split layers' experts that are **not in the owner's VRAM** (`l.slot[e] < 0` - the
+CPU-lane ones), each with the routing profile's share of its layer and its blob's bytes;
+`ep_select_pool` (ds4_ep.hpp:66-76) sorts by share descending (stable, ties in candidate order) and
+takes greedily while they fit - one too big for the pool does not stop the scan. Each taken expert is
+tagged on the owner's layer (`l.ep_at[e]`, `l.ep_dev`, :18369-18375). The INFO line reports the
+outcome in the only terms that matter: of a token's picks in those layers, how many stay in the
+owner's VRAM, how many go to the partner, how many are left on the CPU lane (:18378-18382).
+
+`ep_layer` (ds4_model.cu:18263) restricts this to the plain routed layers: not MTP, one module,
+MXFP4, one class.
+
+### 2.3 The exchange
+
+`ep_open` (ds4_model.cu:18389-18440) sets up three **host-mapped** buffers - `hmap` is NUMA-aware with
+a `cudaHostAllocMapped | cudaHostAllocPortable` fallback (ds4_model.cu:3350-3360):
+
+| buffer | size | carries |
+|---|---|---|
+| `ep_flags` | `2*kRing + 32` words | `[kRing]` took, `[kRing]` answered (the seq), then quit |
+| `ep_res` | `kRing * kWin * dim` floats | **the partner's weighted sum, a token's picks** |
+| `ep_abort` | `kRing` words | a take's release (its slot's job will not be published) |
+
+with `kRing = 64`, `kWin = 16`, `kPicks = 8` (ds4_kernels.cuh:398, :22-23). Per holder: a
+high-priority non-blocking stream and scratch (`plan`, `w`, `x`, `h`, `hw`, `part`, the group tables,
+ds4_model.cu:18401-18410). On the owner's layer, the device table entry of a held expert becomes
+`kEpTag = 1` (ds4_model.cu:18428) - "plan entry 0, not the CPU lane's (no answer waited for on its
+account), the token's x published for the partner" (ds4_kernels.cuh:427-429) - and the owner's own
+`vram_tab` is checked to hold nothing for it (:18420-18427).
+
+One window's hand-off, per split layer:
+
+1. **The owner publishes the request.** The router writes the window's `Req` slot in host-mapped
+   memory - `seq`, `T`, `ids[kWin][kPicks]`, `w[kWin][kPicks]`, and `x[kWin][kMaxDim]`
+   (ds4_kernels.cuh:401-413) - and raises `seq`.
+2. **The partner's take** (`helper_take_kernel`, ds4_kernels.cu:3605-3638, launched by `ep_enqueue`
+   at ds4_model.cu:18448): one block of 256 threads on the holder's stream. Thread 0 spins on the
+   host-mapped `req->seq` until it reaches this window's `sq` (or `quit`), then `__threadfence_system`;
+   the block reads `r->ids[t][i]`, `r->w[t][i]` and `r->x[j]` **from host-mapped memory**, resolves
+   each pick through its own table (`plan[j] = tab[e]`, `w[j]`), copies `x`, and raises `ack = seq`.
+3. **The partner computes.** `gf::moe_win_group` + `gg::win_experts` for the grouped window path, or
+   `moe_gate_up` / `moe_down` per token for T == 1 (ds4_model.cu:18455-18490), writing the weighted
+   sum into `ep_res + slot*kWin*dim` - host-mapped memory the owner will read over PCIe.
+4. **The partner answers.** `signal_seq(ep_flags + kRing + slot, sq, P.st)` - always, "the owner waits
+   for it" (ds4_model.cu:18496; ds4_kernels.cu:3641-3644, :4428-4431).
+5. **The owner adds.** In the layer step, after `win_experts` has summed the owner's own picks:
+   `ep_add(d.moe_out, ep_res + slot*kWin*D, T*D, ep_flags + kRing + slot, sq, s)`
+   (ds4_model.cu:28229-28230) - spin on the answered word, then `out[i] += add[i]`
+   (ds4_kernels.cu:3586-3592, :4432-4435).
+
+### 2.4 Scheduling, sync, and what it costs per token
+
+`ep_window(T, wplan)` (ds4_model.cu:18516-18528) is called once per window from `forward`
+(**:25449**) and from the pipelined path (**:28805**), *before* the window's layers run: every split
+layer's job is pushed onto `ep_q` in layer order under `ep_mu`, and `ep_loop`'s thread (:18499-18514)
+pops them in order and enqueues them on the holder's stream. **The partner runs ahead of the owner,
+layer by layer, on its own stream; the owner only blocks at `ep_add`.** A window that fails after
+`ep_window` releases its unreached layers' takes (`ep_abort`, waited for up to 2 s) so the next
+window's takes are not queued behind a take that waits for good (:18532-18550, called at :25457,
+:25461, :28812). `SAGUARO_DS4_EP_DEBUG=1` adds a stall watcher naming the oldest unanswered job
+(:18553 onward).
+
+Per split layer per window the sync points are therefore **two host round trips, both through system
+RAM**: the partner's spin on `req->seq`, and the owner's spin on `ep_flags[kRing + slot]`. Per token:
+
+| what transfers | bytes |
+|---|---|
+| owner -> partner: the window's `x` for the split layers | `2 * T * dim * 4` (write + read, host-mapped) |
+| partner -> owner: the weighted partial | (in the row above) |
+| the flags | 2 words per layer |
+
+The counters prove it was used: every 16384 requests of the split layers, the INFO line says what
+share of their picks went to the partner, to the CPU lane, stayed in the owner's VRAM, plus the jobs
+enqueued and the takes released (ds4_model.cu:19010-19022).
+
+### 2.5 What transfers, and why it won +92 % there - and what does not carry over
+
+**What transfers is small and the saving is large, because the thing moved was not a GPU read.**
+DS4's experts are MXFP4 and mostly *not* in VRAM: they are CPU-lane experts, read from RAM or the
+pack and computed by the AVX pool. EP moved the hottest of them onto the partner's GPU, so a pick
+that cost a CPU-lane row cost a 320 GB/s GPU read instead. The exchange - `2 * T * dim * 4` bytes per
+split layer through host RAM, plus two spins - is cheap next to that. Hence 12 -> 23 tok/s solo.
+
+**The premise does not hold for Qwen4 on mangonel.** On 4x T4 with UD-Q4_K_XL every expert is in
+VRAM (docs/MODELS.md:421 - the fit table's 4x T4 column says `VRAM`; docs/BENCHMARKS.md:38 says
+"every expert in VRAM" for the 2x T4 run of the same model). There is no CPU lane to move work off.
+A Qwen4 EP would move work *between GPUs*, and the exchange would be paid against a saving that is
+only the expert share of the bytes - about a third (§3.0). That is the whole difference between the
+two engines, and it is why §3's estimates are modest where DS4's was +92 %.
+
+Two more DS4 facts worth carrying:
+
+- **EP is a decode-only, async-window-only mode.** It refuses sync decode and short async windows
+  (ds4_model.cu:18282). Qwen4's equivalent gate would be the same: a window of one token pays the
+  exchange per token with no amortisation.
+- **Its exactness claim is narrow.** `ep_check` (ds4_model.cu:18594-18670) verifies that a window's
+  token 0 equals the token path's bit for bit, and that `ep_add` is exact (`1.0 + partial`); it does
+  not claim the whole window equals the unsplit run's, and it cannot - the partner's picks form their
+  own group, added after the owner's sum, so the MoE sum's *grouping* changes. §4.2 says what Qwen4
+  can do better than that.
+
+---
