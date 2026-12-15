@@ -5,9 +5,11 @@ the model in the installer record), and tools/qwen4_dayone.py's dry run (nothing
     python -m unittest tools.test_setup_qwen4 -v
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -1006,6 +1008,118 @@ class Setup(unittest.TestCase):
                 maya.qwen4_pack_step(args(), d, [d / "x.gguf"], d, dense=True, q="Q4_K_M")
             self.assertEqual((pack / "tokenizer" / "chat_template.jinja").read_text(encoding="utf-8"),
                              maya.QWEN4_TEMPLATE.read_text(encoding="utf-8"))
+
+
+class ModelDir(unittest.TestCase):
+    """--model-dir with a Qwen4 folder (the 12-15 report: the stock setup ignored it for Qwen4 and offered a download
+    into the default models folder although both shards were in --model-dir; with no --model it picked a DeepSeek
+    download for the same folder).  The folder's GGUFs - by their published names, else by size + sha256 like
+    --import-model - are used in place (the pack goes beside them), and with no --model the model is the folder's.
+    The fixtures are fake GGUFs (a b"GGUF" header, sparse to the published size) under scratch/, never a real file."""
+
+    def setUp(self):
+        base = ROOT / "scratch" / "test-model-dir-qwen4"
+        base.mkdir(parents=True, exist_ok=True)
+        self.t = Path(tempfile.mkdtemp(prefix="md-", dir=base))
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        maya._QWEN4_DIR_SETS.clear()          # (the folder scan is cached per run; every test gets a fresh folder)
+
+    def fake(self, path, size):
+        """A fake GGUF: the magic header, then zeros to the size (sparse)."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"GGUF")
+            f.truncate(size)
+        return path
+
+    def named(self, folder, m, q):
+        """A quant's files under their published names, at their published sizes (fake GGUFs)."""
+        ent = maya.qwen4_entry(m, "quant", q)
+        return [self.fake(folder / n, ent["files"][n]) for n in ent["files"]]
+
+    def synthetic(self):
+        """The catalog with a tiny released model ("md", two GGUFs of a dozen bytes with real sha256s) for the
+        content match: both catalog readers patched (qwen4_fit's and maya_quants's)."""
+        f1, f2 = b"GGUF-one", b"GGUF-two-longer"
+        cat = F.catalog()
+        cat["models"]["md"] = {
+            "name": "Qwen4-MD", "repo": "Qwen/Qwen4-MD", "released": True, "kind": "dense",
+            "architectures": ["Qwen4ForCausalLM"], "params_b": 1, "active_b": 1,
+            "geometry": {"intermediate_size": 1024, "full_attention_interval": 4, "num_hidden_layers": 4},
+            "gguf": {"repo": "Qwen/Qwen4-MD-GGUF", "revision": "0" * 40},
+            "quants": {"q6_k": {"type": "Q6_K", "bpw": 6.6,
+                                "files": {"md-q6_k-00001-of-00002.gguf": (len(f1), hashlib.sha256(f1).hexdigest()),
+                                          "md-q6_k-00002-of-00002.gguf": (len(f2), hashlib.sha256(f2).hexdigest())}}},
+            "default_quant": "q6_k"}
+        return mock.patch.object(F, "catalog", lambda: cat), mock.patch.object(Q, "qwen4_catalog", lambda: cat)
+
+    def test_named_pair_used_in_place(self):
+        """The report's own shape: --model-dir naming the quant's folder with both shards - used in place, no
+        download offered, the model folder is the folder itself."""
+        top = self.t / "Qwen4-35B-A3B"
+        files = self.named(top / "UD-Q6_K", "35b-a3b", "ud-q6_k")
+        a = args(model_dir=str(top))
+        with mock.patch.object(maya, "offer_download", side_effect=AssertionError("a download was offered")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            got = maya.qwen4_files_step(a, self.t / "models" / "Qwen4-35B-A3B", "35b-a3b", "ud-q6_k")
+        self.assertEqual(got, files)
+        self.assertIn("used in place", out.getvalue())
+        self.assertEqual(maya.qwen4_dir(a, self.t / "models", {}, "35b-a3b", "ud-q6_k"), top.resolve())
+
+    def test_renamed_pair_found_by_content(self):
+        """Whatever the downloader called them: a folder whose GGUFs are not under their published names is matched
+        by size + sha256 (like --import-model) - and the model with no --model is the folder's."""
+        d = self.t / "downloads"
+        d.mkdir()
+        f1 = b"GGUF-one"
+        f2 = b"GGUF-two-longer"
+        (d / "download (1).gguf").write_bytes(f1)
+        (d / "shard-2.gguf").write_bytes(f2)
+        pa, pb = self.synthetic()
+        with pa, pb, contextlib.redirect_stdout(io.StringIO()) as out:
+            sets = maya.qwen4_dir_sets(d)
+            self.assertEqual([p.name for p in sets["md-q6_k"]], ["download (1).gguf", "shard-2.gguf"])
+            self.assertEqual(maya.qwen4_choice(args(model=None, model_dir=str(d)), {}, [], 0, "cuda"),
+                             ("md", "q6_k"))
+            self.assertEqual(maya.choose_family(args(model=None, model_dir=str(d)), {}), "qwen4")
+        self.assertIn("Qwen4-MD · Q6_K", out.getvalue())
+        with pa, pb, mock.patch.object(maya, "offer_download", side_effect=AssertionError("a download was offered")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            got = maya.qwen4_files_step(args(model_dir=str(d)), self.t / "models" / "Qwen4-MD", "md", "q6_k")
+        self.assertEqual([p.name for p in got], ["download (1).gguf", "shard-2.gguf"])
+
+    def test_a_folder_of_another_quant_is_refused(self):
+        top = self.t / "Qwen4-35B-A3B"
+        self.named(top / "UD-IQ2_XXS", "35b-a3b", "ud-iq2_xxs")
+        with mock.patch.object(maya, "fail", side_effect=SystemExit) as f, self.assertRaises(SystemExit), \
+                contextlib.redirect_stdout(io.StringIO()):
+            maya.qwen4_files_step(args(model_dir=str(top)), self.t / "models", "35b-a3b", "ud-q4_k_xl")
+        self.assertIn("does not hold", f.call_args[0][0])
+        self.assertIn("UD-Q4_K_XL", f.call_args[0][0])
+
+    def test_a_folder_with_no_qwen4_files_stops_the_choice(self):
+        empty = self.t / "empty"
+        empty.mkdir()
+        with mock.patch.object(maya, "fail", side_effect=SystemExit) as f, self.assertRaises(SystemExit):
+            maya.qwen4_choice(args(model=None, model_dir=str(empty)), {}, [], 0, "cuda")
+        self.assertIn("holds no Qwen4 model files", f.call_args[0][0])
+        self.assertEqual(maya.choose_family(args(model=None, model_dir=str(empty)), {}), "deepseek")
+
+    def test_the_folder_is_the_flag_then_the_record_then_the_default(self):
+        models = self.t / "models"
+        prev = self.t / "prev"
+        prev.mkdir()
+        old = {"installer": {"qwen4_model": "35b-a3b", "qwen4_quant": "ud-q6_k", "model_dir": str(prev)}}
+        self.assertEqual(maya.qwen4_dir(args(), models, old, "35b-a3b", "ud-q6_k"), prev)      # (the record: kept)
+        self.assertEqual(maya.qwen4_dir(args(), models, old, "35b-a3b", "ud-q4_k_xl"),
+                         models / "Qwen4-35B-A3B")                             # (another quant: the default)
+        self.assertEqual(maya.qwen4_dir(args(), models, {}, "35b-a3b", "ud-q6_k"),
+                         models / "Qwen4-35B-A3B")                             # (no record: the default)
+        self.assertEqual(maya.qwen4_dir(args(model_dir=str(self.t)), models, old, "35b-a3b", "ud-q6_k"),
+                         self.t.resolve())                                      # (--model-dir: wins)
+        gone = {"installer": {"qwen4_model": "35b-a3b", "qwen4_quant": "ud-q6_k", "model_dir": str(self.t / "gone")}}
+        self.assertEqual(maya.qwen4_dir(args(), models, gone, "35b-a3b", "ud-q6_k"),
+                         models / "Qwen4-35B-A3B")                             # (a record whose folder is gone)
 
 
 class Qwen4Gpus(unittest.TestCase):
