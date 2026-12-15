@@ -2383,6 +2383,28 @@ class StrataEngine:
                 return not (self.room_elders and len(e) > 3 and e[3] not in self.room_elders)
             return any(e[0] * 2 <= plen for e in self.wait_lens if going_on(e))
 
+    def _remember_turn(self, prompt, ids, out, gen0, sampling, cancel) -> None:
+        """PLAN-turnreuse-eos: one completed reply remembered by its tokens (PLAN-port-conv-reuse's record) - the
+        prompt as sent, every token the engine made for the reply, the request's messages, and the boundary's base.
+        Both ends of a reply call it: the BDONE line the decode loop reads, and the one `_bdone_after_eos` reads
+        after the consumer left at the stop token (#1869's path) - before, the second never remembered, so a reply
+        that ended at the engine's EOS was never spliced.  A cancelled request remembers nothing: the client left,
+        and its half-written reply is not a turn the chat carries back."""
+        if cancel.is_set():
+            return
+        turn = (sampling or {}).get("_turn")
+        if turn is None:
+            return
+        # (the boundary's base: a call that went on after earlier segments - or made a hand-back itself - has the
+        #  original prompt plus what they wrote, and the generation prompt is no longer at its end; the server names
+        #  the original length (_turn_hist), a hand-back this call made leaves it at `ids`.  A call that ran whole
+        #  needs neither, and remember derives the boundary.)
+        hist = (sampling or {}).get("_turn_hist")
+        if not isinstance(hist, int) or isinstance(hist, bool) or not 0 < hist <= len(prompt):
+            hist = len(ids) if len(prompt) > len(ids) else None
+        self.turn_reuse.remember(list(prompt), list(out[gen0:]) if gen0 is not None else [],
+                                 (sampling or {}).get("_gen_tail"), turn, hist)
+
     def generate_batched(self, ids, max_new, sampling, cancel, embeddings=None):
         """--batch.  Every request goes to a slot from its first token (PLAN-solo-mode-flag): BGEN into a free slot
         (the one holding the prompt's start, else empty, else least recent), then the slot's own BT lines until
@@ -2685,20 +2707,9 @@ class StrataEngine:
                             raise_bad_finish("ram")
                         # PLAN-port-conv-reuse: the turn, by its tokens - the prompt as sent and every token the
                         # engine made for the reply (out[gen0:]; the slot's own held stream is that less the last
-                        # one).
-                        if not cancel.is_set():
-                            turn = (sampling or {}).get("_turn")
-                            if turn is not None:
-                                # (the boundary's base: a call that went on after earlier segments - or made a
-                                #  hand-back itself - has the original prompt plus what they wrote, and the
-                                #  generation prompt is no longer at its end; the server names the original
-                                #  length (_turn_hist), a hand-back this call made leaves it at `ids`.  A call
-                                #  that ran whole needs neither, and remember derives the boundary.)
-                                hist = (sampling or {}).get("_turn_hist")
-                                if not isinstance(hist, int) or isinstance(hist, bool) or not 0 < hist <= len(prompt):
-                                    hist = len(ids) if len(prompt) > len(ids) else None
-                                self.turn_reuse.remember(list(prompt), list(out[gen0:]) if gen0 is not None else [],
-                                                    (sampling or {}).get("_gen_tail"), turn, hist)
+                        # one).  (PLAN-turnreuse-eos: the same record the finally makes where the consumer left at
+                        # the stop token - one helper, so both ends of a reply remember alike.)
+                        self._remember_turn(prompt, ids, out, gen0, sampling, cancel)
                         left = int(max_new) - len(out)
                         # (PLAN-solo-mode-flag: a slot left alone decodes at solo speed in place, so the request is never moved back to the solo path mid-reply;
                         #  PLAN-solo-loop-removal step 4: the main context is no longer a home at all)
@@ -2723,8 +2734,16 @@ class StrataEngine:
             if phase == "slot" and slot is not None and out and out[-1] in EOS_IDS and self.gen == born:
                 bd = self._bdone_after_eos(slot)            # (#1869) the slot's figures, not the admission's
                 if bd is not None:
-                    self._apply_bdone(bd.split())
+                    f = bd.split()
+                    self._apply_bdone(f)
                     bdone_in = True
+                    # PLAN-turnreuse-eos: the consumer stopped at the stop token - the reply is done, the engine
+                    # said so with this BDONE - and it is remembered by its tokens like any other: before, the
+                    # record sat unmade here, so an EOS-ended reply's splice never fired.  A finish that says the
+                    # engine dropped the slot's state (#879 / no VRAM / no RAM) remembers nothing, as the decode
+                    # loop's does (it raises there before remembering).
+                    if len(f) < 4 or f[3] not in ("nonfinite", "vram", "ram"):
+                        self._remember_turn(prompt, ids, out, gen0, sampling, cancel)
             if reused0 is not None and isinstance(self.last, dict):
                 self.last = {**self.last, "reused": reused0}
             self._room_elder_leave(cancel)             # PLAN-room-wait-bound: whatever ended it, the requests
