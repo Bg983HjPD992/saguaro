@@ -16,7 +16,10 @@
 //      exact under the bounds this check asserts over random data (worst |s0 * lo + s1 * hi| < 2^24, so each
 //      (float) conversion is exact and the integer side never overflows int32).
 //   4. TOLERANCE: the mma path's row sum (the kernel's partition - 32-value chunks, the two 16-value k halves' exact
-//      int32 dots, the header's step verbatim, per-lane sequential accumulation) against the canonical walk
+//      int32 dots, the header's step verbatim, per-lane sequential accumulation; mma_row models the INTENDED
+//      per-chunk lifecycle - fresh dots per chunk, the step consuming only that chunk's - while the kernel's own
+//      accumulator handling, its chunk loop, is pinned only by tests/ds4_iq_mma_test.cu's card check) against the
+//      canonical walk
 //      (sub_dot's per-chunk expression, the lane-strided call loop + lanes_sum's xor butterfly every staged kernel
 //      reproduces bit for bit), and both against a double reference of the same real sum.  The float step REGROUPS
 //      against the dp4a path (the header comment's EXACTNESS: per-lane sequential chunks vs lane-strided calls +
@@ -249,7 +252,12 @@ void check_exactness(int ki, int ty, const uint8_t* blk, const uint32_t* tab, co
 // ---- (4) TOLERANCE: the mma path's row sum against the canonical walk and a double reference ----
 
 /// The mma path's row sum: the kernel's partition (32-value chunks, the two 16-value k halves' exact int32 dots)
-/// with the header's float step verbatim; per-lane sequential accumulation over the row's chunks.
+/// with the header's float step verbatim; per-lane sequential accumulation over the row's chunks.  This models the
+/// INTENDED per-chunk lifecycle - lo / hi / sl / sh fresh per chunk, the step consuming only that chunk's dots -
+/// not the kernel's accumulator storage: mma_kernel keeps the mma's int32 D in registers across chunks and must
+/// reset them after each chunk's step (ds4_iq.cu), and that reset - the kernel's chunk loop itself - is exercised
+/// off-card by nothing here; tests/ds4_iq_mma_test.cu's card check is what pins it (a persistent-dd regression
+/// reads ~0.04 T off the reference at n_embd 5120, the card test's 1e-3 T down bound's business).
 float mma_row(int ty, const uint8_t* blk_row, const uint32_t* tab, const ActRow& a, int nblocks) {
     float row = 0.0f;
     for (int kb = 0; kb < nblocks; ++kb) {
