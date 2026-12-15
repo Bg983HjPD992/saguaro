@@ -156,7 +156,7 @@ speeds - the hand-off is not the problem. The *syncs and launches* are, and §5 
 ### 1.5 MTP verify windows
 
 Drafting is the model file's own MTP block (blk.40), built at load in ~5 s, `--spec 3 --spec-min-p
-0.5` (docs/MODELS.md:459-466); ~89 % of drafts accepted (docs/TUNING.md:82). On a layer split the
+0.5` (docs/MODELS.md:461-466); ~89 % of drafts accepted (docs/TUNING.md:84-85). On a layer split the
 drafter is bound to the LAST stage's weights and head (generate.cpp:12372,
 `mtp.bind(..., last_st->wt, last_st ? &last_st->head : &native_head, ...)`), so the drafter's card is
 also the stage that runs the head - which is why the shipped split gives the last card 7 layers and
@@ -504,7 +504,7 @@ layer, **1.88 MiB a token**, and **80 syncs a window** - the same count as (a), 
   fixes the recurrence in FP32 everywhere with the tensor-core form only where TCs exist "since it
   changes bits";
 - the 10 QSA layers carry an indexer (`idx_q_heads` 4, `idx_key_dim` 128, `idx_top_k` 2048,
-  geometry.hpp:94-98) whose selection is a gather over the whole key set;
+  geometry.hpp:96-97) whose selection is a gather over the whole key set;
 - `hc` = 4 hyper-connection streams with a low-rank mixer (geometry.hpp:50, :98) mean the residual is
   4x wide and every projection is 4-stream;
 - the head is 248320 x 2048 and the sampling, the penalties and the NaN guard all read its rows
@@ -557,3 +557,208 @@ Read the table with §3.0's caveat attached:
   building first, and only if §5 says the experts are a third of the window.
 
 ---
+
+## 4. Recommendation
+
+### 4.1 What to do, in order
+
+**0. Measure before building anything (§5).** This is not a formality. §3.0's two readings of the
+92 tok/s give (a) a +26 % or a ~0 % payoff, and the difference is one instrumented run on a card the
+manager already has. Three free A/Bs come with it: `SAGUARO_VERIFY_PROFILE=1` (the per-layer,
+per-stage stamps, verify.cpp:1165), `SAGUARO_SPLIT_OVERLAP=1` (the overlapped hand-off, never
+measured on a T4 - generate.cpp:12128-12130 says "measured on 2x RX 7900 XTX only"), and
+`SAGUARO_P2P_HANDOFF=1` (generate.cpp:12069-12071). A control worth running at the same time: the
+same model on **two** cards of one pair, which measured 97.9 tok/s against the four-card 92
+(docs/BENCHMARKS.md:38, CHANGELOG.md:701) - if that holds, the cheapest decode win on this box is
+using fewer cards, and no EP design beats it.
+
+**1. If, and only if, the profile says the experts are at least ~30 % of the window: build (a).**
+EP across all four, dense where the layer split put it, **rows not partial sums** (§4.2). It is the
+only option in §3.5 that is a re-partition of data already on the cards plus a code path that already
+exists (`kind == 2`, §1.3), it costs no extra VRAM, it balances the 11/11/11/7 split, and its
+estimate (+26 % bandwidth-bound) is the honest one.
+
+**2. Do not build (b).** It is worse than (a) on bytes (§3.2) and it duplicates the dense work on
+both cards of a pair - on T4s that self-limit around 70 W with three of four idle today
+(ref/TOPOLOGY.md:4-5), spending twice the joules a token for no wall-time gain is the wrong trade on
+this box. DS4's pairs exist because DS4's exchange was a round trip through host RAM anyway
+(§2.3); Qwen4's would be a few hundred KiB, which the QPI can carry.
+
+**3. Treat (c)/(d) as a separate job, decided by the same measurement.** TP of the attention is worth
++66 % to +85 % (§3.5) and is the only route past the two-thirds that EP cannot touch - but it is a
+new kernel family over a GDN recurrence, a QSA indexer and four hyper-connection streams (§3.3), and
+engines/qfn has no tensor-parallel path at all today. It should not be bundled with EP.
+
+### 4.2 The switch
+
+`SAGUARO_QFN_EP` (default off), with `SAGUARO_QFN_EP_PAIRS` (default `0:1,2:3` - the P2P pairs, which
+set the ring order and the transport of each hop, exactly as `SAGUARO_DS4_EP_PAIRS` does,
+src/ds4/ds4_ep.hpp:27-54), `SAGUARO_QFN_EP_SHARE` (the share of a card's expert room the EP group
+re-divides; 1.0 for the static re-partition of §3.1, less if a card must keep a hot set) and
+`SAGUARO_QFN_EP_DEBUG` (DS4's stall-report shape, src/ds4/ds4_model.cu:18553 onward).
+
+The `SAGUARO_QFN_` prefix is the engine's own convention for a QFN-only switch
+(`SAGUARO_QFN_EVEN_CHUNKS`, `SAGUARO_QFN_RESIDENCY`, `SAGUARO_QFN_COLD_QUANT`, `SAGUARO_QFN_PREFETCH`,
+docs/SETTINGS.md:2352-2403); the layer-split switches beside it are not prefixed
+(`SAGUARO_SPLIT_OVERLAP`, `SAGUARO_P2P_HANDOFF`), so either reading is defensible - the prefixed one
+is recommended because the mode is QFN-only and DS4 already owns `SAGUARO_DS4_EP`.
+
+Registration is the generated path, not a hand edit: `python3 tools/gen_env_switch_table.py` writes
+`serve/env_switches.py` (`--check` verifies it; `serve/test_legacy_env_warn.py` fails while the two
+disagree), and the switch is classified in `tools/test_repeatable_switches.py`. The rows go in
+`docs/SETTINGS.md` beside the DS4 EP ones (docs/SETTINGS.md:1053-1056). Nothing here touches
+`serve/qfn_engine.py`, which is generated from `engines/qfn/serve/server.py` by
+`tools/saguaro/extract_qfn_engine.py`.
+
+### 4.3 What stays exact
+
+**Today's layer split is bit-exact against one GPU** - the hand-off carries the residual, the pending
+write and the inject, and "the next stage folds that write into its first read exactly as the unsplit
+window does, so the split is bit-exact" (engines/qfn/include/strata/core/verify.hpp:198-200). That is
+a property the design should not spend casually.
+
+**DS4's EP does not have it.** Its partner returns a *weighted partial* and the owner adds it after
+its own sum (src/ds4/ds4_kernels.cu:3586-3592, src/ds4/ds4_model.cu:28230), so the MoE sum's grouping
+changes. DS4's own load check is careful about this: it verifies a window's token 0 against the token
+path bit for bit and that `ep_add` is exact (`1.0 + partial`), and stops there
+(src/ds4/ds4_model.cu:18590-18593, :18649-18662).
+
+**Qwen4 can keep exactness, and should.** The existing peer path already produces per-expert output
+**rows** that are bit-identical to the primary's - "the peer computes with the SAME kernels as the
+primary's hit path (q8_1 activations + native_expert_grouped), from the same activation values, so an
+expert gives bit-identical rows on either card" (engines/qfn/include/strata/core/peer_experts.hpp:11-12)
+- and the combine sums `w[i] * parts[i]` over the k entries in routing order
+(engines/qfn/src/core/layer.cpp:567-578, `moe_combine_parts`). If the EP'd cards write their rows
+into the same `parts` buffer before that combine runs, **the combine is untouched and the window is
+bit-exact against the unsplit run.** The cost is the row form's 1.88 MiB a window against the partial
+form's 960 KiB (§3.1) - a few hundred microseconds, against a property worth keeping.
+
+The admission bar for the change is then the one ref/DESIGN-per-arch-kernels.md:56-57 sets: faster or
+equal on the card, output within the rounding spread, and - here - *better* than the bar, since the
+rows form keeps the split bit-exact. A KL check against the unsplit run is still the witness, because
+the re-partition changes which card computes what and the Q8_0 activations are quantised per card.
+
+### 4.4 HIP, Metal and the 2x P40 box
+
+**HIP (mortar, RX 9070 XT).** One card, no split - EP is moot today, and the switch should refuse
+with the reason rather than sit unused. A future two-card AMD box has two burned precedents to respect:
+`SAGUARO_DS4_AR_P2P` stays host-mapped on AMD because "the peer buffers hung the first request on a
+pair of RX 7900 XTX, #809" (docs/SETTINGS.md:1593), and `SAGUARO_DS4_HIP_PEER_AR` is opt-in behind a
+startup probe that compares host, AR2 and peer once (docs/SETTINGS.md:1594). So on HIP: the exchange
+defaults to host memory, P2P is opt-in behind a probe, and `SAGUARO_DS4_PEER_VMM`'s transport
+(docs/SETTINGS.md:1595) is the CUDA-only fix. gfx12's expert kernels are the sdot4 / WMMA family
+(ref/DESIGN-per-arch-kernels.md:17,55), and the peer path already requires a native pack
+(engines/qfn/src/core/peer_experts.cpp:306) - the same kernels run on both cards of a pair, so the
+bit-identical-rows property of §4.3 survives.
+
+**Metal (M2 Max).** Not applicable, and the switch should say so. Unified memory means there is no
+PCIe exchange to pay: every device sees every byte, the working set is already shared
+(engines/qfn/include/strata/core/uma_cache.hpp), and the M2 Max runs one device
+(docs/MODELS.md:415-423, the fit table's last column). An "expert parallel" mode there would be pure
+overhead.
+
+**The 2x Tesla P40 box (the #16 reporter).** EP is possible there and is the wrong first lever.
+
+- *Capacity is not the problem.* 2x P40 = 48 GB; UD-Q4_K_XL (24.7 GB) runs at layer split 22 with
+  every expert in VRAM (docs/BENCHMARKS.md:39), and so does Q8_0 (37.5 GB). A pair EP is option (a)
+  with n = 2.
+- *P2P is not guaranteed.* The 2x P40 community box reports "GPU0 on PCIe 3.0 x8, GPU1 on x16, **no
+  P2P**" (docs/BENCHMARKS.md:40). The design must therefore treat the host-memory path as the default
+  and P2P as the optimisation - the same shape as `p2p_handoff`'s own fallback
+  (engines/qfn/src/program/generate.cpp:12085-12110), which already tries peer access and names why
+  it fell back.
+- *The kernels come first.* ref/DESIGN-per-arch-kernels.md:64-65 puts the P40's decode at ~64 tok/s
+  against a ~190 roofline - "the biggest gap, and the reason item 1 comes first" - and item 1
+  (:48-50) is turning on the shared staged expert-kernel family on sm_61, which was only ever in the
+  T4 table. sm_61 has dp4a and no FP16 arithmetic at all (:12, :51), so an EP design that assumed
+  fp16 epilogues would be wrong there; the shared decode family with a per-arch dot primitive
+  (:24-27) is what both cards would run, which is also what keeps §4.3's bit-identical rows true.
+- *Order:* the sm_61 kernel work first, EP after, and the P40 A/B is the manager's.
+
+### 4.5 Implementation steps for a follow-up job
+
+Each is a commit; the gates are refusals with a reason, as DS4's are
+(src/ds4/ds4_model.cu:18276-18285).
+
+0. **The measurement** (§5), and the three free A/Bs. Gate on its result.
+1. **Lift the refusal.** `--peer-device` + `--layer-split` is refused at
+   engines/qfn/src/program/generate.cpp:4469-4474. Behind `SAGUARO_QFN_EP=1` allow the combination;
+   without it, keep the refusal and its words exactly.
+2. **The re-partition.** After the expert cache is sized, divide every layer's experts across the EP
+   group by the routing profile's heat - `ep_select_pool`'s greedy fill (src/ds4/ds4_ep.hpp:66-76) is
+   the shape, and it is already a pure CPU function with a CPU test (tests/ds4_ep_test.cpp). Write
+   the residency table so the plan resolves each pick to its card.
+3. **The exchange.** Extend the peer tier from "a second card's adaptive cache" to "the group's
+   static quarters": the entries whose kind is this card's share (engines/qfn/src/core/
+   expert_source.cpp:5670-5690) run through `PeerExperts::launch` (peer_experts.cpp:248-318), and
+   their rows land in the owner's `parts` buffer before `moe_combine_parts` (layer.cpp:567). Transport
+   per hop: the `p2p_handoff` pattern (generate.cpp:12085-12110) inside a pair, host memory across
+   the QPI. A VMM transport (docs/SETTINGS.md:1595's precedent) is a later commit, not this one.
+4. **The sync.** In the captured window graph, beside `wait_handoff` (verify.cpp:1510) - not on the
+   host. DS4 pays its spins on the host's thread (src/ds4/ds4_model.cu:18448, :28230); Qwen4's graph
+   already waits in-graph, and the host must not learn a second way to do it. A failed window releases
+   its unanswered takes as `ep_release` does (src/ds4/ds4_model.cu:18532-18550).
+5. **The gates.** Refuse with sync-only decode (DS4's rule, src/ds4/ds4_model.cu:18282), with
+   `--draft dmtp` unless every boundary is P2P (the precedent at generate.cpp:12174-12182), on Metal,
+   and where a card cannot hold its quarter (the fit table, docs/MODELS.md:415-423, is the check).
+6. **The counters.** One INFO line at load and one every 16384 requests, in DS4's shape
+   (src/ds4/ds4_model.cu:18378-18382, :19010-19022): what share of the picks went to each card, and
+   the jobs enqueued and released. Without it the mode cannot be told apart from a silent fallback.
+7. **The tests.** The re-partition and the exchange sizing as pure CPU functions with CPU tests (the
+   `src/ds4/ds4_ep.hpp` + `tests/ds4_ep_test.cpp` shape); the switch registered by regenerating
+   `serve/env_switches.py` and classified in `tools/test_repeatable_switches.py`; a parity test that
+   the EP'd window's logits equal the unsplit run's (§4.3), on a CPU-only mock where possible.
+8. **The card A/B - the manager's.** Mangonel's 4x T4 (one chat with drafting, 4 chats, a long read)
+   and the 2x P40 box, on vs off, clocks locked, with the KL witness. Listed in the REPORT, not run
+   here.
+
+---
+
+## 5. What must be measured first
+
+One instrumented run decides whether any of §3 is worth building. On mangonel's 4x T4, the shipped
+config (`--layer-split 11,22,33`, UD-Q4_K_XL, clocks locked, `--spec 3 --spec-min-p 0.5`):
+
+1. `SAGUARO_VERIFY_PROFILE=1` (verify.cpp:1165), one chat with drafting and 4 chats at once. The
+   stamps are per layer per stage and already separate the expert work from the rest
+   (verify.cpp:675-678: `VRAM hits`, `shared`, `combine`, `waitCPU` against `qkv gemv`, `attention`,
+   `rec`, `head`). **Read off: what share of a window is expert bytes, what share is attention and
+   the head, what share is the host's waits.** That is §3.0's unknown.
+2. The same with `SAGUARO_SPLIT_OVERLAP=1` and with `SAGUARO_P2P_HANDOFF=1`, each alone. Neither has
+   been measured on a T4 (generate.cpp:12128-12130, :12069-12071).
+3. The control: the same model on **two** cards of one pair. 97.9 tok/s is on the record
+   (docs/BENCHMARKS.md:38) against the four-card 92 (CHANGELOG.md:701); if it reproduces, the
+   cheapest decode win here is fewer cards, and §3's best option still has to beat it.
+4. The power question, free with the above: the cards' clocks and power draw during a decode window
+   with one card working against four. ref/TOPOLOGY.md:4-5 says they self-limit around 70 W and that
+   joules a token decide long reads on a T4 (ref/DESIGN-per-arch-kernels.md:14). §3.5's numbers all
+   assume the 67-71 % of peak survives four cards working at once; this checks it.
+
+Nothing in §5 needs a card the manager has not already used for this model, and nothing in it is a
+GPU test this job may run.
+
+---
+
+## 6. Open questions for the manager
+
+1. **Is the 92 tok/s bandwidth-bound or overhead-bound?** §3.0 and §5.1. This is the gate on the whole
+   design; everything in §3.5 is conditional on it.
+2. **Does the 2x T4 figure (97.9) reproduce against the 4x (92)?** If it does, "use two cards" beats
+   every option in §3.5 and the question becomes whether the box can serve two models on two pairs
+   instead (ref/TOPOLOGY.md:52-55 says two models on disjoint pairs run simultaneously for free, and
+   that it is not shipped).
+3. **The 57.2 / 58.9 / 68.7 "1 / 2 / 4 at once" row** (docs/BENCHMARKS.md:38) sits oddly against the
+   97.9 headline on the same line. If it is the same workload, decode here is not bandwidth-bound and
+   §3.5's OB column is the real one; if it is a different harness, it says nothing. Worth one sentence
+   from whoever ran it.
+4. **The T4's BAR1 size.** §3.1's transport choice turns on it: DS4's peer-access path refuses unless
+   every member's BAR1 is at least 1 GiB (docs/SETTINGS.md:1593), and a T4 has no ReBAR, so its BAR1
+   is presumably the 256 MiB window that note records for such a card - but that is an inference from
+   a different vendor's card, not a measurement of ours. `lspci -s <bus> -v` on mangonel settles it,
+   and it decides whether a cross-socket EP exchange can ever leave host memory.
+5. **Whether the static re-partition's loss of the adaptive tier is acceptable.** §3.1: on 4x T4 with
+   ~9 GB free a card it is neutral, but the VRAM/RAM tiers stop rebalancing for the EP'd layers. On a
+   tighter box (2x T4, P40) it may not be, and the switch would have to refuse there.
+6. **The #16 reporter's box.** §4.4 assumes the 2x P40 of docs/BENCHMARKS.md:40 (no P2P, GPU0 on
+   x8). If the #16 reporter is a different box, the P2P assumption in the follow-up job's gates
+   changes with it.
