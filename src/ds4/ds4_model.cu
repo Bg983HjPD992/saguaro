@@ -9005,12 +9005,14 @@ struct Model::Impl {
             for (const Layer& l : L)
                 if (l.grp == (int) gi && l.mtp && l.n_cls == 1)
                     for (int e = 0; e < l.n_exp; ++e) dseen = dseen || prof[(size_t) l.il * g.n_exp + e] > 0;
-            // (DS4_DRAFT_VRAM: each block's hottest up to its cap, as room goes - the profile's rule below not asked)
+            // (DS4_DRAFT_VRAM: each block's hottest up to its cap, as room goes - the profile's rule below not asked;
+            // the cap's clamp to the member's room is draft_vram_keep's, and the load's per-block line says when the
+            // room - not the cap - bounded a block)
             if (mroom.size() == 1 || !dseen || std::getenv("SAGUARO_DS4_PLACE_UNIFORM") != nullptr || !draft_vram.empty()) {
                 for (Layer& l : L)   // all of them, as room goes (DS4_DRAFT_VRAM: up to vram_cap)
                     if (l.grp == (int) gi && l.mtp && l.n_cls == 1) {
                         double& r = mroom[bm(l)];
-                        l.n_vram = std::min(vram_cap(l), (int) std::floor(r / (double) ucount(l)));
+                        l.n_vram = draft_vram_keep(vram_cap(l), r, ucount(l));
                         r -= (double) l.n_vram * ucount(l);
                     }
             } else {
@@ -9591,8 +9593,9 @@ struct Model::Impl {
         for (const Layer& l : L)   // (DS4_DRAFT_VRAM: what each block kept - its slots, the cache's spare among them)
             if (l.mtp && !draft_vram.empty())
                 std::fprintf(stderr, "saguaro ds4: DSpark block %d: %d of its %d experts' slots in VRAM, at most %d "
-                                     "(DS4_DRAFT_VRAM), the profile's hottest; the rest on the CPU lane\n",
-                             l.il - g.nl, l.n_slots, l.n_exp, vram_cap(l));
+                                     "(DS4_DRAFT_VRAM)%s, the profile's hottest; the rest on the CPU lane\n",
+                             l.il - g.nl, l.n_slots, l.n_exp, vram_cap(l),
+                             vram_cap(l) > l.n_slots ? " - the room's bound, not the cap" : "");
         return true;
     }
 
@@ -18446,7 +18449,10 @@ struct Model::Impl {
             const double room = std::max(0.0, (double) fr - (double) keep_b(d)) * o.vram_experts;   // (the run's reserve:
             P.cap = (size_t) (share * room) & ~(size_t) 255;   //  keep_b, like the expert room's other accountings)
             if (P.cap == 0 || !dalloc(d, P.pool, P.cap, err, &d.experts)) {
+                // (the 12-15 4x T4 read: a bare "cudaMalloc ... MiB failed" left the phase unknown - the pool's own
+                // name on it, so the next such failure says what was being allocated)
                 if (err.empty()) err = "DS4_EP: no expert room on CUDA" + std::to_string(d.id);
+                else err = "DS4_EP: the partner's expert pool: " + err;
                 return false;
             }
             pools += " CUDA" + std::to_string(d.id) + " " + std::to_string(P.cap >> 20) + " MiB";

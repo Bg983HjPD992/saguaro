@@ -1,5 +1,6 @@
 #include "../src/ds4/ds4_draft_placement.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -29,5 +30,22 @@ int main() {
     require(!draft_gpu_indices("2", 3, {}, out, err));
     require(draft_gpu_indices("2", 1, selected, out, err));
     require(out == std::vector<int>({1}));
+
+    // draft_vram_keep: the DS4_DRAFT_VRAM cap clamped to the member's room (the clamp place_experts' cap path
+    // applies) - min(cap, floor(room / unit)), never negative, degenerate room/unit -> 0
+    using maya::ds4::draft_vram_keep;
+    const double U = 18.9e6;                       // (a 1214 drafter expert's bytes, the cal report's figure)
+    require(draft_vram_keep(32, 32 * U, U) == 32);            // (the room holds the whole cap: the cap)
+    require(draft_vram_keep(32, 31 * U + U / 2, U) == 31);    // (room for 31.5: 31, the room's bound)
+    require(draft_vram_keep(32, 1000 * U, U) == 32);          // (room past the cap: the cap)
+    require(draft_vram_keep(0, 100 * U, U) == 0);             // (cap 0: none asked)
+    require(draft_vram_keep(-1, 100 * U, U) == 0);            // (a negative cap: none)
+    require(draft_vram_keep(32, 0.0, U) == 0);                // (no room left: none)
+    require(draft_vram_keep(32, -5.0, U) == 0);               // (a negative room: none, never negative)
+    require(draft_vram_keep(32, 100 * U, 0.0) == 0);          // (a zero unit: nothing fits)
+    require(draft_vram_keep(32, 100 * U, std::nan("")) == 0); // (a NaN unit: nothing fits)
+    require(draft_vram_keep(32, U - 1.0, U) == 0);            // (a hair short of one expert: none)
+    require(draft_vram_keep(128, 1e18, U) == 128);            // (a huge room: the cap, no int overflow)
     std::puts("draft placement ID mapping and invalid-input checks passed");
+    std::puts("draft_vram_keep clamp checks passed");
 }
