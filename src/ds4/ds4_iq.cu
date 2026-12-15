@@ -1294,6 +1294,8 @@ __global__ void __launch_bounds__(kThreads) mma_kernel(const Args a, int groups,
                         const float v =
                             sm75mma::step(T, sc, dd[mi][t8][0][j], dd[mi][t8][1][j], sad[mi][0], sad[mi][1]);
                         row_sum[mi][t8][j] = fadd_no_fma(row_sum[mi][t8][j], fmul_no_fma(dx[mi], v));
+                        dd[mi][t8][0][j] = 0;   // (the mma's int32 D reset per chunk, as the reference's Q8_0 arm:
+                        dd[mi][t8][1][j] = 0;   // the next chunk's dots start fresh - only the float step carries over)
                     }
                 }
             }
