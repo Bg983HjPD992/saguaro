@@ -15,14 +15,19 @@ expert-parallel (`SAGUARO_DS4_EP`, src/ds4/ds4_ep.hpp) gave +92 % decode on the 
 already has a cross-card expert-compute path (`kind == 2`, the peer tier,
 engines/qfn/src/core/expert_source.cpp:5683 + engines/qfn/src/core/peer_experts.cpp:248) that is
 *refused* beside a layer split (engines/qfn/src/program/generate.cpp:4469-4474). Lifting that refusal
-and re-dividing the experts is a real change with a real ceiling - but the ceiling is low, because
-**the routed experts are only about 35 % of what a token reads, and the engine's own multi-chat
-scaling says decode here is not bandwidth-bound at all.** DS4's +92 % came from moving work *off the
-CPU lane onto a GPU*; Qwen4 on 4x T4 has no CPU lane to move work off (every expert is in VRAM,
-docs/MODELS.md:421). A Qwen4 EP would move work *between GPUs* and pay PCIe for it.
+and re-dividing the experts is a real change with a real ceiling - but the ceiling is low, for two
+reasons. **The routed experts and the shared expert together are only about 35 % of what a token
+reads** (§3.0), so two thirds stay on one card at a time however the experts are divided. And
+**DS4's +92 % came from moving work *off the CPU lane onto a GPU***; Qwen4 on 4x T4 has no CPU lane
+to move work off - every expert is in VRAM (docs/MODELS.md:421) - so a Qwen4 EP would move work
+*between GPUs* and pay PCIe for it. A third reading of the recorded numbers (§1.7) suggests decode
+here may not be bandwidth-bound at all, which would cap the gain near zero; §5 measures which.
 
-Recommendation (§4): measure the split first (§5), then build **pair EP, row-level, bit-exact** behind
-`SAGUARO_QFN_EP` as a bounded experiment - not 4-way EP across the QPI, and not TP yet.
+Recommendation (§4): **measure the split first (§5) - it gates everything** - and only if the profile
+says the experts are a third of the window, build **EP across all four cards, row-level and
+bit-exact**, behind `SAGUARO_QFN_EP` as a bounded experiment. Not pair EP (worse than 4-way on bytes,
+and it duplicates the dense work on power-capped cards), and not tensor parallel yet (a new kernel
+family, a separate job).
 
 ---
 
@@ -208,18 +213,22 @@ Two observations the design has to face:
 1. **Four cards are slower than two** (92 against 97.9). A layer split buys capacity, not bandwidth -
    the cards run one after another - so going 2 -> 4 should be neutral at worst and is 6 % worse. The
    extra stage boundaries, graph launches and host syncs cost more than the extra cards gain.
-2. **Four chats at once barely move the total** (57.2 -> 68.7, +20 %, on 2x T4). If decode were
-   bandwidth-bound, a batch window of 4 would read the same expert weights once and yield ~4x the
-   tokens for ~the same time. It yields 1.2x. **The 4x T4 decode is not bound by memory bandwidth.**
-   It is bound by per-window cost: kernel launches, the attention/GDN work, the head, the sampling,
-   the MTP draft, and the host's per-layer doorbell serving.
+2. **The same line's own concurrency row reads "1 / 2 / 4 at once 57.2 / 58.9 / 68.7 total"** - 57.2
+   for one chat against the 97.9 headline two numbers above it, and +20 % for four times the load. If
+   that row is the same workload as the headline, decode here is **not** bound by memory bandwidth: a
+   batch window of 4 reads the same expert weights once (verify.hpp:246-252) and should yield close
+   to 4x the tokens for close to the same time. It yields 1.2x, which points at per-window cost -
+   kernel launches, the attention/GDN work, the head, the sampling, the MTP draft, the host's
+   per-layer doorbell serving. **But the two figures may well be different harnesses** (the row does
+   not say), and §3.0 cannot tell them apart from the outside. This is open question 3.
 
-That second number is the most important fact in this document. An expert-parallel change is a
-*bandwidth* lever. It cannot fix a cost it does not address. §3 still works every option through -
-the plan asks for it, and the arithmetic is worth having - but §3.5 and §4.1 weight the estimates by
-this.
+That second reading, if it holds, is the most important fact in this document: an expert-parallel
+change is a *bandwidth* lever and cannot fix a cost it does not address. §3 still works every option
+through - the plan asks for it, and the arithmetic is worth having on its own - but §3.5 gives the
+estimates under **both** readings and §4.1 makes the measurement the gate.
 
 ---
+
 ## 2. How DS4's expert parallel works
 
 `SAGUARO_DS4_EP=1`, default off, on mangonel's 4x T4 since 12-03: decode solo 12 -> 23 tok/s, 2 chats
@@ -314,7 +323,7 @@ layer by layer, on its own stream; the owner only blocks at `ep_add`.** A window
 `ep_window` releases its unreached layers' takes (`ep_abort`, waited for up to 2 s) so the next
 window's takes are not queued behind a take that waits for good (:18532-18550, called at :25457,
 :25461, :28812). `SAGUARO_DS4_EP_DEBUG=1` adds a stall watcher naming the oldest unanswered job
-(:18553 onward).
+(:18555 onward).
 
 Per split layer per window the sync points are therefore **two host round trips, both through system
 RAM**: the partner's spin on `req->seq`, and the owner's spin on `ep_flags[kRing + slot]`. Per token:
@@ -435,9 +444,12 @@ a ring spanning both sockets (ref/TOPOLOGY.md:26-27). Inside a pair P2P works (r
 across pairs **QPI cannot route PCIe peer-to-peer TLPs at all** (ref/TOPOLOGY.md:23). So two of the
 four hops are host-memory at ~6 GB/s. DS4's answer to this is `SAGUARO_DS4_AR_P2P` - the group's
 buffers in its first GPU's memory, reached by peer access - but it refuses unless every member's BAR1
-is at least 1 GiB (docs/SETTINGS.md:1593), and a T4's BAR1 is 256 MiB, so on mangonel it would fall
-back to host memory. `SAGUARO_DS4_PEER_VMM` (docs/SETTINGS.md:1595, `cuMemCreate` + `cuMemSetAccess`
-granted to the partner alone) is the way round it and does not exist in engines/qfn yet.
+is at least 1 GiB (docs/SETTINGS.md:1593). A T4 has no ReBAR, so its BAR1 is presumably the 256 MiB
+window that note records for a card without one - **an inference from another vendor's card, not a
+measurement of ours; open question 4.** If it holds, a cross-socket EP exchange on mangonel stays in
+host memory. `SAGUARO_DS4_PEER_VMM` (docs/SETTINGS.md:1595, `cuMemCreate` + `cuMemSetAccess` granted
+to the partner alone, which sidesteps the BAR1 aperture entirely) is the way round it and does not
+exist in engines/qfn yet.
 
 **VRAM / expert room.** None. 5.69 GB of experts per card is what the 11,22,33 split already puts on
 cards 0-2 (11 layers x 256 x 2.22 MB = 6.25 GB) and *more* than card 3's 7 layers (3.98 GB). EP is a
@@ -529,24 +541,27 @@ work on power-capped cards.
 
 ### 3.5 The estimates
 
-Normalised to today's window `W` (unknown - §3.0) and the exchange computed absolutely.
-"BB" = the bandwidth-bound reading (W = 10.87 ms at 92 tok/s, one token a window);
-"OB" = the overhead-bound reading (W = 32.6 ms, ~3 tokens a window, the bytes at 71 GB/s).
+Normalised to today's window `W` (unknown - §3.0) and the exchange computed absolutely. The two
+columns are the two readings of §3.0, and they differ in **the window's token yield Y**, not in
+whether the bytes matter: `Y=1` is W = 10.87 ms (92 tok/s, one token a window, the bytes at 213 GB/s);
+`Y=3` is W = 32.6 ms (~3 tokens a window, the same bytes at 71 GB/s). Both assume the byte term still
+scales when it is divided - which is the assumption §5 tests.
 
-| option | bytes / W | exchange / window | BB | OB | vs 92 |
-|---|---:|---:|---:|---:|---|
-| today (4-way layer split) | 1.000 | - | 10.87 ms | 32.6 ms | 92 |
-| **(a) EP 4-way, dense on owner** | 0.745 | 0.55 ms | 8.65 ms | 24.84 ms | **+26 % / +31 %** |
-| (b) pair EP, dense replicated | 0.828 | 0.27 ms | 9.27 ms | 27.26 ms | +17 % / +20 % |
-| (c) TP dense 4-way, experts on owner | 0.505 | 1.03 ms | 6.56 ms | 17.62 ms | +66 % / +85 % |
-| **(d) EP + TP 4-way** | 0.250 | 1.03 ms | 3.75 ms | 9.18 ms | **+190 % / +255 %** |
+| option | bytes / W | exchange / window | Y=1 window | Y=1 tok/s | Y=3 window | Y=3 tok/s |
+|---|---:|---:|---:|---:|---:|---:|
+| today (4-way layer split) | 1.000 | - | 10.87 ms | **92** | 32.6 ms | **92** |
+| **(a) EP 4-way, dense on owner** | 0.745 | 0.55 ms | 8.65 ms | **116 (+26 %)** | 24.84 ms | **121 (+31 %)** |
+| (b) pair EP, dense replicated | 0.828 | 0.27 ms | 9.27 ms | 108 (+17 %) | 27.26 ms | 110 (+20 %) |
+| (c) TP dense 4-way, experts on owner | 0.505 | 1.03 ms | 6.56 ms | 152 (+66 %) | 17.62 ms | 170 (+85 %) |
+| **(d) EP + TP 4-way** | 0.250 | 1.03 ms | 3.75 ms | **267 (+190 %)** | 9.18 ms | **327 (+255 %)** |
 
 Read the table with §3.0's caveat attached:
 
-- **The OB column is the optimistic one, not the pessimistic.** If the window is overhead-bound, the
-  bytes are not what costs, and dividing them by four divides nothing. The OB numbers above assume
-  the byte term still scales; if the overhead is per *layer* it does not, and (a) collapses to
-  roughly its sync saving - a few per cent - while (d) collapses with it.
+- **Neither column is the pessimistic case.** The pessimistic case is not in the table: if the window
+  is bound by per-*layer* cost - launches, the attention, the head, the host's doorbell serving - then
+  dividing the bytes by four divides nothing, and (a) collapses to roughly its sync saving, a few per
+  cent, with (d) collapsing alongside it. That is the reading §1.7's concurrency row hints at and
+  §5.1 settles. Everything above assumes the byte term scales.
 - **Every number assumes the 67-71 % of peak holds when four cards work at once.** It may not: the
   T4s self-limit around 70 W (ref/TOPOLOGY.md:4), today three of the four are idle during a token,
   and an EP design puts all four to work. If the box is power-limited the gain is below the roofline
@@ -595,7 +610,7 @@ engines/qfn has no tensor-parallel path at all today. It should not be bundled w
 set the ring order and the transport of each hop, exactly as `SAGUARO_DS4_EP_PAIRS` does,
 src/ds4/ds4_ep.hpp:27-54), `SAGUARO_QFN_EP_SHARE` (the share of a card's expert room the EP group
 re-divides; 1.0 for the static re-partition of §3.1, less if a card must keep a hot set) and
-`SAGUARO_QFN_EP_DEBUG` (DS4's stall-report shape, src/ds4/ds4_model.cu:18553 onward).
+`SAGUARO_QFN_EP_DEBUG` (DS4's stall-report shape, src/ds4/ds4_model.cu:18555 onward).
 
 The `SAGUARO_QFN_` prefix is the engine's own convention for a QFN-only switch
 (`SAGUARO_QFN_EVEN_CHUNKS`, `SAGUARO_QFN_RESIDENCY`, `SAGUARO_QFN_COLD_QUANT`, `SAGUARO_QFN_PREFETCH`,
@@ -606,9 +621,9 @@ is recommended because the mode is QFN-only and DS4 already owns `SAGUARO_DS4_EP
 Registration is the generated path, not a hand edit: `python3 tools/gen_env_switch_table.py` writes
 `serve/env_switches.py` (`--check` verifies it; `serve/test_legacy_env_warn.py` fails while the two
 disagree), and the switch is classified in `tools/test_repeatable_switches.py`. The rows go in
-`docs/SETTINGS.md` beside the DS4 EP ones (docs/SETTINGS.md:1053-1056). Nothing here touches
-`serve/qfn_engine.py`, which is generated from `engines/qfn/serve/server.py` by
-`tools/saguaro/extract_qfn_engine.py`.
+`docs/SETTINGS.md` beside the DS4 EP ones (docs/SETTINGS.md:1053-1056). Nothing in this design touches
+the server's engine driver (`serve/qfn_engine.py`) - the mode is an engine-side switch read by
+`engines/qfn/src/program/generate.cpp`, and the server only passes the environment through.
 
 ### 4.3 What stays exact
 
@@ -748,9 +763,9 @@ GPU test this job may run.
    instead (ref/TOPOLOGY.md:52-55 says two models on disjoint pairs run simultaneously for free, and
    that it is not shipped).
 3. **The 57.2 / 58.9 / 68.7 "1 / 2 / 4 at once" row** (docs/BENCHMARKS.md:38) sits oddly against the
-   97.9 headline on the same line. If it is the same workload, decode here is not bandwidth-bound and
-   §3.5's OB column is the real one; if it is a different harness, it says nothing. Worth one sentence
-   from whoever ran it.
+    97.9 headline on the same line. If it is the same workload, decode here is not bandwidth-bound and
+    §3.5's table overstates every option; if it is a different harness, it says nothing. Worth one
+    sentence from whoever ran it.
 4. **The T4's BAR1 size.** §3.1's transport choice turns on it: DS4's peer-access path refuses unless
    every member's BAR1 is at least 1 GiB (docs/SETTINGS.md:1593), and a T4 has no ReBAR, so its BAR1
    is presumably the 256 MiB window that note records for such a card - but that is an inference from
