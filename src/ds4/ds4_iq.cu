@@ -2,6 +2,7 @@
 // ggml's (ggml-common.h, MIT, third_party/ggml/LICENSE); the sign and grid tricks are llama.cpp's vecdotq.cuh.
 #include "ds4_iq.cuh"
 #include "ds4_iq1_codes.hpp"
+#include "ds4_sm75_mma.hpp"   // the INT8 tensor-core (mma m8n8k16) expert-decode arithmetic (SAGUARO_DS4_EXPERT_MMA)
 #include "ds4_par_exp.h"
 #include "ds4_pdl.cuh"
 #include "ds4_q6k_mmv.hpp"            // the tuned dense Q6_K mat-vec's arithmetic (X11, SAGUARO_DS4_Q6K_MMV)
@@ -984,6 +985,7 @@ __global__ void __launch_bounds__(kThreads) gate_up_kernel(const Args a, int gro
         const uint8_t* blob;
         int m0, m1;
         if (!group(a, grp, blob, m0, m1)) continue;   // (uniform; the full grid's block: its one item)
+        if (a.mma_min > 0 && m1 - m0 >= a.mma_min) continue;   // (the mma kernel took the group: SAGUARO_DS4_EXPERT_MMA)
         if (!loaded) {   // (the codebook once a block; the barrier before the first use is the loop's below)
             load_tab_k<T, CT>(tab);
             loaded = true;
@@ -1087,6 +1089,7 @@ __global__ void __launch_bounds__(kThreads) down_kernel(const Args a, int groups
         const uint8_t* blob;
         int m0, m1;
         if (!group(a, grp, blob, m0, m1)) continue;
+        if (a.mma_min > 0 && m1 - m0 >= a.mma_min) continue;   // (the mma kernel took the group: SAGUARO_DS4_EXPERT_MMA)
         if (!loaded) {
             load_tab_k<T, CT>(tab);
             loaded = true;
@@ -1129,6 +1132,194 @@ __global__ void __launch_bounds__(kThreads) down_kernel(const Args a, int groups
         }
     }
 }
+
+// ---------------------------------------------------------------- SAGUARO_DS4_EXPERT_MMA: the INT8 tensor-core experts
+// (ds4_sm75_mma.hpp's arithmetic, the CPU reference test tests/ds4_sm75_mma_test.cpp).  A token / window group with
+// >= SAGUARO_DS4_EXPERT_MMA_MIN entries (default 8: a decode / verify window over 2-4 chats routes that many rows an
+// expert a step) runs its gate / up and its down on m8n8k16 s8.s8.s32 tiles - the weights read as their GGUF blocks'
+// codes, the activations the q8 quantizer's own (ds4_gguf.cu's q8_quant_block: int8 codes, an F32 d per 32), every
+// 32-value chunk accumulated in exact int32, the float scale step the header's.  The float step is NOT bitwise the
+// staged dp4a kernels' (the header comment's EXACTNESS says where it differs): opt-in, the SAGUARO_MMQ_DP4A class,
+// judged by the test's tolerance bounds (worst |mma - canon| / T = 8.55e-08 over its rows).  Smaller groups keep the
+// dp4a kernels' bits: gate_up_kernel / down_kernel skip the groups this path took (Args::mma_min), so one call still
+// serves the whole group mix.  Off by default; a compute capability 7.5+ card; the mma itself is guarded to
+// __CUDA_ARCH__ >= 750 and HIP never takes the branch.
+#if !defined(MAYA_USE_HIP)
+namespace {
+
+constexpr int kMmaWave = 16;     // entries a wave (two m8 tiles)
+constexpr int kMmaGuRows = 64;   // output rows a gate / up block owns (8 warps x 8: one n8 tile - the gate's then the
+                                 // up's, so the SwiGLU is lane-local)
+constexpr int kMmaDnRows = 128;  // ... a down block (8 warps x 16: two n8 tiles)
+
+static_assert(kIQ2_XXS == sm75mma::kIQ2_XXS && kIQ2_XS == sm75mma::kIQ2_XS && kIQ2_S == sm75mma::kIQ2_S &&
+                  kIQ3_XXS == sm75mma::kIQ3_XXS && kQ2_K == sm75mma::kQ2_K && kIQ1_S == sm75mma::kIQ1_S,
+              "sm75-mma: the type ids match the header's");
+
+// d = A (8 entries x 16 k, row) * B (16 k x 8 rows, col) + d, int32 - the PTX ISA's m8n8k16, the fragment layouts the
+// Qwen4 port's sm75_mma_kernel documents (a lane: A entry lane/4 at k 4*t.., B row lane/4 at k 4*t.., D entry lane/4
+// at rows 2*t and 2*t+1).  A build below 750 gets a trap, not silence: the host gate (a 7.5+ card) must never launch
+// this, and if one does the card says so.
+__device__ __forceinline__ void mma8_s8(int& c0, int& c1, uint32_t a, uint32_t b) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 750
+    asm("mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32 {%0,%1}, {%2}, {%3}, {%0,%1};\n"
+        : "+r"(c0), "+r"(c1) : "r"(a), "r"(b));
+#else
+    (void) c0; (void) c1; (void) a; (void) b;
+    __trap();
+#endif
+}
+
+// grid (rows / ROWS, groups): one group's entries in waves of kMmaWave.  GU: a warp's 8 rows are the h rows - the two
+// n8 tiles are the gate's (t8 0) and the up's (t8 1), each lane's D rows its own, so act_out is lane-local and h is
+// written as it stands; down: a warp's 16 rows are two n8 tiles of the outputs.  The B fragments (the row's weight
+// codes) and the A fragments (the entries' activation codes) are read from the global rows per chunk - no staging: a
+// wave's activations for n_embd 5120 would not fit the static shared memory beside the codebook (the REPORT says the
+// reads' cost).  Every chunk's float step is the header's, folded into the lane's row sum in ascending chunk order
+// (the test's mma_row's order).
+template <int T, bool GU>
+__global__ void __launch_bounds__(kThreads) mma_kernel(const Args a, int groups, int min_rows) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 750
+    pdl_wait();
+    pdl_trigger();
+    static_assert(Ty<T>::B == sm75mma::block_bytes(T), "sm75-mma: the block bytes");
+    static_assert(Ty<T>::TAB == sm75mma::tab_words(T), "sm75-mma: the grid table");
+    constexpr bool HAS_MIN = Ty<T>::MIN != 0;
+    constexpr int ROWS = GU ? kMmaGuRows : kMmaDnRows;
+    const int K = GU ? a.n_embd : a.n_ff;
+    const int nsb = K / 32;
+    const size_t rb = row_bytes_t<T>(K);
+    __shared__ __align__(16) uint32_t tab[Ty<T>::TAB > 0 ? Ty<T>::TAB : 1];
+    __shared__ int es[kMmaWave], xr[kMmaWave];
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, t = lane & 3;
+    const int n0 = (int) blockIdx.x * ROWS + warp * (ROWS / kWarps);
+    const int8_t* __restrict__ aq = GU ? a.xq : a.hq;
+    const float* __restrict__ ad = GU ? a.xd : a.hd;
+    size_t offB[2], offS[2][2];   // this lane's B row / its two D rows' byte offsets (the rows are the block's)
+#pragma unroll
+    for (int t8 = 0; t8 < 2; ++t8) {
+        const int tr = GU ? (t8 ? a.tr[1] : a.tr[0]) : a.tr[2];
+        const int rowB = n0 + (GU ? 0 : 8 * t8) + g;
+        offB[t8] = (size_t) tr + (size_t) rowB * rb;
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+            const int rowS = n0 + (GU ? 0 : 8 * t8) + 2 * t + j;
+            offS[t8][j] = (size_t) tr + (size_t) rowS * rb;
+        }
+    }
+    if ((int) blockIdx.y >= groups) return;
+    const uint8_t* blob;
+    int m0, m1;
+    if (!group(a, (int) blockIdx.y, blob, m0, m1)) return;
+    if (m1 - m0 < min_rows) return;   // (the dp4a kernels took this group: Args::mma_min's skip)
+    bool loaded = false;
+    for (int w0 = m0; w0 < m1; w0 += kMmaWave) {
+        const int ne = min(kMmaWave, m1 - w0);
+        if (!loaded) {   // (the codebook once a block; the barrier below is its first use's)
+            load_tab<T>(tab);
+            loaded = true;
+        }
+        if (tid < kMmaWave) {
+            const int ee = w0 + min(tid, ne - 1);   // (a wave's tail: the last entry's row, its stores masked below)
+            const int e = a.grp_ptr != nullptr ? a.grp_ent[ee] : ee;
+            es[tid] = e;
+            xr[tid] = a.grp_ptr != nullptr ? e >> 3 : 0;
+        }
+        __syncthreads();
+        float row_sum[2][2][2];   // [mi][t8][j]: the entry's D rows' sum, the chunks' steps folded in per lane, in order
+        int dd[2][2][2][2];       // [mi][t8][ks][j]: the mma's int32 D, the two k halves apart, reset per chunk
+#pragma unroll
+        for (int mi = 0; mi < 2; ++mi)
+#pragma unroll
+            for (int t8 = 0; t8 < 2; ++t8)
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    row_sum[mi][t8][j] = 0.0f;
+                    dd[mi][t8][0][j] = 0;
+                    dd[mi][t8][1][j] = 0;
+                }
+        for (int c = 0; c < nsb; ++c) {
+            const int ib = c & 7;
+            const size_t boff = (size_t) (c >> 3) * Ty<T>::B;
+            int aw[2][2], sad[2][2];   // [mi][ks]: the lane's A word, then its quad's 16-code sum (a min's multiplier)
+#pragma unroll
+            for (int mi = 0; mi < 2; ++mi) {
+                const int r = mi * 8 + g;
+                const int8_t* ap = aq + (size_t) xr[r] * K + c * 32 + 4 * t;
+                aw[mi][0] = (uint32_t) sm75mma::ld4((const uint8_t*) ap);
+                aw[mi][1] = (uint32_t) sm75mma::ld4((const uint8_t*) ap + 16);
+                sad[mi][0] = sm75mma::sum4(aw[mi][0]);
+                sad[mi][1] = sm75mma::sum4(aw[mi][1]);
+                if constexpr (HAS_MIN) {
+#pragma unroll
+                    for (int ks = 0; ks < 2; ++ks) {
+                        int v = sad[mi][ks];
+                        v += __shfl_xor_sync(0xffffffffu, v, 1);
+                        v += __shfl_xor_sync(0xffffffffu, v, 2);
+                        sad[mi][ks] = v;
+                    }
+                }
+            }
+            float dx[2];
+#pragma unroll
+            for (int mi = 0; mi < 2; ++mi) dx[mi] = ad[(size_t) xr[mi * 8 + g] * nsb + c];
+#pragma unroll
+            for (int t8 = 0; t8 < 2; ++t8) {
+                const uint8_t* blkB = blob + offB[t8] + boff;
+                uint32_t bf[2];
+#pragma unroll
+                for (int ks = 0; ks < 2; ++ks) bf[ks] = sm75mma::frag(T, blkB, tab, ib, 16 * ks + 4 * t);
+#pragma unroll
+                for (int mi = 0; mi < 2; ++mi)
+#pragma unroll
+                    for (int ks = 0; ks < 2; ++ks)
+                        mma8_s8(dd[mi][t8][ks][0], dd[mi][t8][ks][1], (uint32_t) aw[mi][ks], bf[ks]);
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    const uint8_t* blkS = blob + offS[t8][j] + boff;
+                    sm75mma::Sc sc;
+                    sm75mma::scales(T, blkS, ib, sc);
+#pragma unroll
+                    for (int mi = 0; mi < 2; ++mi) {
+                        const float v =
+                            sm75mma::step(T, sc, dd[mi][t8][0][j], dd[mi][t8][1][j], sad[mi][0], sad[mi][1]);
+                        row_sum[mi][t8][j] = fadd_no_fma(row_sum[mi][t8][j], fmul_no_fma(dx[mi], v));
+                    }
+                }
+            }
+        }
+#pragma unroll
+        for (int mi = 0; mi < 2; ++mi)
+#pragma unroll
+            for (int t8 = 0; t8 < 2; ++t8) {
+                const int e_abs = w0 + mi * 8 + g;
+                if (e_abs >= m1) continue;   // (a wave's tail: its stores masked)
+                const int en = es[mi * 8 + g];
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    const int row = n0 + (GU ? 0 : 8 * t8) + 2 * t + j;
+                    if constexpr (GU) {
+                        a.h[(size_t) en * a.n_ff + row] =
+                            act_out<0>(row_sum[mi][0][j], row_sum[mi][1][j], a.limit, a.pexp, a.act, a.lin);
+                    } else {
+                        a.part[(size_t) en * a.n_embd + row] = row_sum[mi][t8][j];
+                    }
+                }
+            }
+        __syncthreads();   // (the wave's es / xr are read until here; the next wave stages over it)
+    }
+#else
+    __trap();
+#endif
+}
+
+template <int T, bool GU>
+void launch_mma(const Args& a, dim3 grid, int min_rows, cudaStream_t s) {
+    pdl_launch(mma_kernel<T, GU>, grid, kThreads, 0, s, a, (int) grid.y, min_rows);
+}
+
+}  // namespace
+#endif  // !MAYA_USE_HIP
 
 // ---------------------------------------------------------------- the prompt path's sets
 constexpr int BM = 64, BN = 64, TM = 4, TN = 4;
@@ -1747,6 +1938,83 @@ bool tc_ok() {
         case kQ8_0: F(kQ8_0); break;       \
         default: DS4_IQ_SWITCH(t, F)       \
     }
+// ... and the six the sm75 mma path tiles (SAGUARO_DS4_EXPERT_MMA, ds4_sm75_mma.hpp; the others keep the dp4a kernels)
+#define DS4_IQ_SWITCH_MMA(t, F)        \
+    switch (t) {                       \
+        case kIQ2_XXS: F(kIQ2_XXS); break; \
+        case kIQ2_XS: F(kIQ2_XS); break;   \
+        case kIQ2_S: F(kIQ2_S); break;     \
+        case kIQ3_XXS: F(kIQ3_XXS); break; \
+        case kQ2_K: F(kQ2_K); break;       \
+        case kIQ1_S: F(kIQ1_S); break;     \
+        default: break;               \
+    }
+
+// ---------------------------------------------------------------- SAGUARO_DS4_EXPERT_MMA's host gate (the mma path
+// above: mma_kernel).  The six types of a UD-IQ2_XXS pack's routed experts (IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, Q2_K,
+// IQ1_S); the Qwen4 tiles decoded Q4_K / Q5_K / Q6_K / Q8_0, none of these - all six are new code here.
+#if !defined(MAYA_USE_HIP)
+bool mma_on() {   // SAGUARO_DS4_EXPERT_MMA (the Qwen4 path's env_on: set and not "0"-leading)
+    static const bool on = [] {
+        const char* v = std::getenv("SAGUARO_DS4_EXPERT_MMA");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    return on;
+}
+int mma_min() {   // SAGUARO_DS4_EXPERT_MMA_MIN: the entries a group needs for this path (default 8, as Qwen4's)
+    static const int v = [] {
+        const char* e = std::getenv("SAGUARO_DS4_EXPERT_MMA_MIN");
+        const int n = e != nullptr ? std::atoi(e) : 8;
+        return n >= 1 ? n : 8;
+    }();
+    return v;
+}
+bool mma_type(int t) { return t == kIQ2_XXS || t == kIQ2_XS || t == kIQ2_S || t == kIQ3_XXS || t == kQ2_K || t == kIQ1_S; }
+bool mma_device() {   // compute capability 7.5 and up, per device (as tc_ok's: the GPUs of a run need not be one kind)
+    static std::atomic<int> known[64];   // 0: not asked yet, 1: no, 2: yes
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) { (void) cudaGetLastError(); return false; }
+    int k = known[dev].load(std::memory_order_relaxed);
+    if (k == 0) {
+        int major = 0, minor = 0;
+        const bool ok = cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
+                        cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
+                        (major > 7 || (major == 7 && minor >= 5));
+        k = ok ? 2 : 1;
+        known[dev].store(k, std::memory_order_relaxed);
+    }
+    return k == 2;
+}
+// One line on stderr the first time the branch fires - the card test's proof it ran, with the choices in force (the
+// Qwen4 path's sm75_mma_note's).
+void mma_note(const Args& a, bool gu, int type, cudaStream_t s) {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    int dev = -1;
+    (void) cudaGetDevice(&dev);
+    cudaStreamCaptureStatus cs = cudaStreamCaptureStatusNone;
+    if (s != nullptr) (void) cudaStreamIsCapturing(s, &cs);
+    std::fprintf(stderr,
+                 "saguaro ds4 sm75-mma: CUDA%d expert decode: INT8 tensor cores (mma m8n8k16, SAGUARO_DS4_EXPERT_MMA) "
+                 "for groups of >= %d entries (SAGUARO_DS4_EXPERT_MMA_MIN); %s %s at n_embd %d n_ff %d; smaller groups "
+                 "keep the dp4a kernels' bits; the float scale step regroups (not bitwise)%s\n",
+                 dev, mma_min(), gu ? "gate/up" : "down", name(type), a.n_embd, a.n_ff,
+                 cs != cudaStreamCaptureStatusNone ? ", captured into a graph" : "");
+}
+bool mma_fits(const Args& a, bool gu, cudaStream_t s) {
+    if (!mma_on()) return false;
+    if (gu) {
+        if (a.act != kActSwiglu || (a.tu != 0 && a.tu != a.tg)) return false;
+        if (!mma_type(a.tg) || a.n_ff % kMmaGuRows != 0 || a.n_embd % 32 != 0) return false;
+    } else {
+        if (!mma_type(a.td) || a.n_embd % kMmaDnRows != 0 || a.n_ff % 32 != 0) return false;
+    }
+    if (!mma_device()) return false;
+    mma_note(a, gu, gu ? a.tg : a.td, s);
+    return true;
+}
+#endif  // !MAYA_USE_HIP
 
 // IQ1's token / window kernels: RP rows passes a block (1 or 4), AH the loads a step ahead - measured per platform
 // (ds4_gguf_test --bench-q), the defaults below; DS4_IQ_RP=1|4 and DS4_IQ_AHEAD=0|1 choose (the same sums either way)
@@ -2160,6 +2428,21 @@ bool gate_up(const Args& a, int groups, int ne_max, cudaStream_t s) {
 #undef GS3_
         return true;
     }
+#if !defined(MAYA_USE_HIP)
+    if (mma_fits(a, true, s)) {   // (the INT8 tensor cores: the groups of >= mma_min entries, the dp4a kernels below
+                                  // skip them through Args::mma_min - one call, the whole group mix)
+        Args m = a;
+        m.mma_min = mma_min();
+        const dim3 gm((unsigned) (a.n_ff / kMmaGuRows), (unsigned) groups);
+#define GM_(T) launch_mma<T, true>(m, gm, m.mma_min, s)
+        DS4_IQ_SWITCH_MMA(a.tg, GM_)
+#undef GM_
+#define GU_(T) gu_ne<T>(m, grid, ne_max, s)
+        DS4_IQ_SWITCH(a.tg, GU_)
+#undef GU_
+        return true;
+    }
+#endif
 #define GU_(T) gu_ne<T>(a, grid, ne_max, s)
     DS4_IQ_SWITCH(a.tg, GU_)
 #undef GU_
@@ -2169,6 +2452,20 @@ bool gate_up(const Args& a, int groups, int ne_max, cudaStream_t s) {
 bool down(const Args& a, int groups, int ne_max, cudaStream_t s) {
     if (a.n_ff % block_values(a.td) != 0 || a.n_embd % (kWarps * kDnRW) != 0) return false;
     const dim3 grid((unsigned) (a.n_embd / (kWarps * kDnRW)), (unsigned) groups);
+#if !defined(MAYA_USE_HIP)
+    if (mma_fits(a, false, s)) {
+        Args m = a;
+        m.mma_min = mma_min();
+        const dim3 gm((unsigned) (a.n_embd / kMmaDnRows), (unsigned) groups);
+#define DM_(T) launch_mma<T, false>(m, gm, m.mma_min, s)
+        DS4_IQ_SWITCH_MMA(a.td, DM_)
+#undef DM_
+#define DN_(T) dn_ne<T>(m, grid, ne_max, s)
+        DS4_IQ_SWITCH(a.td, DN_)
+#undef DN_
+        return true;
+    }
+#endif
 #define DN_(T) dn_ne<T>(a, grid, ne_max, s)
     DS4_IQ_SWITCH(a.td, DN_)
 #undef DN_

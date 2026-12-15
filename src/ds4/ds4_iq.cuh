@@ -76,6 +76,9 @@ struct Args {
                              // the gate's sums in h first - each value the same as one pass gives
     int pexp = 0;            // 1: the token kernels' SwiGLU takes exp_portable (ds4_par_exp.h, DS4_LANE_PARITY), the
                              // CPU lane's exp bit for bit, in place of CUDA's expf (its ex2.approx)
+    int mma_min = 0;         // (> 0: the sm75 mma path (SAGUARO_DS4_EXPERT_MMA, ds4_sm75_mma.hpp) took the groups of at
+                             // least this many entries - the token / window kernels below skip those groups, so one call
+                             // serves the whole group mix: the big ones on the INT8 tensor cores, the small on dp4a)
 };
 /// grid (n_ff / 8, groups): h of every entry (ne_max: a group's most entries).  false: a type not covered.
 bool gate_up(const Args& a, int groups, int ne_max, cudaStream_t s);

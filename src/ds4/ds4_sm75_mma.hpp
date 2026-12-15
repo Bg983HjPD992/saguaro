@@ -49,11 +49,23 @@
 
 #include <cstdint>
 #include <cstring>
+#if defined(__CUDACC__) && !defined(__HIPCC__)
+#include <cuda_fp16.h>   // (the CUDA device pass's __half2float; HIP's device pass takes the bit form below)
+#endif
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define DS4_MMA_HD __host__ __device__ __forceinline__
 #else
 #define DS4_MMA_HD inline
+#endif
+// The device pass of a CUDA / HIP compile (nvcc's host pass defines __CUDACC__ without __CUDA_ARCH__; HIP's device
+// pass defines __HIP_DEVICE_COMPILE__).  The intrinsics below (the __f*_rn forms, __half2float, __popc) exist only
+// there; the other passes - nvcc's host, a plain C++ compiler (the CPU test) - take the portable forms, which are the
+// same values (the test builds with -ffp-contract=off so neither side contracts).
+#if (defined(__CUDACC__) && defined(__CUDA_ARCH__)) || (defined(__HIPCC__) && defined(__HIP_DEVICE_COMPILE__))
+#define DS4_MMA_DEVICE_PASS 1
+#else
+#define DS4_MMA_DEVICE_PASS 0
 #endif
 
 namespace maya::ds4::gguf::iq::sm75mma {
@@ -99,7 +111,7 @@ DS4_MMA_HD uint32_t ld2(const uint8_t* p) {   // 4 bytes from a 2-byte aligned a
 DS4_MMA_HD uint32_t ld4(const uint8_t* p) { return *(const uint32_t*) p; }
 
 DS4_MMA_HD uint32_t popc(uint32_t v) {
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if DS4_MMA_DEVICE_PASS
     return __popc(v);
 #else
     return (uint32_t) __builtin_popcount(v);
@@ -109,7 +121,7 @@ DS4_MMA_HD uint32_t popc(uint32_t v) {
 /// fp16 -> fp32.  On the device __half2float; on the host the same value by bit (a normal: exp + 112, man << 13; a
 /// subnormal: man * 2^-24, exact - man < 2^10 so the product has <= 10 significant bits).
 DS4_MMA_HD float h2f16(uint16_t h) {
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if DS4_MMA_DEVICE_PASS && defined(__CUDACC__) && !defined(__HIPCC__)
     return __half2float(__ushort_as_half(h));
 #else
     const uint32_t sign = (uint32_t) (h & 0x8000) << 16;
@@ -162,21 +174,21 @@ DS4_MMA_HD int iq1c(uint32_t n8, uint32_t bias) { return (int) (((n8 & 0x7878787
 /// The explicit-rounding float ops (ds4_iq.cu's fmul_no_fma / fadd_no_fma / fsub_no_fma; the device's __f*_rn
 /// forms, the host's plain ops - the test builds with -ffp-contract=off so neither contracts).
 DS4_MMA_HD float fmul_no_fma(float a, float b) {
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if DS4_MMA_DEVICE_PASS
     return __fmul_rn(a, b);
 #else
     return a * b;
 #endif
 }
 DS4_MMA_HD float fadd_no_fma(float a, float b) {
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if DS4_MMA_DEVICE_PASS
     return __fadd_rn(a, b);
 #else
     return a + b;
 #endif
 }
 DS4_MMA_HD float fsub_no_fma(float a, float b) {
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if DS4_MMA_DEVICE_PASS
     return __fsub_rn(a, b);
 #else
     return a - b;
