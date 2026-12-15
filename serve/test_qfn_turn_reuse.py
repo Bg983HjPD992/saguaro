@@ -497,9 +497,12 @@ class EngineRemembers(SpliceEnv):
             rec = engine.turn_reuse.ring[-1]
             self.assertEqual(rec["ids"], ids)                    # the prompt as it was sent
             self.assertEqual(rec["gen"], [65, 66, 67, 68, 69])   # every token the slot wrote
-            # the client sends it back re-rendered: no reasoning, the whitespace folded
+            # the client sends it back re-rendered: no reasoning, the whitespace folded - and what follows the
+            # reply is a tool result, not a new user turn: a tool-call loop continuing (PLAN-turnreuse-narrow -
+            # the template keeps the reply's reasoning here, so the splice fires; QfnTok names an end-of-thinking
+            # token, so the narrowed rule is live on this tokenizer, and a user turn here would refuse it)
             back = {"role": "assistant", "content": "ABCDE"}
-            msgs2 = msgs + [back, {"role": "user", "content": "thanks"}]
+            msgs2 = msgs + [back, {"role": "tool", "tool_call_id": "c1", "content": "app.py"}]
             ids2, thinking2, max_new2 = svc.prepare(msgs2, schemas, {}, 32000)
             self.assertEqual(engine.turn_reuse.figures()["hits"], 1)
             rec = list(engine.turn_reuse.ring[-1]["ids"])

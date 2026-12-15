@@ -919,6 +919,29 @@ def reply_words(msg) -> str:
     return (words + " " + " ".join(calls)).strip()
 
 
+def reply_reasoned(ids, gen, hist, think_ends) -> bool:
+    """Whether a remembered reply carried reasoning - the narrowed splice's second question
+    (PLAN-turnreuse-narrow): a reply whose reasoning the template would drop must not go back in, a reply
+    that had none may.  Read off the reply's own tokens and the prompt it was made in:
+    - a think-end token in the reply: the reasoning is what came before it - none when the reply opens with
+      the close (the model closed the block without thinking);
+    - no think-end in the reply: either the prompt closed the block itself (thinking off - the generation
+      prompt's last token is the close) or the reply was cut inside the reasoning (the generation prompt ends
+      on the OPEN block).  The tail tells them apart; anything else counts as reasoning - the safe side, the
+      splice falls back rather than put reasoning back where the template drops it.
+    `think_ends` empty (a tokenizer that names no end-of-thinking token): no reasoning shape is expressible,
+    so no reply is treated as reasoned - the narrowed rule then changes nothing (disclosed in the report)."""
+    if not think_ends:
+        return False
+    for i, t in enumerate(gen or ()):
+        if t in think_ends:
+            return i > 0
+    tail = ids[hist:] if isinstance(hist, int) and not isinstance(hist, bool) and 0 <= hist <= len(ids or ()) else ()
+    if tail and tail[-1] in think_ends:
+        return False                        # (thinking off: the prompt closed the block; the reply is the answer)
+    return True                             # (cut mid-reasoning, or the shape is unknown: the safe side)
+
+
 class TurnReuse:
     """PLAN-port-conv-reuse: the engine's own tokens for the turn a client sends back re-rendered.
 
@@ -979,7 +1002,7 @@ class TurnReuse:
         with self.lock:
             return bool(self.ring)
 
-    def splice(self, messages, prompt, head, at) -> tuple[list[int], int] | None:
+    def splice(self, messages, prompt, head, at, keep=None, think_ends=()) -> tuple[list[int], int] | None:
         """-> (the tokens to send for this request instead of `prompt`, how many of them are the reply's - every
         token the engine made for it), or None for `prompt` as it is.  `messages` the
         request's own, `prompt` its prompt as rendered, `head` the tokens of the same prompt up to and including the
@@ -990,7 +1013,15 @@ class TurnReuse:
         Every remembered turn is tried, newest first: a side request of its own (a title, a summary) answered
         between two turns of this chat must not hide the chat's record.  A record whose history ends anywhere but
         just before `at` is not this request's last turn - the chat moved on several turns since - and is passed
-        over: splicing at `at` with an older record's tokens would drop what came between."""
+        over: splicing at `at` with an older record's tokens would drop what came between.
+
+        PLAN-turnreuse-narrow - the narrowed rule, when `keep` is given (Service.prepare, with the switch on):
+        `keep` is what the chat template would do with the carried-back reply's reasoning in the new prompt
+        (ChatTemplate.keeps_reasoning_at - no user message after it, a tool-call loop continuing, or the reply
+        had none): a record whose reply carried reasoning (reply_reasoned, read off the record's own tokens
+        against `think_ends`, the server's end-of-thinking token ids) is passed over when keep is false - the
+        splice must not hand the model reasoning its template would have dropped.  `keep` None (the rule's tests
+        call splice directly): the rule is not asked, the splice runs as before."""
         with self.lock:
             records = list(reversed(self.ring))
         if not records:
@@ -1011,6 +1042,12 @@ class TurnReuse:
             back = messages[at]
             if not isinstance(back, dict) or back.get("role") != "assistant":
                 why = why or "no reply carried back"
+                continue
+            if keep is False and reply_reasoned(ids, gen, hist, think_ends):
+                # (the narrowed rule: the template drops this reply's reasoning in the new prompt - a user
+                #  message follows it - so the engine's own tokens must not put it back.  The plain render
+                #  follows: the engine re-reads from there, as trained.)
+                why = why or "a new user turn follows"
                 continue
             # (the guard is the message LIST, not the reply's content - the reply's own spelling is never compared,
             #  because a client re-renders every answer and only the history and the position can be checked.  The

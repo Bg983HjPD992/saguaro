@@ -130,6 +130,42 @@ class ChatTemplate:
         return end.endswith("<think>") or (self.hy4 and end.endswith("<think%s>" % self.hy4_tag)) or \
             (getattr(self, "ernie", False) and end.endswith(ERNIE_THINK))
 
+    def keeps_reasoning_at(self, messages, index) -> bool:
+        """Whether this template would keep an assistant message's reasoning_content at `index` in a rendered
+        prompt - the narrowed reply splice's question (PLAN-turnreuse-narrow): would the carried-back reply's
+        reasoning survive in the new prompt, or would the template drop it?  The rule as the renderers' own, read
+        off them, not a hard-coded "last assistant":
+        - Qwen4 (serve/qwen4_encoding.py's normalize_messages, its preserve_thinking=false): reasoning survives
+          only on and after the last user turn - a tool or system message never begins a new user task, and with
+          no user turn at all every reasoning is kept.
+        - Qwen3.x jinja (chat_template.jinja's last_query_index): an assistant keeps its reasoning only after
+          the last query - a user message whose content is not a <tool_response> wrapper (the template's own
+          exemption; with no query at all, none is kept).
+        - A template that keeps no past thinking at all (keeps_thinking false) keeps none anywhere.
+        True: the reply's reasoning would survive, so putting the engine's own tokens back adds nothing the
+        template drops.  False: a reply with reasoning must not be spliced there - the plain render is what the
+        model was trained to see."""
+        if not getattr(self, "keeps_thinking", False):
+            return False
+        if self.qwen4:
+            last_user = -1
+            for i, m in enumerate(messages or ()):
+                if isinstance(m, dict) and m.get("role") == "user":
+                    last_user = i
+            return index >= last_user
+        if self.qwen:
+            last_query = len(messages) - 1            # (the template's default: no query found, none is kept)
+            for i in range(len(messages) - 1, -1, -1):
+                m = messages[i]
+                if isinstance(m, dict) and m.get("role") == "user":
+                    c = m.get("content")
+                    c = c.strip() if isinstance(c, str) else ""
+                    if not (c.startswith("<tool_response>") and c.endswith("</tool_response>")):
+                        last_query = i
+                        break
+            return index > last_query
+        return False
+
     def hy4_call_open(self, name: str = "") -> str:
         """Hy4-flash: a tool call's opening as its template writes one - what a required call's prompt ends with."""
         return "<tool_calls%s><tool_call%s>%s" % (self.hy4_tag, self.hy4_tag, name or "")
