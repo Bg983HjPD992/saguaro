@@ -59,6 +59,12 @@
 #include <utility>
 
 namespace maya::ds4::gguf::iq {
+
+// SAGUARO_DS4_EXPERT_MMA's switch state and the proof counter (set_sm75_mma / sm75_mma_taken, ds4_iq.cuh): the tests
+// and the bench set the switch in-process; the counter proves the mma path took a launch
+static std::atomic<int> g_mma_set{-1};
+static std::atomic<unsigned long long> g_mma_taken{0};
+
 namespace {
 
 constexpr int kWarps = 8, kThreads = kWarps * 32;
@@ -1173,8 +1179,9 @@ __device__ __forceinline__ void mma8_s8(int& c0, int& c1, uint32_t a, uint32_t b
 // grid (rows / ROWS, groups): one group's entries in waves of kMmaWave.  GU: a warp's 8 rows are the h rows - the two
 // n8 tiles are the gate's (t8 0) and the up's (t8 1), each lane's D rows its own, so act_out is lane-local and h is
 // written as it stands; down: a warp's 16 rows are two n8 tiles of the outputs.  The B fragments (the row's weight
-// codes) and the A fragments (the entries' activation codes) are read from the global rows per chunk - no staging: a
-// wave's activations for n_embd 5120 would not fit the static shared memory beside the codebook (the REPORT says the
+// codes) and the A fragments (the entries' activation codes - gate / up the entry's token's x row, down the entry's
+// own h row, as the staged kernels' xr / es) are read from the global rows per chunk - no staging: a wave's
+// activations for n_embd 5120 would not fit the static shared memory beside the codebook (the REPORT says the
 // reads' cost).  Every chunk's float step is the header's, folded into the lane's row sum in ascending chunk order
 // (the test's mma_row's order).
 template <int T, bool GU>
@@ -1223,7 +1230,10 @@ __global__ void __launch_bounds__(kThreads) mma_kernel(const Args a, int groups,
             const int ee = w0 + min(tid, ne - 1);   // (a wave's tail: the last entry's row, its stores masked below)
             const int e = a.grp_ptr != nullptr ? a.grp_ent[ee] : ee;
             es[tid] = e;
-            xr[tid] = a.grp_ptr != nullptr ? e >> 3 : 0;
+            // (the A rows: gate / up read the entry's token's x - a window's entries e = t * 8 + i share token t's
+            // row, the plan path's single x is row 0, as gate_up_kernel's xr; down reads the entry's own h row -
+            // hq / hd are per entry on both paths, as down_kernel's es[i])
+            xr[tid] = GU ? (a.grp_ptr != nullptr ? e >> 3 : 0) : e;
         }
         __syncthreads();
         float row_sum[2][2][2];   // [mi][t8][j]: the entry's D rows' sum, the chunks' steps folded in per lane, in order
@@ -1954,7 +1964,10 @@ bool tc_ok() {
 // above: mma_kernel).  The six types of a UD-IQ2_XXS pack's routed experts (IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, Q2_K,
 // IQ1_S); the Qwen4 tiles decoded Q4_K / Q5_K / Q6_K / Q8_0, none of these - all six are new code here.
 #if !defined(MAYA_USE_HIP)
-bool mma_on() {   // SAGUARO_DS4_EXPERT_MMA (the Qwen4 path's env_on: set and not "0"-leading)
+bool mma_on() {   // SAGUARO_DS4_EXPERT_MMA (set_sm75_mma over it, tests / the bench; the Qwen4 path's env_on: set and
+                  // not "0"-leading)
+    const int t = g_mma_set.load(std::memory_order_relaxed);
+    if (t >= 0) return t != 0;
     static const bool on = [] {
         const char* v = std::getenv("SAGUARO_DS4_EXPERT_MMA");
         return v != nullptr && v[0] != '\0' && v[0] != '0';
@@ -2437,6 +2450,7 @@ bool gate_up(const Args& a, int groups, int ne_max, cudaStream_t s) {
 #define GM_(T) launch_mma<T, true>(m, gm, m.mma_min, s)
         DS4_IQ_SWITCH_MMA(a.tg, GM_)
 #undef GM_
+        g_mma_taken.fetch_add(1, std::memory_order_relaxed);
 #define GU_(T) gu_ne<T>(m, grid, ne_max, s)
         DS4_IQ_SWITCH(a.tg, GU_)
 #undef GU_
@@ -2460,6 +2474,7 @@ bool down(const Args& a, int groups, int ne_max, cudaStream_t s) {
 #define DM_(T) launch_mma<T, false>(m, gm, m.mma_min, s)
         DS4_IQ_SWITCH_MMA(a.td, DM_)
 #undef DM_
+        g_mma_taken.fetch_add(1, std::memory_order_relaxed);
 #define DN_(T) dn_ne<T>(m, grid, ne_max, s)
         DS4_IQ_SWITCH(a.td, DN_)
 #undef DN_
@@ -2492,6 +2507,9 @@ bool persist_on() {
 #endif
 }
 void set_persist(int on) { g_persist_set.store(on < 0 ? -1 : on != 0 ? 1 : 0, std::memory_order_relaxed); }
+
+void set_sm75_mma(int on) { g_mma_set.store(on < 0 ? -1 : on != 0 ? 1 : 0, std::memory_order_relaxed); }
+unsigned long long sm75_mma_taken() { return g_mma_taken.load(std::memory_order_relaxed); }
 
 #if defined(MAYA_USE_HIP) && !defined(MAYA_DS4_IQ_ONLY)
 // Prompt expert sets through the existing GLM MMQ path (HIP, opt-in).

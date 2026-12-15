@@ -1248,6 +1248,17 @@ int main() {
     if(MAYA_ENABLE_HIP)
       target_link_libraries(ds4_q6k_mmv_bench PRIVATE maya_mmq)
     endif()
+    # SAGUARO_DS4_EXPERT_MMA's GPU parity test: the INT8 tensor-core experts' gate/up and down (mma_kernel, through
+    # iq::gate_up / iq::down under set_sm75_mma) against the staged dp4a kernels and a host double reference on a
+    # decode window's grouped experts - the six types at (512, 256), IQ2_XXS also at (5120, 2304): the launches
+    # counted (sm75_mma_taken), the small groups' bits kept, the big groups' sums within the test's bounds (needs a
+    # GPU, no model; built by name - the manager's card check).  MAYA_DS4_IQ_ONLY: the full grids and pdl inline (no
+    # pdl stub needed)
+    add_executable(ds4_iq_mma_test EXCLUDE_FROM_ALL tests/ds4_iq_mma_test.cu src/ds4/ds4_iq.cu)
+    target_include_directories(ds4_iq_mma_test PRIVATE ${_maya_gpu_include_directories} third_party/ggml include
+                               src/ds4)
+    target_link_libraries(ds4_iq_mma_test PRIVATE ${_maya_gpu_runtime_target})
+    target_compile_definitions(ds4_iq_mma_test PRIVATE MAYA_DS4_IQ_ONLY)
     # DS4_MULTI_ATTN: a multi step's attention for all its rows in one launch a step against each conversation's run
     # alone (attn_core's launches), bit for bit on random rings and caches - decode rows, verify windows, drafter
     # blocks (needs a GPU, no model; built by name)

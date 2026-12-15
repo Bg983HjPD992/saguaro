@@ -179,6 +179,13 @@ bool q6k_mmv_enabled();
 void set_q6k_mmv(int on);
 unsigned long long q6k_mmv_taken();
 
+/// SAGUARO_DS4_EXPERT_MMA's switch (the INT8 tensor-core experts, ds4_sm75_mma.hpp; tests, the bench):
+/// set_sm75_mma(1 / 0): the path on / off for the calls after it, -1: the environment's again.  sm75_mma_taken():
+/// the gate_up / down launches the path has taken since process start (taken() > 0 after a call proves the mma
+/// kernel ran for it - the one line's proof, as q6k_mmv_taken's).
+void set_sm75_mma(int on);
+unsigned long long sm75_mma_taken();
+
 /// (tests) every value of n rows of k (rows row_bytes(type, k) apart, on the device) as the kernels decode them: sub =
 /// the token / window / light kernels' codes times their scales (d s q - m; IQ1_M through the persistent kernels'
 /// code table while those are on), tile = the prompt tiles' loader (F32, before their F16) - both ggml's
