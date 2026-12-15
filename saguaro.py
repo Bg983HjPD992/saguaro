@@ -3089,8 +3089,13 @@ def choose_family(a, prev: dict) -> str:
         return setup_family(prev)                      #  --gguf-dir names that model's files, not GLM's)
     if a.gguf_dir or a.draft:
         return "glm"
-    if a.model_dir:                                    # (an EXL3 folder of GLM or MiniMax; else DeepSeek's files)
-        return exl3_folder_family(a.model_dir) or "deepseek"
+    if a.model_dir:                                    # (an EXL3 folder of GLM or MiniMax; a folder of Qwen4 GGUFs -
+        fam = exl3_folder_family(a.model_dir)          #  Qwen4's files, not DeepSeek's; else DeepSeek's files)
+        if fam:
+            return fam
+        if qwen4_dir_sets(a.model_dir):
+            return "qwen4"
+        return "deepseek"
     backend = getattr(a, "backend", None) or "cuda"
     try:
         cards = setup_cards(backend)
@@ -11765,9 +11770,87 @@ def qwen4_about() -> str:
             "AMD on Linux; thinking levels, tool calls and pictures, up to a 1M context. Released: " + (", ".join(rel) if rel else "none yet") + ".")
 
 
+_QWEN4_DIR_SETS = {}                         # a folder's Qwen4 file sets, read once per run (the setup never
+                                             #  rewrites a model folder mid-run, and the content pass reads whole files)
+
+
+def qwen4_dir_sets(folder) -> dict:
+    """{"<model>-<quant>": [the files, the model shard first]} for every released Qwen4 quant whose files `folder`
+    holds - by their published names (each a whole GGUF at its published size), else, when no name matches, by size
+    + sha256 like --import-model (a GGUF's content, whatever the downloader called it; only a quant whose every
+    published size is in the folder is read).  The folder itself and its subfolders (a repo's top with the quant's
+    folder inside) are searched; {} when it holds none of them."""
+    folder = Path(folder).expanduser()
+    if folder.is_file():
+        folder = folder.parent
+    if not folder.is_dir():
+        return {}
+    try:
+        key = str(folder.resolve())
+    except OSError:
+        key = str(folder)
+    if key not in _QWEN4_DIR_SETS:
+        _QWEN4_DIR_SETS[key] = _qwen4_dir_scan(folder)
+    return _QWEN4_DIR_SETS[key]
+
+
+def _qwen4_dir_scan(folder: Path) -> dict:
+    dirs = [folder] + sorted(p for p in folder.iterdir() if p.is_dir())
+    quants = {f"{m}-{q}": spec["files"] for m in Q4F.released()
+              for q, spec in Q4F.models()[m].get("quants", {}).items() if spec.get("files")}
+    out = {}
+    for key, fs in quants.items():                               # (by name: every file under its published name)
+        sizes = {n: v[0] for n, v in fs.items()}
+        for d in dirs:
+            paths = [d / n for n in fs]
+            if all(MI.is_gguf(p) and file_incomplete({"files": sizes}, p) is None for p in paths):
+                out[key] = paths
+                break
+    if out:
+        return out
+    have = {}                                                    # (by content, --import-model's: a file is read
+    for d in dirs:                                               #  only where its size is one the quant publishes)
+        for p in sorted(d.glob("*.gguf")):
+            if p.is_file():
+                have.setdefault(p.stat().st_size, []).append(p)
+    hashed = {}
+    for key, fs in quants.items():
+        if any(size not in have for size, _ in fs.values()):
+            continue
+        got = {}
+        for n, (size, sha) in fs.items():
+            for p in have[size]:
+                if p in got.values():
+                    continue
+                if p not in hashed:
+                    if size >= (256 << 20):
+                        say(f"  reading {p.name} ({size / 1e9:.1f} GB) to check it is {Q.shown('qwen4', key)}'s ...")
+                    hashed[p] = MI.sha256_of(p) if MI.is_gguf(p) else None
+                if hashed[p] == sha:
+                    got[n] = p
+                    break
+        if len(got) == len(fs):
+            out[key] = [got[n] for n in fs]
+    return out
+
+
+def qwen4_in_dir(a) -> tuple | None:
+    """(--model-dir's Qwen4 set: (model key, quant key, [the files, the model shard first]) the folder holds, or
+    None - the model a --model-dir setup takes when --model names none."""
+    md = getattr(a, "model_dir", None)
+    if not md:
+        return None
+    sets = qwen4_dir_sets(md)
+    key = next(iter(sets), None)
+    if key is None:
+        return None
+    m, q = Q.qwen4_split(key)
+    return m, q, sets[key]
+
+
 def qwen4_choice(a, prev: dict, cards: list, ram: float, backend: str) -> tuple:
-    """(model key, quant key): --model's, else the config before's, else asked among the released models and their
-    quants (the largest that runs without the SSD the default)."""
+    """(model key, quant key): --model's, else the config before's, else --model-dir's (the folder's GGUF files),
+    else asked among the released models and their quants (the largest that runs without the SSD the default)."""
     key = getattr(a, "qwen4_key", None) or Q.qwen4_key(prev or {})
     own = bool(getattr(a, "gguf_dir", None))           # (a GGUF of the user's own: released or not)
     given = getattr(a, "qwen4_quant", None)            # (--qwen4-quant: a key, a type or an alias, q4 / q8)
@@ -11780,6 +11863,14 @@ def qwen4_choice(a, prev: dict, cards: list, ram: float, backend: str) -> tuple:
                  "one of " + ", ".join(Q4F.model(m)["quants"][x]["type"] for x in Q4F.offered(m)) if m else
                  "a released Qwen4 model")
         key = f"{m}-{q}"
+    if not key and getattr(a, "model_dir", None):     # (--model-dir's Qwen4 files name the model and quant)
+        got = qwen4_in_dir(a)
+        if got:
+            ok(f"{Q.shown('qwen4', f'{got[0]}-{got[1]}')}: from {a.model_dir} (the folder's GGUF files)")
+            return got[0], got[1]
+        fail(f"{a.model_dir} holds no Qwen4 model files",
+             "the folder with a Qwen4 quant's .gguf files (by their names or their content, as --import-model reads "
+             "them), or --model / --qwen4-quant and the files left to download")
     if key:
         m, q = Q.qwen4_split(key)
         if m is None:
@@ -11890,13 +11981,35 @@ def qwen4_part_files(a, d: Path, ent: dict, what: str) -> list | None:
     return qwen4_download(a, dl, ent, what, need=False)
 
 
+def qwen4_dir(a, models: Path, prev: dict, m: str, q: str) -> Path:
+    """The model's folder: --model-dir, else this model and quant's folder a setup before recorded (its installer's
+    model_dir), else <models folder>/<model name>.  A --model-dir folder is written into like any model folder - the
+    pack beside the GGUFs, nothing downloaded."""
+    if getattr(a, "model_dir", None):
+        return Path(a.model_dir).expanduser().resolve()
+    inst = prev.get("installer") or {}
+    if inst.get("qwen4_model") == m and inst.get("qwen4_quant") == q and inst.get("model_dir") and \
+            Path(inst["model_dir"]).is_dir():
+        return Path(inst["model_dir"])
+    return models / Q4F.model(m)["name"]
+
+
 def qwen4_files_step(a, d: Path, m: str, q: str) -> list | None:
     """The quant's files - a published one's two (the model, then its n-gram table), downloaded into
-    <model folder>/<quant folder> or used in place from --gguf-dir; else one GGUF in --gguf-dir or the model folder,
-    made there by tools/qwen4_dayone.py (asked)."""
+    <model folder>/<quant folder> or used in place from --gguf-dir or --model-dir; else one GGUF in --gguf-dir or the
+    model folder, made there by tools/qwen4_dayone.py (asked)."""
     name = Q4F.file_name(m, q)
     if Q4F.published(m):
         ent = qwen4_entry(m, "quant", q)
+        md = getattr(a, "model_dir", None)
+        if md:                                           # (--model-dir's files, used in place: the pack and the
+            got = qwen4_dir_sets(md).get(f"{m}-{q}")     #  config go beside them, nothing is downloaded)
+            if got is None:
+                fail(f"{md} does not hold {Q.shown('qwen4', f'{m}-{q}')}'s files",
+                     "the folder with the quant's .gguf files (by their names or their content, as --import-model "
+                     "reads them), or leave --model-dir out to download into the models folder")
+            ok(f"{Q.shown('qwen4', f'{m}-{q}')}: your files, used in place ({got[0].parent})")
+            return got
         src = Path(a.gguf_dir).expanduser().resolve() if getattr(a, "gguf_dir", None) else d / ent["folder"]
         if src.is_file():
             src = src.parent
@@ -12293,6 +12406,10 @@ def set_up_qwen4(a, prev: dict) -> Path | None:
     e = Q4F.model(m)
     files_dir = Path(a.gguf_dir).expanduser().resolve() if getattr(a, "gguf_dir", None) else None
     own = files_dir / Q4F.file_name(m, q) if files_dir else None
+    if own is None and getattr(a, "model_dir", None):   # (the fit's weights from the file --model-dir holds)
+        got = qwen4_dir_sets(a.model_dir).get(f"{m}-{q}")
+        if got:
+            own = got[0]
     f = Q4F.fit(m, q, [g["vram_gb"] for g in Q4F.best_cards(pc["gpus"], len(pc["gpus"]))], ram, pc.get("backend") or "cuda", gguf=own)
     if not f["runs"]:
         fail(f["why"], "more or larger GPUs, a smaller quant, or another model")
@@ -12332,7 +12449,7 @@ def set_up_qwen4(a, prev: dict) -> Path | None:
         warn(f"the bare-minimum RAM holds a 64K context: {context_label(ctx)} lowered to 64K")
         ctx = 65536
     models = models_folder(a, inst)
-    d = models / e["name"]
+    d = qwen4_dir(a, models, prev, m, q)
     ok(f"model folder: {d}")
     llama = tools_step(a)                              # 3
     meta = build_step(a, pc, llama, QFN_TARGET)        # 4
@@ -12464,7 +12581,7 @@ def set_up_qwen4_mac(a, prev: dict, pc: dict) -> Path | None:
     if stream:   # (streamed, the MTP block's experts stay in memory: M2 Max UD-IQ3_XXS 4 GB arena 31.7 tok/s drafted, 16.9 not)
         draft = bool(e.get("drafting")) and getattr(a, "drafting", None) != "off" and not qwen4_mtp_separate(m, q)
     models = models_folder(a, inst)
-    d = models / e["name"]
+    d = qwen4_dir(a, models, prev, m, q)
     ok(f"model folder: {d}")
     # (the arena without the reader: it comes off once the reader is there, step 8)
     return set_up_qwen4_compiled_metal(a, prev, pc, m, q, ctx, models, d, draft=draft, pics=pics,
@@ -15016,11 +15133,14 @@ def main() -> int:
                          "the setup stops before it downloads anything),"
                          " or a GLM-5.3-Flash "
                          "download by its name (" + ", ".join(MODELS) + "; every name used before still works)")
-    ap.add_argument("--model-dir", help=f"use the files you already have of {DS4}, MiniMax, {ERNIE} or "
-                                        f"{IK2_SHOWN}: their folder (a GGUF's shards, or the EXL3 quant's files and "
+    ap.add_argument("--model-dir", help=f"use the files you already have of {DS4}, MiniMax, {ERNIE}, {IK2_SHOWN} or "
+                                        f"Qwen4-35B-A3B: their folder (a GGUF's shards, or the EXL3 quant's files and "
                                         "the Engram shards 47 / 48 of DeepSeek's repo; Inkling: its GGUF - unsloth's "
                                         "UD-Q4_K_XL or a quant of your own such as the one-T4 quant - and "
-                                        "mmproj-BF16.gguf), or an EXL3 folder of GLM-5.3-Flash or MiniMax-M3.1-Flash at "
+                                        "mmproj-BF16.gguf; Qwen4: a quant's .gguf files, found by their names or "
+                                        "their content as --import-model reads them, the pack written beside them - "
+                                        "and with no --model the model is the folder's), or an EXL3 folder of "
+                                        "GLM-5.3-Flash or MiniMax-M3.1-Flash at "
                                         "any bit rate (whole by its own index; its own sampling and chat template are "
                                         "used); it must be writable - the pack (Inkling: the tokenizer folder) is "
                                         "written inside it")
