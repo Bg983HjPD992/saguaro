@@ -18,6 +18,16 @@ This test pins the mechanism the fix relies on, through the real Service.prepare
 template/encoder: which turns keep reasoning_content, where the saved conversation's tokens and the turn
 checkpoints sit, and that the t1 checkpoint survives the re-render while the t2 one does not.  CPU only, no GPU:
 the byte tokenizer and a stub engine with a TurnReuse, as in test_qfn_turn_reuse.py.
+
+SUPERSEDED BY PLAN-turnreuse-narrow (skipped, not failing): the narrowed rule refuses the very splice this test's
+checkpoint story is built on.  t2 carries t1's reply back with a user message after it (U2) and the reply had
+reasoning (R1) - the chat template drops that reasoning at t2's position, so under SAGUARO_TURN_SPLICE=1 the
+engine's own tokens no longer go back into t2's prompt (the miss is counted), and with the switch off (the
+default) nothing splices either.  The mechanism moves with it: without the t2 splice, t2's and t3's prompts are
+plain renders, the saved conversation (t2's prompt + its reply) diverges from t3's prompt at the END of t2's
+checkpoint rather than below it, and both turn checkpoints stay prefixes of t3's prompt - the read resumes at
+t2's, not from 0.  The turn3-reasoning-prefix bundle's owner updates this test for the narrowed rule; the
+analysis is in REPORT-turnreuse-narrow.md.
 """
 from __future__ import annotations
 
@@ -72,6 +82,9 @@ def last_im_start(ids, tok):
     return -1
 
 
+@unittest.skip("PLAN-turnreuse-narrow: the narrowed rule refuses the t2 splice this test is built on (a user "
+               "message follows a reply that had reasoning - the template drops it); see the module docstring "
+               "and REPORT-turnreuse-narrow.md")
 class Turn3ReasoningPrefix(unittest.TestCase):
     def setUp(self):
         self.tok = Q4Tok()

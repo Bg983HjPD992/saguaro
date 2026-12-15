@@ -20,9 +20,16 @@ PLAN-turnreuse-eos added the reply's other end: the one that ends at the engine'
 the answer and leaves (server.py's stop-token break), the BDONE behind it is read at the generator's finally
 (#1869), and the record must be made there too (before, only the decode loop's BDONE branch remembered, so an
 EOS-ended reply's splice never fired).
+
+PLAN-turnreuse-narrow put the whole splice behind a switch: SAGUARO_TURN_SPLICE (default 0 - no splice at all,
+the prompt is the plain render and no turn is remembered for one), and with it on, narrowed to what the model was
+trained on: a remembered reply goes back in only where the chat template would keep its reasoning in the new
+prompt (no user message follows it - a tool-call loop continuing) or where it had none.  The classes below that
+drive prepare() run with the switch on (SpliceEnv); a test that wants the switch off sets it in the test.
 """
 import contextlib
 import io
+import os
 import sys
 import tempfile
 import threading
@@ -37,6 +44,23 @@ import serve.qfn_engine as qe  # noqa: E402
 from serve.frontend import ChatTemplate, openai_to_messages  # noqa: E402
 from serve.qfn_engine import TurnReuse, reply_words  # noqa: E402
 from serve.server import ByteTokenizer, Service, openai_chunks, openai_collect  # noqa: E402
+
+SWITCH = "SAGUARO_TURN_SPLICE"
+
+
+class SpliceEnv(unittest.TestCase):
+    """The switch in and out of the environment around every test (the test_cache_clear.py shape): prepare() reads
+    it per request, so a test sets it live - and leaves the host's environment as it found it."""
+
+    def setUp(self):
+        self._was = os.environ.get(SWITCH)
+        os.environ[SWITCH] = "1"
+
+    def tearDown(self):
+        if self._was is None:
+            os.environ.pop(SWITCH, None)
+        else:
+            os.environ[SWITCH] = self._was
 
 # A batch slot that answers, then stops: the admission's own token (T) and the window's (BT), then the BDONE that
 # ends the turn.  --fin sets the slot's BDONE finish.  As in test_qfn_finish_slot.py: CPU only.
@@ -313,11 +337,12 @@ class NoTurnsEngine:
     max_context = 262144
 
 
-class PrepareSplices(unittest.TestCase):
+class PrepareSplices(SpliceEnv):
     """The real Service.prepare(), over the real Qwen template and the byte tokenizer: the turn an agent client
     sends back is answered with the engine's own tokens, and the prompt's prefix holds to its last one."""
 
     def setUp(self):
+        super().setUp()
         self.tok = ByteTokenizer()
         self.svc = Service(StubEngine(), self.tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
         self.svc.engine_kind = "qfn"
@@ -434,7 +459,7 @@ class EosTok(ByteTokenizer):
         return raw.decode("utf-8", errors=errors)
 
 
-class EngineRemembers(unittest.TestCase):
+class EngineRemembers(SpliceEnv):
     """The real StrataEngine, behind a fake engine that speaks the batch protocol: a turn answered by a slot is
     remembered by its tokens, and the next request of that conversation splices."""
 

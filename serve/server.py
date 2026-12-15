@@ -308,6 +308,14 @@ TEXT_FILE_MIN, TEXT_FILE_MAX = 512 * 1024, 16 * 1024 * 1024
 START_RETRY_S = max(0.0, float(os.environ.get("SAGUARO_START_RETRY_S", "30") or 0))
 
 
+def turn_splice_on() -> bool:
+    """SAGUARO_TURN_SPLICE=1 (PLAN-turnreuse-narrow): the reply splice runs - a client's carried-back reply goes
+    back into the next prompt as the engine's own tokens, narrowed to what the model was trained on (a remembered
+    reply is spliced only where the chat template would keep its reasoning, or where it had none).  Off (the
+    default): no splice at all - every prompt is the plain render, and no turn is remembered for one."""
+    return os.environ.get("SAGUARO_TURN_SPLICE", "") == "1"
+
+
 def text_file_limit(context: int) -> int:
     """The largest text file the chat page attaches (#635): the context holds at most this many bytes of text (about 4
     bytes a token), at least the 512 KB the page always took and at most 16 MB.  The page sends the file as text, so
@@ -6924,9 +6932,14 @@ class Service:
         # the history moved before the reply, no assistant there, a prompt that does not split where the messages
         # do - keeps the prompt as rendered.  The messages ride on to the engine (sampling's "_turn"), which
         # remembers this turn's tokens when its BDONE says the reply is finished.
+        # (PLAN-turnreuse-narrow: the whole splice sits behind SAGUARO_TURN_SPLICE - off (the default), no turn
+        #  is remembered and no prompt is spliced: the request carries no "_turn" key at all, the feature-OFF
+        #  path of REVIEW-RESULT N1.  With it on, the splice is narrowed: a remembered reply goes back in only
+        #  where the template would keep its reasoning - never reasoning the template drops.)
         turn_reuse = getattr(self.engine, "turn_reuse", None)
-        if turn_reuse is not None:
-            given["_turn"] = messages        # (on this engine's requests only: an engine without a turn log's
+        if turn_reuse is not None and turn_splice_on():
+            given["_turn"] = messages        # (on this engine's requests only, and only with the switch on:
+                                             #  an engine without a turn log's - or a splice-off server's -
                                              #  request carries no such key, so the feature-OFF path is unchanged)
             if turn_reuse.ready():
                 at = self._reply_index(messages)
@@ -12902,6 +12915,10 @@ def main() -> int:
     if svc.pin_model:                                             #  naming another model is refused; the page's Switch)
         print("[saguaro] model pinned: a request naming another installed model is refused (409); the Models page's "
               "Switch still works", flush=True)
+    if turn_splice_on():
+        print("[saguaro] turn splice: on (SAGUARO_TURN_SPLICE=1) - a client's carried-back reply goes back into "
+              "the next prompt as the engine's own tokens, where the chat template keeps the reply's reasoning "
+              "(or it had none)", flush=True)
     try:
         svc.set_aliases(cfg.get("aliases"))               # F11 (QFN #297): other names this model answers to -
     except ValueError as e:                               #  the loaded model's own names, served by the gate
