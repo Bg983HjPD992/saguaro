@@ -458,6 +458,16 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(ds4_slots_test PRIVATE maya_warnings)
   target_link_libraries(ds4_slots_test PRIVATE Threads::Threads)
   add_test(NAME ds4_slots_test COMMAND ds4_slots_test)
+  # DS4's turn-save handover under the write-behind delay (PLAN-ds4-turn-save-handover): the slot's folder write
+  # waits out SAGUARO_TURN_SAVE_DELAY_S (120 s by default, the parse pinned in bg_writer_test) on the writer
+  # thread, and a take-back during it serves from the RAM copy - the queued write is dropped and the save dir
+  # never sees the file; a claim after the write landed keeps it (host code only, no GPU, no CUDA - as the tests
+  # above)
+  add_executable(ds4_turn_save_handover_test tests/ds4_turn_save_handover_test.cpp)
+  target_include_directories(ds4_turn_save_handover_test PRIVATE include)
+  target_link_libraries(ds4_turn_save_handover_test PRIVATE maya_warnings)
+  target_link_libraries(ds4_turn_save_handover_test PRIVATE Threads::Threads)
+  add_test(NAME ds4_turn_save_handover_test COMMAND ds4_turn_save_handover_test)
   # saguaro-ik2's kept conversations and their folder (src/ik2/ik2_convs.hpp, bl12): the file's round trip,
   # ram -> writing -> folder, unpark and trim while a write is in flight, the synchronous write over the
   # held cap, the engine end's save_all (host code only, no GPU, no CUDA - as the tests above)
