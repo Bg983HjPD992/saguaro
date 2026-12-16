@@ -5,8 +5,13 @@ The plan: `PLAN-df2-fuse.md` - port Avalon's BRIEF 2 (`ref/REPORT-up-avalon.md` 
 this tree's DFlash2 drafter behind `SAGUARO_DF2_FUSE` (new, default off), bitwise the unfused pairs, with the
 parity test; the card A/B is the manager's and is listed in §4. Branch `saguaro/q1-df2-fuse`, four commits on
 `aaf9e5805a` (the 1.3.10-beta.3 candidate): step 2 `45cdf23804` (the kernels), step 3 `978b7d841b` (the wiring),
-step 4 `b35945884f` (the parity test), this report. Plan step 1 (attach the ref files) needed no commit:
-`ref/dflash2-kernels.cu` and `ref/dflash2.cuh` were already tracked.
+step 4 `b35945884f` (the parity test), this report. Plan step 1 (attach the ref files) was done late, at the
+review's F1: the earlier claim here that `ref/dflash2-kernels.cu` and `ref/dflash2.cuh` were already tracked was
+false - they had never been tracked (the shared `info/exclude` `ref/` rule covered them) - and are now committed
+with `git add -f` on named paths, the house way (`4928e72ec7`). The attach list's third file
+`dflash2-kernels.cuh` is NOT attached: it is not on disk and not in any history reachable from this branch, and
+nothing in this tree's port includes it (`dflash2.cu`'s includes are this tree's own); fetching it would mean a
+path outside this worktree, so it is noted here as unattached instead.
 
 No GPU was touched: no CUDA/HIP test binary was run, no engine started, no `nvidia-smi` load. Everything was
 compiled (nvcc 13.1, sm_75; g++ -fsyntax-only) and linked against objects in `scratch/`; the runs are owed to the
@@ -97,6 +102,7 @@ the same random inputs:
 
 | file | step | what |
 |---|---|---|
+| `ref/dflash2-kernels.cu`, `ref/dflash2.cuh` | 1 (late, at the review's F1) | the Avalon BRIEF 2 ref source, force-added past the shared `info/exclude` |
 | `engines/qfn/src/kernels/cuda/dflash2.cu` | 2 | the three fused kernels + `df2_fuse_row` / `df2_fuse_last` / `df2_fuse_norm_rope` / `df2_fuse_supported` + the host wrappers |
 | `engines/qfn/include/strata/kernels/dflash2.hpp` | 2 | the four new declarations |
 | `engines/qfn/src/core/dflash2.cpp` | 3 | `df2_fuse_on()`, the round's fused launches, `xq2_` / `xd2_` / `dfuse_cnt_` alloc + free, the load line |
@@ -108,8 +114,11 @@ the same random inputs:
 | `docs/SETTINGS.md` | 3 | the switch's row |
 | `CHANGELOG.md` | 3 | the 1.3.10 bullet |
 
-`ref/dflash2-kernels.cu`, `ref/dflash2.cuh` (step 1) were already tracked; `PLAN-df2-fuse.md` and this report stay
-out of the tree per the shared `info/exclude` (this report force-added at its commit, the house way).
+`ref/dflash2-kernels.cu`, `ref/dflash2.cuh` (step 1, attached late at the review's F1, commit `4928e72ec7`) are
+tracked, force-added past the shared `info/exclude` `ref/` rule with named paths - the house way; the attach
+list's third file `dflash2-kernels.cuh` was not attached (not on disk, not in history, not included by the port -
+see the header note). `PLAN-df2-fuse.md` stays out of the tree per the shared `info/exclude` (this report
+force-added at its commit, the house way).
 
 ## 3. Tests run, and their results
 
