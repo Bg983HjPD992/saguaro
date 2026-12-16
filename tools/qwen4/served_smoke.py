@@ -35,6 +35,7 @@ import urllib.error
 import urllib.request
 
 THINK_OFF = {"chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "off"}
+WORK_PREFIX = "qwen4-served-"   # the work folder's name (under the install's var/gate; PLAN-gate-tmp-cleanup)
 
 
 def post(port: int, body: dict, timeout: float = 600.0):
@@ -168,6 +169,16 @@ def check_drafting(port: int, logs: list):
     return ok, f"{text[:80]!r}; drafts accepted {a} of {o} ({100.0 * a / o if o else 0:.0f}%)"
 
 
+def default_work(root: pathlib.Path) -> pathlib.Path:
+    """The step's work folder on a disk path under the install's var/ (PLAN-gate-tmp-cleanup, item 2): never
+    tmpfs /tmp - a tmpfs /tmp filled by an earlier step's sessions starves the host the gate tests (the 12-16
+    gate left 63 GB there).  --work still names the folder when given.  The path is the step's first printed
+    line ("work ...")."""
+    d = root / "var" / "gate"
+    d.mkdir(parents=True, exist_ok=True)
+    return pathlib.Path(tempfile.mkdtemp(prefix=WORK_PREFIX, dir=str(d)))
+
+
 def drop_sessions(work: pathlib.Path) -> None:
     """The step's saved conversations (work/sessions) go at the step's end, PASS or FAIL (PLAN-gate-tmp-cleanup,
     item 1): the 12-16 gate left 63 GB of /tmp/qwen4-longctx-*/sessions in mangonel's tmpfs /tmp, which starved
@@ -185,12 +196,14 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable, help="the server's Python (the setup's venv)")
     ap.add_argument("--port", type=int, default=8091)
     ap.add_argument("--parallel", type=int, default=None, help="conversations at once (default: the config's)")
-    ap.add_argument("--work", type=pathlib.Path, default=None)
+    ap.add_argument("--work", type=pathlib.Path, default=None,
+                    help="the step's work folder (default: a disk folder under the install's var/gate - never "
+                         "tmpfs /tmp; PLAN-gate-tmp-cleanup)")
     ap.add_argument("--load-timeout", type=float, default=900.0)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     root = a.root.resolve()
-    work = a.work or pathlib.Path(tempfile.mkdtemp(prefix="qwen4-served-"))
+    work = a.work or default_work(root)
     work.mkdir(parents=True, exist_ok=True)
     cfg = json.loads(a.config.read_text(encoding="utf-8"))
     cfg.update(port=a.port, log=str(work / "server.log"))

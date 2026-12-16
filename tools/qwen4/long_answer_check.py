@@ -47,6 +47,17 @@ LONG_PROMPT = ("Think step by step, and be exhaustive: explain the complete hist
                "you answer.")
 
 STALL_MARK = "no progress for"   # the watchdog's own words (generate.cpp's Fire line: "no progress for %d s ...")
+WORK_PREFIX = "qwen4-long-"      # the work folder's name (under the install's var/gate; PLAN-gate-tmp-cleanup)
+
+
+def default_work(root: pathlib.Path) -> pathlib.Path:
+    """The step's work folder on a disk path under the install's var/ (PLAN-gate-tmp-cleanup, item 2): never
+    tmpfs /tmp - a tmpfs /tmp filled by an earlier step's sessions starves the host the gate tests (the 12-16
+    gate left 63 GB there).  --work still names the folder when given.  The path is the step's first printed
+    line ("work ...")."""
+    d = root / "var" / "gate"
+    d.mkdir(parents=True, exist_ok=True)
+    return pathlib.Path(tempfile.mkdtemp(prefix=WORK_PREFIX, dir=str(d)))
 
 
 def post(port: int, body: dict, timeout: float):
@@ -103,14 +114,16 @@ def main() -> int:
     ap.add_argument("--config", type=pathlib.Path, required=True, help="a setup-written Qwen4 config")
     ap.add_argument("--python", default=sys.executable, help="the server's Python (the setup's venv)")
     ap.add_argument("--port", type=int, default=8091)
-    ap.add_argument("--work", type=pathlib.Path, default=None)
+    ap.add_argument("--work", type=pathlib.Path, default=None,
+                    help="the step's work folder (default: a disk folder under the install's var/gate - never "
+                         "tmpfs /tmp; PLAN-gate-tmp-cleanup)")
     ap.add_argument("--max-tokens", type=int, default=6000, help="the answer's token budget (the plan: ~6000)")
     ap.add_argument("--timeout", type=float, default=1800.0, help="the answer's own timeout, seconds")
     ap.add_argument("--load-timeout", type=float, default=900.0)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     root = a.root.resolve()
-    work = a.work or pathlib.Path(tempfile.mkdtemp(prefix="qwen4-long-"))
+    work = a.work or default_work(root)
     work.mkdir(parents=True, exist_ok=True)
     cfg = json.loads(a.config.read_text(encoding="utf-8"))
     cfg.update(port=a.port, log=str(work / "server.log"))
