@@ -210,6 +210,12 @@ def soak_wanted(ref: str, a) -> bool:
 
 MANGONEL_LOG = "/opt/llm/saguaro/saguaro-qwen4-35b-a3b-ud-q4_k_xl.log"   # read only: the quiet wait before the stop
 STATUS_FILE = "/tmp/gpu-status"    # the host's card log: one CLAIM line per run, removed after
+# The gate steps' work folders' default home (PLAN-gate-tmp-cleanup, item 2): a disk path under the install's
+# var/, never tmpfs /tmp - the 12-16 gate left 63 GB of /tmp/qwen4-longctx-*/sessions in mangonel's tmpfs /tmp,
+# which starved the host it tested.  The tools (tools/qwen4/{served_smoke,vision_smoke,long_answer_check,
+# long_ctx_check}.py) create the step's folder there and its end-of-run report (work_leftovers, item 3) names
+# what is left and its size.
+GATE_WORK_SUBDIR = "var/gate"
 AWAY_RC = 254                      # a step's "cannot run here now" verdict: the host is recorded AWAY with the script's reason
 # Paul's box: production is the Qwen4 server llama-swap pins (ttl 0 - it never unloads by itself).
 P40_LOG = "/opt/llm/saguaro/saguaro-qwen4-35b-a3b-ud-q4_k_xl.log"   # the server's own log: the requests are its lines (llama-swap's journal does NOT log requests)
@@ -1916,6 +1922,54 @@ def release_plan(ref: str, latest: dict) -> tuple:
 
 
 # ------------------------------------------------------------------------------------------------ the run
+def work_leftovers_script(host: str, beta: str) -> str:
+    """The end-of-run report's script (PLAN-gate-tmp-cleanup, item 3): the work folders the run left and their
+    size - the qwen4-* folders under the install's var/gate (the steps' default since this plan) and any older
+    /tmp/qwen4-* (the 12-16 gate's 63 GB of sessions in mangonel's tmpfs /tmp; on a host whose python puts its
+    temp files elsewhere the /tmp scan simply finds nothing).  Best effort: a folder that cannot be sized is
+    named with "?", the report always exits 0, and it never changes the run's verdict."""
+    if host == "win":
+        return f"""$BETA = {_psq(beta)}
+Write-Output "the work folders the gate left (size in KiB):"
+$found = $false
+foreach ($d in @(Get-ChildItem -Directory -Path "$BETA\\{GATE_WORK_SUBDIR.replace('/', '\\')}" -Filter "qwen4-*" -ErrorAction SilentlyContinue)) {{
+  $sz = 0
+  Get-ChildItem -Recurse -File $d.FullName -ErrorAction SilentlyContinue | ForEach-Object {{ $sz += $_.Length }}
+  Write-Output ("  {{0}} KiB  {{1}}" -f [math]::Round($sz / 1KB), $d.FullName)
+  $found = $true
+}}
+if (-not $found) {{ Write-Output "  none" }}
+exit 0
+"""
+    return f"""BETA={shlex.quote(beta)}
+echo "the work folders the gate left (size in KiB):"
+found=0
+for d in "$BETA/{GATE_WORK_SUBDIR}"/qwen4-*/ /tmp/qwen4-*/; do
+  [ -d "$d" ] || continue
+  sz=$(du -sk "$d" 2>/dev/null | cut -f1)
+  echo "  ${{sz:-?}} KiB  ${{d%/}}"
+  found=1
+done
+[ "$found" -eq 1 ] || echo "  none"
+exit 0
+"""
+
+
+def work_leftovers(host: str, a) -> None:
+    """Print the work folders the host's run left and their size (PLAN-gate-tmp-cleanup, item 3) at the end of
+    the run.  Best effort: an unreadable report is a NOTE, never a verdict change."""
+    try:
+        rc, out = ssh_run(host, work_leftovers_script(host, a.beta))
+    except Exception as e:   # noqa: BLE001 - the report never fails the run
+        print(f"NOTE: the work folders left could not be read ({type(e).__name__}: {e})")
+        return
+    if rc != 0:
+        print(f"NOTE: the work folders left could not be read (exit {rc})")
+        return
+    for ln in (out or "").strip().splitlines():
+        print(ln)
+
+
 def remote_shell(host: str) -> list:
     """The host's shell for a step: `bash -s`, or as the host's run_as user (`sudo -n -u USER -H bash -s`) where the
     installs belong to a service user (Paul's box: llm - as the login user the build's configure is refused).  The
@@ -1942,6 +1996,15 @@ def now() -> str:
 
 
 def run_host(host: str, ref: str, a, path: Path) -> int:
+    """The host's run: the steps (_run_steps), then the work folders it left and their size (PLAN-gate-tmp-cleanup,
+    item 3 - the 12-16 gate's 63 GB of leftover sessions were invisible until the host starved).  The report is
+    best effort and never changes the steps' exit code."""
+    rc = _run_steps(host, ref, a, path)
+    work_leftovers(host, a)
+    return rc
+
+
+def _run_steps(host: str, ref: str, a, path: Path) -> int:
     """The host's run: each step over ssh until one FAILs (its output's tail is the reason); an unreachable host
     (ssh's own error, 255) is recorded AWAY, not FAIL; a step's own AWAY (its exit 254, the plan's GPU-1 reload
     that will not stay off) is recorded AWAY with the script's reason.  Around Paul's box's model steps the
