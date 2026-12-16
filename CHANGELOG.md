@@ -107,6 +107,16 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
   command from the server forces the engine's own tiers). An ops lever for the long-running serve instead of a
   restart (the idea of Basalt #2576, no code copied, credited in NOTICE.md). Default off; not yet witnessed on a
   real engine.
+- **New opt-in `SAGUARO_PF_DM_F16=1`: the prompt path's expert-down rows are kept in FP16** (idea ported from
+  freriadoc/Avalon's summed-down MoE work, no code copied, credited in NOTICE.md). The down rows (T x K x N -
+  ~626 MB at a 9536-token chunk on Qwen4) were FP32, a transient competing with the expert cache on 16 GB cards;
+  they are now halves, the down products (the pinned MMQ writes FP32) running in batches into an FP32 staging of a
+  typical group's rows and converting into Dm16 as they land, the combine reading the FP16 rows with the same k
+  order and expression. The fused int8 prompt kernels, the WMMA tiles and a `--peer-device` box decline the switch
+  (they need Dm whole in FP32). Numerics-changing (the rows round, saturated at +-65504): opt-in, and the
+  manager's card A/B (prefill tok/s at 8K/32K, the cache-slot delta, the KL gate vs the FP32 path) decides -
+  Avalon's figure for the class is their KLD "rounding only". The summed down itself stays behind the Dm
+  measurement and the summed MMQ the pinned mmq.cuh lacks. Default off.
 
 ### Saguaro 1.3.9 (2026-12-14)
 

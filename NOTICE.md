@@ -477,3 +477,21 @@ measurement (2x P40: UD-Q4_K_XL decode +15..+24 %, Q8_0 +22..+46 %, reads flat, 
 statement (its own note: the proposal was written by an LLM, Claude Opus 5.5); the parity test is
 sm61_expert_grp_parity, and REPORT-port-sm61-expert-grp.md and REPORT-port-sm61-expert-grp-v2.md record what was
 taken from whom and what was added.
+
+The prompt path's expert-down rows in FP16 (engines/qfn) - SAGUARO_PF_DM_F16, default off: a port of the idea of
+freriadoc/Avalon's summed-down MoE work (ref/REPORT-up-avalon.md's BRIEF 4; its upstream commits b7d8f5a, e09e775,
+3370955, f0ba896, b8eb909 - ggml_mul_mat_id_sum, the summed MMQ, the first-product store, the FP16 down rows -
+MIT License, Avalon contributors; the reference copies are attached under ref/ (ggml.c, llama-graph.cpp,
+ggml-cuda/mmq.cuh, moe-weighted-reduction.cu), and no Avalon code is copied.  The prompt path kept its expert-down
+rows as FP32 (T x K x N - ~626 MB at a 9536-token chunk on Qwen4), a transient competing with the expert cache on
+16 GB cards; with the switch they are kept as FP16 (half), and the down products - the pinned llama.cpp MMQ writes
+FP32 only - run in batches into an FP32 staging of a typical 16-expert group's rows, converted into the FP16 rows
+as they land (saturated at +-65504, the house funnel), and the combine reads the FP16 rows (the same k order and
+expression as the FP32 combine, the rows' FP16 rounding the only difference).  A group bigger than the staging
+splits into whole-expert batches, and one expert of more into row slices, so the staging stays bounded; the fused
+int8 prompt kernels, the WMMA tiles and a --peer-device box decline the switch (they need Dm whole in FP32).  The
+numerics change - the rows round - so the switch is opt-in and the card A/B (prefill tok/s at 8K/32K, the
+expert-cache slot delta, the KL gate against the FP32 path) decides; Avalon's figure for the class is their KLD
+"rounding only" (llama-graph.cpp:2536-2538), and their atomic-add summed variant is run-varying in the last bits.
+The summed down itself (the [n_embd, K, n_tokens] product removed entirely) is not ported: it needs the summed MMQ
+the pinned mmq.cuh lacks, and BRIEF 4 gates it on the Dm measurement.
