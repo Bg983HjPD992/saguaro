@@ -745,6 +745,14 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
     target_link_libraries(basinkv_test PRIVATE ${_strata_gpu_runtime_target})
     add_test(NAME basinkv_test COMMAND basinkv_test)
     set_tests_properties(basinkv_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    # SAGUARO_DF2_FUSE's three fused kernels (dflash2.cu's port of Avalon's dflash2-kernels.cu, after Strata-rdna3's
+    # q4dfuse) against their unfused pairs, bitwise, on both packs' shapes - synthetic, no model; the graph-replay
+    # counter check and the wrong-input controls included.  Exits 77 (skip) without a card.
+    add_executable(df2_fuse_parity tests/core/df2_fuse_parity.cu)
+    target_include_directories(df2_fuse_parity PRIVATE include)
+    target_link_libraries(df2_fuse_parity PRIVATE strata_kernels ${_strata_gpu_runtime_target})
+    add_test(NAME df2_fuse_parity COMMAND df2_fuse_parity)
+    set_tests_properties(df2_fuse_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
   endif()
   # bl38: hc_q8_load_bench - the SAGUARO_HC_Q8 read's two kernels (copies of fused_gr.cu's gr_down_q8_kernel /
   # gr_up_q8_kernel) with the old per-lane 2-byte Q8_0 loads against the SAGUARO_HC_Q8_COALESCED loader, timed at
