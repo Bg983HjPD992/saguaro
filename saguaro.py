@@ -11320,7 +11320,7 @@ def mem_tune_check(write: bool, sysdir: str = "/proc/sys") -> None:
              + f" - run ./saguaro.sh --setup --tune-memory to write them once to {MEM_TUNE_FILE} (sudo)")
         return
     ok(f"writing the kernel memory settings to {MEM_TUNE_FILE} (sudo)")
-    body = "\n".join(f"{key} = {want}" for key, want in missing)
+    body = "\n".join(f"{key} = {want}" for key, want in MEM_TUNE_SYSCTLS)
     run(["sudo", "sh", "-c",
          f"printf '%s\\n' '{body}' > {MEM_TUNE_FILE} && sysctl -q -p {MEM_TUNE_FILE}"])
 

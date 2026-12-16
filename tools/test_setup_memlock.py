@@ -163,7 +163,8 @@ class MemTune(unittest.TestCase):
         cmd = runs[0]
         self.assertEqual(cmd[0], "sudo")
         self.assertIn("vm.compaction_proactiveness = 0", cmd[-1])   # (the key = wanted line, the file's own shape)
-        self.assertNotIn("vm.watermark_boost_factor = 0", cmd[-1])  # (only the missing ones are written)
+        self.assertIn("vm.watermark_boost_factor = 0", cmd[-1])
+        self.assertIn("vm.watermark_scale_factor = 30", cmd[-1])
         self.assertIn("/etc/sysctl.d/99-saguaro-mem.conf", cmd[-1])
         self.assertIn("sysctl -q -p", cmd[-1])                       # (applied once, not only written)
 
