@@ -203,6 +203,14 @@ class NeverSwapDocs(unittest.TestCase):
         self.assertIn("systemd-run", sec)                       # (how: the launcher's shape, no root needed)
         self.assertIn("--tune-memory", sec)                     # (the kernel-side half, said beside it)
 
+    def test_troubleshooting_names_the_stall_and_both_fixes(self):
+        ts = (ROOT / "docs" / "TROUBLESHOOTING.md").read_text(encoding="utf-8")
+        self.assertIn("0.5-2.5 s", ts)                           # (the stall's step, in seconds)
+        self.assertIn("--tune-memory", ts)                       # (fix 1: the kernel settings)
+        self.assertIn("vm.watermark_scale_factor=30", ts)        # (the three, named)
+        self.assertIn("MemorySwapMax=0", ts)                     # (fix 2: the never-swap scope)
+        self.assertIn("Avalon (MIT)", ts)                        # (the credit)
+
 
 if __name__ == "__main__":
     sys.exit(unittest.main(verbosity=2))

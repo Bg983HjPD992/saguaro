@@ -56,6 +56,16 @@ speed lines; nothing is sent anywhere by itself. The engine's own log is `saguar
   engine log the same limit shows as `mlock failed (raise ulimit -l): the limit it hit is 8 GiB, 71.00 GiB stay
   pageable`. Raise it: a `"<user> - memlock unlimited"` line in `/etc/security/limits.conf`, then log out and in,
   or `LimitMEMLOCK=infinity` in the unit ([SETUP.md](SETUP.md#running-saguaro-as-a-systemd-service)).
+- **Multi-second GPU stalls mid-token on Linux (0.5-2.5 s freezes, no error, the answer carries on):** the kernel
+  moved the pages of the expert RAM tier the engine registered with the GPU driver - when it compacts memory (or
+  reclaims under pressure) the driver stops the GPU's queues until it has remapped them. Avalon (MIT) measured no
+  stall over 10 servers at 64, 32 and 16 GB with both fixes on. Fix one, the kernel settings (once, sudo):
+  `./saguaro.sh --setup --tune-memory` writes `vm.compaction_proactiveness=0`, `vm.watermark_boost_factor=0` and
+  `vm.watermark_scale_factor=30` to `/etc/sysctl.d/99-saguaro-mem.conf` (a plain setup only warns when they are
+  unset). Fix two, the never-swap scope: start the server under
+  `systemd-run --user --scope -q -p MemorySwapMax=0` (or `MemorySwapMax=0` in the unit's `[Service]`), so the
+  kernel takes the page cache and other programs' idle memory instead of the tier
+  ([SETUP.md](SETUP.md#running-saguaro-as-a-systemd-service)).
 - **`VRAM follows use: OFF` / `VRAM follows use: FELL BACK` on a Qwen3.8 start:** the engine normally keeps a
   conversation's card-side context state in growable pieces and fills them as the conversation grows
   (`VRAM follows use: ENGAGED`). OFF or FELL BACK says this start cannot, and the brackets name what stopped it
