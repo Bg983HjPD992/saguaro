@@ -297,10 +297,14 @@ bool session_slot_fit(SessionState& s, int64_t cells, bool trim) {
     // 1.2.4-pre (mangonel: "the K/V staging and the backed context hold 196608 cells, the chunk reaches 197079"): the
     // VRAM ring covering `cells` is not enough - the host copy grows in its own steps and can trail it; returning here
     // left it unbacked and the next read was refused (then the engine exited or hung).  Done only when both halves cover.
-    if (!trim && cells <= s.slot_cells) {
-        const int64_t hc = session_host_backed_cells(s);   // (-1: the host copy is pinned whole)
-        if (hc < 0 || hc >= cells) return true;
-    }
+    // hip-batch-fault-grow step 2: "cover" is the WHOLE set the window indexes, in ONE number - the ring
+    // (`slot_cells`) AND `session_backed_cells` (the host copy, the device follow pool AND the RoPE rows: the
+    // fewest cells ALL of them are mapped for at once, the same number the batch window's bound and the solo
+    // read path run inside).  The old check read `session_host_backed_cells`, which leaves the RoPE rows out:
+    // a slot could be declared backed - and the fit returned without growing them - while a rope row trailed
+    // the ring (the 226K batch window rotated positions through one and died).  One fit for all of them: the
+    // skip fires only when every array covers, else the grow below regrows whatever trails, together.
+    if (!trim && cells <= s.slot_cells && cells <= session_backed_cells(s)) return true;
     std::vector<const QsaState*> sts;
     for (int64_t j = 0; j < s.qsa_alloc; ++j) sts.push_back(&s.qsa_states[s.qsa_ord0 + j]);
     if (trim) {

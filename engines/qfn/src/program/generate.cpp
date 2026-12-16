@@ -17407,9 +17407,15 @@ vs.d_skip_usage = gs.d_skip_usage;
                 strata::core::SessionState& u = *bslot_ss[k][(size_t) b];
                 // P124e (manager card test): a slot can now be elastic in either half - the VRAM ring (slot_cells)
                 // or its host copies (hc >= 0) - and it is fitted while either one trails the conversation.
+                // hip-batch-fault-grow step 2: "backed" is the WHOLE set a window indexes, in the ONE number the
+                // window's own bound runs inside (session_backed_cells: host copy, follow pool AND RoPE rows) -
+                // the old check (ring + session_host_backed_cells) left the RoPE rows out, so a slot could be
+                // declared backed here and skipped while a rope row trailed the ring (the 226K window died on one).
                 const int64_t hc = strata::core::session_host_backed_cells(u);   // -1: host copy pinned whole
                 if (u.slot_cells < 0 && hc < 0) continue;   // nothing elastic about this slot: nothing to back
-                if (!trim && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc)) continue;
+                if (!trim && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc) &&
+                    need <= strata::core::session_backed_cells(u))
+                    continue;
                 const strata::core::OnDevice on_k(eslot_dev(k));
                 const auto fits = [&](bool tr) {
                     return strata::core::session_slot_fit(u, target, tr) || strata::core::session_slot_fit(u, need, false);
@@ -18154,10 +18160,13 @@ vs.d_skip_usage = gs.d_skip_usage;
             BSlot& sl = bs[(size_t) b];
             bool backed = true;
             for (const auto& v : bslot_ss) {   // P124e: behind in EITHER half (ring or host copy) and the window would
-                                               // touch memory the slot does not hold yet
+                                                   // touch memory the slot does not hold yet
                 const strata::core::SessionState& u = *v[(size_t) b];
                 const int64_t hc = strata::core::session_host_backed_cells(u);   // -1: host copy pinned whole
-                backed = backed && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc);
+                // hip-batch-fault-grow step 2: the same ONE number the window's bound runs inside - a rope row
+                // trailing the ring means the window would fault, so the slot is NOT "backed" and gets fitted
+                backed = backed && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc) &&
+                         need <= strata::core::session_backed_cells(u);
             }
             if (backed) return 0;
             int r = slot_fit(b, need, false, quiet);
