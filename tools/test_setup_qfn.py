@@ -1101,6 +1101,176 @@ class ReportBenchLog(unittest.TestCase):
         self.assertNotIn("saguaro-bench.log", text)
 
 
+class ReportLoadLines(unittest.TestCase):
+    """issue #18: --report's "speed and memory lines" section came out "(last 80 of 0) (nothing)" on a Qwen4
+    (saguaro-qfn) log that had the load lines.  Two causes, both fixed in saguaro.py: every engine log line starts
+    with the time (serve/logctx.py's StampedLog), so the ^-anchored QFN patterns never matched; and the load lines
+    (INFO expert_slots, elastic slots, KV streaming, the context guarantee) were not in REPORT_LINES at all.  The
+    section now shows the last load's lines - from the last "engine started" - the guarantee line included."""
+
+    # a Qwen4 engine log the way the server writes it: every line stamped, the "engine started" marker, the load's
+    # own lines and the answers that followed (ref/report-139.txt's shape)
+    LOG_139 = "\n".join([
+        "2026-12-16 17:19:00.000 [saguaro] 2026-12-16 17:19:00 engine started: /x/build-qfn/saguaro-qfn --serve "
+        "--native pack --max-context 1048576",
+        "2026-12-16 17:19:01.000 saguaro generate: KV streaming: 40960 of 1048576 cells per QSA layer in VRAM, "
+        "the K/V in pinned RAM",
+        "2026-12-16 17:19:02.000 saguaro generate: elastic slots on CUDA0: per slot 512.0 MiB carved + 1024.0 MiB "
+        "given from the expert cache",
+        "2026-12-16 17:19:03.000 saguaro generate: the configured --max-context 1048576 is guaranteed at load: "
+        "251.8 GB RAM - every conversation within it is answered, never refused for memory",
+        "2026-12-16 17:19:04.000 INFO logit_bias=1 context=1048576 kv=q8 kv_resident=40960 expert_slots=1400 "
+        "expert_cache_mib=8422 spec=3 mtp=1 vram_free_mib=30720 engine=0.1.10",
+        "2026-12-16 17:19:05.000 VRAM dev=0 pci=0000:c3:00.0 total=17179869184 free=32212254720 weights=20397051904 "
+        "kv=2147483648 kv_ram=0 act=402653184 drafter=536870912 window=0 pool=10737418240 tail=0 borrow=0 vision=0 "
+        "slots=4 ctx=1048576 layers=0-61 kv_room=2147483648 kv_ram_room=0 parked=0 parked_n=0 park_budget=0",
+        "2026-12-16 17:19:10.000 saguaro serve: session 1: prompt 2048 tokens = 0 reused + 2048 read in 3650 ms "
+        "(561.1 tok/s), 32 generated in 938 ms (34.1 tok/s)",
+        "2026-12-16 17:19:20.000 saguaro batch: slot 0's answer done (stop): 709 generated in 45055.3 ms (15.7 tok/s)",
+        "2026-12-16 17:19:21.000 STAT tok_s=15.7 vram_used=8589934592 vram_slots=1400 ram_used=0 ram_gb=0.0 "
+        "vram_gb=8.2 disk_gb=0.0",
+    ]) + "\n"
+
+    def root_with_config(self, root: Path, log: str) -> Path:
+        cfg = {"exe": str(root / "build-qfn/saguaro-qfn"), "cwd": str(root),
+               "args": ["--native", str(root / "models/Qwen4-35B-A3B-Q8_0.gguf"), "--max-context", "1048576"],
+               "gpu": [0, 1], "env": {}}
+        cfg_path = root / "saguaro-qwen4-35b-a3b-q8_0.json"
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        cfg_path.with_suffix(".log").write_text(log, encoding="utf-8")
+        return cfg_path
+
+    def report(self, root: Path, cfg_path: Path) -> str:
+        quiet = [patch.object(maya, n, lambda *x, **k: None) for n in ("say", "ok")]
+        for q_ in quiet:
+            q_.start()
+        try:
+            with patch.object(maya, "ROOT", root), \
+                    patch.object(maya.S, "out", return_value=""), \
+                    patch.object(maya.S, "cpu_info", lambda: ("Intel Xeon E5-2697 v2", False, False)), \
+                    patch.object(maya.S, "page_file_gb", return_value=None), \
+                    patch.object(maya.S, "is_wsl", return_value=False), \
+                    patch.object(maya, "mem_gb", return_value=(256.0, 200.0)):
+                self.assertEqual(maya.report("test", "cuda", cfg_path), 0)
+        finally:
+            for q_ in quiet:
+                q_.stop()
+        return (root / "saguaro-report.txt").read_text(encoding="utf-8")
+
+    @staticmethod
+    def sections(text: str) -> dict:
+        """the report's "## title" sections: title -> its body lines."""
+        out, title = {}, None
+        for line in text.splitlines():
+            if line.startswith("## "):
+                title = line[3:]
+                out[title] = []
+            elif title is not None:
+                out[title].append(line)
+        return dict((k, "\n".join(v)) for k, v in out.items())
+
+    def speed_section(self, text: str) -> tuple:
+        """the (title, body) of the config log's "speed and memory lines" section."""
+        for k, v in self.sections(text).items():
+            if k.startswith("Engine log saguaro-qwen4-35b-a3b-q8_0.log: the speed and memory lines"):
+                return k, v
+        self.fail("no speed-and-memory-lines section for the config's log")
+
+    # the filter and the last-load scoping on their own ----------------------------------------------------------------
+
+    def test_unstamp_takes_only_the_leading_time(self):
+        self.assertEqual(maya.unstamp("2026-12-16 17:19:00.000 VRAM dev=0"), "VRAM dev=0")
+        self.assertEqual(maya.unstamp("2026-12-16 17:19:00 VRAM dev=0"), "VRAM dev=0")   # (no milliseconds)
+        self.assertEqual(maya.unstamp("VRAM dev=0"), "VRAM dev=0")                        # (no stamp: unchanged)
+
+    def test_speed_lines_matches_the_stamped_load_lines(self):
+        # issue #18's core: the log's lines carry the time in front, the ^-anchored patterns must still match them
+        joined = "\n".join(maya.speed_lines(self.LOG_139.splitlines()))
+        for want in ("VRAM dev=0", "expert_slots=1400", "KV streaming:", "elastic slots on CUDA0:",
+                     "guaranteed at load", "saguaro batch: slot 0's answer done", "STAT tok_s=15.7"):
+            self.assertIn(want, joined)
+        self.assertNotIn("engine started:", joined)          # (the marker is not a speed line)
+
+    def test_last_load_takes_the_lines_after_the_last_marker(self):
+        no_marker = ["VRAM dev=0 pci=x", "saguaro batch: done"]
+        self.assertEqual(maya.last_load(no_marker), no_marker)          # (no marker: the whole log is the last load)
+        lines = ["2026-12-16 17:00:00.000 [saguaro] engine started: old",
+                 "2026-12-16 17:00:01.000 VRAM dev=0 pci=old",
+                 "2026-12-16 17:19:00.000 [saguaro] engine started: new",
+                 "2026-12-16 17:19:01.000 VRAM dev=0 pci=new"]
+        self.assertEqual(maya.last_load(lines), lines[2:])              # (the older start is left behind)
+
+    # the report's section, end to end ----------------------------------------------------------------------------------
+
+    def test_the_load_lines_are_shown_not_an_empty_section(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            cfg_path = self.root_with_config(root, self.LOG_139)
+            text = self.report(root, cfg_path)
+        title, speed = self.speed_section(text)
+        self.assertNotIn("(last 80 of 0)", title)           # (issue #18: it was "(last 80 of 0) (nothing)")
+        for want in ("VRAM dev=0 pci=", "expert_slots=1400", "KV streaming:", "elastic slots on CUDA0:",
+                     "is guaranteed at load:", "saguaro serve: session 1:", "saguaro batch: slot 0's answer done",
+                     "STAT tok_s=15.7"):
+            self.assertIn(want, speed)
+
+    def test_the_section_shows_the_last_load_only(self):
+        log = "\n".join([
+            "2026-12-16 17:00:00.000 [saguaro] 2026-12-16 17:00:00 engine started: /x/saguaro-qfn --serve",
+            "2026-12-16 17:00:01.000 saguaro generate: the configured --max-context 111111 is guaranteed at load: "
+            "the older start",
+            "2026-12-16 17:00:02.000 VRAM dev=0 pci=older total=111 free=111 weights=0 kv=0",
+            "2026-12-16 17:19:00.000 [saguaro] 2026-12-16 17:19:00 engine started: /x/saguaro-qfn --serve",
+            "2026-12-16 17:19:01.000 saguaro generate: the configured --max-context 222222 is guaranteed at load: "
+            "the last start",
+            "2026-12-16 17:19:02.000 VRAM dev=0 pci=newer total=222 free=222 weights=0 kv=0",
+        ]) + "\n"
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            cfg_path = self.root_with_config(root, log)
+            text = self.report(root, cfg_path)
+        _, speed = self.speed_section(text)
+        self.assertIn("222222 is guaranteed at load", speed)
+        self.assertNotIn("111111 is guaranteed at load", speed)
+        self.assertIn("pci=newer", speed)
+        self.assertNotIn("pci=older", speed)
+
+    def test_a_log_without_the_guarantee_line_still_shows_its_load(self):
+        # 1.3.7's log has no "guaranteed at load" line (that came with 1.3.10): the section must not depend on it
+        log = "\n".join([
+            "2026-12-16 17:19:00.000 [saguaro] 2026-12-16 17:19:00 engine started: /x/saguaro-qfn --serve",
+            "2026-12-16 17:19:01.000 saguaro generate: KV streaming: 40960 of 1048576 cells per QSA layer in VRAM",
+            "2026-12-16 17:19:02.000 saguaro generate: elastic slots on CUDA0: per slot 512.0 MiB carved",
+            "2026-12-16 17:19:03.000 INFO logit_bias=1 context=1048576 expert_slots=1400 expert_cache_mib=8422",
+            "2026-12-16 17:19:04.000 VRAM dev=0 pci=0000:c3:00.0 total=17179869184 free=32212254720 weights=0 kv=0",
+            "2026-12-16 17:19:10.000 saguaro serve: session 1: prompt 2048 tokens = 0 reused + 2048 read in 3650 ms "
+            "(561.1 tok/s)",
+        ]) + "\n"
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            cfg_path = self.root_with_config(root, log)
+            text = self.report(root, cfg_path)
+        title, speed = self.speed_section(text)
+        self.assertNotIn("(last 80 of 0)", title)
+        self.assertIn("VRAM dev=0 pci=", speed)
+        self.assertIn("expert_slots=1400", speed)
+        self.assertIn("KV streaming:", speed)
+        self.assertNotIn("guaranteed at load", speed)       # (1.3.7 has no such line)
+
+    def test_the_guarantee_warning_is_shown_too(self):
+        log = "\n".join([
+            "2026-12-16 17:19:00.000 [saguaro] 2026-12-16 17:19:00 engine started: /x/saguaro-qfn --serve",
+            "2026-12-16 17:19:01.000 saguaro generate: WARNING: the configured --max-context 1048576 is not "
+            "guaranteed at load: 200 GB RAM - the box may not hold every conversation at the full context at once",
+        ]) + "\n"
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            cfg_path = self.root_with_config(root, log)
+            text = self.report(root, cfg_path)
+        _, speed = self.speed_section(text)
+        self.assertIn("not guaranteed at load", speed)
+
+
 class Offered(unittest.TestCase):
     def test_amd_nvidia_and_metal_offer_it(self):
         self.assertIsNone(maya.family_unavailable("qfn", "hip"))
