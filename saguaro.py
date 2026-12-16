@@ -15143,7 +15143,7 @@ def main() -> int:
     ap.add_argument("--context", type=int, help=f"context length in tokens (default {DEFAULT_CONTEXT})")
     ap.add_argument("--ram-budget-gib", type=float, metavar="N",
                     help="answers the setup's \"How much RAM can Saguaro use?\" (asked where the RAM is small next to "
-                          "the model): the model holds at most N GB of RAM, the rest is read from the SSD")
+                         "the model): the model holds at most N GB of RAM, the rest is read from the SSD")
     ap.add_argument("--tune-memory", action="store_true",
                     help="write the recommended kernel memory settings (vm.compaction_proactiveness=0, "
                           "vm.watermark_boost_factor=0, vm.watermark_scale_factor=30) once to "
