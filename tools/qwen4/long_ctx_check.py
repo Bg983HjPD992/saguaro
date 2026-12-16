@@ -406,9 +406,14 @@ def main() -> int:
         try:
             os.killpg(p.pid, signal.SIGTERM)
             p.wait(timeout=90)
+        except ProcessLookupError:
+            return   # (already gone - the start's poll reaped it: a server that died at once must not skip the step's end)
         except Exception:   # noqa: BLE001
-            os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+            except ProcessLookupError:
+                pass
 
     results = []
     try:

@@ -261,8 +261,13 @@ def main() -> int:
         try:
             os.killpg(p.pid, signal.SIGTERM)
             p.wait(timeout=60)
+        except ProcessLookupError:
+            pass   # (already gone - the load wait's poll reaped it: a server that died at once must not skip the step's end)
         except Exception:   # noqa: BLE001
-            os.killpg(p.pid, signal.SIGKILL)
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         log.close()
         drop_sessions(work)
     print(f"served smoke: {'PASS' if all(results) else 'FAIL'} ({sum(results)}/{len(results)}; logs in {work})")
