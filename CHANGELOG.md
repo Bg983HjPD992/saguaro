@@ -21,6 +21,12 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
 
 ### Saguaro 1.3.10 (unreleased)
 
+- **`--tune-memory` (opt-in, Qwen setups)**: writes the three kernel memory settings Avalon (MIT) measured -
+  `vm.compaction_proactiveness=0`, `vm.watermark_boost_factor=0`, `vm.watermark_scale_factor=30` - once to
+  `/etc/sysctl.d/99-saguaro-mem.conf` with sudo, beside the memory-lock check; without the flag a setup warns once
+  when they are unset. The kernel's compaction moving the registered/pinned expert pages stops the GPU's queues
+  until it remaps them (0.5-2.5 s stalls mid-token; Avalon: no stall over 10 servers at 64, 32 and 16 GB with the
+  tune on). The never-swap scope option is in docs/SETUP.md and the symptom in docs/TROUBLESHOOTING.md.
 - **The DeepSeek engine's background prompt reader is on by default** (`SAGUARO_DS4_READER`, `=0` off): a long
   prompt's run of chunks goes through the cards beside the running answers - the other chat during a 61K read
   9.9-10.5 tok/s (41-49 % of solo, was 0.15), that read's first token +23 %, arrivals during a 61K read 39-46 s

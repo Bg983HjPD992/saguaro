@@ -11273,6 +11273,58 @@ def memlock_tier_warn(planned_gib) -> None:
          '"<user> - memlock unlimited" line in /etc/security/limits.conf, then log out and in')
 
 
+MEM_TUNE_FILE = "/etc/sysctl.d/99-saguaro-mem.conf"
+MEM_TUNE_SYSCTLS = (("vm.compaction_proactiveness", "0"),
+                    ("vm.watermark_boost_factor", "0"),
+                    ("vm.watermark_scale_factor", "30"))
+
+
+def mem_tune_current(sysdir: str = "/proc/sys/vm") -> dict:
+    """The three kernel memory settings' current values, read from /proc/sys (key -> value as a string, None when
+    the file is unreadable - an old kernel without the knob).  The experts fill most of the RAM and are registered
+    with the GPU driver; when the kernel compacts memory it moves their pages and the driver stops the GPU's queues
+    until it has remapped them - steps of 0.5-2.5 s mid-token.  Avalon (MIT) measured no GPU stall over 10 servers
+    at 64, 32 and 16 GB with these three set (ref/REPORT-up-avalon.md, BRIEF 3)."""
+    out = {}
+    for key, _ in MEM_TUNE_SYSCTLS:
+        try:
+            out[key] = Path(sysdir, key.replace(".", "/")).read_text().strip()
+        except OSError:
+            out[key] = None
+    return out
+
+
+def mem_tune_missing(sysdir: str = "/proc/sys/vm") -> list:
+    """The (key, wanted) pairs of MEM_TUNE_SYSCTLS whose current value differs - an unreadable one counts as missing."""
+    cur = mem_tune_current(sysdir)
+    return [(key, want) for key, want in MEM_TUNE_SYSCTLS if cur[key] != want]
+
+
+def mem_tune_check(write: bool, sysdir: str = "/proc/sys/vm") -> None:
+    """The kernel memory tune, the setup half (Avalon 13b0ad7; credit its MIT-licensed README for the sysctl set):
+    beside the memlock check, on every Qwen setup.  write=False: one warning naming the missing settings and the
+    fix when any is unset - nothing is touched.  write=True (--tune-memory): the settings are written once to
+    /etc/sysctl.d/99-saguaro-mem.conf with sudo and the file applied (the AVALON_TUNE=1 shape).  Non-Linux, or
+    everything already set with nothing to write: nothing is said."""
+    if WIN or not sys.platform.startswith("linux"):
+        return
+    missing = mem_tune_missing(sysdir)
+    if not missing:
+        if write:
+            ok(f"kernel memory settings already at the recommended values ({MEM_TUNE_FILE}): nothing written")
+        return
+    if not write:
+        warn("recommended kernel memory settings not set (the GPU can stall 0.5-2.5 s mid-token when the kernel "
+             "compacts memory around the registered expert RAM tier): "
+             + ", ".join(f"{key}={want}" for key, want in missing)
+             + f" - run ./saguaro.sh --setup --tune-memory to write them once to {MEM_TUNE_FILE} (sudo)")
+        return
+    ok(f"writing the kernel memory settings to {MEM_TUNE_FILE} (sudo)")
+    body = "\n".join(f"{key} = {want}" for key, want in missing)
+    run(["sudo", "sh", "-c",
+         f"printf '%s\\n' '{body}' > {MEM_TUNE_FILE} && sysctl -q -p {MEM_TUNE_FILE}"])
+
+
 def qfn_cpu_info() -> dict:
     """The PC's CPU as qfn_fit's plan reads it: {"sockets": the packages, "cores": the physical cores across them} -
     /sys on Linux (one socket, or a PC without /sys: the TOPOLOGY keys and --pool-workers stay unwritten, the engine
@@ -11649,6 +11701,9 @@ def set_up_qfn(a, prev: dict) -> Path | None:
         ok(f"the cards hold the most-used experts of their layers, {qfn_ram_said(lay)}")
     memlock_tier_warn(lay["resident_budget_gib"])        # (P3: a soft RLIMIT_MEMLOCK under the planned tier: one
                                                          #  warning with the fix - nothing is pinned differently)
+    mem_tune_check(bool(getattr(a, "tune_memory", False)))   # (BRIEF 3: the kernel memory tune - the memlock half
+                                                             #  keeps the tier pinned, this keeps the kernel from
+                                                             #  moving the pages around it; --tune-memory writes)
     # v1.2.1-B: between the true minimum and the measured layout the setup scales the layout down (the plan
     # already came scaled: drafting off, a smaller --kv-resident, a context that fits), says plainly what it
     # turned off and why the decode will be slow, and asks for a loud confirmation (--yes skips the question;
@@ -15088,7 +15143,13 @@ def main() -> int:
     ap.add_argument("--context", type=int, help=f"context length in tokens (default {DEFAULT_CONTEXT})")
     ap.add_argument("--ram-budget-gib", type=float, metavar="N",
                     help="answers the setup's \"How much RAM can Saguaro use?\" (asked where the RAM is small next to "
-                         "the model): the model holds at most N GB of RAM, the rest is read from the SSD")
+                          "the model): the model holds at most N GB of RAM, the rest is read from the SSD")
+    ap.add_argument("--tune-memory", action="store_true",
+                    help="write the recommended kernel memory settings (vm.compaction_proactiveness=0, "
+                          "vm.watermark_boost_factor=0, vm.watermark_scale_factor=30) once to "
+                          "/etc/sysctl.d/99-saguaro-mem.conf with sudo: stops the 0.5-2.5 s GPU stalls when the "
+                          "kernel compacts memory around the registered expert RAM tier "
+                          "(docs/TROUBLESHOOTING.md); opt-in - a plain setup only warns when they are unset")
     ap.add_argument("--parallel", type=int, choices=range(1, 33), metavar="N",
                     help="answer up to N requests at once (default 1, kept in the config): they are decoded together, "
                          "more tokens per second in all; each extra conversation keeps its own context in VRAM, which "
