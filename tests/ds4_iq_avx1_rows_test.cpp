@@ -154,7 +154,7 @@ double now_us() {
 }
 
 // --bench: one type's rows on this run's path, one thread, nt tokens, 64-row calls (the lane's jobs) over ~96 MB of
-// rows (more than the caches); the best of 7 passes, as GB/s of weights and ns a row and token
+// rows (more than the caches); the best of 7 passes, as rows/s, GB/s of weights and ns a row and token
 using RowsFn = void (*)(int, const uint8_t*, size_t, int, const void* const*, int, float* const*, int, int);
 void bench(int type, int nt, RowsFn fn = nullptr, const char* name = nullptr) {
     const int n = 4096;
@@ -182,9 +182,9 @@ void bench(int type, int nt, RowsFn fn = nullptr, const char* name = nullptr) {
     pass();
     double best = 1e30;
     for (int k = 0; k < 7; ++k) best = std::min(best, pass());
-    std::printf("%s %-7s %d token%s: %7.2f GB/s of weights, %6.1f ns a row and token (%d rows of %d, own rows %s)\n",
+    std::printf("%s %-7s %d token%s: %9.0f rows/s, %7.2f GB/s of weights, %6.1f ns a row and token (%d rows of %d, own rows %s)\n",
                 name != nullptr ? name : "bench", ggml_type_name((ggml_type) type), nt, nt > 1 ? "s" : " ",
-                (double) rows * (double) rb / best / 1e3, best * 1e3 / rows / nt, rows, n,
+                (double) rows * 1e6 / best, (double) rows * (double) rb / best / 1e3, best * 1e3 / rows / nt, rows, n,
                 gg::iq_cpu_own_rows(type) ? "on" : "off");
 }
 

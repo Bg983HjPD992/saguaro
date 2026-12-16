@@ -1173,6 +1173,11 @@ int main() {
     set_tests_properties(ds4_iq512_rows PROPERTIES ENVIRONMENT DS4_IQ512=1 TIMEOUT 120)
     add_test(NAME ds4_iq512_rows_default COMMAND ds4_iq512_rows_test)
     set_tests_properties(ds4_iq512_rows_default PROPERTIES TIMEOUT 120)
+    # SAGUARO_DS4_CPU_ROWS2=1's arm (the CPU lane's second-generation IQ2 / IQ3 rows, iq2v_rows.cpp / iq3v_rows.cpp):
+    # on an AVX2-or-later CPU the lane's check and timing run against ggml-cpu's dot; on an AVX-only CPU the switch is
+    # a no-op (the forms need AVX2) and this pins the lane's answers unchanged
+    add_test(NAME ds4_iq512_rows_rows2 COMMAND ds4_iq512_rows_test)
+    set_tests_properties(ds4_iq512_rows_rows2 PROPERTIES ENVIRONMENT "SAGUARO_DS4_CPU_ROWS2=1" TIMEOUT 120)
     # the CPU lane's AVX1 rows (iq_avx1_kern.inc, AVX without AVX2) bit for bit against ggml-cpu's dot, one thread, no
     # GPU: forced on, and this CPU's default choice; --bench times the rows.  ds4_iq_avx1_bench: ours against ggml's
     # dot at the DeepSeek expert shapes, 1 and N pinned threads
@@ -1183,6 +1188,10 @@ int main() {
     set_tests_properties(ds4_iq_avx1_rows PROPERTIES ENVIRONMENT DS4_IQ_OWN=1 TIMEOUT 300)
     add_test(NAME ds4_iq_avx1_rows_default COMMAND ds4_iq_avx1_rows_test)
     set_tests_properties(ds4_iq_avx1_rows_default PROPERTIES TIMEOUT 300)
+    # (SAGUARO_DS4_CPU_ROWS2=1's arm, as ds4_iq512_rows_rows2's: on this test's AVX-only CPUs the switch must change
+    # no answer; on an AVX2-or-later CPU the forced run checks the second-generation forms against ggml-cpu's dot)
+    add_test(NAME ds4_iq_avx1_rows_rows2 COMMAND ds4_iq_avx1_rows_test)
+    set_tests_properties(ds4_iq_avx1_rows_rows2 PROPERTIES ENVIRONMENT "DS4_IQ_OWN=1;SAGUARO_DS4_CPU_ROWS2=1" TIMEOUT 300)
     if(NOT WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
       add_executable(ds4_iq_avx1_bench tests/ds4_iq_avx1_bench.cpp)
       target_include_directories(ds4_iq_avx1_bench PRIVATE third_party/ggml)
