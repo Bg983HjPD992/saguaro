@@ -56,4 +56,26 @@ inline int64_t batch_row_bound(int64_t slot_cells, int64_t session_backed) {
     return std::min(slot_cells, session_backed);
 }
 
+/// hip-batch-fault-grow step 1: the cells a window's rows need backed before the window may launch - the row's
+/// position plus the widest window it can be kept from (Verifier::rows_grow_backed's `end_cell`, as the host
+/// copy's grow used).  The grow runs BEFORE the bound check: a row the check would flag is grown to first, and
+/// the check is the LAST guard (it fires only when the growth itself could not get the memory).
+inline int64_t rows_grow_end(int64_t pos, int max_t) {
+    return pos + max_t + 1;
+}
+
+/// hip-batch-fault-grow step 2: whether a slot session is "backed" for `need` cells - the skip the batch
+/// scheduler's fits (slot_fit) and slot_grow_or_end use to decide a window needs no fit.  It decides by the
+/// ONE number the window's bound runs inside: `session_backed` is the session's `session_backed_cells` - the
+/// fewest cells the host copy, the device follow pool AND the RoPE rows are ALL mapped for at once - not the
+/// ring plus the host half alone (which left the RoPE rows out: a slot could be declared backed, the fit
+/// skipped, while a rope row trailed the ring and the window rotated positions through an unmapped one).  Each
+/// term is -1 when that half is backed whole (a non-elastic slot, a pinned-whole copy): never behind.  A slot
+/// is backed only when EVERY array the window indexes covers `need` - they grow and shrink together, or the
+/// fit runs.
+inline bool slot_backed_for(int64_t slot_cells, int64_t host_backed, int64_t session_backed, int64_t need) {
+    return (slot_cells < 0 || need <= slot_cells) && (host_backed < 0 || need <= host_backed) &&
+           (session_backed < 0 || need <= session_backed);
+}
+
 }  // namespace strata::core

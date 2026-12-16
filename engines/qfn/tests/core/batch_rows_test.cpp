@@ -1,6 +1,8 @@
 // The batch window's row layout (include/strata/core/batch_rows.hpp): plain one-row slots, a slot's contiguous group of
-// proposed rows (--batch-mtp), the hand-off capacity of a layer split's stages, and (P124w) the bound of a window's rows
-// against each elastic slot session's backed cells.  Header-only, CPU.
+// proposed rows (--batch-mtp), the hand-off capacity of a layer split's stages, (P124w) the bound of a window's rows
+// against each elastic slot session's backed cells, and (hip-batch-fault-grow) the grow-before-check order
+// (rows_grow_end) and the scheduler's backed skip (slot_backed_for: the arrays grow and shrink together, or the fit
+// runs).  Header-only, CPU.
 #include "strata/core/batch_rows.hpp"
 
 #include <cstdio>
@@ -114,6 +116,59 @@ int main() {
         check(first_row_past_backed(3, pos, narrowed) == 0, "the narrowed bound refuses the rows past the follow prefix");
         const int64_t at[] = {196607, 196608, 196608};
         check(first_row_past_backed(3, at, narrowed) == 1, "the first row at the unbacked cell, not the one before it");
+    }
+    // hip-batch-fault-grow step 1: the window GROWS the trailing arrays before the bound check, and the check is
+    // the LAST guard.  rows_grow_end is the cells a row needs backed (its position plus the widest window it can
+    // be kept from); grown to that, a row the check would have flagged reads inside the backing.  The order is the
+    // fix: a lagging follow/rope/host prefix is grown to rows_grow_end first, and only a grow that itself could
+    // not get the memory leaves the bound to refuse.
+    using strata::core::rows_grow_end;
+    {
+        const int max_t = 8;
+        // the 226K row: at cell 226270 with the follow pool pulled back to 196608, the bound (196608) refuses it.
+        // Grown to rows_grow_end(226270, 8) = 226279, the same row's cells sit inside the ring (233472) again.
+        check(rows_grow_end(226270, max_t) == 226279, "a row's grow target is its position plus the window plus one");
+        check(rows_grow_end(0, max_t) == 9, "the first cell grows to the window's width");
+        const int64_t pos[] = {226270, 226271, 226272};
+        const int64_t trailed[] = {196608, 196608, 196608};   // the follow pool pulled back inside the ring
+        check(first_row_past_backed(3, pos, trailed) == 0, "before the grow: the trailed prefix refuses the row");
+        // the grow lifts the trailed prefix to the row's target; the bound is then the ring (233472), and the row passes
+        int64_t grown[3];
+        for (int t = 0; t < 3; ++t) grown[t] = std::max<int64_t>(trailed[t], rows_grow_end(pos[t], max_t));
+        const int64_t ring[] = {233472, 233472, 233472};
+        for (int t = 0; t < 3; ++t) grown[t] = std::min<int64_t>(ring[t], grown[t]);   // batch_row_bound(ring, grown)
+        check(first_row_past_backed(3, pos, grown) == -1, "after the grow: the same row reads inside the backing");
+        // a grow that could not get the memory leaves the prefix where it was: the bound still refuses (last guard)
+        const int64_t short_grow[] = {196608, 196608, 196608};   // the grow got nothing
+        check(first_row_past_backed(3, pos, short_grow) == 0, "a grow that got no memory leaves the bound to refuse");
+    }
+    // hip-batch-fault-grow step 2: the scheduler's "already backed" skip decides by the ONE number the window's bound
+    // runs inside - slot_backed_for(slot_cells, host_backed, session_backed, need).  A slot is backed only when EVERY
+    // array the window indexes covers `need`; they grow and shrink together or the fit runs.  The 226K desync: the ring
+    // and the host copy cover the row, but a rope row (in session_backed, NOT in the ring-or-host check) trails it.
+    using strata::core::slot_backed_for;
+    {
+        const int64_t need = 226273;   // the 226K row one past, the cell the window would rotate through
+        // healthy: ring, host and the session's fewest-array all cover the row
+        check(slot_backed_for(233472, 233472, 233472, need), "a healthy slot is backed: every array covers the row");
+        // the 226K desync the old ring-or-host skip let through: ring and host cover, but the follow pool (the min in
+        // session_backed) trails the row - the slot is NOT backed, so the fit runs and regrows it
+        check(!slot_backed_for(233472, 233472, 196608, need), "a trailing follow pool makes the slot not-backed (the fit runs)");
+        // a RoPE row trailing: session_backed is the min over host/follow/rope, so a lagging rope row shows up here too
+        check(!slot_backed_for(233472, 233472, 200000, need), "a trailing RoPE row makes the slot not-backed");
+        // the ring alone trailing (the K/V ring pulled back under the host copy)
+        check(!slot_backed_for(200000, 233472, 200000, need), "a trailing ring makes the slot not-backed");
+        // a non-elastic slot (slot_cells < 0, backed whole) is never behind on the ring; a pinned-whole host (hc < 0)
+        // is never behind on the host half - both fall to the session's fewest-array number
+        check(slot_backed_for(-1, -1, 233472, need), "a session backed whole is never behind");
+        check(!slot_backed_for(-1, -1, 196608, need), "even a whole slot is behind if its session's fewest array trails");
+        // the boundary: the last backed cell is still readable, one past is not (the same edge first_row_past_backed pins)
+        check(slot_backed_for(233472, 233472, 226273, 226273), "the last backed cell is still backed");
+        check(!slot_backed_for(233472, 233472, 226272, 226273), "one cell past the backing is not backed");
+        // shrink-together: a slot that was backed stops being backed the moment ANY one array shrinks below the row
+        check(slot_backed_for(233472, 233472, 233472, need) && !slot_backed_for(233472, 196608, 196608, need) &&
+              !slot_backed_for(196608, 233472, 196608, need),
+              "shrink-together: any one array pulled below the row un-backs the slot");
     }
     if (failures != 0) return EXIT_FAILURE;
     std::printf("batch_rows_test: ok\n");

@@ -33,6 +33,7 @@ bool window_kv_room(int64_t want, int64_t* room, std::string& why);
 #include "strata/core/pcie_fast_link.hpp"
 #include "strata/kernels/rope.hpp"
 #include "strata/kernels/gfx_arch.hpp"
+#include "strata/core/batch_rows.hpp"   // hip-batch-fault-grow: slot_backed_for, the scheduler's backed skip
 #include "strata/core/batch_telemetry.hpp"
 #include "strata/core/dma_batch.hpp"
 #include "strata/core/device.hpp"
@@ -17411,10 +17412,10 @@ vs.d_skip_usage = gs.d_skip_usage;
                 // window's own bound runs inside (session_backed_cells: host copy, follow pool AND RoPE rows) -
                 // the old check (ring + session_host_backed_cells) left the RoPE rows out, so a slot could be
                 // declared backed here and skipped while a rope row trailed the ring (the 226K window died on one).
+                // slot_backed_for (batch_rows.hpp) is that check, pinned by batch_rows_test.
                 const int64_t hc = strata::core::session_host_backed_cells(u);   // -1: host copy pinned whole
                 if (u.slot_cells < 0 && hc < 0) continue;   // nothing elastic about this slot: nothing to back
-                if (!trim && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc) &&
-                    need <= strata::core::session_backed_cells(u))
+                if (!trim && strata::core::slot_backed_for(u.slot_cells, hc, strata::core::session_backed_cells(u), need))
                     continue;
                 const strata::core::OnDevice on_k(eslot_dev(k));
                 const auto fits = [&](bool tr) {
@@ -18165,8 +18166,8 @@ vs.d_skip_usage = gs.d_skip_usage;
                 const int64_t hc = strata::core::session_host_backed_cells(u);   // -1: host copy pinned whole
                 // hip-batch-fault-grow step 2: the same ONE number the window's bound runs inside - a rope row
                 // trailing the ring means the window would fault, so the slot is NOT "backed" and gets fitted
-                backed = backed && (u.slot_cells < 0 || need <= u.slot_cells) && (hc < 0 || need <= hc) &&
-                         need <= strata::core::session_backed_cells(u);
+                // (slot_backed_for, batch_rows.hpp, pinned by batch_rows_test)
+                backed = backed && strata::core::slot_backed_for(u.slot_cells, hc, strata::core::session_backed_cells(u), need);
             }
             if (backed) return 0;
             int r = slot_fit(b, need, false, quiet);
