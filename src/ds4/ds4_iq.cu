@@ -1976,7 +1976,9 @@ bool mma_on() {   // SAGUARO_DS4_EXPERT_MMA (set_sm75_mma over it, tests / the b
     }();
     return on;
 }
-int mma_min() {   // SAGUARO_DS4_EXPERT_MMA_MIN: the entries a group needs for this path (default 8, as Qwen4's)
+int mma_min() {   // SAGUARO_DS4_EXPERT_MMA_MIN: the entries a group needs for this path (default 8, as Qwen4's).
+                  // The clamp is the reference's (v >= 1 ? v : 8): an unset, empty, non-numeric or sub-1 value - "0"
+                  // included, which atoi reads as 0 - falls back to 8, it does not mean 1.
     static const int v = [] {
         const char* e = std::getenv("SAGUARO_DS4_EXPERT_MMA_MIN");
         const int n = e != nullptr ? std::atoi(e) : 8;
