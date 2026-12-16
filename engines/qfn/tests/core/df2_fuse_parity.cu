@@ -302,7 +302,7 @@ bool run_qkv(const Shape& s) {
 // ---- case 3: the context's k / v + kv_ring, one launch, at the context's row counts
 bool run_kv(const Shape& s) {
     const int n = s.n, kv_out = s.nkv * kDf2Hd, heads = s.nkv;
-    const int32_t pos[8] = {5, 3, 67, 2, 101, 7, 12, 9};   // two past the slot count: the pos[r] % slots map
+    const int32_t pos[8] = {5, 3, 67, 2, 101, 7, 112, 9};   // two past the slot count: the pos[r] % slots map
     Weights wk, wv;
     Planar in;
     if (!wk.make(kv_out, n, s.q4) || !wv.make(kv_out, n, s.q4) || !in.make(kRows, n)) return false;
@@ -314,16 +314,16 @@ bool run_kv(const Shape& s) {
     h2d(dtable.p, table.data(), table.size() * 4);
     h2d(dpos.p, pos, sizeof(pos));
     const size_t ring_bytes = (size_t) heads * kSlots * kDf2Hd * 4;
-    Dev kc_a, vc_a, kc_b, vc_b, kr_a, vr_a, kr_b, vr_b, kr_c;
+    Dev kc_a, vc_a, kc_b, vc_b, kr_a, vr_a, kr_b, vr_b, kr_c, vr_c;
     if (!kc_a.alloc((size_t) kRows * kv_out * 4) || !vc_a.alloc((size_t) kRows * kv_out * 4) || !kc_b.alloc((size_t) kRows * kv_out * 4) ||
         !vc_b.alloc((size_t) kRows * kv_out * 4) || !kr_a.alloc(ring_bytes) || !vr_a.alloc(ring_bytes) || !kr_b.alloc(ring_bytes) ||
-        !vr_b.alloc(ring_bytes) || !kr_c.alloc(ring_bytes))
+        !vr_b.alloc(ring_bytes) || !kr_c.alloc(ring_bytes) || !vr_c.alloc(ring_bytes))
         return false;
     Dev cnt;
     if (!cnt.alloc((size_t) heads * 4)) return false;
     cudaMemset(cnt.p, 0, (size_t) heads * 4);
     // the rings' untouched slots must read the same on both sides: zero them (cudaMalloc's contents are not)
-    for (Dev* d : {&kr_a, &vr_a, &kr_b, &vr_b, &kr_c}) cudaMemset(d->p, 0, ring_bytes);
+    for (Dev* d : {&kr_a, &vr_a, &kr_b, &vr_b, &kr_c, &vr_c}) cudaMemset(d->p, 0, ring_bytes);
     bool ok = true;
     for (const int rows : {1, 5, 8}) {
         cudaMemset(cnt.p, 0, (size_t) heads * 4);
@@ -347,10 +347,11 @@ bool run_kv(const Shape& s) {
     in.refill();
     cudaMemset(cnt.p, 0, (size_t) heads * 4);
     Df2Mat fb[2] = {{wk.q.p, (float*) kc_b.p, kv_out, s.q4}, {wv.q.p, (float*) vc_b.p, kv_out, s.q4}};
-    df2_gemm_kv_ring(fb[0], fb[1], in.xqp(), in.xdp(), n, 8, (const float*) dgk.p, (const int32_t*) dpos.p, (const float*) dtable.p, (float*) kr_c.p, (float*) vr_b.p, kSlots,
+    df2_gemm_kv_ring(fb[0], fb[1], in.xqp(), in.xdp(), n, 8, (const float*) dgk.p, (const int32_t*) dpos.p, (const float*) dtable.p, (float*) kr_c.p, (float*) vr_c.p, kSlots,
                      kEps, (uint32_t*) cnt.p, nullptr);
     CK(cudaDeviceSynchronize());
     ok = differs("kv kring (refilled)", kr_b.p, kr_c.p, ring_bytes) && ok;
+    ok = differs("kv vring (refilled)", vr_b.p, vr_c.p, ring_bytes) && ok;
     std::printf("  kv: %s\n", ok ? "bitwise the unfused pair at 1/5/8 rows, counters self-zeroed, wrong-input control differs" : "FAILED");
     return ok;
 }
