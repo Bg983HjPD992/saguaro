@@ -953,6 +953,39 @@ __device__ __forceinline__ int live_groups(const Args& a, int groups) {
     return a.grp_ptr != nullptr ? min(groups, *a.n_groups) : groups;
 }
 
+// The decode experts' GEMV family and its decode-once structure - PLAN-ds4-decode-once-experts item 1's enumeration.
+// The reference is QFN's, as the plan names it: engines/qfn/src/kernels/cuda/iq_kernels.cu's SAGUARO_KQ_SPLIT -
+// "experts decoded once per window, not once per entry" (nv_defaults.cpp's sm_75 / sm_86 tables set it =1, :49, :97)
+// - and SAGUARO_KQL's staged rows (kql_gu_kernel / kql_down_kernel).  QFN splits its family in two: every i-quant
+// (IQ2_XXS 16, IQ2_XS 17, IQ3_XXS 18, IQ1_S 19, IQ4_NL 20, IQ3_S 21, IQ2_S 22, IQ4_XS 23, IQ1_M 29) has a Split
+// (the load / apply pair, "BITWISE equal to the same column of ... native_gu_kernel / native_down_kernel",
+// iq_kernels.cu:866-872) and runs decode-once unconditionally - "They are never split_off" (:883-885) - while the
+// K-quants (Q4_K 12, Q5_K 13, Q6_K 14, Q8_0 8) take the decode-once multi kernels only with SAGUARO_KQ_SPLIT=1
+// (split_off :876, the dispatch :5043; without it native_gu_kernel / native_down_kernel run one entry a block).
+// DeepSeek's equivalent family, enumerated because the plan's premise - a window's rows re-decoding the same expert
+// block per entry - does not hold in this tree:
+//  - the window path (T > 1: a draft's verify, --parallel's conversations together, the helper's / EP's share,
+//    ds4_model.cu:18027-18056, :18568-18597): moe_win_group groups the window's T * 8 picks by expert, each group's
+//    members in entry order (t * 8 + i; glm_fast.cu:7250-7279, "a verify window's experts, each once"), win_experts
+//    hands the groups to gate_up / down with ne_max = T (ds4_gguf.cu:2085, :2089), and gu_ne / dn_ne below pick
+//    NE = 4 / 8 / 16 >= T - so gate_up_kernel's and down_kernel's chunk loop (mm += NE) runs exactly once a group
+//    whose size is at most T (a token's k_exp picks name distinct experts), and each weight sub-block is decoded
+//    once - the Sub's pg.get / pd.get sit outside the entry loop's sub_dot calls - and applied to every entry of
+//    the group.  The contract is the tree's own: ds4_model.cu:18015-18017, "each read once for its tokens, every
+//    token's sum the per-token kernels' bit for bit (WinArgs' contract; the load check compares the two)".
+//  - the host-routed decode (a layer's experts not all held by this GPU, ds4_model.cu:28400-28475): the window's
+//    picks are grouped by expert (per[], :28420) and one MvJob per expert per role carries all its rows as columns
+//    (vn[i] through job()'s ncol, :28465-28473, :20506; mv() caps ncol at 16); mv_kernel decodes each weight row
+//    once (decode<T> outside the column loop) across them - the same bits as one row a job.
+//  - the per-entry shape survives in two places, neither a window re-decode: the T = 1 token path (solo decode -
+//    moe_token_path's default, ds4_model.cu:2250; moe_gate_up / moe_down, ds4_gguf.cu:1988, :2023, ne_max = 1) -
+//    one entry an expert, nothing within a call to share - and the chunk loop itself, which re-decodes a group's
+//    weights per NE entries but is unreachable here: win_experts refuses T > kMaxEnt (ds4_gguf.cu:2045; kMaxEnt =
+//    16 at :46, "a group's entries in one pass") and kWin = 16 (ds4_kernels.cuh:22), so NE >= T >= a group's
+//    entries always.
+// So DS4 ships QFN's decode-once side unconditionally - the i-quants' shape, for every type the family covers, the
+// K-quants' switch included - and the per-entry kernels below are the token path's.
+
 // grid (n_ff / (8 RW RP), groups): RW rows of the gate and of the up a warp a pass, NE of the group's entries a pass
 // (each sub-block decoded once for them) -> h = the clamped swiglu (EPI: act_out's).  PS (RP 1): the persistent grid
 // above, an item the full grid's block (bx, group)
