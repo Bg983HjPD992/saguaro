@@ -42,6 +42,7 @@
 #include "ds4_pipe_sched.hpp"
 #include "ds4_serve_wire.hpp"
 #include "ds4_sfx_skip.hpp"
+#include "ds4_mtp_passes.hpp"
 #include "ds4_watchdog.hpp"
 #include "maya/platform/saguaro_env.hpp"
 using maya::platform::saguaro_env;
@@ -509,6 +510,15 @@ struct DraftCost {
 // four-arm A/B (skip off/on crossed with the drafter's window off/on, greedy answers byte-equal, decode not
 // slower) is the manager's.
 static const bool sfx_skip = maya::ds4::sfx_skip_env(saguaro_env("DS4_SFX_SKIP"));
+
+// SAGUARO_DS4_MTP_PASSES=1 (default off; QFN's SAGUARO_MTP_DRAFT_PASSES port): a --parallel round whose drafting
+// conversations do not all fit one DSpark drafter pass (four, with the block's 5 rows in the window's 16) gathers
+// them into balanced passes of a size one pass holds - one Model::draft_multi per pass - in place of no drafts at
+// all (ds4_mtp_passes.hpp's rules; the multi branch's measured verdict on per-slot drafter passes is why a pass of
+// one is never launched).  The drafts each pass draws are the per-slot path's (draft_multi's contract) and the
+// verification is untouched - the switch moves which rounds draft and in how many launches only.  Default off, as
+// QFN's is (unmeasured on card): the A/B (1/2/4 chats, off/on) is the manager's.
+static const bool mtp_passes = maya::ds4::mtp_passes_env(saguaro_env("DS4_MTP_PASSES"));
 
 // One round of decoding after `tok` (the token at pos(), not fed yet): with the drafter, its drafts while their
 // confidence holds (at most `room` - 1 of them) - or the lookup's (lk, above) - verified together; else a plain step.
@@ -3566,8 +3576,40 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                 // (the drafter's argmax either way: verify_multi takes each draft as a point)
                 const int nd = (int) dsv.size();
                 const bool one_pass = nd > 1 && m.can_draft_multi(dsv.data(), nd);
-                if (nd > 1 && !one_pass) {   // (more drafters than one pass holds - four with DSpark's block: a drafter
-                                             //  pass each cost more than their drafts won, so a token of each)
+                // (SAGUARO_DS4_MTP_PASSES: a round whose drafting conversations do not all fit one drafter pass
+                //  gathers them into balanced passes of a size one pass holds - QFN's batched draft passes at
+                //  DS4's block shape; the rules are ds4_mtp_passes.hpp's, pinned by ds4_mtp_passes_test)
+                const maya::ds4::MtpPassPlan mp =
+                    (nd > 1 && !one_pass && mtp_passes) ? maya::ds4::mtp_pass_plan(m.draft_block(), nd)
+                                                        : maya::ds4::MtpPassPlan{};
+                if (mp.passes) {
+                    int at = 0;   // (the round's drafting list's cursor: dsv / dys / dix in the round's order)
+                    for (int sz : mp.sizes) {
+                        if (sz < 2 || !m.can_draft_multi(dsv.data() + at, sz)) {
+                            // (a pass of one - no launch, the measured verdict on per-slot drafter passes at several
+                            //  chats - or a member the model refuses (can_draft_multi's own check: a conversation near
+                            //  its context's end): the pass's conversations drop to the round's plain token, as the
+                            //  whole round's drafts drop without the switch)
+                            for (int j = at; j < at + sz; ++j) tried[(size_t) dix[(size_t) j]] = 0;
+                            at += sz;
+                            continue;
+                        }
+                        std::vector<int> gsv(dsv.begin() + at, dsv.begin() + at + sz);
+                        std::vector<int> gys(dys.begin() + at, dys.begin() + at + sz);
+                        std::vector<std::vector<int>> dd;
+                        std::vector<std::vector<float>> cc;
+                        if (!m.draft_multi(gsv.data(), gys.data(), sz, dd, cc, err)) {
+                            failed = true;
+                            break;   // (a pass's own failure ends the round as today's does: cancel_all below)
+                        }
+                        for (int j = 0; j < sz; ++j) {
+                            drafts[(size_t) dix[(size_t) (at + j)]] = std::move(dd[(size_t) j]);
+                            confs[(size_t) dix[(size_t) (at + j)]] = std::move(cc[(size_t) j]);
+                        }
+                        at += sz;
+                    }
+                } else if (nd > 1 && !one_pass) {   // (more drafters than one pass holds - four with DSpark's block: a drafter
+                                                     //  pass each cost more than their drafts won, so a token of each)
                     for (int j : dix) tried[(size_t) j] = 0;
                 } else if (one_pass) {
                     std::vector<std::vector<int>> dd;
@@ -5633,6 +5675,14 @@ int main(int argc, char** argv) {
     if (sfx_skip && lk != nullptr)
         std::fprintf(stderr, "saguaro ds4: SAGUARO_DS4_SFX_SKIP: a round whose prompt lookup holds a long reliable "
                              "match skips its DSpark draft launch (opt-in; the same tokens)\n");
+    if (mtp_passes) {
+        if (m.draft_block() > 0)
+            std::fprintf(stderr, "saguaro ds4: SAGUARO_DS4_MTP_PASSES: a --parallel round with more drafting "
+                                 "conversations than one DSpark drafter pass holds drafts them in grouped passes "
+                                 "(opt-in; the verification unchanged)\n");
+        else
+            std::fprintf(stderr, "saguaro ds4: SAGUARO_DS4_MTP_PASSES: no DSpark drafter loaded, nothing to group\n");
+    }
     std::unique_ptr<DraftCost> dc;   // (DS4_DRAFT_COST: DSpark's window by this PC's measured cost, over the run)
     if (const char* v = saguaro_env("DS4_DRAFT_COST"); v != nullptr && std::atoi(v) != 0 && m.draft_block() > 0) {
         dc = std::make_unique<DraftCost>(m.verify_max());
