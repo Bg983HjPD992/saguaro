@@ -32,6 +32,19 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
   `SAGUARO_GEMM_AUTOTUNE`'s prompt buckets are the per-size place. Flash-Next's 2560-column thresholds are
   unchanged; `SAGUARO_DENSE_F32=0` or `SAGUARO_SM61_DEFAULTS=0` still turns the route off; `gemm_f32_parity`'s
   Qwen4 shape set carries the new first T per shape.
+- **A batch window never fails for want of a trailing array: the engine grows it, and waits for the room to be
+  made.** A `--batch` window over a streamed (`--kv-resident`) slot indexes, by the same cell, the K/V ring and -
+  beside it - the device follow pool's page table and pooled keys, the RoPE rows and the pinned host copy, each a
+  range its own trim / give-way can pull back below the ring. A row inside the ring but past one of them read an
+  address given back: on RDNA4 that is the "unspecified launch failure" that left the card dead until a reboot
+  (the 226K batch-window fault). Now, before the window's bound check, every array that trails the ring for the
+  window's rows is grown through the give-way the ring's growth uses (the expert cache for VRAM, the RAM tier for
+  the pin), and when that grow runs the give-way short the window waits for it - bounded and named - instead of
+  refusing: a conversation within `--max-context` is never refused. The scheduler's "already backed" skips decide
+  by the one number the window's bound runs inside (host copy, follow pool AND RoPE rows - the RoPE rows were
+  what the old check left out), so any lagging array regrows with the rest before the next window. The backed-
+  cells bound stays as the last guard: it fires only when the growth itself could not get the memory, and then
+  the slot ends by name and the engine goes on.
 
 ### Saguaro 1.3.9 (2026-12-14)
 
