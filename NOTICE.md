@@ -74,6 +74,19 @@ data/draft_vocab_qwen4.bin is their terminal/data/draft_vocab.bin (the curated 1
 9fb8d0ce0); MIT License, Copyright (c) the PolyStrata contributors -
 https://github.com/simplexai-labs/PolyStrata. The kernel files name their source at the top.
 
+DFlash2 drafter GEMM+epilogue fusion (engines/qfn, SAGUARO_DF2_FUSE, default off): the three fused launches in
+engines/qfn/src/kernels/cuda/dflash2.cu (df2_gemm_conv_quant / df2_gemm_qkv_norm_rope / df2_gemm_kv_ring and
+their df2_fuse_row / df2_fuse_last / df2_fuse_norm_rope helpers, declared in
+include/strata/kernels/dflash2.hpp, wired into the drafter's round in src/core/dflash2.cpp, pinned by
+tests/core/df2_fuse_parity.cu) are adapted from Avalon's dflash2-kernels.cu:2403-2591 (freriadoc/Avalon, MIT
+License - the ref source is attached as ref/dflash2-kernels.cu and ref/dflash2.cuh), after Strata-rdna3's
+q4dfuse (nicejunjie 25c78ed, MIT - Avalon's own credit line, carried in the port's comments and the header).
+Adapted rather than verbatim: the fused rows are this tree's gemm8_kernel / gemm4_kernel per-row arithmetic and
+the epilogue bodies are this tree's conv_quant / norm_rope_qk / kv_ring code (this tree's fmaf-with-zero conv
+accumulation and ring write kept, Avalon's tag/epoch dropped - this tree has none), so each fused launch is
+bitwise this tree's unfused gemm + epilogue pair; the completing-block counter is Avalon's df2_fuse_last
+verbatim, the same pattern this tree already runs at src/ds4/ds4_kernels.cu's hc_mix_split_kernel.
+
 The QFN engine's PcieAuto fast-link rule - SAGUARO_PCIE_FAST_LINK (engines/qfn/include/strata/core/pcie_fast_link.hpp,
 engines/qfn/src/core/pcie_fast_link_test.cpp, and its generate.cpp wiring) - ports Strata PR #8859's
 STRATA_PCIE_FAST_LINK (MIT License, Copyright (c) 2026 Strata contributors - https://github.com/Niko1221/Strata):
