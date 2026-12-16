@@ -637,11 +637,13 @@ DS4_QUANTS = {"gguf-q8": "UD-Q8_K_XL", "gguf-q4": "UD-Q4_K_XL", "maya-s": "Maya-
 # DeepSeek-V4.1-Flash-1214: DeepSeek's 2026-12 checkpoint, the successor of DeepSeek-V4.1-Flash-1017 - the same
 # deepseek41 architecture, the same engine (saguaro-ds4) and the same UD-IQ2_XXS layout (6 shards, the Engram tables
 # Q5_K in the last shard), a new checkpoint's weights, its own chat template (it changed tool calling: parallel tool
-# calls, so the pack writes the GGUF's own tokenizer.chat_template for it) and its own DSpark drafter (a dflash GGUF,
-# converted to dspark.bin + dspark.json by tools/ds4/drafter_pack_gguf.py).  Its own model id: --model
-# DeepSeek-V4.1-Flash-1214; its files pinned in download_gguf.json's "DeepSeek-V4.1-Flash-1214" section (the manager's
-# at /opt/llm/models/DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS, --model-dir).  One quant: UD-IQ2_XXS (--ds4-quant
-# gguf-iq2_xxs, the same key 1017's uses; the manifest section and the model folder tell the two checkpoints apart).
+# calls, so the pack writes the GGUF's own tokenizer.chat_template for it) and its own DSpark drafter (peasantsmith's
+# xs2 by default - the engine's own formats, placed as dspark.bin + dspark.json in the model folder's dspark/;
+# unsloth's dflash GGUF converted by tools/ds4/drafter_pack_gguf.py on request, SAGUARO_DS4_DRAFTER=dflash).  Its own
+# model id: --model DeepSeek-V4.1-Flash-1214; its files pinned in download_gguf.json's "DeepSeek-V4.1-Flash-1214"
+# section (the manager's at /opt/llm/models/DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS, --model-dir).  One quant: UD-IQ2_XXS
+# (--ds4-quant gguf-iq2_xxs, the same key 1017's uses; the manifest section and the model folder tell the two
+# checkpoints apart).
 DS4_1214 = "DeepSeek-V4.1-Flash-1214"
 DS4_1214_SECTION = "DeepSeek-V4.1-Flash-1214"        # the key in tools/ds4/download_gguf.json holding its files
 DS4_1214_QUANT = "gguf-iq2_xxs"                      # its one quant (UD-IQ2_XXS)
@@ -8483,14 +8485,60 @@ def ds4_1214_drafter_model() -> dict:
             "download_gb": sum(v[0] for v in man["files"].values()) / 1e9}
 
 
+def ds4_1214_xs2_drafter_model() -> dict | None:
+    """DeepSeek-V4.1-Flash-1214's DSpark drafter the setup drafts with by default (download_gguf.json's 1214 /
+    "drafter_xs2": peasantsmith's xs2 from its 1214 Maya GGUF repo, MIT - the Maya-XS-size drafter, its routed experts
+    in 2 bits and its dense weights Q8_0, in the engine's own formats: dspark.bin + dspark.json, nothing to convert)
+    as offer_download's form, or None while it is not pinned there."""
+    man = (read_json(DS4_GGUF_MANIFEST).get(DS4_1214_SECTION) or {}).get("drafter_xs2") or {}
+    if not man.get("files"):
+        return None
+    files = {Path(k).name: v for k, v in man["files"].items()}
+    return {"about": "DeepSeek-V4.1-Flash-1214's DSpark drafter (it drafts a few tokens at a time for the model to "
+                     "check: faster answers on PCs where that pays - measured after the setup), peasantsmith's xs2 "
+                     "from its 1214 Maya GGUF repo (MIT): the engine's own formats, used as it is",
+            "format": "ds4-drafter", "repo": man["repo"], "revision": man.get("revision", ""), "folder": "dspark",
+            "files": {k: v[0] for k, v in files.items()}, "sha256": {k: v[1] for k, v in files.items()},
+            "download_gb": sum(v[0] for v in files.values()) / 1e9}
+
+
 def ds4_1214_drafter_step(a, d: Path) -> bool:
-    """1214's DSpark drafter: unsloth's dflash GGUF, in d (the model folder's own dspark/ - a flat folder has no
-    per-repo parent to share one in) when it is not there yet, downloaded then converted to dspark.bin + dspark.json
-    (drafter_pack_gguf.py - the formats pack_gguf.py --drafter reads).  The dflash GGUF is left beside them (it is the
-    pinned source, not the setup's own download).  False: not there (not downloaded): the model runs without it."""
+    """1214's DSpark drafter in d (the model folder's own dspark/ - a flat folder has no per-repo parent to share
+    one in): peasantsmith's xs2 by default (ds4_1214_xs2_drafter_model: the engine's own formats, downloaded then
+    placed under the names the pack reads - dspark.bin + dspark.json), or unsloth's dflash GGUF converted to them
+    when SAGUARO_DS4_DRAFTER=dflash (ds4_1214_dflash_drafter_step, the opt-in fallback - the cards measured the
+    conversion 2-10 % below the xs2).  An unknown SAGUARO_DS4_DRAFTER stops the setup rather than quietly drafting
+    with the wrong file.  False: not there (not downloaded): the model runs without it."""
     if (d / "dspark.bin").is_file() and (d / "dspark.json").is_file():
         ok(f"the DSpark drafter: {d / 'dspark.bin'}")
         return True
+    name = (os.environ.get("SAGUARO_DS4_DRAFTER") or "").strip().lower()
+    if name not in ("", "xs2", "dflash"):
+        fail(f"SAGUARO_DS4_DRAFTER={name}: 1214 drafts with its xs2 drafter (the default) or the converted dflash "
+             f"GGUF (SAGUARO_DS4_DRAFTER=dflash)")
+    if name == "dflash":
+        return ds4_1214_dflash_drafter_step(a, d)
+    m = ds4_1214_xs2_drafter_model()
+    if m is None:
+        fail(f"{DS4_GGUF_MANIFEST} is missing or damaged", "restore it (git checkout tools/ds4/download_gguf.json)")
+    want = [d / n for n in m["files"]]
+    if any(file_incomplete(m, f) for f in want) and not offer_download(a, "the DSpark drafter", d, want, m):
+        warn("the DSpark drafter was not downloaded: the model runs without it")
+        return False
+    for src, dst in ((d / "dspark-xs2.bin", d / "dspark.bin"), (d / "dspark-xs2.json", d / "dspark.json")):
+        if src.is_file():
+            src.replace(dst)                  # (the pack reads dspark/dspark.json: the pair lands under those names)
+    if not (d / "dspark.bin").is_file():
+        fail("the xs2 drafter did not land as dspark.bin", "the reason is in the messages above")
+    ok(f"the DSpark drafter: {d / 'dspark.bin'} (peasantsmith's xs2)")
+    return True
+
+
+def ds4_1214_dflash_drafter_step(a, d: Path) -> bool:
+    """1214's DSpark drafter the opt-in way (SAGUARO_DS4_DRAFTER=dflash): unsloth's dflash GGUF, in d when it is not
+    there yet, downloaded then converted to dspark.bin + dspark.json (drafter_pack_gguf.py - the formats
+    pack_gguf.py --drafter reads).  The dflash GGUF is left beside them (it is the pinned source, not the setup's
+    own download).  False: not there (not downloaded): the model runs without it."""
     m = ds4_1214_drafter_model()
     dflash = [d / n for n in m["files"]]
     if any(file_incomplete(m, f) for f in dflash) and not offer_download(a, "the DSpark drafter", d, dflash, m):
@@ -8509,8 +8557,8 @@ def ds4_drafter_step(a, d: Path, quant: str | None = None, model: str = DS4) -> 
     """The DSpark drafter in d (beside the GGUFs' folders, shared by both): downloaded when it is not there, then made
     the GGUF path's formats (tools/ds4/drafter_pack.py: dspark.bin) - its three shards are removed after that.  A quant
     with its own drafter (ds4_quant_drafter) gets that one instead, and SAGUARO_DS4_DRAFTER=<name> (ds4_alt_drafter)
-    wins over both while the cards compare drafters.  1214 (model): unsloth's dflash GGUF instead, converted by
-    drafter_pack_gguf.py (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs without it."""
+    wins over both while the cards compare drafters.  1214 (model): peasantsmith's xs2 by default, the dflash GGUF's
+    conversion on request (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs without it."""
     if model == DS4_1214:
         return ds4_1214_drafter_step(a, d)
     alt = ds4_alt_drafter()
@@ -9358,6 +9406,23 @@ def ds4_tuning_env(pc: dict, gguf: bool, cpu: dict) -> dict:
 
 DS4_PAR_MAX = 4   # (--parallel 8 measured no gain over 4 on the live 4x T4 box - docs/DIVERGENCE.md's DS4 #17)
 
+# DeepSeek-V4.1-Flash-1214's xs2 drafter on the >= 4x 16 GB class (PLAN-ds4-1214-xs2-default): the cards' measurement
+# on the live 4x T4 box (mangonel, ref/cap32.out against ref/none.out) - 22.0 / 12.6 / 6.9 tok/s per chat at 1 / 2 / 4
+# chats with SAGUARO_DS4_DRAFT_VRAM=32 + SAGUARO_DS4_DRAFT_COST=1 against 13.8 / 10.0 / 7.3 without a drafter, the
+# Q8_0 dflash conversion 2-10 % below the xs2.  So the stock config drafts with the xs2 there, at those keys, instead
+# of running --dspark none until the speed calibration finds that drafting pays (every other layout: the existing
+# sizing - --dspark none, then the drafting question or the calibration).
+DS4_1214_DRAFT_VRAM = "32"
+DS4_1214_DRAFT_COST = "1"
+
+
+def ds4_1214_draft_class(pc: dict) -> bool:
+    """Whether this PC is the layout the 1214 xs2 drafter's keys were measured on: four or more cards of the 16 GB
+    class (qfn_fit.t4_sized's band - a Tesla T4 says 15.0, the live 4x T4 box's, mangonel) and NVIDIA (the
+    measurement's; AMD's and every other layout's drafter sizing stays the calibration's)."""
+    gpus = pc.get("gpus") or []
+    return len(gpus) >= 4 and pc.get("backend") != "hip" and all(QF.t4_sized(g) for g in gpus)
+
 
 def ds4_parallel_default(pc: dict, quant: str) -> int:
     """The --parallel a multi-GPU NVIDIA box's setup writes when neither --parallel nor the config before names one:
@@ -9445,8 +9510,12 @@ def write_config_ds4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
     #  GEMMs (src/ds4/ds4_vision.cu) - so it reads pictures on every GPU the model runs on, V100 included)
     if a.no_vision or not vision:
         args += ["--vision", "off"]
+    # 1214 on the >= 4x 16 GB class (PLAN-ds4-1214-xs2-default): the xs2 drafter's keys measured there - the stock
+    #  config drafts with it, no waiting for the calibration; --drafting off keeps the user's no.  Every other
+    #  layout: --dspark none until the speed calibration finds that drafting pays here
+    ds4_1214_class = model == DS4_1214 and ds4_1214_draft_class(pc) and getattr(a, "drafting", None) != "off"
     if "--dspark" not in args[:-1] and CDS.has_drafter({"args": args}):
-        args += ["--dspark", "none"]                   # (until the speed calibration finds that drafting pays here)
+        args += ["--dspark", "on" if ds4_1214_class else "none"]
     rmark = None
     if getattr(a, "vram_reserve_mib", None) is not None:   # given now: written, and a later setup keeps it
         set_arg(args, "--reserve-mib", a.vram_reserve_mib)
@@ -9478,11 +9547,22 @@ def write_config_ds4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
             cfg[k] = old[k]
             kept.append(k)
     tuning = ds4_tuning_env(pc, quant not in DS4_EXL3, qfn_cpu_info())
-    env = merge_env(tuning, ds4_ram_env(old.get("env"), a), parse_env(a.env))   # (--env KEY= drops a key the config before carries)
+    # 1214's xs2 drafter on the >= 4x 16 GB class: its measured keys ride with --dspark on - a layer of its own
+    #  between the tuning classes' and the config before's, so a setting the config before or --env carries wins
+    #  over them, as over every class key (merge_env's order)
+    drafter_class = ds4_1214_class and flag_value(args, "--dspark") == "on" and CDS.has_drafter({"args": args})
+    drafter_env = ({"SAGUARO_DS4_DRAFT_VRAM": DS4_1214_DRAFT_VRAM, "SAGUARO_DS4_DRAFT_COST": DS4_1214_DRAFT_COST}
+                   if drafter_class else {})
+    env = merge_env(tuning, drafter_env, ds4_ram_env(old.get("env"), a), parse_env(a.env))   # (--env KEY= drops a key the config before carries)
     if tuning:
         ok("the live box's tuning for this PC's hardware: " +
            ", ".join(sorted(k.removeprefix("SAGUARO_DS4_") for k in tuning)) +
            " (SAGUARO_DS4_*; a setting the config before or --env carries wins)")
+    if drafter_class:
+        ok(f"the 1214 xs2 drafter drafts on this PC's cards ({len(pc['gpus'])} of the 16 GB class): --dspark on, "
+           f"SAGUARO_DS4_DRAFT_VRAM={DS4_1214_DRAFT_VRAM}, SAGUARO_DS4_DRAFT_COST={DS4_1214_DRAFT_COST} - measured on "
+           f"the 4x 16 GB box: 22.0 / 12.6 / 6.9 tok/s per chat at 1 / 2 / 4 chats, against 13.8 / 10.0 / 7.3 without "
+           f"a drafter (a setting the config before or --env carries wins)")
     ep = ds4_ep_pairs(pc, quant not in DS4_EXL3, hip, env)   # (the engine's own EP preconditions: the rule's comment)
     if ep is not None:
         env["SAGUARO_DS4_EP"] = "1"
@@ -9514,6 +9594,12 @@ def write_config_ds4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
     cfg["log"] = str(cfg_path.with_suffix(".log"))
     cfg["installer"] = {"family": "deepseek", "models_dir": str(models), "quant": model, "ds4_quant": quant,
                         "model_dir": str(d), **ds4_ram_installer(a), "written": time.strftime("%Y-%m-%d %H:%M")}
+    if drafter_class:
+        # (the class's own measurement stands in for the speed calibration: --dspark on and the keys are written,
+        #  and a start does not measure by itself - --speed-calibration measures any time)
+        cfg["installer"]["speed_calibration"] = {
+            "date": time.strftime("%Y-%m-%d %H:%M"), "version": maya_version(), "kept": "dspark",
+            "skipped": f"the 1214 xs2 drafter's keys, measured on this card class ({len(pc['gpus'])}x 16 GB)"}
     cal = saved_calibration(cfg, any_context=True)     # --tp and the CPU threads tuned on this PC for this quant before
     if cal is not None and isinstance(cal.get("args"), dict):
         had = [f for f in CAL4.KEYS if f in (old.get("args") or [])[:-1] and   # (the config before's own values win,
@@ -9616,14 +9702,17 @@ def set_up_ds4(a, prev: dict) -> Path | None:
             return None
     if shared:
         engram, without = ds4_share_step(shared), shared["without"]
-    # 1214: the drafter is the model's own dflash GGUF, converted into the model folder's dspark/ (a flat folder has
-    # no per-repo parent to share one in); every other DeepSeek: the shared dspark/ beside the quants' folders.
+    # 1214: the drafter is the model folder's own dspark/ (a flat folder has no per-repo parent to share one in) -
+    # peasantsmith's xs2 by default, the converted dflash GGUF on request (ds4_1214_drafter_step); every other
+    # DeepSeek: the shared dspark/ beside the quants' folders.
     dspark = d / "dspark" if model == DS4_1214 else d.parent / "dspark"
     drafter = gguf and ds4_drafter_step(a, dspark, quant, model)   # (the EXL3 quant has its own)
     # the drafter the pack is built with: SAGUARO_DS4_DRAFTER's one when set, else the quant's own (Maya-XS: its
-    # 2-bit one beside the shared 8 GB), else the shared one (dj None: the pack takes dspark/dspark.json).  1214: the
-    # converted dflash drafter, named explicitly - the pack's default is the parent's dspark/, not the model's own.
-    own = (ds4_alt_drafter() or ds4_quant_drafter(quant)) if gguf else None
+    # 2-bit one beside the shared 8 GB), else the shared one (dj None: the pack takes dspark/dspark.json).  1214:
+    # its dspark/ drafter - xs2 or the converted dflash one, both landing as dspark.json - named explicitly, the
+    # pack's default being the parent's dspark/, not the model's own.  (ds4_alt_drafter is 1017's maya/drafters'
+    # lookup: SAGUARO_DS4_DRAFTER=dflash is a 1214 value, not one of its - it is not read for 1214 here.)
+    own = (ds4_alt_drafter() or ds4_quant_drafter(quant)) if gguf and model != DS4_1214 else None
     if model == DS4_1214:
         dj = dspark / "dspark.json" if drafter else None
     else:
@@ -9648,7 +9737,13 @@ def set_up_ds4(a, prev: dict) -> Path | None:
     if gguf:                                           # (an earlier layout's copy of the shared tables: one copy, #777)
         ds4_table_dupes(pack, d)
     cfg_path = write_config_ds4(a, pc, meta, pack, ctx, models, d, quant, vision, model)   # 8
-    if (drafter or not gguf) and CDS.has_drafter(read_json(cfg_path)):
+    cfg = read_json(cfg_path)
+    # 1214 on the >= 4x 16 GB class: the stock config already drafts with the xs2 at its measured keys - the class's
+    # own measurement stands in for the question and the calibration (write_config_ds4's class rule) - unless
+    # --drafting names another choice, which is honoured as always
+    settled = (model == DS4_1214 and ds4_1214_draft_class(pc) and flag_value(cfg.get("args") or [], "--dspark") == "on"
+               and CDS.has_drafter(cfg) and not getattr(a, "drafting", None))
+    if (drafter or not gguf) and CDS.has_drafter(cfg) and not settled:
         how = drafting_choice(a, "The DSpark drafter", "10-30")
         if how != "measure":
             keep_drafting(cfg_path, how == "on")

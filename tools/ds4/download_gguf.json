@@ -815,13 +815,29 @@
    }
   },
   "drafter": {
-   "_": "DeepSeek-V4.1-Flash-1214's own DSpark drafter, unsloth's Q8_0 GGUF of it (the repo root's dspark-...-Q8_0.gguf; a bit-exact BF16 variant also exists under dspark/). general.architecture dflash, 78 tensors, no embeddings or LM head (it borrows the trunk's). tools/ds4/drafter_pack_gguf.py converts it to dspark.bin + dspark.json in the model folder's own dspark/, the formats pack_gguf.py --drafter reads; the dspark.* geometry comes from the trunk's deepseek41.dspark.* keys (block_size 5, 128 experts, top 3, markov_rank 256, target_layers 37,38,39).",
+   "_": "DeepSeek-V4.1-Flash-1214's DSpark drafter the setup converts on request (SAGUARO_DS4_DRAFTER=dflash, the opt-in fallback): unsloth's Q8_0 GGUF of it (the repo root's dspark-...-Q8_0.gguf; a bit-exact BF16 variant also exists under dspark/). general.architecture dflash, 78 tensors, no embeddings or LM head (it borrows the trunk's). tools/ds4/drafter_pack_gguf.py converts it to dspark.bin + dspark.json in the model folder's own dspark/, the formats pack_gguf.py --drafter reads; the dspark.* geometry comes from the trunk's deepseek41.dspark.* keys (block_size 5, 128 experts, top 3, markov_rank 256, target_layers 37,38,39). The cards measured the conversion 2-10 % below the xs2 drafter below, which the setup drafts with by default.",
    "repo": "unsloth/DeepSeek-V4.1-Flash-1214-GGUF",
    "revision": "REVISION-PENDING",
    "files": {
     "dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf": [
      7976914912,
      "adb95a4eaf057dfbf5b7431e6479e56eaa83ca83af2587675de6d2f0d974c887"
+    ]
+   }
+  },
+  "drafter_xs2": {
+   "_": "DeepSeek-V4.1-Flash-1214's DSpark drafter the setup drafts with by default: peasantsmith's xs2 (its 1214 Maya GGUF repo, dspark/dspark-xs2.{bin,json}) - the Maya-XS-size drafter, its routed experts in 2 bits and its dense weights Q8_0, in the engine's own formats (dspark.bin + dspark.json: nothing to convert; the setup places them under those names in the model folder's own dspark/). MIT, like the model. The .bin is pinned by size + sha256 (ref/xs2-expected.txt, ref/README-peasantsmith-xs2.md; the cards' measurement: 22.0 / 12.6 / 6.9 tok/s per chat at 1 / 2 / 4 chats on the 4x 16 GB box against 13.8 / 10.0 / 7.3 without a drafter, SAGUARO_DS4_DRAFT_VRAM=32 + SAGUARO_DS4_DRAFT_COST=1). The .json's sha256 is not published (xs2-expected.txt's '-'): its size pins it, and the .bin's sha256 holds whatever the repo moves to. The revision is not pinned here yet, as the section's - the manager pins the exact one before downloading.",
+   "repo": "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF",
+   "revision": "REVISION-PENDING",
+   "license": "MIT",
+   "files": {
+    "dspark/dspark-xs2.bin": [
+     4251725568,
+     "eaed5796673b77b0b59fec15c05fa29e85dbecebbe6c8251cad0cf51043e8b9b"
+    ],
+    "dspark/dspark-xs2.json": [
+     99146,
+     ""
     ]
    }
   }

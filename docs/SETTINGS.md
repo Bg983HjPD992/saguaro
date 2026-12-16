@@ -1141,6 +1141,16 @@ below that prompts run in windows of 16. The log says which.
 |---|---|---|
 | `SAGUARO_DS4_DRAFTER` | unset | `xs2`: the setup takes the DSpark drafter with its routed experts in 2 bits (4.3 GB, the one Maya-XS ships with) instead of the shared 8 GB one, for any Maya quant, and builds the pack's `mtp.*` blocks from it - nothing downloads unless the setup is told to; a complete `dspark/dspark-xs2.bin` + `.json` beside the quants is taken as it is. Unset: every quant keeps the drafter it ships with. The cards measure its acceptance and speed against the 8 GB drafter before anything defaults to it |
 
+DeepSeek-V4.1-Flash-1214 drafts with the same 4.3 GB drafter by default: its own xs2, from [peasantsmith's 1214 Maya
+GGUF repo](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF) (MIT, like the model), in the
+model folder's `dspark/` as `dspark.bin` + `dspark.json` - the engine's own formats, nothing to convert.  Unsloth's
+dflash GGUF drafter stays as the opt-in fallback: `SAGUARO_DS4_DRAFTER=dflash` downloads and converts it (the cards
+measured the conversion 2-10 % below the xs2).  On a host of four or more 16 GB cards - the live 4x Tesla T4 box's
+class - the stock config drafts with it out of the box: `--dspark on`, `SAGUARO_DS4_DRAFT_VRAM=32`,
+`SAGUARO_DS4_DRAFT_COST=1`, measured on that box (mangonel) at 22.0 / 12.6 / 6.9 tok/s per chat at 1 / 2 / 4 chats
+against 13.8 / 10.0 / 7.3 without a drafter.  Every other layout keeps the existing sizing: `--dspark none` until
+the speed calibration or the setup's drafting question finds that drafting pays.
+
 ## DeepSeek: choosing the drafter GPU group
 
 With several GPU groups, the DSpark drafter normally occupies the first group's lead GPU. Set
