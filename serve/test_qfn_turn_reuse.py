@@ -459,6 +459,17 @@ class EosTok(ByteTokenizer):
         return raw.decode("utf-8", errors=errors)
 
 
+class Q4EosTok(EosTok):
+    """EosTok with the pack's two think tokens at the Qwen4-35B-A3B vocabulary's ids (<think> 248068,
+    </think> 248069 - tools/qwen4/test_restore_check.py's record of the pack): the server's think_end_id names
+    the close, so the narrowed rule's reply_reasoning_len is live on this tokenizer (PLAN-turnreuse-narrow) -
+    a reply carrying the close carries reasoning.  The close is not a stop token (the server's stop_ids are the
+    turn-end literals), so the answer runs past it to the EOS as it does on the pack."""
+
+    ENCODE_IDS = dict(EosTok.ENCODE_IDS, **{"<think>": 248068, "</think>": 248069})
+    special_tokens = dict(ENCODE_IDS)
+
+
 class EngineRemembers(SpliceEnv):
     """The real StrataEngine, behind a fake engine that speaks the batch protocol: a turn answered by a slot is
     remembered by its tokens, and the next request of that conversation splices."""
@@ -628,6 +639,143 @@ class EngineRemembers(SpliceEnv):
             openai_collect(openai_chunks(svc, body, ids, thinking, schemas, max_new, threading.Event()))
             self.assertEqual(engine.last.get("finish"), "nonfinite")    # (the finally did read the BDONE)
             self.assertFalse(engine.turn_reuse.ready())                 # ... and it remembered nothing
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    # (PLAN-turnreuse-narrow: the narrowed rule, on the fake engine's replies.  The slot's answer carries the
+    #  pack's close (Q4EosTok's </think>, 248069) after its reasoning, so the record's reply is reasoned and the
+    #  rule is live: REASONED_TOKENS below are the gen tokens before the close.)
+    REASONED_TOKENS = (66, 248069, 67, 68, 248046)     # 'B', the close, 'C', 'D', the engine's EOS
+
+    def _turn1_reasoned(self):
+        """One turn answered by the fake slot whose reply carries reasoning: the slot writes 'A' (the admission's
+        own token), 'B', closes the block (248069), then 'C' 'D' and the engine's EOS - the client sends the reply
+        back without its reasoning (opencode's shape).  -> (engine, tmp, svc, the request's messages, the prompt as
+        sent, the record), the turn remembered by the engine's BDONE as any turn's is."""
+        engine, tmp = self._engine(fake_eos(tokens=self.REASONED_TOKENS))
+        tok = Q4EosTok()
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        svc.engine_kind = "qfn"
+        svc.fifo.set_capacity(2)
+        with engine.slot_cv:
+            engine.slot_busy[0] = True          # not alone: the request goes to a batch slot, not the main context
+        body = {"messages": [{"role": "system", "content": SYS},
+                             {"role": "user", "content": "list the files"}], "max_tokens": 32000}
+        msgs, schemas, kw = openai_to_messages(body)
+        ids, thinking, max_new = svc.prepare(msgs, schemas, kw, 32000)
+        body = {**body, "_turn": kw.get("_turn"), "_gen_tail": kw.get("_gen_tail")}
+        out = openai_collect(openai_chunks(svc, body, ids, thinking, schemas, max_new, threading.Event()))
+        said = out["choices"][0]["message"]
+        self.assertEqual(said.get("content"), "CD")                  # the answer, after the close
+        self.assertEqual(said.get("reasoning_content"), "AB")        # ... and the reasoning before it
+        return engine, tmp, svc, msgs, ids, engine.turn_reuse.ring[-1]
+
+    def test_a_tool_call_loop_splices_a_reply_that_reasoned(self):
+        # (PLAN-turnreuse-narrow: the tool-call loop is where the narrowed splice still fires - no user message
+        #  follows the carried reply, the template would KEEP its reasoning there, so the engine's own tokens go
+        #  back in, reasoning included, and the rule's own figure (reasoning) counts them.)
+        engine, tmp, svc, msgs, ids, rec = self._turn1_reasoned()
+        try:
+            self.assertEqual(rec["gen"], [65, 66, 248069, 67, 68, 248046])
+            back = {"role": "assistant", "content": "CD"}          # the client's spelling: the reasoning out
+            msgs2 = msgs + [back, {"role": "tool", "tool_call_id": "c1", "content": "app.py"}]
+            ids2, thinking2, max_new2 = svc.prepare(msgs2, None, {}, 32000)
+            fig = engine.turn_reuse.figures()
+            self.assertEqual(fig["hits"], 1)
+            self.assertEqual(ids2[:len(rec["ids"]) + len(rec["gen"])], rec["ids"] + rec["gen"])
+            self.assertEqual(fig["reasoning"], 2)                        # the reply's reasoning tokens, back in
+            self.assertEqual(fig["saved"], len(rec["ids"]) + len(rec["gen"]))
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    def test_a_new_user_turn_does_not_splice_a_reply_that_reasoned(self):
+        # (PLAN-turnreuse-narrow: a new user turn after the carried reply - the template drops the reply's
+        #  reasoning there - is passed over: the plain render follows, the engine re-reads from there, as trained,
+        #  and the pass-over is counted by the reason.)
+        engine, tmp, svc, msgs, ids, rec = self._turn1_reasoned()
+        try:
+            back = {"role": "assistant", "content": "CD"}
+            msgs2 = msgs + [back, {"role": "user", "content": "thanks"}]
+            ids2, thinking2, max_new2 = svc.prepare(msgs2, None, {}, 32000)
+            fig = engine.turn_reuse.figures()
+            self.assertEqual(fig["hits"], 0)
+            self.assertEqual(fig["missed"].get("a new user turn follows"), 1)
+            self.assertEqual(ids2, svc.render_ids(msgs2, None, {}))       # the plain render, exactly
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    def test_reasoning_never_reappears_after_a_user_message(self):
+        # (the narrowed rule's promise, on the reply's own tokens: what the engine wrote for the reply - the
+        #  reasoning before the close and the close itself - goes nowhere in the new prompt.  The prompt is the
+        #  template's own render of the client's spelling, where the carried reply has no reasoning at all (its
+        #  think block, when the template writes one, is empty), so nothing the engine made can be in it.)
+        engine, tmp, svc, msgs, ids, rec = self._turn1_reasoned()
+        try:
+            back = {"role": "assistant", "content": "CD"}
+            msgs2 = msgs + [back, {"role": "user", "content": "thanks"}]
+            ids2, thinking2, max_new2 = svc.prepare(msgs2, None, {}, 32000)
+            self.assertEqual(ids2, svc.render_ids(msgs2, None, {}))       # the plain render, exactly
+            span = rec["ids"] + rec["gen"]
+            self.assertNotEqual(ids2[:len(span)], span)                   # the engine's reply block: not there
+            self.assertEqual(engine.turn_reuse.figures()["hits"], 0)
+        finally:
+            try:
+                engine.unload()
+            except Exception:
+                pass
+            tmp.cleanup()
+
+    def test_accumulation_over_five_turns_keeps_the_plain_render_except_in_a_loop(self):
+        # (PLAN-turnreuse-narrow: the pile-up the narrowing is for.  Five turns, each carrying the last reply back
+        #  with a new user turn after it: the template drops the reply's reasoning there, the splice is passed
+        #  over, and every prompt is the plain render's - the same length turn after turn, nothing accumulating,
+        #  all five turns kept in the ring.  A tool-call loop is the one exception: the template keeps the
+        #  reasoning there, the engine's own tokens go back in, and the prompt is the engine's own - not the
+        #  plain render's.)
+        engine, tmp = self._engine(fake_eos(tokens=self.REASONED_TOKENS))
+        tok = Q4EosTok()
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        svc.engine_kind = "qfn"
+        svc.fifo.set_capacity(2)
+        try:
+            with engine.slot_cv:
+                engine.slot_busy[0] = True
+            chat = [{"role": "system", "content": SYS}, {"role": "user", "content": "list the files"}]
+            for _ in range(5):
+                body = {"messages": chat, "max_tokens": 32000}
+                msgs, schemas, kw = openai_to_messages(body)
+                ids, thinking, max_new = svc.prepare(msgs, schemas, kw, 32000)
+                self.assertEqual(ids, svc.render_ids(msgs, None, {}))     # the plain render: nothing accumulated
+                body = {**body, "_turn": kw.get("_turn"), "_gen_tail": kw.get("_gen_tail")}
+                out = openai_collect(openai_chunks(svc, body, ids, thinking, schemas, max_new, threading.Event()))
+                said = out["choices"][0]["message"]
+                chat = chat + [{"role": "assistant", "content": said["content"]},
+                               {"role": "user", "content": "and then?"}]
+            self.assertEqual(engine.turn_reuse.figures()["kept"], 5)      # ... and all five turns are remembered
+            loop = chat[:-1] + [{"role": "tool", "tool_call_id": "c1", "content": "app.py"}]   # the last reply,
+            body = {"messages": loop, "max_tokens": 32000}                #  carried back into a tool-call loop
+            msgs, schemas, kw = openai_to_messages(body)
+            ids_loop, thinking, max_new = svc.prepare(msgs, schemas, kw, 32000)
+            rec = engine.turn_reuse.ring[-1]
+            fig = engine.turn_reuse.figures()
+            self.assertEqual(fig["hits"], 1)                              # the loop's is the first hit
+            self.assertEqual(ids_loop[:len(rec["ids"]) + len(rec["gen"])], rec["ids"] + rec["gen"])
+            self.assertNotEqual(ids_loop, svc.render_ids(msgs, None, {}))  # ... the engine's own, not the plain
+            self.assertEqual(fig["reasoning"], 2)
+            self.assertEqual(fig["saved"], len(rec["ids"]) + len(rec["gen"]))
+            self.assertEqual(fig["missed"].get("a new user turn follows"), 4)   # turns two to five, passed over
         finally:
             try:
                 engine.unload()
