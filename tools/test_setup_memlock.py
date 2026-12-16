@@ -189,5 +189,20 @@ class MemTune(unittest.TestCase):
         self.assertRegex(PY, r'add_argument\("--tune-memory"')
 
 
+class NeverSwapDocs(unittest.TestCase):
+    """The systemd service section's never-swap scope option (mem-tune, BRIEF 3 step 2)."""
+
+    def section(self):
+        m = re.search(r"## Running Saguaro as a systemd service\n(.*?)(?=\n## )", SETUP, re.S)
+        self.assertIsNotNone(m, "the systemd service section of docs/SETUP.md")
+        return m.group(1)
+
+    def test_the_scope_option_is_in_the_service_section(self):
+        sec = self.section()
+        self.assertIn("MemorySwapMax=0", sec)                   # (the scope that never swaps)
+        self.assertIn("systemd-run", sec)                       # (how: the launcher's shape, no root needed)
+        self.assertIn("--tune-memory", sec)                     # (the kernel-side half, said beside it)
+
+
 if __name__ == "__main__":
     sys.exit(unittest.main(verbosity=2))

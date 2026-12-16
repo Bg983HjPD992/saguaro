@@ -292,6 +292,20 @@ WantedBy=multi-user.target
   stays pageable and the kernel may swap cold experts out (the engine says `mlock failed (raise ulimit -l)` at
   start). `LimitMEMLOCK=infinity` in the unit covers it; a terminal start raises the soft limit to the hard one
   itself and says once what to do when even the hard limit is too low.
+- **Never-swap scope (optional).** A scope that never swaps keeps the kernel from paging the expert RAM tier and the
+  GPU's host buffers out under memory pressure: the kernel takes the page cache and other programs' idle memory
+  instead. Avalon (MIT) runs its server in one and measured no GPU stall over 10 servers at 64, 32 and 16 GB beside
+  its kernel memory tune. A terminal start, no root needed:
+
+  ```sh
+  systemd-run --user --scope -q -p MemorySwapMax=0 \
+    ./saguaro.sh --config /path/to/saguaro/saguaro-<model>.json
+  ```
+
+  As a unit, `MemorySwapMax=0` in its `[Service]` section does the same. The kernel-side half of the same stall fix
+  is the three `vm.*` settings the setup's `--tune-memory` writes (they stop the 0.5-2.5 s GPU stalls when the
+  kernel compacts memory around the registered expert pages - the symptom and both fixes:
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md)).
 - **Time to start and stop.** A big model at a long context takes a long time to load (the engine pins its expert tier
   in RAM and warms its caches), and the more context you give it (1M tokens, say), the longer. systemd ends a unit that
   is not up inside `TimeoutStartSec` and starts it again, which then loads again, for ever. Set it well above the
