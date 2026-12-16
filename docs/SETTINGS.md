@@ -1639,6 +1639,11 @@ room. A request's log then says how many of the drafter's picks took the CPU lan
 | `SAGUARO_DS4_DRAFT_DEV` | off (every block on the lead) | the member each DSpark block runs on: one number for every block, or one a block (`1,0,0`: block 0 on member 1, the others on the lead); 0 is the lead |
 | `SAGUARO_DS4_DRAFT_VRAM` | off (placed as above) | the most VRAM experts each DSpark block keeps, its profile's hottest: one number for every block, or one a block (`96,48,32`); 0 .. a block's experts (128) |
 
+With no DSpark blocks loaded - `--dspark none`, or a pack without a drafter - `SAGUARO_DS4_DRAFT_DEV` and
+`SAGUARO_DS4_DRAFT_VRAM` are ignored with one line at the load (they place and cap the drafter's blocks, and there
+are none to place or cap; the load used to fail over them).  `SAGUARO_DS4_DRAFT_GPU` still fails the load without
+loaded blocks - it moves them, and there are none to move.
+
 `SAGUARO_DS4_MARKOV_Q8=1` keeps the drafter's markov head (its F16 bias over the vocabulary, about 66 MB, read in full by
 every drafted token) as Q8_0 blocks instead, rounded from the pack as it loads (the pack is not changed): half the
 bytes each step reads and half the VRAM. It applies on the drafter's lead and on a head group's members that split

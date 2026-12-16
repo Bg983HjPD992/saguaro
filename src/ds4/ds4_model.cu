@@ -8753,8 +8753,11 @@ struct Model::Impl {
         if (v == nullptr) v = std::getenv("SAGUARO_DS4_DRAFT_DEV");
         if (v == nullptr) return true;
         if (g.n_mtp == 0) {
-            err = std::string("DS4_DRAFT_DEV=") + v + ": no DSpark blocks loaded (--dspark none)";
-            return false;
+            // (DS4_DRAFT_DEV places the drafter's blocks, and there are none: --dspark none, or a pack without one -
+            //  one line and on, not a failed load: the key does nothing there, and a start that carries it in its
+            //  environment should not die over it)
+            std::fprintf(stderr, "saguaro ds4: DS4_DRAFT_DEV=%s ignored: no drafter (no DSpark blocks loaded)\n", v);
+            return true;
         }
         const Group& G = groups[(size_t) L[(size_t) g.nl].grp];
         const int nm = (int) G.mem.size();
@@ -8798,14 +8801,19 @@ struct Model::Impl {
     }
     // SAGUARO_DS4_DRAFT_VRAM=n, or n0,n1,.. a block (read as SAGUARO_DS4_DRAFT_VRAM, or DS4_DRAFT_VRAM): the most VRAM
     // experts each DSpark block keeps - its profile's hottest (place_experts' order), the rest on the CPU lane - so the
-    // trunk takes the room; one value: every block.  Unset: placed as before.  Not whole numbers 0 .. the block's
-    // experts, a count of values neither 1 nor the blocks', or no blocks (--dspark none): the load fails - and so does
-    // a cap under a block's experts on a mixed-precision block (n_cls > 1), which place_experts keeps whole in VRAM,
-    // its experts in no other tier
+    // trunk takes the room; one value: every block.  Unset: placed as before.  No blocks (--dspark none, or a pack
+    // without a drafter): ignored with one line - the key caps the drafter's blocks, and there are none (the load
+    // failing on it ended a start over a key that does nothing there).  Not whole numbers 0 .. the block's experts,
+    // a count of values neither 1 nor the blocks': the load fails - and so does a cap under a block's experts on a
+    // mixed-precision block (n_cls > 1), which place_experts keeps whole in VRAM, its experts in no other tier
     bool draft_caps(std::string& err) {
         draft_vram.clear();
         const char* v = saguaro_env("DS4_DRAFT_VRAM");
         if (v == nullptr) return true;
+        if (g.n_mtp == 0) {
+            std::fprintf(stderr, "saguaro ds4: DS4_DRAFT_VRAM=%s ignored: no drafter (no DSpark blocks loaded)\n", v);
+            return true;
+        }
         std::vector<long> n;
         bool ok = *v != '\0';
         long cur = -1;
@@ -8821,7 +8829,7 @@ struct Model::Impl {
                 ok = false;
             }
         }
-        ok = ok && g.n_mtp > 0 && (n.size() == 1 || n.size() == (size_t) g.n_mtp);
+        ok = ok && (n.size() == 1 || n.size() == (size_t) g.n_mtp);
         for (int i = 0; ok && i < g.n_mtp; ++i) {
             const long c = n[n.size() == 1 ? 0 : (size_t) i];
             ok = c <= L[(size_t) (g.nl + i)].n_exp;
@@ -8829,10 +8837,8 @@ struct Model::Impl {
         }
         if (!ok) {
             draft_vram.clear();
-            err = std::string("DS4_DRAFT_VRAM=") + v + ": " +
-                  (g.n_mtp == 0 ? std::string("no DSpark blocks loaded (--dspark none)")
-                                : "not one whole number, or one a block (" + std::to_string(g.n_mtp) + "), each 0 .. " +
-                                      std::to_string(g.d_n_exp));
+            err = std::string("DS4_DRAFT_VRAM=") + v + ": not one whole number, or one a block (" +
+                  std::to_string(g.n_mtp) + "), each 0 .. " + std::to_string(g.d_n_exp);
             return false;
         }
         for (int i = 0; i < g.n_mtp; ++i) {
