@@ -3179,6 +3179,8 @@ void gate_attn(const float* attn, const float* q_full, uint16_t* out16, int64_t 
     KGX(void, copy_f32_wide, (float* dst, const float* src, int64_t n, void* stream), (dst, src, n, stream)) \
     KGX(void, gather_rows16, (const uint16_t* x16, const int32_t* src, uint16_t* dst16, int64_t n, int64_t width, void* stream), (x16, src, dst16, n, width, stream)) \
     KGX(void, moe_combine, (const float* D, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo, int64_t T, void* stream, const float* row_sd), (D, slot, w, shared, sg, bo, T, stream, row_sd)) \
+    KGX(void, moe_combine16, (const uint16_t* D16, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo, int64_t T, void* stream, const float* row_sd), (D16, slot, w, shared, sg, bo, T, stream, row_sd)) \
+    KGX(void, dm_rows_to_f16, (const float* src, uint16_t* dst, int64_t rows, void* stream), (src, dst, rows, stream)) \
     KGX(void, moe_combine_peer, (const float* D, const int32_t* slot, const float* w, const float* shared, const float* sg, const float* peer, int64_t rows_local, float* bo, int64_t T, void* stream), (D, slot, w, shared, sg, peer, rows_local, bo, T, stream)) \
     KGX(void, peer_scatter_add, (float* sum, const float* rows, const float* wk, const int32_t* pair, int64_t n, void* stream), (sum, rows, wk, pair, n, stream)) \
     KGX(void, peer_gather_add, (float* sum, const float* rows, int64_t r0, const float* wk, const int32_t* pair, const int32_t* tok, const int32_t* start, const int32_t* list, int64_t n_tok, void* stream), (sum, rows, r0, wk, pair, tok, start, list, n_tok, stream)) \
