@@ -3592,23 +3592,109 @@ bool Verifier::host_grow_solo(int64_t end_cell, std::string& err) {
     return true;
 }
 
-bool Verifier::host_grow_rows(const int* rows, int S, const int64_t* pos, std::string& err) {
+// hip-batch-fault-grow step 1: ONE place grows every array that trails the K/V ring for a batch window's rows.
+// The window indexes, by the same cell, the RoPE rows it rotates positions through, the block-score scratch, the
+// device follow pool's page table and pooled keys and the pinned host copy - each a VMM (or pinned) range its own
+// trim / give-way can pull back below the ring.  Grown here in session_slot_fit's order (rope, scores, follow +
+// host per state, then the drafter's copy), each through the give-way the ring's growth uses: the expert cache
+// giving way for VRAM (vram_relief inside qsa_rope_grow / qsa_scores_grow / qsa_follow_grow) and the RAM tier for
+// the pin (host_relief inside qsa_host_grow).  The K/V ring is NOT grown here - the batch loop grows it before the
+// window is staged (slot_grow_or_end), and stage_batch's backed-cells bound stays the last guard for it.
+bool Verifier::rows_grow_backed(const int* rows, int S, const int64_t* pos, std::string& err) {
     for (int t = 0; t < S; ++t) {
         const SessionState* sx = slots_[(size_t) rows[t]];
         if (sx == nullptr || sx->qsa_states == nullptr) continue;
         const int64_t end_cell = pos[t] + max_t_ + 1;   // the row plus the widest window it can be kept from
+        const QsaState& p0 = sx->qsa_states[sx->qsa_ord0];   // (the stage's tables, shared: the first state's)
+        if (!qsa_rope_grow(p0, end_cell)) {
+            err = "verify: slot " + std::to_string(rows[t]) + " ran out of memory backing its RoPE rows for the "
+                  "window's rows (cell " + std::to_string(end_cell) + ")";
+            return false;
+        }
+        if (sx->rope_level && !qsa_rope_yarn_fit(p0, end_cell)) {
+            err = "verify: slot " + std::to_string(rows[t]) + " ran out of memory backing its YaRN RoPE rows for the "
+                  "window's rows (cell " + std::to_string(end_cell) + ")";
+            return false;
+        }
+        if (!qsa_scores_grow(sx->scores_elastic, end_cell)) {
+            err = "verify: slot " + std::to_string(rows[t]) + " ran out of memory backing its block-score scratch for "
+                  "the window's rows (cell " + std::to_string(end_cell) + ")";
+            return false;
+        }
         for (int64_t i = sx->qsa_ord0; i < sx->qsa_ord0 + sx->qsa_alloc; ++i) {
             const QsaState& st = sx->qsa_states[i];
+            if (!qsa_follow_grow(st, end_cell)) {
+                err = "verify: slot " + std::to_string(rows[t]) + " ran out of memory backing its follow pool for the "
+                      "window's rows (cell " + std::to_string(end_cell) + ")";
+                return false;
+            }
             if (st.host_gate == nullptr) continue;
             if (strata::core::host_backed_covers(st.host_gate, end_cell)) continue;
+            // P125z2 Part 2 (kept): a host copy that stays short after the grow is the ring's bound-fail event
+            // and a refused window, not a context fault past the registration's end
             if (!qsa_host_grow(st, end_cell) || !qsa_host_write_covers(st, end_cell)) {
                 err = "verify: slot " + std::to_string(rows[t]) + "'s host copy is not backed for the window's "
                       "rows (cell " + std::to_string(end_cell) + "; the ring recorded the bound failure)";
                 return false;
             }
         }
+        if (sx->host_follow != nullptr) {
+            const QsaState& st = *sx->host_follow;
+            if (!qsa_follow_grow(st, end_cell)) {
+                err = "verify: slot " + std::to_string(rows[t]) + "'s drafter ran out of memory backing its follow "
+                      "pool for the window's rows (cell " + std::to_string(end_cell) + ")";
+                return false;
+            }
+            if (st.host_gate != nullptr && !strata::core::host_backed_covers(st.host_gate, end_cell) &&
+                (!qsa_host_grow(st, end_cell) || !qsa_host_write_covers(st, end_cell))) {
+                err = "verify: slot " + std::to_string(rows[t]) + "'s drafter's host copy is not backed for the "
+                      "window's rows (cell " + std::to_string(end_cell) + "; the ring recorded the bound failure)";
+                return false;
+            }
+        }
     }
     return true;
+}
+
+// hip-batch-fault-grow step 1: the window's wait for the give-way.  A grow that ran the give-way short (the
+// card's expert cache gave all it can; the RAM tier gave all it can) does not refuse the window: the give-way's
+// evictions, the idle trims and the loan relayouts land on OTHER threads (the read's, the adaptive tier's, the
+// settle's), so the grow is retried - bounded, each wait named - until the memory arrives.  A grow that failed
+// for no memory reason at all (a fill refused by a poisoned context, say) is not waited on: it fails as before.
+// The budget running out is the one honest end - as the slot grow's "no VRAM is left ... the expert cache gave
+// all it can" - and the err says "out of memory" so the caller's vram_short path ends the slot by name and the
+// engine goes on.  A conversation within --max-context is never refused; the engine makes room, and waits for
+// the room to be made.
+namespace {
+constexpr int64_t kRowsGrowWaitStepMs = 250;
+constexpr int64_t kRowsGrowWaitBudgetMs = 30000;
+}  // namespace
+bool Verifier::rows_grow_wait(const int* rows, int S, const int64_t* pos, std::string& err) {
+    if (rows_grow_backed(rows, S, pos, err)) return true;
+    if (!qsa_dev_pin_failed() && !qsa_host_pin_failed()) return false;   // (not a memory refusal: the grow's own)
+    const Clock::time_point t0 = Clock::now();
+    std::fprintf(stderr, "saguaro verify: %s: the window's rows are not backed yet (%s): waiting for the card's "
+                         "give-way (the expert cache / the RAM tier giving; up to %lld s) ...\n",
+                 bwindow_note(S, rows, pos).c_str(), err.c_str(), (long long) (kRowsGrowWaitBudgetMs / 1000));
+    std::fflush(stderr);
+    while (Clock::now() - t0 < std::chrono::milliseconds(kRowsGrowWaitBudgetMs)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kRowsGrowWaitStepMs));
+        if (rows_grow_backed(rows, S, pos, err)) {
+            std::fprintf(stderr, "saguaro verify: %s: the window's rows are backed after %.1f s of waiting for the "
+                                 "give-way\n", bwindow_note(S, rows, pos).c_str(),
+                         std::chrono::duration<double>(Clock::now() - t0).count());
+            std::fflush(stderr);
+            return true;
+        }
+        if (!qsa_dev_pin_failed() && !qsa_host_pin_failed()) break;   // (a later try failed for no memory reason)
+    }
+    if (!qsa_dev_pin_failed() && !qsa_host_pin_failed()) return false;
+    // ("out of memory" in the words: the caller's vram_short reads them as the non-fatal, slot-ending refusal)
+    err = "verify: out of memory backing the window's rows: " + err + " (the card's give-way gave all it can for " +
+          std::to_string(kRowsGrowWaitBudgetMs / 1000) + " s)";
+    std::fprintf(stderr, "saguaro verify: %s: %s\n", bwindow_note(S, rows, pos).c_str(), err.c_str());
+    std::fflush(stderr);
+    return false;
 }
 
 bool Verifier::prelaunch(int T, const int32_t* tokens, int64_t pos0, std::string& err) {
@@ -4752,6 +4838,12 @@ bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tok
             err = "verify: slot " + std::to_string(rows[t]) + " runs past its context";
             return false;
         }
+    // hip-batch-fault-grow step 1: GROW before the check.  Every array that trails the ring for these rows -
+    // the follow pool, the RoPE rows, the block-score scratch, the pinned host copy - is grown here, through
+    // the give-way the ring's growth uses, and when that grow runs the give-way short the window WAITS for it
+    // (bounded, named) rather than refusing: a conversation within --max-context is never refused, the engine
+    // makes room.  The bound below is then the LAST guard (hip-batch-fault-226k kept, hip-batch-fault-grow
+    // step 3), not the normal path: it fires only when the growth itself could not get the memory.
     // P124w: an elastic --batch slot (SAGUARO_ELASTIC_SLOTS) backs its K/V per `slot_cells`; a row at or past it
     // reads VMM addresses the session has given back - the illegal memory access the mangonel crashes died of.
     // The driver's grow / admit / idle-trim guards key on `active`/`reading` flags a different thread's window
@@ -4763,22 +4855,24 @@ bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tok
     // - the fewest cells ALL of those arrays are mapped for at once (the same bound the solo read path runs inside,
     // generate.cpp's solo_backed_cells).  A row inside the ring but past one of them reads an address given back -
     // the RDNA4 "unspecified launch failure" that left the card dead until a reboot.
+    if (!rows_grow_wait(rows, S, pos, err)) return false;
     int64_t backed[kVerifyMaxT];
     for (int t = 0; t < S; ++t) {
         const SessionState& sx = *slots_[(size_t) rows[t]];
         backed[t] = batch_row_bound(sx.slot_cells, session_backed_cells(sx));
     }
     if (const int past = first_row_past_backed(S, pos, backed); past >= 0) {
-        err = "verify: slot " + std::to_string(rows[past]) + " row at cell " + std::to_string(pos[past]) +
+        // the last guard (step 3): the growth above ran and the row is still past what is backed - the named
+        // line says which window and which cells; "out of memory" in the words routes the caller's vram_short
+        // path to the slot-ending refusal (the engine goes on), never the ERR-and-exit a raw refusal gave.
+        err = "verify: out of memory: slot " + std::to_string(rows[past]) + " row at cell " + std::to_string(pos[past]) +
               " reads past the " + std::to_string(backed[past]) + " cells backed for it";
         std::fprintf(stderr, "saguaro verify: %s: a row reads past its slot's backed cells (%s)\n",
                      bwindow_note(S, rows, pos).c_str(), err.c_str());
         return false;
     }
-    // P125z2 Part 2: the window rows write each slot's host copy at their positions - the registrations must
-    // cover them (grow first; a copy that stays short is the ring's bound-fail event and a refused window,
-    // not a context fault past the registration's end); Part 1: batch graphs captured at the old bases go.
-    if (!host_grow_rows(rows, S, pos, err)) return false;
+    // P125z2 Part 1: the grow above can re-register a host copy (bumping the pools' epochs) - batch graphs
+    // captured at the old bases go.  (Part 2's grow-first is rows_grow_wait's now, above the bound.)
     if (host_epoch_stale()) drop_host_graphs();
     refresh_ar();
     // --batch-mtp only (limit 0 = 0.1.39: no eviction): slot rotation creates new layouts; bound the captured graph

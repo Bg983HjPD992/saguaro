@@ -793,7 +793,17 @@ private:
     /// (qsa_host_grow re-checks its own target cheaply), and false means a copy still is not covered - the
     /// event is in the ring and the window is refused rather than faulting the context past the registration.
     bool host_grow_solo(int64_t end_cell, std::string& err);
-    bool host_grow_rows(const int* rows, int S, const int64_t* pos, std::string& err);
+    /// hip-batch-fault-grow step 1: ONE place grows every array that can trail the K/V ring for a batch
+    /// window's rows - the RoPE rows (and the YaRN table), the block-score scratch, the device follow pool
+    /// (page table + pooled keys) and the pinned host copy - each through the give-way the ring's growth uses
+    /// (the expert cache for VRAM, the RAM tier for the pin).  The ring itself is NOT grown here (the batch
+    /// loop grows it before the window is staged; stage_batch's bound stays the last guard for it).
+    bool rows_grow_backed(const int* rows, int S, const int64_t* pos, std::string& err);
+    /// ... with the window's wait: a grow that runs the give-way short does not refuse the window - the
+    /// give-way's evictions and trims land on other threads, so the grow is retried, bounded and named,
+    /// until the memory arrives or the budget runs out (then the err says "out of memory" and the caller's
+    /// vram_short path ends the slot by name - the engine goes on).  Never an error to the client.
+    bool rows_grow_wait(const int* rows, int S, const int64_t* pos, std::string& err);
 
     // mapped staging (host pointer, device alias)
     int32_t* h_tok_ = nullptr;   int32_t* m_tok_ = nullptr;     // T
