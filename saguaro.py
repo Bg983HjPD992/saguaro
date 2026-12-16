@@ -7411,6 +7411,18 @@ def after_server(rc: int, a) -> int:
 # ------------------------------------------------------------------------------------------------ the report
 # the engine log's lines that tell where the time goes: how the model was split across VRAM / RAM / the SSD, the
 # prompt path's chunks, and the per-token breakdown ("glm stat": VRAM hits, RAM fetches, disk reads, CPU lane)
+# Every engine log line starts with the time (serve/logctx.py's StampedLog: "2026-12-16 17:19:00.000 "); the
+# ^-anchored patterns below read a line's own start, so the stamp is taken off before matching.  With it on, no
+# QFN line matched and the section came out "(last 80 of 0) (nothing)" (issue #18).  unstamp is serve/logctx.py's,
+# kept local so this script stays standalone (it runs without the serve package on its path).
+_STAMP = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)? ")
+
+
+def unstamp(line: str) -> str:
+    """A log line without the time in front (for the readers that look at how a line starts)."""
+    return _STAMP.sub("", line, count=1)
+
+
 REPORT_LINES = re.compile(r"glm fast:|glm prefill: (?:CUDA|HIP)|glm split|glm stat|glm slots|glm vram|ds4 serve: prompt read|glm prefill: \d|ERR|error|failed|"
                           r"out of memory|"
                           # the DeepSeek engine's placement and speed lines (issue #416), not its loading progress
@@ -7426,17 +7438,39 @@ REPORT_LINES = re.compile(r"glm fast:|glm prefill: (?:CUDA|HIP)|glm split|glm st
                           # line (the only place its sustained tok/s appears) and the serve/batch prompt lines
                           r"^PP \d+ \d+ .*\bnew_read=|^RDONE rid=|^VRAM dev=|"
                           r"^STAT tok_s=|^saguaro serve: prompt chunk|^saguaro batch: |"
-                          r"^saguaro serve: session \d+: (?:prompt \d+ tokens = |answer paused|prompt read paused)",
+                          r"^saguaro serve: session \d+: (?:prompt \d+ tokens = |answer paused|prompt read paused)|"
+                          # QFN's load lines (issue #18): what the engine decided when it loaded - the INFO facts
+                          # (its expert slots and the context), the elastic slots' and KV streaming's carve, and the
+                          # configured context's guarantee (1.3.10's WARNING / OK line).  The memory half of the
+                          # section: matched none before, so a QFN report showed no load at all.
+                          r"^INFO .*expert_slots=|^saguaro generate: elastic slots|"
+                          r"^saguaro generate: KV streaming|^saguaro generate: .*guaranteed at load",
                           re.I)
 STAT_DECODE = re.compile(r"glm stat: decode ([\d.]+) ms/tok")
+# serve/qfn_engine.py writes this when an engine starts (#779: a crash report has the time).  The last one in a log
+# names the last load, so the report's speed/memory section can show that load's lines and not an older start's.
+ENGINE_STARTED = re.compile(r"engine started:")
+
+
+def last_load(text) -> list:
+    """The log lines from the last "engine started" on: the last engine load.  The whole log when no line carries the
+    marker (an engine that prints none, or a log older than the marker) - there the last load's lines are the last
+    lines they are, and the caller's "last 80" already takes them."""
+    start = 0
+    for i, x in enumerate(text):
+        if ENGINE_STARTED.search(x):
+            start = i
+    return text[start:]
 
 
 def speed_lines(text) -> list:
     """The log lines REPORT_LINES picks.  A request that only read a prompt (one token out) has no decode to report:
-    its "glm stat" line keeps only the prompt part, not a meaningless decode speed (96,000 tokens/s, issue #8)."""
+    its "glm stat" line keeps only the prompt part, not a meaningless decode speed (96,000 tokens/s, issue #8).
+    Each line is matched without its leading time stamp (issue #18): the log's lines all start with it, and the
+    ^-anchored patterns read the line's own start.  The picked line keeps its stamp - the report shows the log's."""
     picked = []
     for x in text:
-        if not REPORT_LINES.search(x.strip()) or "warming the expert tiers" in x:
+        if not REPORT_LINES.search(unstamp(x).strip()) or "warming the expert tiers" in x:
             continue
         m = STAT_DECODE.search(x)   # no decode: under 1 ms a token, or no expert touched (one prompt token out)
         if m and (float(m.group(1)) < 1.0 or "vram hit 0.00%" in x) and "| prompt " in x:
@@ -7703,7 +7737,7 @@ def report(version: str, backend: str | None = None, cfg_path: Path | None = Non
         log = Path(cfg.get("log") or c.with_suffix(".log"))
         if log.exists():
             text = log.read_text(encoding="utf-8", errors="replace").splitlines()
-            picked = speed_lines(text)
+            picked = speed_lines(last_load(text))   # issue #18: the last load's lines, not an older start's
             add(f"Engine log {log.name}: the speed and memory lines (last 80 of {len(picked)})", "\n".join(picked[-80:]))
             add(f"Engine log {log.name}: the last 25 lines", "\n".join(text[-25:]))
         else:
@@ -7718,7 +7752,7 @@ def report(version: str, backend: str | None = None, cfg_path: Path | None = Non
                             (ROOT / "saguaro-bench-other.log", "--compare, the other build")):
         if bench_log.exists():
             text = bench_log.read_text(encoding="utf-8", errors="replace").splitlines()
-            picked = speed_lines(text)
+            picked = speed_lines(last_load(text))   # issue #18: the last load's lines, not an older start's
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(bench_log.stat().st_mtime))
             add(f"Engine log {bench_log.name}: the speed and memory lines (from {said}, {when}; "
                 f"last 80 of {len(picked)})", "\n".join(picked[-80:]))
