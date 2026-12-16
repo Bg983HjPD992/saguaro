@@ -648,7 +648,7 @@ __device__ __forceinline__ void hr_fx_add(long long* p, float v) {
 }
 
 template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false>
-__global__ void __launch_bounds__(THREADS) gr_up_router_kernel(GrMulti m) {
+__global__ void __launch_bounds__(THREADS) gr_up_router_kernel(GrMulti m, RouterFuse rf) {
     __shared__ __align__(16) float lo[MAX_T][LR];
     __shared__ float g[MAX_T][HC][UPM_COLS];
     __shared__ float mixed_s[MAX_T][UPM_COLS];
@@ -704,9 +704,9 @@ __global__ void __launch_bounds__(THREADS) gr_up_router_kernel(GrMulti m) {
     }
     __syncthreads();
     // the router's partial logits: this block's columns, one thread an expert, the columns ascending
-    const int n_exp = m.a[0].n_expert;
-    const uint16_t* __restrict__ wr = m.a[0].w_router;
-    long long* __restrict__ racc = m.a[0].r_acc;
+    const int n_exp = rf.n_expert;
+    const uint16_t* __restrict__ wr = rf.w_router;
+    long long* __restrict__ racc = rf.r_acc;
     for (int e = t; e < n_exp; e += THREADS) {
         const uint16_t* row = wr + (size_t) e * N;
         for (int k = 0; k < T; ++k) {
@@ -720,15 +720,15 @@ __global__ void __launch_bounds__(THREADS) gr_up_router_kernel(GrMulti m) {
     // the block that ends the launch's counter (DS4 hc_mix_split's pattern) finishes the fixed point
     __threadfence();
     __syncthreads();
-    if (t == 0) last = atomicAdd(m.a[0].r_cnt, 1u) == gridDim.x - 1 ? 1 : 0;
+    if (t == 0) last = atomicAdd(rf.r_cnt, 1u) == gridDim.x - 1 ? 1 : 0;
     __syncthreads();
     if (last) {
         const volatile long long* va = racc;
         for (int i = t; i < T * n_exp; i += THREADS) {
-            m.a[0].r_logits[i] = (float) ((double) va[i] * kHrFxInv);
+            rf.r_logits[i] = (float) ((double) va[i] * kHrFxInv);
             atomicExch(reinterpret_cast<unsigned long long*>(const_cast<long long*>(racc + i)), 0ull);
         }
-        if (t == 0) atomicExch(m.a[0].r_cnt, 0u);
+        if (t == 0) atomicExch(rf.r_cnt, 0u);
     }
     if (m.a[0].q8_mixed != nullptr) gr_q8_tail(m, d0);   // S26 SAGUARO_QFUSE, as gr_up_multi_kernel
 }
@@ -1369,7 +1369,8 @@ int down_tg(int ct) {
     return per_dev[dev] == 2 && (ct == 4 || ct == 6) ? 2 : 0;
 #endif
 }
-void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long long* stamp_buf, int stamp_i0) {
+void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long long* stamp_buf, int stamp_i0,
+                  const RouterFuse* fuse = nullptr) {
     const int n_tok = m.T;
     const bool q8w = m.a[0].s_down != nullptr;   // SAGUARO_HC_REQ8: w_down / w_up hold int8 codes
 #if STRATA_GR_FAST_BUILD
@@ -1447,15 +1448,15 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
         }
     }
     if (stamp_buf) gpu_stamp(stamp_buf, stamp_i0 + 1, (void*) st);
-    if (m.a[0].r_logits != nullptr && !q8w) {   // SAGUARO_HC_FUSE=1: the up kernel also makes the router logits
+    if (fuse != nullptr && fuse->r_logits != nullptr && !q8w) {   // SAGUARO_HC_FUSE=1: the up kernel also makes the router logits
         switch (no_multi_gr ? kFusedGrMaxT : n_tok) {
-            case 1: gr_up_router_kernel<1, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            case 2: gr_up_router_kernel<2, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            case 3: gr_up_router_kernel<3, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            case 4: gr_up_router_kernel<4, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            case 5: gr_up_router_kernel<5, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            case 6: gr_up_router_kernel<6, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
-            default: gr_up_router_kernel<kFusedGrMaxT, false><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
+            case 1: gr_up_router_kernel<1, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            case 2: gr_up_router_kernel<2, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            case 3: gr_up_router_kernel<3, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            case 4: gr_up_router_kernel<4, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            case 5: gr_up_router_kernel<5, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            case 6: gr_up_router_kernel<6, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
+            default: gr_up_router_kernel<kFusedGrMaxT, false><<<UPM_BLOCKS, THREADS, 0, st>>>(m, *fuse); break;
         }
         return;
     }
@@ -2452,7 +2453,7 @@ void q8_coal_init() {
 }
 
 bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, void* stream, unsigned long long* stamp_buf,
-                         int stamp_i0) {
+                         int stamp_i0, const RouterFuse* fuse) {
     if (n_tok < 1 || n_tok > kFusedGrMaxT || xn_scratch == nullptr) {
         std::fprintf(stderr, "fused_gr_read_multi: invalid arguments\n");
         std::exit(1);
@@ -2476,30 +2477,21 @@ bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, voi
         for (int t = 0; t < n_tok; ++t) m.a[t].q8_mixed = nullptr;
     m.xn = xn_scratch;
     m.T = n_tok;
-    // SAGUARO_HC_FUSE: the router fields ride the up kernel; a read that cannot carry them (the Q8 / REQ8 weight
-    // reads, an incomplete or inconsistent set) refuses them - the fields are cleared, the plain read runs, and
-    // the caller's own router GEMV must then run (hc_router_fuse_ok is the caller's gate, and it checks the same
-    // conditions, so this refusal is the safety net, not the decision)
-    if (m.a[0].r_logits != nullptr) {
-        bool rok = m.a[0].w_router != nullptr && m.a[0].n_expert > 0 && m.a[0].r_acc != nullptr &&
-                   m.a[0].r_cnt != nullptr && m.a[0].s_down == nullptr && m.a[0].s_up == nullptr &&
-                   m.a[0].q8_down == nullptr && m.a[0].q8_up == nullptr;
-        for (int t = 1; t < n_tok && rok; ++t)
-            rok = m.a[t].w_router == m.a[0].w_router && m.a[t].n_expert == m.a[0].n_expert &&
-                  m.a[t].r_acc == m.a[0].r_acc && m.a[t].r_cnt == m.a[0].r_cnt && m.a[t].r_logits == m.a[0].r_logits;
+    // SAGUARO_HC_FUSE: the router fields ride a side struct beside the args (hc-fuse-solo-regress-2), so a read
+    // that cannot carry them (the Q8 / REQ8 weight reads, an incomplete set) refuses them - the struct is dropped,
+    // the plain read runs, and the caller's own router GEMV must then run (hc_router_fuse_ok is the caller's gate,
+    // and it checks the same conditions, so this refusal is the safety net, not the decision)
+    if (fuse != nullptr && fuse->r_logits != nullptr) {
+        const bool rok = fuse->w_router != nullptr && fuse->n_expert > 0 && fuse->r_acc != nullptr &&
+                         fuse->r_cnt != nullptr && a[0].s_down == nullptr && a[0].s_up == nullptr &&
+                         a[0].q8_down == nullptr && a[0].q8_up == nullptr;
         if (!rok) {
             static std::atomic<bool> said{false};
             bool expected = false;
             if (said.compare_exchange_strong(expected, true))
                 std::fprintf(stderr, "saguaro hc: SAGUARO_HC_FUSE's router fields were refused by this read (the Q8 / "
                                      "REQ8 weight reads and incomplete sets do not carry them): the router's own GEMV runs\n");
-            for (int t = 0; t < n_tok; ++t) {
-                m.a[t].w_router = nullptr;
-                m.a[t].n_expert = 0;
-                m.a[t].r_acc = nullptr;
-                m.a[t].r_cnt = nullptr;
-                m.a[t].r_logits = nullptr;
-            }
+            fuse = nullptr;
         }
     }
     cudaStream_t st = (cudaStream_t) stream;
@@ -2549,7 +2541,7 @@ bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, voi
     }
     // SAGUARO_HC_FUSE: v3's two kernels carry no router logits, so a read with the fields keeps the default read
     const int split = v3 && dev3 >= 0 && dev3 < 64 && a[0].s_down == nullptr && a[0].s_up == nullptr &&
-                              a[0].r_logits == nullptr
+                              (fuse == nullptr || fuse->r_logits == nullptr)
                           ? split3[dev3]
                           : -1;
     if (split > 0) {   // 2 kernels; scratch = partials + sums of squares
@@ -2589,7 +2581,7 @@ bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, voi
     static const bool split_on = std::getenv("SAGUARO_GR_SPLIT") && std::string(std::getenv("SAGUARO_GR_SPLIT")) == "1";
     // SAGUARO_HC_FUSE: this read's finish sums in another order and carries no router logits, so a read with the
     // fields keeps the default read (its up kernel is the one that makes them)
-    if (split_on && a[0].s_down == nullptr && a[0].r_logits == nullptr) {   // its K-split down reads bf16 rows (not SAGUARO_HC_REQ8)
+    if (split_on && a[0].s_down == nullptr && (fuse == nullptr || fuse->r_logits == nullptr)) {   // its K-split down reads bf16 rows (not SAGUARO_HC_REQ8)
         const bool fast = gr_fast();
         if (fast) gr_norm_fast_kernel<<<n_tok, THREADS, 0, st>>>(m);
         else gr_norm_multi_kernel<<<n_tok, THREADS, 0, st>>>(m);
@@ -2609,7 +2601,7 @@ bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, voi
     }
 #endif
     // the default read (SAGUARO_GR_V3 unset): v1, or the bitwise-equal v2 / v3 this card's check accepted
-    launch_multi(m, fused_gr_variant(), st, stamp_buf, stamp_i0);
+    launch_multi(m, fused_gr_variant(), st, stamp_buf, stamp_i0, fuse);
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         std::fprintf(stderr, "fused_gr_read_multi: %s\n", cudaGetErrorString(e));
@@ -2970,19 +2962,19 @@ void hc_router_fuse_check() {
                 x.w_norm = d_norm; x.w_down = d_down; x.w_up = d_up; x.w_inject = d_inj; x.eps = 1e-6f;
                 x.lo = s.lo + (size_t) k * LR; x.rs = s.rs + (size_t) k * HC;
                 x.inject_out = s.inj + (size_t) k * HC; x.mixed = s.mixed + (size_t) k * N;
-                if (v == 1) {   // B carries the router fields; A is the read as it runs today
-                    x.w_router = d_router; x.n_expert = ne;
-                    x.r_acc = racc; x.r_cnt = rcnt; x.r_logits = lgB;
-                }
             }
         }
         if (!ok) { why = "setting up the check's sets failed"; break; }
+        // B carries the router fields (the side struct); A is the read as it runs today
+        RouterFuse fuse;
+        fuse.w_router = d_router; fuse.n_expert = ne;
+        fuse.r_acc = racc; fuse.r_cnt = rcnt; fuse.r_logits = lgB;
         for (int v = 0; v < 2; ++v) {
             GrMulti m;
             for (int k = 0; k < T; ++k) m.a[k] = a[v][k];
             m.xn = sets[v].xn;
             m.T = T;
-            launch_multi(m, variant, st, nullptr, 0);
+            launch_multi(m, variant, st, nullptr, 0, v == 1 ? &fuse : nullptr);
         }
         if (cudaGetLastError() != cudaSuccess || cudaStreamSynchronize(st) != cudaSuccess) {
             why = "a kernel of the check failed";
@@ -3565,7 +3557,8 @@ bool fused_gr_read_persist(const FusedGrArgs*, int, void*) { return false; }
     KGX(void, fused_gr_quantize_q8_0, (const uint16_t* bf16, uint8_t* out, int64_t n_blocks, void* stream),             \
       (bf16, out, n_blocks, stream))                                                                                   \
     KGX(bool, fused_gr_read_multi, (const FusedGrArgs* a, int n_tok, float* xn_scratch, void* stream,                    \
-                                  unsigned long long* stamp_buf, int stamp_i0), (a, n_tok, xn_scratch, stream, stamp_buf, stamp_i0)) \
+                                  unsigned long long* stamp_buf, int stamp_i0, const RouterFuse* fuse),                  \
+                                  (a, n_tok, xn_scratch, stream, stamp_buf, stamp_i0, fuse))                            \
     KGX(void, fused_gr_set_fast, (int on), (on))                                                                         \
     KGX(void, q8_coal_init, (), ())                                                                                      \
     KGX(void, fused_gr_check, (), ())                                                                                    \

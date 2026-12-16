@@ -1714,18 +1714,27 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                         if (half == 0) a.q8_mixed = xq_ + (size_t) (t - tb) * (N / 32) * 36;
                         else if (strata::kernels::cpu::expert_layout().native) a.q8_mixed = nat_xq_ + (size_t) t * (N / 32) * 36;
                     }
-                    if (half == 1 && hc_router_fuse) {   // SAGUARO_HC_FUSE=1: the up kernel also makes the router logits
-                        a.w_router = (const uint16_t*) w_router->data;
-                        a.n_expert = (int) NE;
-                        a.r_acc = r_acc_;
-                        a.r_cnt = r_cnt_;
-                        a.r_logits = logits_ + (size_t) c0 * NE;   // the chunk's first token's row; the kernel adds k * n_expert
-                    }
+                }
+                // SAGUARO_HC_FUSE=1 (idea from scoria; docs/HC-FUSE-MAP.md rewrite 2): the router fields ride a side
+                // struct beside the args (hc-fuse-solo-regress-2), set only on the FFN-half read and only when the
+                // fusion is on - nullptr otherwise, so the read's kernels are then exactly the base's (their GrMulti
+                // parameter block no longer carries the fusion's fields).  The read's up kernel then also makes the
+                // router's logits (fused_gr.cu's gr_up_router_kernel) and the router's GEMV launch below is skipped.
+                RouterFuse fuse;
+                const RouterFuse* fuse_ptr = nullptr;
+                if (half == 1 && hc_router_fuse) {
+                    fuse.w_router = (const uint16_t*) w_router->data;
+                    fuse.n_expert = (int) NE;
+                    fuse.r_acc = r_acc_;
+                    fuse.r_cnt = r_cnt_;
+                    fuse.r_logits = logits_ + (size_t) c0 * NE;   // the chunk's first token's row; the kernel adds k * n_expert
+                    fuse_ptr = &fuse;
                 }
                 if (strata::kernels::fused_gr_read_persist(fa, m, cs)) { persist_ran = true; continue; }   // SAGUARO_HC_PERSIST=1; q8_mixed is never set there
                 const bool q8 = fused_gr_read_multi(fa, m, xn_ + (size_t) c0 * HC * N, cs,
                                                     (prof_on_ && grp == 0) ? prof_ : nullptr,
-                                                    (int) (l * kProfPer + (half == 0 ? 27 : 30)));
+                                                    (int) (l * kProfPer + (half == 0 ? 27 : 30)),
+                                                    fuse_ptr);
                 q8_all = q8_all && q8;
             }
             return persist_ran ? false : q8_all;

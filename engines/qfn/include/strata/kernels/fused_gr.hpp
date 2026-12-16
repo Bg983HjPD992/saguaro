@@ -50,17 +50,28 @@ struct FusedGrArgs {
     /// 32 contiguous values here ([row][col / 32]).  w_inject stays bf16.
     const float* s_down = nullptr;
     const float* s_up = nullptr;
-    /// SAGUARO_HC_FUSE=1 (opt-in, default 0; idea from scoria - docs/HC-FUSE-MAP.md rewrite 2): the read's up kernel
-    /// also produces the router's logits, so the router's GEMV launch has nothing left to do.  Set on every token's
-    /// args or none (the weight pointers' rule): `w_router` is ffn_gate_inp.weight as the manifest stores it
-    /// (bf16 [n_expert][n_embd]), `r_acc` the launch's 64-bit fixed-point accumulator ([T][n_expert], ZERO on entry,
-    /// the last block of the launch resets it - it is self-cleaning), `r_cnt` its one counter (ZERO on entry,
-    /// self-cleaning), and `r_logits` the read's logits base - token k of the launch's row goes to
-    /// r_logits + k * n_expert (every token of a read carries the SAME base: the chunk's first token's row).
-    /// The mixed stays bitwise the read's; the logits are NOT (another summation order and a 2^-32 quantization -
-    /// a near-tie between experts can move, as SAGUARO_ROUTER_SPLITK's does).  A read that cannot carry them
-    /// (SAGUARO_HC_REQ8 / SAGUARO_HC_Q8 weights, no router geometry) refuses them - the fields are cleared, the
-    /// plain read runs, and the caller must then keep its own GEMV (hc_router_fuse_ok is the caller's gate).
+    // The SAGUARO_HC_FUSE router fields are NOT here (hc-fuse-solo-regress-2): they ride a side RouterFuse passed
+    // beside the args (fused_gr_read_multi's trailing parameter, gr_up_router_kernel's second parameter).  Five
+    // fields here grew FusedGrArgs 40 B and the by-value GrMulti every read kernel takes 320 B - with the switch
+    // off that was the one GPU-visible difference left between the two builds' window graphs after the
+    // r_acc_/r_cnt_ arena carve was gated behind the switch (REPORT-hc-fuse-solo-regress-2.md).  Off, the read
+    // kernels' parameter blocks are now the base's byte for byte; on, the fusion's up kernel takes the side
+    // struct and no other kernel's parameters move.
+};
+
+/// SAGUARO_HC_FUSE=1 (opt-in, default 0; idea from scoria - docs/HC-FUSE-MAP.md rewrite 2): the read's up kernel
+/// also produces the router's logits, so the router's GEMV launch has nothing left to do.  One struct per read,
+/// passed to fused_gr_read_multi beside the args and to gr_up_router_kernel beside the GrMulti (the kernel reads
+/// it from a[0]'s place - every token of a read carried the same values).  `w_router` is ffn_gate_inp.weight as
+/// the manifest stores it (bf16 [n_expert][n_embd]), `r_acc` the launch's 64-bit fixed-point accumulator
+/// ([T][n_expert], ZERO on entry, the last block of the launch resets it - it is self-cleaning), `r_cnt` its one
+/// counter (ZERO on entry, self-cleaning), and `r_logits` the read's logits base - token k of the launch's row
+/// goes to r_logits + k * n_expert (the chunk's first token's row).  The mixed stays bitwise the read's; the
+/// logits are NOT (another summation order and a 2^-32 quantization - a near-tie between experts can move, as
+/// SAGUARO_ROUTER_SPLITK's does).  A read that cannot carry them (SAGUARO_HC_REQ8 / SAGUARO_HC_Q8 weights, no
+/// router geometry) refuses them - the struct is dropped, the plain read runs, and the caller must then keep its
+/// own GEMV (hc_router_fuse_ok is the caller's gate).
+struct RouterFuse {
     const uint16_t* w_router = nullptr;
     int n_expert = 0;
     long long* r_acc = nullptr;
@@ -94,8 +105,12 @@ void fused_gr_quantize_q8_0(const uint16_t* bf16, uint8_t* out, int64_t n_blocks
 /// token's outputs are bitwise `fused_gr_read(a[t])`.
 constexpr int kFusedGrMaxT = 8;
 /// Returns true when it also wrote the q8_1 images (every token's q8_mixed set and this read supports it).
+/// `fuse` (SAGUARO_HC_FUSE=1): the read's router fields; nullptr (the default, and every read with the switch
+/// off) leaves the read exactly the base's.  A read that cannot carry them refuses them (the fusion's up kernel
+/// does not run and the caller's own router GEMV must).
 bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, void* stream,
-                         unsigned long long* stamp_buf = nullptr, int stamp_i0 = 0);
+                         unsigned long long* stamp_buf = nullptr, int stamp_i0 = 0,
+                         const RouterFuse* fuse = nullptr);
 
 /// The bench only: the AMD latency-hidden kernels on (1) or off (0); -1 = SAGUARO_GR_FAST.
 void fused_gr_set_fast(int on);
