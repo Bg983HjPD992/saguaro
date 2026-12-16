@@ -621,20 +621,21 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool full_v
             }
             const uint8_t* qk_xq = planar2 ? xq2_ : xqp_;
             const float* qk_xd = planar2 ? xd2_ : xdp_;
-            if (!skip_part("qkvo")) {
-                if (planar2 && !skip_part("small")) {
-                    const Tensor& qt = find(qp), kt = find(kp), vt = find(vp);
-                    df2_gemm_qkv_norm_rope(Df2Mat{blob_ + qt.off, q_, (int) qt.rows, qt.dtype == "q4_0"},
-                                           Df2Mat{blob_ + kt.off, k_, (int) kt.rows, kt.dtype == "q4_0"},
-                                           Df2Mat{blob_ + vt.off, v_, (int) vt.rows, vt.dtype == "q4_0"}, qk_xq, qk_xd, N_, B,
-                                           f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, eps_, dfuse_cnt_, cs);
-                    stamp("df2_gemm_qkv_norm_rope");
-                } else {
-                    gemm({qp.c_str(), kp.c_str(), vp.c_str()}, {q_, k_, v_}, B, cs, qk_xq, qk_xd);
-                    stamp("gemm:qp");
-                    if (!skip_part("small")) df2_norm_rope_qk(q_, k_, f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, B, NH_, NKV_, eps_, cs);
-                    stamp("df2_norm_rope_qk");
-                }
+            if (!skip_part("qkvo") && planar2 && !skip_part("small")) {
+                const Tensor& qt = find(qp), kt = find(kp), vt = find(vp);
+                df2_gemm_qkv_norm_rope(Df2Mat{blob_ + qt.off, q_, (int) qt.rows, qt.dtype == "q4_0"},
+                                       Df2Mat{blob_ + kt.off, k_, (int) kt.rows, kt.dtype == "q4_0"},
+                                       Df2Mat{blob_ + vt.off, v_, (int) vt.rows, vt.dtype == "q4_0"}, qk_xq, qk_xd, N_, B,
+                                       f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, eps_, dfuse_cnt_, cs);
+                stamp("df2_gemm_qkv_norm_rope");
+            } else {
+                // the old skip semantics under SAGUARO_DF2_SKIP=qkvo (REVIEW-RESULT F2): only the GEMM is skipped -
+                // both stamps fire and the unfused norm_rope runs on the stale q_ / k_, exactly as before the
+                // fusion existed. The fused branch never runs under a qkvo skip.
+                if (!skip_part("qkvo")) gemm({qp.c_str(), kp.c_str(), vp.c_str()}, {q_, k_, v_}, B, cs, qk_xq, qk_xd);
+                stamp("gemm:qp");
+                if (!skip_part("small")) df2_norm_rope_qk(q_, k_, f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, B, NH_, NKV_, eps_, cs);
+                stamp("df2_norm_rope_qk");
             }
             if (fork_) cudaStreamWaitEvent(cs, ev_ctx_[l], 0);   // the context update has written this layer's ring
             if (!skip_part("attn")) df2_attention(qn_, kring_[l], vring_[l], kblk_, v_, d_meta_ + 17, kRing, window_, NH_, NKV_, causal, part_, xqp_, xdp_, cs);
