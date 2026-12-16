@@ -8,6 +8,7 @@ sudo - run here over a fake /proc/sys; the setup calls it beside the memlock che
 
     python -m unittest tools.test_setup_memlock -v
 """
+import inspect
 from pathlib import Path
 import re
 import subprocess
@@ -187,6 +188,18 @@ class MemTune(unittest.TestCase):
 
     def test_the_flag_exists(self):
         self.assertRegex(PY, r'add_argument\("--tune-memory"')
+
+    def test_the_default_sysdir_is_the_proc_sys_root(self):
+        # (REVIEW-RESULT finding 2: the default is what runs - no caller passes a sysdir.  The knobs live at
+        #  /proc/sys/vm/<key>, so the default must be the /proc/sys root; a /proc/sys/vm default would double the
+        #  vm segment - Path(sysdir, key.replace('.', '/')) - and read /proc/sys/vm/vm/<key>, which never exists)
+        for fn in (SG.mem_tune_current, SG.mem_tune_missing, SG.mem_tune_check):
+            d = inspect.signature(fn).parameters["sysdir"].default
+            self.assertEqual(d, "/proc/sys", fn.__name__ + "'s default sysdir")
+            for key, _ in SG.MEM_TUNE_SYSCTLS:
+                self.assertEqual(Path(d, key.replace(".", "/")),
+                                 Path("/proc/sys", "vm", key.split(".", 1)[1]),
+                                 key + ": the default must resolve to the real /proc/sys/vm/<key>")
 
 
 class NeverSwapDocs(unittest.TestCase):
