@@ -176,6 +176,19 @@ bool q6k_mmv_enabled();
 void set_q6k_mmv(int on);
 unsigned long long q6k_mmv_taken();
 
+/// SAGUARO_DS4_KQ_SPLIT (step 2's switch; default unset): the decode experts' GEMV family decodes once per window
+/// as it stands (the enumeration at ds4_iq.cu's gate_up_kernel), so the switch gates the family's other side: =0
+/// pins the window path's 1214-pack types (IQ2_XXS, IQ2_XS, Q2_K, IQ3_XXS) to the per-entry kernel - the same
+/// gate_up_kernel<T, 1> / down_kernel<T, 1> the T = 1 token path runs, the shape QFN's split_off had - for the card
+/// A/B that measures what the decode-once batching buys; the bits are the per-entry kernel's by construction (the
+/// tree's WinArgs contract, ds4_model.cu:18015-18017; tests/ds4_iq_split_test pins it on the card).  Unset or =1:
+/// the shipped decode-once dispatch, byte-identical to before the switch.  enabled() is the switch's state for one
+/// of the pinned types, taken() the launches the pin took since process start (the card test's witness).
+/// set_kq_split(1 / 0): on / off for the calls after it, -1: the environment's again (tests).
+bool kq_split_enabled();
+void set_kq_split(int on);
+unsigned long long kq_split_taken();
+
 /// (tests) every value of n rows of k (rows row_bytes(type, k) apart, on the device) as the kernels decode them: sub =
 /// the token / window / light kernels' codes times their scales (d s q - m; IQ1_M through the persistent kernels'
 /// code table while those are on), tile = the prompt tiles' loader (F32, before their F16) - both ggml's

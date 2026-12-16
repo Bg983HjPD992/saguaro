@@ -1566,6 +1566,44 @@ void q6k_mmv_note(int nj) {
                      g_q6k_mmv_jobs.load(std::memory_order_relaxed));
 }
 
+// ---------------------------------------------------------------- SAGUARO_DS4_KQ_SPLIT: the per-entry baseline (step 2)
+// The decode experts' GEMV family decodes once per window as it stands (the enumeration above gate_up_kernel): the
+// window path's groups run NE = 4 / 8 / 16 entries a pass, the host-routed path's jobs carry every expert's rows as
+// columns.  QFN's family needed SAGUARO_KQ_SPLIT=1 to reach that side for its K-quants (iq_kernels.cu:875-876, the
+// sm_75 / sm_86 tables' rows, nv_defaults.cpp:49, :97); DeepSeek's ships it unconditionally, so the plan's switch
+// gates the family's other side instead - =0 pins the window path's 1214-pack types (IQ2_XXS, IQ2_XS, Q2_K,
+// IQ3_XXS - tools/ds4/download_gguf.json's UD-IQ2_XXS expert list, less the IQ1_S / IQ2_S the plan's list does not
+// name) to the per-entry kernel, gate_up_kernel<T, 1> / down_kernel<T, 1>, the same instantiations the T = 1 token
+// path runs - the shape QFN's split_off / pre-family native_gu_kernel / native_down_kernel had - for the card A/B
+// that measures what the decode-once batching buys.  The bits are the per-entry kernel's by construction: every
+// entry's accumulator chain is independent of NE (the same sub_dot, the same fma_no_contract chain, the same
+// lanes_sum), and the tree's own contract says the window's sums are the per-token kernels' bit for bit
+// (ds4_model.cu:18015-18017, the load check comparing the two); tests/ds4_iq_split_test pins it on the card.
+// Unset or =1 (QFN's kq_split_on's reading, :875): the shipped decode-once dispatch, byte-identical to before this
+// switch - the clean build's A/B arm.  set_kq_split is the tests' override over the environment (as set_q6k_mmv
+// and set_persist are for theirs); kq_split_taken() counts the launches the pin took (the card test's witness, as
+// q6k_mmv_taken() and sm75_mma_taken() are theirs).  The pin never touches the token path (its ne_max is already
+// 1), the prompt sets, or the host-routed jobs (the MvJob family builds its own columns).
+std::atomic<int> g_kq_split_set{-1};
+template <int T>
+bool kq_split_pin() {
+    if constexpr (!(T == kIQ2_XXS || T == kIQ2_XS || T == kQ2_K || T == kIQ3_XXS)) return false;
+    const int s = g_kq_split_set.load(std::memory_order_relaxed);
+    if (s >= 0) return s == 0;
+    static const bool pin = [] {
+        const char* v = std::getenv("SAGUARO_DS4_KQ_SPLIT");
+        return v != nullptr && v[0] == '0';
+    }();
+    return pin;
+}
+std::atomic<unsigned long long> g_kq_split_launches{0};
+void kq_split_note() {
+    const unsigned long long n = g_kq_split_launches.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n == 1)
+        std::fprintf(stderr, "saguaro ds4: KQ split pinned off (SAGUARO_DS4_KQ_SPLIT=0): the window's experts take "
+                             "the per-entry kernels - the decode-once batching's bits (ds4_iq_split_test)\n");
+}
+
 // ---------------------------------------------------------------- the prompt sets' light experts
 // A set's experts of a few rows (<= kLightRows: a prompt of a few hundred tokens spreads ~10 over most of 384 experts)
 // in the token kernels' form: each weight sub-block decoded once and dotted with every row's int8 input (rounded per 32
@@ -1930,6 +1968,10 @@ void launch_dn(const Args& a, dim3 grid, cudaStream_t s) {
 }
 template <int T, int EPI = 0>
 void gu_ne(const Args& a, dim3 grid, int ne, cudaStream_t s) {
+    if (kq_split_pin<T>() && ne > 1) {
+        ne = 1;
+        kq_split_note();
+    }
     if (ne <= 1) launch_gu<T, 1, EPI>(a, grid, s);
     else if (ne <= 4) launch_gu<T, 4, EPI>(a, grid, s);
     else if (ne <= 8) launch_gu<T, 8, EPI>(a, grid, s);
@@ -1937,6 +1979,10 @@ void gu_ne(const Args& a, dim3 grid, int ne, cudaStream_t s) {
 }
 template <int T>
 void dn_ne(const Args& a, dim3 grid, int ne, cudaStream_t s) {
+    if (kq_split_pin<T>() && ne > 1) {
+        ne = 1;
+        kq_split_note();
+    }
     if (ne <= 1) launch_dn<T, 1>(a, grid, s);
     else if (ne <= 4) launch_dn<T, 4>(a, grid, s);
     else if (ne <= 8) launch_dn<T, 8>(a, grid, s);
@@ -2846,6 +2892,12 @@ void swiglu_f16(const float* gu, int ld, int n, int ff, float limit, uint16_t* h
 bool q6k_mmv_enabled() { return q6k_mmv_on(); }
 void set_q6k_mmv(int on) { g_q6k_mmv_set.store(on < 0 ? -1 : on != 0 ? 1 : 0, std::memory_order_relaxed); }
 unsigned long long q6k_mmv_taken() { return g_q6k_mmv_launches.load(std::memory_order_relaxed); }
+
+// SAGUARO_DS4_KQ_SPLIT's state and the launches the pin has taken since process start (the card test's witness, as
+// q6k_mmv_taken() is the Q6_K mmv's; the switch's comment is at the pin's definition above gu_ne / dn_ne)
+bool kq_split_enabled() { return !kq_split_pin<kIQ2_XXS>(); }
+void set_kq_split(int on) { g_kq_split_set.store(on < 0 ? -1 : on != 0 ? 1 : 0, std::memory_order_relaxed); }
+unsigned long long kq_split_taken() { return g_kq_split_launches.load(std::memory_order_relaxed); }
 
 bool decode_values(int type, const uint8_t* w, int k, int n, float* sub, float* tile, cudaStream_t s) {
     if (k % block_values(type) != 0 || k % 32 != 0 || n < 1) return false;

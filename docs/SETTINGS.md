@@ -1391,6 +1391,14 @@ other types, MiniMax's kernels and AMD (HIP) are unchanged.
 | --- | --- | --- |
 | `SAGUARO_DS4_IQ_PERSIST` | on (CUDA, compute capability 8.0 and up) | `0`: the full grids for IQ1_S / IQ1_M / IQ2_S as before (a block a tile, each loading the codebook); the same answers; `1` turns them on for older cards too (a V100 runs about 2% slower with them). `SAGUARO_DS4_IQ_RP=4` or `SAGUARO_DS4_IQ_AHEAD=1` also keep the full grids for the IQ1 types' token kernels |
 
+## DeepSeek: the decode experts' per-entry baseline (SAGUARO_DS4_KQ_SPLIT)
+
+A decode step's experts - a window's grouped picks (`win_experts`, NE = 4 / 8 / 16 entries a pass, each weight sub-block decoded once for the group) and the host-routed jobs (one MvJob an expert, its rows as columns) - already decode once per window: DeepSeek's kernels ship QFN's decode-once side unconditionally, the shape QFN's `SAGUARO_KQ_SPLIT=1` reaches for its K-quants (its sm_75 / sm_86 tables set it; `docs/SETTINGS.md`'s `SAGUARO_KQ_SPLIT` / `SAGUARO_KQL` rows above). The plan's switch therefore gates the family's other side, for the card A/B that measures what the batching buys:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `SAGUARO_DS4_KQ_SPLIT` | unset (the decode-once dispatch) | `0`: the window path's 1214-pack expert types (IQ2_XXS, IQ2_XS, Q2_K, IQ3_XXS - the UD-IQ2_XXS pack's expert list less the IQ1_S / IQ2_S the plan's list does not name) pin to the per-entry kernel, `gate_up_kernel<T, 1>` / `down_kernel<T, 1>` - the same instantiations the T = 1 token path runs, the shape QFN's `split_off` / pre-family `native_gu_kernel` / `native_down_kernel` had. The bits are the per-entry kernel's by construction (every entry's accumulator chain is independent of NE; the tree's WinArgs contract says the window's sums are the per-token kernels' bit for bit, and `tests/ds4_iq_split_test` pins it on the card). A first-pin stderr line and `iq::kq_split_taken()` prove it ran. Unset or `1`: the shipped decode-once dispatch, byte-identical to before the switch - the clean build's A/B arm. The token path (ne_max already 1), the prompt sets and the host-routed jobs are never touched |
+
 ## DeepSeek: IQ4_NL experts
 
 A pack whose experts are IQ4_NL (ggml type 20, blocks of 32 values) loads: the GPU kernels take them on every path
