@@ -2257,6 +2257,11 @@ if(MAYA_BUILD_TESTS)
   add_executable(ds4_sfx_skip_test tests/ds4_sfx_skip_test.cpp)
   target_link_libraries(ds4_sfx_skip_test PRIVATE maya_spec)
   add_test(NAME ds4_sfx_skip_test COMMAND ds4_sfx_skip_test)
+  # SAGUARO_DS4_MTP_PASSES's pass grouping (src/ds4/ds4_mtp_passes.hpp; QFN's SAGUARO_MTP_DRAFT_PASSES port):
+  # which --parallel rounds gather their drafting conversations into grouped DSpark drafter passes - host code
+  # only, header-only, no GPU and no library to link
+  add_executable(ds4_mtp_passes_test tests/ds4_mtp_passes_test.cpp)
+  add_test(NAME ds4_mtp_passes_test COMMAND ds4_mtp_passes_test)
   # the serve loop's conversation-cache retention policy (header-only, no library to link)
   add_executable(conv_cache_test src/program/conv_cache_test.cpp)
   target_include_directories(conv_cache_test PRIVATE include)
