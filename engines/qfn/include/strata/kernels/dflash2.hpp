@@ -85,6 +85,28 @@ void df2_norm_rope_qk(const float* q, const float* k, const float* gq, const flo
 void df2_kv_ring(const float* kin, const float* vin, const float* gk, const int32_t* pos, const float* table, float* kring, float* vring, int slots, int rows,
                  int heads, float eps, void* stream);
 
+/// SAGUARO_DF2_FUSE (core/dflash2.cpp): the drafter's GEMMs with the elementwise step that follows them, in one
+/// launch - ported from Avalon's dflash2-kernels.cu (after Strata-rdna3's q4dfuse, nicejunjie 25c78ed, MIT), on
+/// this tree's GEMM rows and epilogue code, so each is bitwise the unfused df2_gemm + epilogue pair (the parity
+/// test pins it; df2_fuse_parity).  The last block of each unit (a quant block, a head) runs the epilogue and
+/// zeroes the unit's counter for the next launch (graph replays safe); `cnt` must be zeroed before the first
+/// launch and is never read by the caller.  The GEMM's input planar (xq_in / xd_in) and the epilogue's quantized
+/// output (xq / xd) must not overlap - other blocks still read xq_in.
+/// The shapes the fused kernels support (the caller falls back to the unfused pair otherwise).
+bool df2_fuse_supported(int n_in, int H, int group);
+/// df2_gemm (m, the conv's dynamic projection, n_out = 4 * H / group) + df2_conv_quant: the prepare convolution's
+/// quantized output for the block's 8 rows.  x is [8][H] (the conv's input), base [2][H].
+void df2_gemm_conv_quant(const Df2Mat& m, const void* xq_in, const float* xd_in, int n_in, const float* x, const float* base, int H, int group, void* xq,
+                         float* xd, void* stream);
+/// df2_gemm (q, k, v in one launch) + df2_norm_rope_qk: qo, ko of `rows` rows (row-major [rows][heads][128]), the
+/// table the block's positions' rope entries.  cnt: q_heads + k_heads counters, zero before the first launch.
+void df2_gemm_qkv_norm_rope(const Df2Mat& q, const Df2Mat& k, const Df2Mat& v, const void* xq_in, const float* xd_in, int n_in, int rows, const float* gq,
+                            const float* gk, const float* table, float* qo, float* ko, float eps, uint32_t* cnt, void* stream);
+/// df2_gemm (k, v) + df2_kv_ring: K (norm + rope) and V of `rows` rows into the head-major rings at slot pos[r] %
+/// slots.  cnt: kv_heads counters, zero before the first launch.
+void df2_gemm_kv_ring(const Df2Mat& k, const Df2Mat& v, const void* xq_in, const float* xd_in, int n_in, int rows, const float* gk, const int32_t* pos,
+                      const float* table, float* kring, float* vring, int slots, float eps, uint32_t* cnt, void* stream);
+
 /// Top-16 per row of logits [rows][n] (value-descending; ties to the lower index).  idx_map (optional) maps a column to a token id.
 /// scratch: rows * kDf2TopBlocks * 16 * 2 words.  Outputs val[rows][16] and tok[rows][16].  n <= 4096 * kDf2TopBlocks.
 void df2_topk(const float* logits, int n, const int32_t* idx_map, int rows, uint32_t* scratch, float* val, int32_t* tok, void* stream);
