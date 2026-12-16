@@ -1,147 +1,156 @@
-# REVIEW-RESULT - int-ds4-1310: MERGE-WITH-NITS
+# REVIEW-RESULT - ds4-mtp-passes: MERGE-WITH-NITS
 
-Reviewed `git diff 482bf006e05f4410fa4501245d7d1528f2b0156d..HEAD` (the four --no-ff merges 852437432e /
-5ce6160c2d / 8703dd4d22 / 04080a9f88, the cleanup 44e938c0bb, the report 41ec18faa0; 18 files, +1156/-9, the
-report itself +183 of it - the report's "+973/-9 over 17 files" checks out exactly) against
-PLAN-int-ds4-1310.md and REPORT-int-ds4-1310.md, read-only. No correctness bug found; the merge is faithful to
-all four branches and to the plan (order, --no-ff per branch, the one REVIEW-RESULT.md add/add conflict quoted
-in 8703dd4d22 and resolved to the plan's agent-file clause, the five branch agent files git rm'd in 44e938c0bb -
-`git ls-files` confirms the tree is clean of REPORT-*/PLAN-*/REVIEW-*/scratch/ except this task's own report,
-committed per the plan's ask and the house pattern). Three NITs, all cosmetic or observability-only; none blocks
-the card batch.
+Reviewed `git diff 4c1ddb5c4ce038b1bcf9c7d1aa3ca52735c59102..HEAD` (the five commits 3774047150 / 30efb17b7a /
+796fe4004d / 1770aa6d62 / 8cb939ea5c + the trailing-newline follow-up 2583596ddf; 7 files, +690/-2, of which the
+report is +335 - the code is +355/-2 over the five files, the report's §9 figure checks out) against
+PLAN-ds4-mtp-passes.md and REPORT-ds4-mtp-passes.md, read-only. No correctness bug found; the port is faithful to
+QFN's design at DS4's block shape and to the plan (the rules behind SAGUARO_DS4_MTP_PASSES default off, verified
+tokens exact, the CPU test of the pass grouping, the startup line, the QFN quotes, the card plan). Three NITs, all
+latent-divergence or observability-only; none blocks the card batch. (This file replaces the previous task's
+committed review of the same name, per the house pattern; the old one lives in git history at the base commit.)
 
 ## What was checked (and how)
 
-- **Merge structure**: the graph matches the report's table - four merge commits, each with the plan's branch tip
-  as second parent (e966adac96 / 5bbd30fb37 / 31e334c6ab / 77c3f9c825), in the plan's order; merge 1's first
-  parent is the base 482bf006e0 (clean by construction, as claimed). The conflict resolution is recorded in
-  8703dd4d22's message with both sides quoted, per the plan.
-- **The net diff against base** was read file by file (the only correct review surface for a merge sequence):
-  the arch-tables mechanism (src/ds4/ds4_arch_defaults.{hpp,cpp}, the call at src/ds4/ds4_main.cpp:5569-5613),
-  the zero-copy combine (src/ds4/ds4_model.cu:2246, 5644, 28488-28491), the lookup skip
-  (src/ds4/ds4_sfx_skip.hpp, include/maya/spec/suffix_drafter.hpp's two predicates, round()'s skip block at
-  src/ds4/ds4_main.cpp:541-563, Lookup::t_mtp at :436/:591, Model::drafts_sampled_at at
-  src/ds4/ds4_model.cu:29570), the recent-pick signal (src/ds4/ds4_prefetch_recent.hpp, the wiring at
-  src/ds4/ds4_model.cu:2296-2301, 5877-5884, 6080-6083, 15355-15379, 15402-15421, 15552-15565, 19077,
-  19170-19179), the docs/CHANGELOG/NOTICE/CMakeLists changes and the three tests.
-- **Feature-OFF byte-identity**: zero-copy - `zc_combine` false keeps `halloc`, the `cudaMemcpyAsync` and
-  `combine(d.ed, ..., d.cpu_part, ...)` (ds4_model.cu:5644, 28489, 28491), term for term the base's.
-  Lookup-skip - the skip block is unreachable with `sfx_skip` false (ds4_main.cpp:541); the one new off-path
-  write is `lk->t_mtp = keep + 1` (ds4_main.cpp:591), an unobservable member store (the branch review's NIT-1,
-  disclosed). Prefetch-recent - every touchpoint is behind `pf_recent > 0` (ds4_model.cu:15402, 15552, 19170,
-  6080); `pf_heat` returns immediately at 0 (15360); the end-of-run line is gated by
-  `s.pf_recent > s0.pf_recent` (ds4_main.cpp:6022), false at 0. The one reordering - xp_ask's `m <= 0` check
-  moved below the recent pass (the split check sits at ds4_model.cu:15545 and :15565) - is side-effect-free
-  and identical in behaviour at `pf_recent == 0` (both branches `continue`). Arch-tables - the mechanism is
-  default-ON but the tables ship
-  empty, so apply sets nothing and prints nothing; the only new off-path behaviour is the read-only driver
-  queries (cudaGetDeviceCount + the per-device attribute/property reads), disclosed as the branch's nit;
-  verified the block sits after the --version (:5433), --help (:5470) and --pack-info (:5483) returns and
-  before `maya::ds4::Model m` (:5615), so those paths never touch a GPU and the tables land before the load
-  reads any switch, as the plan and comment say.
-- **Locks / threads / stdout**: no new lock and no nested acquire - the recent-pick ring `pf_rec` is
-  mutex-free by design and its three touchpoints (record at ds4_model.cu:19179, the reads inside ahead_ask and
-  xp_ask) are all inside `serve_lane()` (:18967), one thread, launched once (:6107); xp_ask's recent pass runs
-  under the existing `xp_mu` but touches no other lock (pf_heat / prefetch_candidates are pure; store->guess
-  takes the store's own lock, never xp_mu - and ahead_ask is never called under xp_mu). The pf_heat/pf_heatv/
-  pf_cand/pf_ids scratch are serve_lane-confined, as the comments say. Every new start-up / end-of-run line
-  (ds4_main.cpp:5634, 6023; ds4_model.cu:5878-5884; the arch-tables' apply line) goes to stderr, so the
-  stdout T-line stream is untouched; the arch-tables line prints single-threaded, before Model's threads exist.
-- **Generated files**: `serve/qfn_engine.py` - empty diff vs the base (checked), untouched by any merge.
-  `serve/env_switches.py` - regenerated; re-ran `tools/gen_env_switch_table.py --check` with the venv python on
-  this tree: rc 0, the six new names exactly the literals the sources read (three off-switches by their
-  literal-getenv shape per the branch's rationale, the other three by the scan).
-- **Tests that really exercise the change**: the plan's three ctest targets, re-run one at a time on this tree
-  (the build dir scratch/build-int-ds4-1310 is current with HEAD - `ninja -n`: no work to do):
-  ds4_arch_defaults_test 1/1 Passed, ds4_sfx_skip_test 1/1 Passed, ds4_store_test 1/1 Passed (main calls both
-  new cases, tests/ds4_store_test.cpp:1376-1377). The suites pin what is host-testable: the gate's arithmetic
-  (incl. QFN's named cases and a real SuffixDrafter round sequence), the ring's bookkeeping and the store's
-  queue over recents-fed guesses note by note, the tables' per-arch dispatch / off-switches / user-wins. The
-  engine-side wiring (round()'s skip, the two recent passes, the combine path) is CUDA code no CPU test can
-  reach - it is covered by the build (below) and the manager's card A/Bs, as the plan splits it.
-- **Build check**: verified from the record - scratch/build.log ends [113/113] rc 0, zero error lines in the
-  configure or build log; the 13 maya-ds4 objects exist (incl. the new ds4_arch_defaults.cpp.o, and the changed
-  ds4_main.cpp.o / ds4_model.cu.o) and saguaro-ds4 (58 MB) is linked; the log's 41 warning lines are exactly
-  the report's per-file breakdown (exl3.cu 14,
-  weights.cpp 9, glm_fast.cu 8, ds4_kernels.cu 7, shared_expert/s2_gemv_quads/glm_ffn 1 each - all in files no
-  branch touches) and zero warnings in ds4_main.cpp / ds4_model.cu / ds4_arch_defaults.cpp or any new header.
-  No GPU was touched by the review either: compile-only evidence, CPU tests only.
-- **Paths / secrets**: no absolute path and no secret-like string in the code diff (grep over the src/include/
-  tests/docs/serve/CHANGELOG/NOTICE hunks: zero matches; the /usr/local/cuda-13.1 reference is the build
-  command in the report, not code). `git diff --check`: clean. No paths outside the repo anywhere in the diff.
+- **The net diff read file by file**: the new header (src/ds4/ds4_mtp_passes.hpp, 94 lines), the new test
+  (tests/ds4_mtp_passes_test.cpp, 191 lines) + its CMake registration (CMakeLists.txt:2260-2264, under
+  MAYA_BUILD_TESTS beside ds4_sfx_skip_test, header-only no link - as claimed), the wiring + startup line
+  (src/ds4/ds4_main.cpp:45, 514-520, 3579-3613, 5678-5685), the regenerated serve/env_switches.py (one name,
+  sort-ordered) and the CHANGELOG 1.3.10 bullet (CHANGELOG.md:47-58).
+- **The grouping rules against the model's own gate**: `mtp_pass_group_size` (ds4_mtp_passes.hpp:58-63) mirrors
+  `can_draft_multi`'s window term (src/ds4/ds4_model.cu:20936: `n * T > kWin || n * (T + 1) > kWin + 2`) with
+  kWin = 16 (src/ds4/ds4_kernels.cuh:22) and kMtpPassWin = 16 (ds4_mtp_passes.hpp:39); traced by hand at T = 5:
+  the loop stops at n = 3 (15 rows <= 16, 18 ints <= 18), n = 4 fails both terms - matching the model's gate and
+  the test's pin (tests/ds4_mtp_passes_test.cpp:37-64 checks the rule for every T = 1..kWin and a wider window,
+  which is the right shape of mirror test for a CPU-only pin). The balanced split (ds4_mtp_passes.hpp:87-90):
+  np = ceil(nd/per_pass), base = nd/np <= per_pass always, the remainder to the leading groups - every size in
+  1..per_pass, a size of one reachable only at per_pass == 2 with an odd nd >= 3 (traced: T = 8, nd = 3 -> {2, 1},
+  the test's case at tests/ds4_mtp_passes_test.cpp:107-109), and the wiring refuses to launch it
+  (ds4_main.cpp:3588 `sz < 2 ||`).
+- **The wiring's correctness** (ds4_main.cpp:3582-3613): the plan is computed only when `nd > 1 && !one_pass &&
+  mtp_passes` (:3582-3584) - so the nd == 1 per-slot arm and the one-pass arm never reach it; each pass is
+  pre-checked by the model's own `can_draft_multi` (:3588, signature ds4_model.hpp:387, impl ds4_model.cu:20934-
+  20945 - its `n < 2` term makes the wiring's `sz < 2` guard redundant but harmless); `draft_multi`'s call
+  (:3601) matches the Model wrapper (ds4_model.hpp:388-389, ds4_model.cu:29643-29646); drafts/confidences land
+  via the round's own index map `dix` (:3605-3608), the same mapping the one-pass arm uses (:3618-3621); a pass's
+  own failure sets `failed` and breaks into the existing `cancel_all` (:3601-3603, :3689) - the same semantics as
+  the pre-existing per-conversation draft loop, which also abandoned earlier passes' work on a later failure
+  (:3622-3626); a refused or size-one pass zeroes `tried` for its members (:3593), exactly the old whole-round
+  drop (:3611-3613), so the DS4_DRAFT_COST loop below (:3638-3676) and the `any`/step_multi fallback (:3690-3696)
+  see the states they saw before. The per-pass `can_draft_multi` re-check after earlier passes ran is sound:
+  drafting commits nothing - `draft_multi` parks/unparks seq positions inside its own call (ds4_model.cu:20956-
+  20958) and none of `can_draft_multi`'s inputs (sqs positions, `lend_broken`, `dump_d`, max_context) is a
+  drafter write.
+- **Feature-OFF byte-identity**: with `mtp_passes` false, `mp` is the default-constructed plan (ds4_main.cpp:
+  3582-3584 - an empty vector, no allocation, no side effect), `mp.passes` is false, and control falls into the
+  `else if (nd > 1 && !one_pass)` arm whose body is the old branch term for term (:3611-3613 - the diff shows the
+  old `if` header demoted to `else if`, its two lines unchanged). The nd == 1 arm, the one-pass arm, the
+  verification (verify_multi/step_multi untouched - not in the diff), the DS4_DRAFT_COST planning and --spec-eval
+  are all untouched. The startup line prints only with the switch on (:5678). Confirmed by reading, and the only
+  off-path delta anywhere is the local plan's construction/destruction.
+- **Locks / threads / stdout**: no new lock and no nested acquire - the branch runs on the serve loop's own
+  round, single-threaded as the path it replaces; the passes run sequentially in the round's order. No new thread.
+  The two new startup lines (ds4_main.cpp:5678-5685) go to stderr, the sibling shape (:5675-5677), so the stdout
+  stream is untouched; nothing in the branch writes stdout.
+- **Generated files**: `serve/qfn_engine.py` - not in the diff (empty), no engines/qfn change, the generator rule
+  moot. `serve/env_switches.py` - the scan of `saguaro_env("DS4_MTP_PASSES")` (ds4_main.cpp:520) picks up exactly
+  one new name, sort-ordered in the frozenset; re-ran `tools/gen_env_switch_table.py --check` with the venv
+  python on this tree: rc 0.
+- **Tests that really exercise the change**: the plan names one module - re-run it one at a time on this tree,
+  both ways: standalone `g++ -std=c++20 -Wall -Wextra -O1` rc 0, zero warnings, "ds4_mtp_passes_test: all passed";
+  and through the build system - `cmake -S . -B scratch/build-cpu -DMAYA_BUILD_TESTS=ON -DMAYA_ENABLE_CUDA=OFF
+  -DCMAKE_BUILD_TYPE=Release` rc 0, the `ds4_mtp_passes_test` target rc 0, `ctest -R "^ds4_mtp_passes_test$"`
+  Test #73 Passed (1/1). The suite pins the port's rules: the switch reading (==1 on, everything else off), the
+  per-pass size against the window rule for every block shape, the shape rule, the plan's shapes (the 4-chat
+  round's {2, 2}, five's {3, 2}, seven's {3, 2, 2}, ten's {3, 3, 2, 2}, the ungrouped rounds, the {2, 1} drop),
+  the grouping's coverage/contiguity, and the invariants over T = 1..20 x nd = 1..24. It exercises the header -
+  the ds4_main.cpp wiring is CUDA-file code no CPU test reaches, covered by the build and the card plan, as the
+  report splits it (REPORT §5).
+- **The QFN reference**: the report's quotes match ref/mtp_pass.hpp (checked mtp_pass_slot_steps, mtp_pass_drafts,
+  MtpPassNo/mtp_pass_no, mtp_pass_gather at ref/mtp_pass.hpp:33-36, 42-48, 73-80, 89-91), and the ref copies are
+  byte-identical to the engine's (`diff -q` rc 0 for both mtp_pass.hpp and mtp_pass.cpp against
+  engines/qfn/include/strata/core/ and engines/qfn/src/core/) - the report's §3 claim verified.
+- **Paths / secrets**: no absolute path and no secret-like string in the code diff (grep over the src/tests/
+  CMakeLists/CHANGELOG/serve hunks: zero matches; the report's /opt/llm/saguaro/.venv/bin/python and the CUDA
+  include path are documentation of the coder's checks, not code). `git diff --check`: clean. No paths outside
+  the repo anywhere in the diff. `git ls-files` carries only REPORT-ds4-mtp-passes.md, the previous task's
+  REPORT-int-ds4-1310.md and this file - no PLAN-*/scratch/ tracked.
+- **Housekeeping seen**: the worktree was clean before this review; the review's own artifacts (the test binary,
+  scratch/build-cpu, the configure/build logs) sit under scratch/, untracked.
 
 ## Findings
 
-### NITs (cosmetic / observability-only; none blocks)
+### NITs (latent / observability-only; none blocks)
 
-1. **`pf_recent_hit` is only ever counted where the gate's lookahead is active** - the hit sits under
-   `if (fl != nullptr)` (src/ds4/ds4_model.cu:19077), and `fl` is null unless DS4_AHEAD's lookahead is on for
-   the layer; ring-only configurations (DS4_PREFETCH on, DS4_AHEAD off) count the recent guesses into
-   `st.pf_recent` (ds4_model.cu:15562) but nothing can ever count their recall, so the end-of-run line
-   (src/ds4/ds4_main.cpp:6023) reads "0 of the picks at the layers they led were theirs" however well the
-   signal performs. Even with AHEAD on, only ahead_ask's recents carry bit 32 - the ring's recent guesses are
-   counted as handed but never as hit. Metric-only (no decode effect), but §7's arm 3 tells the manager to read
-   that line: in a ring-only or mixed config read the CPU-lane-miss share instead, and treat the line's M as
-   lookahead-recall-only.
-2. **`sfx_skip` is read at static-init time** (src/ds4/ds4_main.cpp:511), i.e. before main applies the arch
-   tables (:5569+). Harmless today - the tables are empty and SAGUARO_DS4_SFX_SKIP is not a row candidate -
-   but a future sm_75-table member of that name would never reach the gate (the static has already read the
-   unset variable). Worth a line of comment where the first member joins a table: switches read into
-   statics/early members are not table-fillable.
-3. **Missing trailing newlines** in four new/changed files (their last lines): src/ds4/ds4_arch_defaults.hpp:52,
-   src/ds4/ds4_prefetch_recent.hpp:98, tests/ds4_arch_defaults_test.cpp:94, tests/ds4_sfx_skip_test.cpp:137
-   (plus the already-disclosed src/ds4/ds4_sfx_skip.hpp:55 and the report itself). The arch-tables branch fixed
-   its .cpp's but not its .hpp's; purely cosmetic.
+1. **`kMtpPassWin` is an unasserted copy of `kWin`, and the call site does not pass the model's own window** -
+   ds4_mtp_passes.hpp:39 copies kWin = 16 (ds4_kernels.cuh:22) with no static_assert tying them (the
+   ds4_win_shared.hpp precedent, disclosed at REPORT §8 Q3), and the wiring's only call
+   `mtp_pass_plan(m.draft_block(), nd)` (ds4_main.cpp:3583) takes the header's default win instead of
+   `m.verify_max()`, which returns kWin itself (ds4_model.cu:29568). If kWin ever moves, the plan mis-groups
+   against the model's real gate: over-grouping degrades to whole-pass refusal -> plain tokens (safe, but the
+   feature silently stops drafting with no log line saying so), under-grouping uses more passes than needed.
+   Passing `m.verify_max()` at the call site removes the risk entirely at zero cost; worth the one-line change
+   at the next touch.
+2. **A refused pass drops its whole membership** - `can_draft_multi` failing for one member (e.g. one
+   conversation near its context's end, ds4_model.cu:20939-20943) zeroes `tried` for the entire pass
+   (ds4_main.cpp:3588-3595), including members that could have drafted. That is a deliberate deviation from QFN,
+   which sends such rounds slot by slot (ref/mtp_pass.cpp:13-15's bounds-differ rule), justified by 1434096fa2's
+   measured per-slot loss and disclosed at REPORT §7 item 4 / §8 Q2. Fine to merge as-is; if the P = 4 arm lands
+   short of the plan's -5 % target, this is the first rule to revisit (a {3, 1}-style leftover leg is the
+   report's own suggested one-rule change).
+3. **The report's host-compile claim for ds4_main.cpp is not reproducible inside this review's constraints** -
+   REPORT §5's `g++ -fsyntax-only ... /usr/local/cuda-13.1/include` reads outside the worktree, which this run
+   may not do, so it is taken from the record, not re-verified. The type-level read is consistent (the include at
+   ds4_main.cpp:45; `Model::draft_block/can_draft_multi/draft_multi` signatures at ds4_model.hpp:225, 387-389
+   match the call sites' argument types; the ternary's two arms are both `MtpPassPlan`), but the real compile
+   gate is the manager's build (REPORT §7 item 1), which this review lists first.
 
 ### INFOs
 
-- **The report's "six CUDA ones" lists seven files** (REPORT-int-ds4-1310.md §5) - and seven .cu objects are
-  in the build dir (ds4_model, ds4_kernels, ds4_vision, ds4_gguf, ds4_iq, ds4_lt, ds4_peer_calibrate). A
-  wording slip; the substance (all compiled under nvcc 13.1 sm_75, rc 0) is verified.
-- **The branch-disclosed nits ride along accurately** (REPORT §9.8): the unguarded-reading `t_mtp` store
-  (ds4_main.cpp:591 - the store is guarded by `lk != nullptr`; the branch's nit is that the store is unobserved
-  while the switch is off), the skipped round's DC cost without this round's `set_context`
-  (the skip's observe_cost at ds4_main.cpp:561 vs the normal path's set_context at :575 and observe_cost at
-  :615; both-switches-on, speed-only), `d.cpu_part` still allocated
-  under `zc_combine` (ds4_model.cu:5349 - VRAM waste only when the switch is on), t_mtp persisting across
-  requests. None changes a token; the card A/Bs judge them.
-- **The zero-copy combine's ordering argument** (ds4_model.cu:28483-28489's comment) holds the same invariant
-  the copy it replaces relied on (h_part rewritten only after the stream consumed it, via the next layer's
-  route sync); the added seq_cst fence makes the host-side publish explicit. The branch's open items
-  (whether DS4_SYNC is worth measuring at all, the d.cpu_part allocation) are already listed for the manager
-  in REPORT §8/§9 - agreed, no engine-side blocker.
-- **The arch-tables' empty-rows test pins the mechanism, not a value** (tests/ds4_arch_defaults_test.cpp) -
-  the test says so itself and grows a value check when a member joins; the member A/B that fills the rows is
-  the manager's card task (REPORT §8). Agreed with the plan's byte-identity-forcing deviation.
-- The skip path's bookkeeping mirrors the existing from_lk / lookup-alone paths term for term (verify ->
-  `counter += acc + 1` -> out -> rl.note -> policy.observe -> lk->windows/offered/accepted -> dc->alone.
-   observe_cost; ds4_main.cpp:549-562 vs :604-626), `drafts_sampled_at` is draft()'s own predicate verbatim
-  (ds4_model.cu:29570 vs :20636), and `sk.drafts >= 1` always (the gate requires pick.t > 1 and proposals > 0),
-  so the skip never verifies an empty window. The gate itself is pure and its test covers the wiring's inputs
-  (the branch review's split, accepted).
+- **The switch reading is stricter than QFN's**: `mtp_passes_env` takes `== 1` (ds4_mtp_passes.hpp:34) where QFN
+  takes any non-zero; intentional, matching the sibling `sfx_skip_env` (src/ds4/ds4_sfx_skip.hpp:26) and
+  documented (REPORT §3). Worth knowing when reading card logs: `SAGUARO_DS4_MTP_PASSES=2` is OFF.
+- **The static-init read** (ds4_main.cpp:520, beside SAGUARO_DS4_SFX_SKIP's at :511) follows the sibling shape
+  and is disclosed (REPORT §8 Q5: a future arch-tables member of that name would not reach the gate); the tables
+  are empty today, agreed.
+- **The report's arithmetic checks out**: +355/-2 over the five code files (the diff's 54 changed lines in
+  ds4_main.cpp are +52/-2, matching §2 step 3); the header is 94 lines and the test 191 (§2 steps 1-2); the
+  ctest number matches this review's own run (#73).
+- **The switch-on-but-not-engaging paths are provably the same code** (REPORT §4's claim): nd == 1 fails the
+  plan's gate (`nd > 1`), a one-pass round fails it (`!one_pass`), and a round whose plan refuses
+  (per_pass < 2, i.e. T > win or T < 1 - impossible today since the draft gate at ds4_main.cpp:3569 already
+  requires draft_block() > 0 and T <= win for any drafting to happen) falls into the old arm. The greedy
+  controls at P = 1/2 the manager's runs will confirm on card.
+- **The startup line without a drafter** (ds4_main.cpp:5681-5684) prints a nothing-to-group line when the switch
+  is on but no DSpark block is loaded - one harmless stderr line, the DS4_DRAFT_COST line's shape as claimed.
 
 ## GPU tests owed to the manager (none run here - no card was touched)
 
-The report's §7 (the ONE combined 4x T4 EP card plan: baseline + the SM75_DEFAULTS=0 smoke + each of
-ZERO_COPY_COMBINE / SFX_SKIP / PREFETCH_RECENT=8 on + all on, --suffix-draft on every arm, 1/2/4 chats decode +
-32K read, greedy byte-compare vs baseline) plus §8's per-branch loads are all owed and correctly listed: the
-per-arch regression loads and the member A/B that fills the arch tables; the zero-copy hmap smoke and the
-DS4_SYNC/no-EP A/B (`--tp 1`, no `--threads`); the lookup-skip four-arm A/B (skip off/on x DS4_DRAFT_COST
-off/on) and the sampled-drafts witness; the prefetch-recent gate-shape cross, EP on/off and the
-multi-conversation question; the HIP compile if a ROCm box is in the batch. The report's §7 arm expectations
-(the empty table byte-identical, B a no-op under EP, C's 1-chat-only + trust warm-up caveats, D's
-placement-class judge) match what the code does; the §9 open questions are the right ones. This review adds one
-reading note: NIT-1 above - in a ring-only config the end-of-run recall line reads 0 by construction.
+The report's §7 list is complete and correctly ordered; this review adds no load of its own:
+
+1. The build: this branch's maya-ds4 (nvcc sm_75, MAYA_NATIVE_EXPERTS=ON, the pinned llama.cpp fetched) - the
+   standing precondition, and the first real compile gate for ds4_main.cpp (NIT-3 above).
+2. REPORT §6's six runs: P = 1/2/4 x off/on, one server start per run, on the 1214 xs2 cap 32 arm-B config;
+   reads = the startup line, the DONE DSpark draft split (run 3's DSpark drafts 0 by construction, run 4's > 0
+   wherever four conversations decode together), decode tok/s + acceptance vs the -5 % to beat, the controls'
+   byte-equality.
+3. The controls' byte-equality at P = 1 and P = 2, on vs off - the switch's "never engages where it should not"
+   claim on the real engine.
+4. The refused-member smoke (REPORT §7 item 4): a four-chat run with one conversation near its context's end -
+   it exercises exactly the whole-pass drop at ds4_main.cpp:3588-3595 (NIT-2).
+5. QFN's own pending four-arm A/B (SAGUARO_SFX_SKIP x SAGUARO_MTP_DRAFT_PASSES) is untouched by this branch and
+   still owed separately.
 
 ## Verdict
 
-**MERGE-WITH-NITS** - no correctness bug; feature-OFF paths unchanged in every observable respect (the arch
-mechanism's read-only start-up queries excepted, disclosed); locks/threads/stdout clean; the generated files
-current (qfn_engine.py untouched, env_switches.py the generator's output, --check rc 0 re-run); the plan's three
-CPU test targets re-run one at a time on this tree, all passed; no paths outside the repo, no secrets. The three
-NITs are for the next touch of these files, not a blocker for the card batch.
+**MERGE-WITH-NITS** - no correctness bug; the feature-OFF path is byte-identical (the only delta is a
+side-effect-free default-constructed plan); locks/threads/stdout clean; the generated files current (qfn_engine.py
+untouched, env_switches.py the generator's output, --check rc 0 re-run); the plan's one CPU test module re-run
+one at a time on this tree, standalone and through ctest, all passed; the QFN quotes verified against the ref
+copies; no paths outside the repo, no secrets. The three NITs are for the next touch of these files (NIT-1 is a
+one-line call-site change worth taking), not a blocker for the card batch.
 
-Review-run housekeeping: REVIEW-RESULT.md the only file written (force-added past the shared info/exclude that
-names it, the house way) and committed; no code edited; no GPU, no engine, no nvidia-smi; no sub-agents; no
-questions asked; relative paths only, no cd, no git stash, no git add -A; the diff dump and this run's notes
-under scratch/ (untracked).
+Review-run housekeeping: REVIEW-RESULT.md the only file written (replacing the previous task's committed review
+of the same name) and committed (force-added past the shared info/exclude that names it, the house way); no code
+edited; no GPU, no engine, no nvidia-smi; no sub-agents; no questions asked; relative paths only, no cd, no git
+stash, no git add -A; this run's artifacts (the test binary, scratch/build-cpu, the configure/build logs) under
+scratch/, untracked.
