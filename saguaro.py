@@ -11279,7 +11279,7 @@ MEM_TUNE_SYSCTLS = (("vm.compaction_proactiveness", "0"),
                     ("vm.watermark_scale_factor", "30"))
 
 
-def mem_tune_current(sysdir: str = "/proc/sys/vm") -> dict:
+def mem_tune_current(sysdir: str = "/proc/sys") -> dict:
     """The three kernel memory settings' current values, read from /proc/sys (key -> value as a string, None when
     the file is unreadable - an old kernel without the knob).  The experts fill most of the RAM and are registered
     with the GPU driver; when the kernel compacts memory it moves their pages and the driver stops the GPU's queues
@@ -11294,13 +11294,13 @@ def mem_tune_current(sysdir: str = "/proc/sys/vm") -> dict:
     return out
 
 
-def mem_tune_missing(sysdir: str = "/proc/sys/vm") -> list:
+def mem_tune_missing(sysdir: str = "/proc/sys") -> list:
     """The (key, wanted) pairs of MEM_TUNE_SYSCTLS whose current value differs - an unreadable one counts as missing."""
     cur = mem_tune_current(sysdir)
     return [(key, want) for key, want in MEM_TUNE_SYSCTLS if cur[key] != want]
 
 
-def mem_tune_check(write: bool, sysdir: str = "/proc/sys/vm") -> None:
+def mem_tune_check(write: bool, sysdir: str = "/proc/sys") -> None:
     """The kernel memory tune, the setup half (Avalon 13b0ad7; credit its MIT-licensed README for the sysctl set):
     beside the memlock check, on every Qwen setup.  write=False: one warning naming the missing settings and the
     fix when any is unset - nothing is touched.  write=True (--tune-memory): the settings are written once to
