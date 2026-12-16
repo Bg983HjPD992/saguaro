@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -84,6 +85,16 @@ def stall_lines(log: pathlib.Path, offset: int) -> list:
             return [l.strip() for l in f if STALL_MARK in l]
     except OSError:
         return []
+
+
+def drop_sessions(work: pathlib.Path) -> None:
+    """The step's saved conversations (work/sessions) go at the step's end, PASS or FAIL (PLAN-gate-tmp-cleanup,
+    item 1): the 12-16 gate left 63 GB of /tmp/qwen4-longctx-*/sessions in mangonel's tmpfs /tmp, which starved
+    the host it tested and refused the next day's turn saves.  The server.log / server.out stay in the work
+    folder for evidence."""
+    sess = work / "sessions"
+    if sess.exists():
+        shutil.rmtree(sess, ignore_errors=True)
 
 
 def main() -> int:
@@ -184,6 +195,7 @@ def main() -> int:
         except Exception:   # noqa: BLE001
             os.killpg(p.pid, signal.SIGKILL)
         log.close()
+        drop_sessions(work)
     return 0 if ok else 1
 
 

@@ -47,6 +47,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -195,6 +196,16 @@ def wait_saved(logs: Logs, mark: tuple, expected: int, timeout: float):
                 return m.group(0)
         time.sleep(2.0)
     return None
+
+
+def drop_sessions(work: pathlib.Path) -> None:
+    """The step's saved conversations (work/sessions) go at the step's end, PASS or FAIL (PLAN-gate-tmp-cleanup,
+    item 1): the 12-16 gate left 63 GB of /tmp/qwen4-longctx-*/sessions in mangonel's tmpfs /tmp, which starved
+    the host it tested (MemAvailable ~124 GiB, the production load's context check failed) and refused the next
+    day's turn saves.  The server.log / server.out stay in the work folder for evidence."""
+    sess = work / "sessions"
+    if sess.exists():
+        shutil.rmtree(sess, ignore_errors=True)
 
 
 def final_filler_tokens(goal: int, prompt_n: int, used: int, a) -> int:
@@ -504,6 +515,7 @@ def main() -> int:
     finally:
         stop()
         out_f.close()
+        drop_sessions(work)
     print(f"long-ctx: {'PASS' if results and all(results) else 'FAIL'} "
           f"({sum(1 for r in results if r)}/{len(results)}; logs in {work})")
     return 0 if results and all(results) else 1

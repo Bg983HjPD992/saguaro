@@ -29,6 +29,7 @@ import re
 import json
 import os
 import pathlib
+import shutil
 import signal
 import struct
 import subprocess
@@ -243,6 +244,16 @@ def check_disk(a, cfg: dict, start, stop, log: pathlib.Path) -> tuple:
                 f"{other!r} ({other_s:.1f} s)")
 
 
+def drop_sessions(work: pathlib.Path) -> None:
+    """The step's saved conversations (work/sessions) go at the step's end, PASS or FAIL (PLAN-gate-tmp-cleanup,
+    item 1): the 12-16 gate left 63 GB of /tmp/qwen4-longctx-*/sessions in mangonel's tmpfs /tmp, which starved
+    the host it tested and refused the next day's turn saves.  The server.log / server.out stay in the work
+    folder for evidence."""
+    sess = work / "sessions"
+    if sess.exists():
+        shutil.rmtree(sess, ignore_errors=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=pathlib.Path, default=ROOT)
@@ -340,6 +351,7 @@ def main() -> int:
     finally:
         stop()
         log.close()
+        drop_sessions(work)
     print(f"vision smoke: {'PASS' if all(results) else 'FAIL'} ({sum(results)}/{len(results)}; logs in {work})")
     return 0 if all(results) else 1
 
