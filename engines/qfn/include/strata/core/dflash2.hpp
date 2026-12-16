@@ -128,8 +128,14 @@ private:
     uint8_t* xq_ = nullptr;         ///< the head's q8_1 activations
     uint8_t* xqp_ = nullptr;        ///< planar activations of the drafter's own GEMMs (kernels/dflash2.hpp)
     float* xdp_ = nullptr;
+    uint8_t* xq2_ = nullptr;        ///< SAGUARO_DF2_FUSE: the fused conv's quantized output - the fused GEMM's input and
+    float* xd2_ = nullptr;          ///< its epilogue's output cannot share xqp_ / xdp_ (other blocks still read the input)
     uint8_t* xqc_ = nullptr;        ///< the same for the context update, which runs beside the block
     float* xdc_ = nullptr;
+    uint32_t* dfuse_cnt_ = nullptr; ///< SAGUARO_DF2_FUSE: the fused kernels' unit counters - [0, NH_ + NKV_) the
+                                    ///< block's qkv heads, [NH_ + NKV_, + NKV_) the context's KV-ring heads (the two
+                                    ///< regions never meet: the fork runs the context beside the block); each fused
+                                    ///< launch's completing block zeroes its counters, so replays find them zero
     cudaStream_t cs2_ = nullptr;    ///< the context update's branch of the round graph
     cudaEvent_t ev_fork_ = nullptr, ev_join_ = nullptr, ev_ctx_[8] = {};
     bool fork_ = false;             ///< recording the forked graph: layer l's attention waits for ev_ctx_[l]

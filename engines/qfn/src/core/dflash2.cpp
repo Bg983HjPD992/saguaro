@@ -54,7 +54,8 @@ Dflash2Drafter::~Dflash2Drafter() {
     for (cudaGraphExec_t& e : exec_full_)
         if (e) cudaGraphExecDestroy(e);
     auto fr = [](void* p) { if (p) cudaFree(p); };
-    fr(blob_); fr(d_meta_); fr(xq_); fr(xqp_); fr(xdp_); fr(xqc_); fr(xdc_); fr(rt_ctx_); fr(rt_blk_);
+    fr(blob_); fr(d_meta_); fr(xq_); fr(xqp_); fr(xdp_); fr(xq2_); fr(xd2_); fr(xqc_); fr(xdc_); fr(rt_ctx_); fr(rt_blk_);
+    fr(dfuse_cnt_);
     for (int l = 0; l < 8; ++l) { fr(kring_[l]); fr(vring_[l]); }
     fr(fcy_); fr(hctx_); fr(kc_); fr(vc_); fr(h_); fr(xn_); fr(xc_); fr(dyn_); fr(q_); fr(qn_); fr(k_); fr(v_); fr(kblk_); fr(ao_); fr(o_);
     fr(gate_); fr(up_); fr(mlp_); fr(part_); fr(fn_); fr(logits_); fr(topval_); fr(hsel_); fr(toptok_); fr(topscratch_);
@@ -87,6 +88,17 @@ void Dflash2Drafter::prof_free() {
 static bool skip_part(const char* what) {
     static const std::string list = [] { const char* e = std::getenv("SAGUARO_DF2_SKIP"); return std::string(e ? e : ""); }();
     return !list.empty() && list.find(what) != std::string::npos;
+}
+
+// SAGUARO_DF2_FUSE=1 (opt-in, default off): the drafter's GEMMs run fused with the elementwise step that follows
+// them (kernels/dflash2.hpp's df2_gemm_conv_quant / df2_gemm_qkv_norm_rope / df2_gemm_kv_ring - Avalon's fusion,
+// after Strata-rdna3's q4dfuse), bitwise the unfused pairs the round would otherwise run: the drafter round is
+// launch-bound on the fleet's cards, and the fusion removes one launch per fused pair.  The shapes the fused
+// kernels support (df2_fuse_supported) gate per round; anything else - and every SAGUARO_DF2_SKIP combination
+// that leaves a fused pair's halves apart - runs the unfused pair as before.
+static bool df2_fuse_on() {
+    static const bool on = [] { const char* e = std::getenv("SAGUARO_DF2_FUSE"); return e != nullptr && e[0] == '1'; }();
+    return on;
 }
 
 void Dflash2Drafter::stamp(const char* name) {
@@ -317,7 +329,10 @@ bool Dflash2Drafter::load(const std::string& path, int device, std::string& err)
         cudaEventCreate(&ev_a_);
         cudaEventCreate(&ev_b_);
     }
-    return alloc(err);
+    if (!alloc(err)) return false;
+    if (df2_fuse_on())
+        std::fprintf(stderr, "saguaro dflash2: SAGUARO_DF2_FUSE=1: the GEMM+epilogue fusions are on (bitwise the unfused pairs - the parity test pins it; the shapes the fused kernels support gate per round)\n");
+    return true;
 }
 
 bool Dflash2Drafter::alloc(std::string& err) {
@@ -337,6 +352,15 @@ bool Dflash2Drafter::alloc(std::string& err) {
               dev(&part_, (size_t) kernels::kDf2MaxChunks * (NH_ / 4) * 32 * 130) && dev(&fn_, B * N_) && dev(&topval_, kDrafts * 16) && dev(&toptok_, kDrafts * 16) &&
               dev(&hsel_, kDrafts * rank_) && dev(&topscratch_, (size_t) kDrafts * kernels::kDf2TopBlocks * kernels::kDf2TopK * 2);
     for (int l = 0; ok && l < L_; ++l) ok = dev(&kring_[l], (size_t) kRing * NKV_ * HD_) && dev(&vring_[l], (size_t) kRing * NKV_ * HD_);
+    // SAGUARO_DF2_FUSE: the fused conv's quantized output cannot land in xqp_ / xdp_ while other blocks still read
+    // them as the GEMM's input (dflash2.cu's df2_gemm_conv_quant note), so a second planar pair; and the fused
+    // kernels' unit counters - the block's qkv heads then the context's KV-ring heads, each launch's completing
+    // block zeroing its own (a replay finds them zero).  Allocated only with the switch on: the default path's
+    // VRAM is untouched.
+    if (ok && df2_fuse_on()) {
+        ok = dev(&xq2_, B * block_width + 4096) && dev(&xd2_, B * block_width / 32 + 64) && dev(&dfuse_cnt_, (size_t) NH_ + 2 * NKV_);
+        if (ok) cudaMemset(dfuse_cnt_, 0, ((size_t) NH_ + 2 * NKV_) * 4);
+    }
     if (!ok) { err = "dflash2: the drafter's buffers do not fit in VRAM"; return false; }
     void* hd = nullptr;
     void* dd = nullptr;
@@ -524,13 +548,24 @@ bool Dflash2Drafter::record_context(const float* taps, int n, cudaStream_t cs, s
         stamp("gemm:fc");
         df2_rms_quant(fcy_, f32("hidden_norm.weight"), nullptr, n, N_, eps_, xqc_, xdc_, cs);
         stamp("df2_rms_quant");
+        const bool fuse = df2_fuse_on() && df2_fuse_supported(N_, N_, group_);
         for (int l = 0; l < L_; ++l) {
             const std::string p = "layers." + std::to_string(l) + ".";
             const std::string kp = p + "self_attn.k_proj.weight", vp = p + "self_attn.v_proj.weight";
-            gemm({kp.c_str(), vp.c_str()}, {kc_, vc_}, n, cs, xqc_, xdc_);
-            stamp("gemm:kp");
-            df2_kv_ring(kc_, vc_, f32(p + "self_attn.k_norm.weight"), d_meta_ + 0, rt_ctx_, kring_[l], vring_[l], kRing, n, NKV_, eps_, cs);
-            stamp("df2_kv_ring");
+            const float* gk = f32(p + "self_attn.k_norm.weight");
+            if (fuse) {
+                const Tensor& kt = find(kp);
+                const Tensor& vt = find(vp);
+                df2_gemm_kv_ring(kernels::Df2Mat{blob_ + kt.off, kc_, (int) kt.rows, kt.dtype == "q4_0"},
+                                 kernels::Df2Mat{blob_ + vt.off, vc_, (int) vt.rows, vt.dtype == "q4_0"}, xqc_, xdc_, N_, n, gk, d_meta_ + 0, rt_ctx_,
+                                 kring_[l], vring_[l], kRing, eps_, dfuse_cnt_ + NH_ + NKV_, cs);
+                stamp("df2_gemm_kv_ring");
+            } else {
+                gemm({kp.c_str(), vp.c_str()}, {kc_, vc_}, n, cs, xqc_, xdc_);
+                stamp("gemm:kp");
+                df2_kv_ring(kc_, vc_, gk, d_meta_ + 0, rt_ctx_, kring_[l], vring_[l], kRing, n, NKV_, eps_, cs);
+                stamp("df2_kv_ring");
+            }
             if (fork_) cudaEventRecord(ev_ctx_[l], cs);   // layer l's keys and values are in the ring
         }
     } catch (const std::exception& e) {
@@ -553,6 +588,9 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool full_v
             return strata::geo::kQwen4;
         }();
         const int B = kRows;
+        // SAGUARO_DF2_FUSE: the shapes the fused kernels support gate the whole round (the pack gate already
+        // guarantees n_in % 512; group 16 and H % 32 are the fused conv's)
+        const bool fuse = df2_fuse_on() && df2_fuse_supported(N_, N_, group_);
         df2_rope_table(d_meta_ + 8, B, theta_, rt_blk_, cs);
         stamp("df2_rope_table");
         embed_(d_meta_ + 24, B, h_, cs);
@@ -566,14 +604,38 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool full_v
             const std::string akp = p + "attention_conv.kernel_projection.weight", mkp = p + "mlp_conv.kernel_projection.weight";
             const std::string qp = p + "self_attn.q_proj.weight", kp = p + "self_attn.k_proj.weight", vp = p + "self_attn.v_proj.weight";
             const std::string gp = p + "mlp.gate_proj.weight", up = p + "mlp.up_proj.weight";
-            if (!skip_part("tiny")) gemm({akp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
-            stamp("gemm:akp");
-            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride(), base_a, B, N_, group_, xqp_, xdp_, cs);
-            stamp("df2_conv_quant");
-            if (!skip_part("qkvo")) gemm({qp.c_str(), kp.c_str(), vp.c_str()}, {q_, k_, v_}, B, cs, xqp_, xdp_);
-            stamp("gemm:qp");
-            if (!skip_part("small")) df2_norm_rope_qk(q_, k_, f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, B, NH_, NKV_, eps_, cs);
-            stamp("df2_norm_rope_qk");
+            // the prepare convolution fused with its dynamic projection's GEMM: the quantized output cannot land in
+            // xqp_ / xdp_ (other blocks still read them as the GEMM's input), so it goes to xq2_ / xd2_ and the
+            // stage right after - the qkv GEMM, or the gate/up GEMM for the mlp's - reads it there
+            bool planar2 = false;
+            if (fuse && !skip_part("tiny") && !skip_part("small")) {
+                const Tensor& t = find(akp);
+                df2_gemm_conv_quant(Df2Mat{blob_ + t.off, dyn_, (int) t.rows, t.dtype == "q4_0"}, xqp_, xdp_, N_, xn_, base_a, N_, group_, xq2_, xd2_, cs);
+                stamp("df2_gemm_conv_quant");
+                planar2 = true;
+            } else {
+                if (!skip_part("tiny")) gemm({akp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
+                stamp("gemm:akp");
+                if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride(), base_a, B, N_, group_, xqp_, xdp_, cs);
+                stamp("df2_conv_quant");
+            }
+            const uint8_t* qk_xq = planar2 ? xq2_ : xqp_;
+            const float* qk_xd = planar2 ? xd2_ : xdp_;
+            if (!skip_part("qkvo")) {
+                if (planar2 && !skip_part("small")) {
+                    const Tensor& qt = find(qp), kt = find(kp), vt = find(vp);
+                    df2_gemm_qkv_norm_rope(Df2Mat{blob_ + qt.off, q_, (int) qt.rows, qt.dtype == "q4_0"},
+                                           Df2Mat{blob_ + kt.off, k_, (int) kt.rows, kt.dtype == "q4_0"},
+                                           Df2Mat{blob_ + vt.off, v_, (int) vt.rows, vt.dtype == "q4_0"}, qk_xq, qk_xd, N_, B,
+                                           f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, eps_, dfuse_cnt_, cs);
+                    stamp("df2_gemm_qkv_norm_rope");
+                } else {
+                    gemm({qp.c_str(), kp.c_str(), vp.c_str()}, {q_, k_, v_}, B, cs, qk_xq, qk_xd);
+                    stamp("gemm:qp");
+                    if (!skip_part("small")) df2_norm_rope_qk(q_, k_, f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, B, NH_, NKV_, eps_, cs);
+                    stamp("df2_norm_rope_qk");
+                }
+            }
             if (fork_) cudaStreamWaitEvent(cs, ev_ctx_[l], 0);   // the context update has written this layer's ring
             if (!skip_part("attn")) df2_attention(qn_, kring_[l], vring_[l], kblk_, v_, d_meta_ + 17, kRing, window_, NH_, NKV_, causal, part_, xqp_, xdp_, cs);
             stamp("df2_attention");
@@ -581,11 +643,19 @@ bool Dflash2Drafter::record_block(cudaStream_t cs, std::string& err, bool full_v
             stamp("gemm:o_proj");
             if (!skip_part("small")) df2_conv_rms_quant(o_, dyn_ + conv_stride() / 2, conv_stride(), base_a + 2 * N_, h_, f32(p + "post_attention_layernorm.weight"), xn_, B, N_, group_, eps_, xqp_, xdp_, cs);
             stamp("df2_conv_rms_quant");
-            if (!skip_part("tiny")) gemm({mkp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
-            stamp("gemm:mkp");
-            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride(), base_m, B, N_, group_, xqp_, xdp_, cs);
-            stamp("df2_conv_quant");
-            if (!skip_part("mlp")) gemm({gp.c_str(), up.c_str()}, {gate_, up_}, B, cs, xqp_, xdp_);
+            planar2 = false;
+            if (fuse && !skip_part("tiny") && !skip_part("small")) {
+                const Tensor& t = find(mkp);
+                df2_gemm_conv_quant(Df2Mat{blob_ + t.off, dyn_, (int) t.rows, t.dtype == "q4_0"}, xqp_, xdp_, N_, xn_, base_m, N_, group_, xq2_, xd2_, cs);
+                stamp("df2_gemm_conv_quant");
+                planar2 = true;
+            } else {
+                if (!skip_part("tiny")) gemm({mkp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
+                stamp("gemm:mkp");
+                if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride(), base_m, B, N_, group_, xqp_, xdp_, cs);
+                stamp("df2_conv_quant");
+            }
+            if (!skip_part("mlp")) gemm({gp.c_str(), up.c_str()}, {gate_, up_}, B, cs, planar2 ? xq2_ : xqp_, planar2 ? xd2_ : xdp_);
             stamp("gemm:gp");
             if (!skip_part("small")) df2_swiglu_quant(gate_, up_, B, I_, xqp_, xdp_, cs);
             stamp("df2_swiglu_quant");

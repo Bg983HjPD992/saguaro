@@ -104,9 +104,19 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
 - **New `POST /v1/cache/clear` (opt-in `SAGUARO_CACHE_CLEAR_API=1`): the server's conversation cache can be
   emptied while the engine runs** - the Monitor's conversation rows and the client sessions' records, keeping a row
   with a turn running and answering what the engine still holds (`engine_held`) rather than claiming it (no wire
-  command from the server forces the engine's own tiers). An ops lever for the long-running serve instead of a
-  restart (the idea of Basalt #2576, no code copied, credited in NOTICE.md). Default off; not yet witnessed on a
-  real engine.
+   command from the server forces the engine's own tiers). An ops lever for the long-running serve instead of a
+   restart (the idea of Basalt #2576, no code copied, credited in NOTICE.md). Default off; not yet witnessed on a
+   real engine.
+- **New opt-in `SAGUARO_DF2_FUSE=1`: the DFlash2 drafter's GEMMs run fused with the elementwise step that follows
+   them** - the prepare convolution's dynamic projection with its conv+quant, q/k/v with their norm+rope, and the
+   context's k/v with their ring write - one launch per pair instead of two (`engines/qfn/src/kernels/cuda/
+   dflash2.cu`; ported from Avalon's `dflash2-kernels.cu`, after Strata-rdna3's q4dfuse, nicejunjie 25c78ed, MIT;
+   Avalon's credit line carried in the port). Bitwise the unfused pairs: the fused row is the unfused GEMM's
+   per-row arithmetic and the epilogue bodies are the unfused kernels', the completing block of each unit runs its
+   epilogue and self-zeros the unit's counter (graph-replay safe); `df2_fuse_parity` (CPU-built, card-run) pins it
+   on both packs' shapes. The drafter round is launch-bound on the fleet's cards, so the fusion removes a launch
+   per fused pair; the gain is the card A/B owed alongside the pending DFlash2 Qwen4 run (draft-round ms). Off (the
+   default): every pair runs as two launches as before.
 
 ### Saguaro 1.3.9 (2026-12-14)
 

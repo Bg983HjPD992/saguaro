@@ -95,6 +95,7 @@ REVIEW: dict[str, str] = {
 # is in neither list fails test_every_switch_read_is_classified; a switch this list still names but the tree no longer
 # reads fails test_neutral_has_nothing_stale (rename or delete it here in the same change).
 NEUTRAL: frozenset[str] = frozenset({
+    "SAGUARO_DF2_FUSE",
     "SAGUARO_DF2_HEAD_Q4",
     "SAGUARO_DMTP_FULL_WINDOW",
     "SAGUARO_DMTP_NOGRAPH",
