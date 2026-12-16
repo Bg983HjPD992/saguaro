@@ -2348,8 +2348,10 @@ class PackTemplate(unittest.TestCase):
 
 
 class Drafter1214(unittest.TestCase):
-    """Step 3: 1214's DSpark drafter - unsloth's dflash GGUF (download_gguf.json's 1214 / drafter), downloaded then
-    converted by tools/ds4/drafter_pack_gguf.py into the model folder's own dspark/ (ds4_drafter_step's 1214 branch)."""
+    """Step 3 + PLAN-ds4-1214-xs2-default step 1: 1214's DSpark drafter - peasantsmith's xs2 by default
+    (download_gguf.json's 1214 / drafter_xs2: the engine's own formats, placed as dspark.bin + dspark.json in the
+    model folder's dspark/), unsloth's dflash GGUF converted by tools/ds4/drafter_pack_gguf.py on request
+    (SAGUARO_DS4_DRAFTER=dflash, the opt-in fallback)."""
     DFLASH = "dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf"
 
     def setUp(self):
@@ -2371,7 +2373,67 @@ class Drafter1214(unittest.TestCase):
         self.assertEqual(m["sha256"][self.DFLASH],
                          "adb95a4eaf057dfbf5b7431e6479e56eaa83ca83af2587675de6d2f0d974c887")
 
-    def test_the_step_converts_the_dflash_gguf(self):
+    def test_the_manifest_pins_the_xs2_pair(self):
+        """PLAN-ds4-1214-xs2-default step 1: the xs2 drafter the setup drafts with by default - peasantsmith's 1214
+        Maya GGUF repo (MIT), the pair's published pins (ref/xs2-expected.txt): the .bin by size + sha256, the .json
+        by its size alone (its sha256 is not published - xs2-expected.txt's '-')."""
+        m = maya.ds4_1214_xs2_drafter_model()
+        self.assertIsNotNone(m)
+        self.assertEqual(m["format"], "ds4-drafter")
+        self.assertEqual(m["repo"], "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF")
+        self.assertEqual(m["folder"], "dspark")
+        self.assertEqual(m["files"], {"dspark-xs2.bin": 4251725568, "dspark-xs2.json": 99146})
+        self.assertEqual(m["sha256"]["dspark-xs2.bin"],
+                         "eaed5796673b77b0b59fec15c05fa29e85dbecebbe6c8251cad0cf51043e8b9b")
+        self.assertEqual(m["sha256"]["dspark-xs2.json"], "")
+        self.assertIn("peasantsmith", m["about"])
+        self.assertIn("MIT", m["about"])
+        u = maya.file_url(m, "dspark-xs2.bin")
+        self.assertIn("/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/", u)
+        self.assertIn("/dspark/dspark-xs2.bin", u)
+
+    def test_the_step_takes_the_xs2_by_default(self):
+        """The default: the xs2 pair is downloaded into the model folder's own dspark/ and placed under the names
+        the pack reads - dspark.bin + dspark.json (set_up_ds4's --drafter dspark/dspark.json); nothing is converted."""
+        d = self.dir / "dspark"
+        d.mkdir()
+        cmds, offered = [], []
+
+        def fake_run(cmd, *a, **k):
+            cmds.append(cmd)
+
+        def fake_offer(a, quant, dd, shards, m=None):
+            offered.append([s.name for s in shards])
+            (dd / "dspark-xs2.bin").write_bytes(b"\0" * 16)
+            (dd / "dspark-xs2.json").write_text("{}", encoding="utf-8")
+            return True
+
+        with patch.object(maya, "run", fake_run), \
+                patch.object(maya, "offer_download", fake_offer), \
+                patch.object(maya, "file_incomplete", lambda m, f: "missing"), \
+                patch.dict("os.environ", {}, clear=False):
+            import os
+            os.environ.pop("SAGUARO_DS4_DRAFTER", None)
+            self.assertTrue(maya.ds4_drafter_step(args(), d, maya.DS4_1214_QUANT, maya.DS4_1214))
+        self.assertEqual(cmds, [])                                   # (nothing to convert: the engine's own formats)
+        self.assertEqual(offered, [["dspark-xs2.bin", "dspark-xs2.json"]])
+        self.assertTrue((d / "dspark.bin").is_file())
+        self.assertTrue((d / "dspark.json").is_file())
+        self.assertFalse((d / "dspark-xs2.bin").exists())            # (placed under the pack's names)
+        self.assertFalse((d / "dspark-xs2.json").exists())
+
+    def test_the_step_refuses_an_unknown_drafter_name(self):
+        """SAGUARO_DS4_DRAFTER names a 1214 drafter it does not know: the setup stops rather than quietly drafting
+        with the wrong file (as ds4_alt_drafter does for 1017's)."""
+        d = self.dir / "dspark"
+        d.mkdir()
+        with patch.dict("os.environ", {"SAGUARO_DS4_DRAFTER": "nonsense"}):
+            with self.assertRaises(SystemExit):
+                maya.ds4_drafter_step(args(), d, maya.DS4_1214_QUANT, maya.DS4_1214)
+
+    def test_the_step_converts_the_dflash_gguf_on_request(self):
+        """The opt-in fallback (SAGUARO_DS4_DRAFTER=dflash): the dflash GGUF is downloaded then converted by
+        drafter_pack_gguf.py into dspark.bin + dspark.json (the GGUF left beside them)."""
         d = self.dir / "dspark"
         d.mkdir()
         cmds = []
@@ -2381,7 +2443,8 @@ class Drafter1214(unittest.TestCase):
             (d / "dspark.bin").write_bytes(b"\0" * 16)          # (what drafter_pack_gguf.py writes)
             (d / "dspark.json").write_text("{}", encoding="utf-8")
 
-        with patch.object(maya, "file_incomplete", lambda m, f: False), \
+        with patch.dict("os.environ", {"SAGUARO_DS4_DRAFTER": "dflash"}), \
+                patch.object(maya, "file_incomplete", lambda m, f: False), \
                 patch.object(maya, "run", fake_run), \
                 patch.object(maya, "offer_download", lambda *a, **k: True):
             self.assertTrue(maya.ds4_drafter_step(args(), d, maya.DS4_1214_QUANT, maya.DS4_1214))
@@ -2409,6 +2472,158 @@ class Drafter1214(unittest.TestCase):
         with patch.object(maya, "ds4_1214_drafter_step",
                           lambda *a, **k: self.fail("1017 must not take the 1214 dflash branch")):
             self.assertTrue(maya.ds4_drafter_step(args(), d))
+
+
+class Draft1214Class(unittest.TestCase):
+    """PLAN-ds4-1214-xs2-default step 1: the 1214 config's drafter keys on the card class the xs2 drafter's keys were
+    measured on - four or more cards of the 16 GB class, NVIDIA (mangonel's 4x Tesla T4): the stock config drafts with
+    --dspark on and carries SAGUARO_DS4_DRAFT_VRAM=32 + SAGUARO_DS4_DRAFT_COST=1, the class's own measurement standing
+    in for the speed calibration (installer.speed_calibration).  Every other layout keeps the existing sizing:
+    --dspark none until the calibration finds drafting pays.  The pack's tensors.txt decides has_drafter.
+    No GPU, no engine."""
+
+    T4 = {"name": "Tesla T4", "vram_gb": 15.0, "arch": "75"}
+    CPU2 = {"sockets": 2, "cores": 16}
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.patches = [patch.object(maya, "ROOT", self.root), patch.object(maya, "say", lambda *a: None),
+                        patch.object(maya, "ok", lambda *a: None), patch.object(maya, "step", lambda *a: None),
+                        patch.object(maya, "warn", lambda *a: None),
+                        patch.object(maya, "mem_gb", return_value=(256.0, 220.0))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, n_gpus=4, card=None, backend="cuda", drafter=True, old=None, model=None, a=None, **kw):
+        for name in ("maya-ds4.json", "saguaro-ds4.json"):
+            (self.root / name).unlink(missing_ok=True)   # (each call a fresh setup unless it names the config before)
+        if old is not None:
+            (self.root / "maya-ds4.json").write_text(json.dumps(old))
+        pack = self.root / "pack"
+        pack.mkdir(exist_ok=True)
+        (pack / "tensors.txt").write_text("t mtp.0.weight\n" if drafter else "t blk.0.weight\n")
+        g = dict(card or self.T4)
+        pc = {"backend": backend, "gpus": [{**g, "index": i} for i in range(n_gpus)]}
+        with patch.object(maya, "qfn_cpu_info", return_value=dict(self.CPU2)):
+            p = maya.write_config_ds4(a or args(**kw), pc, {}, pack, 131072, Path("/models"), Path("/m/G"),
+                                      maya.DS4_1214_QUANT, model=model or maya.DS4_1214)
+        return json.loads(p.read_text())
+
+    def test_the_class_host_drafts_with_the_xs2_keys(self):
+        """The plan's profile: 4x Tesla T4 - --dspark on, the measured keys, and the class's measurement recorded in
+        place of the speed calibration (--speed-calibration measures any time)."""
+        c = self.write()
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "on")
+        self.assertEqual(c["env"]["SAGUARO_DS4_DRAFT_VRAM"], "32")
+        self.assertEqual(c["env"]["SAGUARO_DS4_DRAFT_COST"], "1")
+        rec = c["installer"]["speed_calibration"]
+        self.assertEqual(rec["kept"], "dspark")
+        self.assertIn("1214 xs2", rec["skipped"])
+        self.assertIn("4x 16 GB", rec["skipped"])
+
+    def test_eight_cards_are_still_the_class(self):
+        """The class is four or more cards of the 16 GB class: eight take the same keys (the count is a floor)."""
+        c = self.write(n_gpus=8)
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "on")
+        self.assertEqual((c["env"]["SAGUARO_DS4_DRAFT_VRAM"], c["env"]["SAGUARO_DS4_DRAFT_COST"]), ("32", "1"))
+        self.assertIn("speed_calibration", c["installer"])
+
+    def test_three_cards_are_not_the_class(self):
+        """Three cards: the measurement's four-card floor is not met - --dspark none, no keys, no calibration
+        record (the existing sizing: the speed calibration decides)."""
+        c = self.write(n_gpus=3)
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("SAGUARO_DS4_DRAFT_COST", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_two_cards_keep_the_existing_sizing(self):
+        """Two cards: as before the class change - the plan's "other layouts keep the existing sizing"."""
+        c = self.write(n_gpus=2)
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_amd_is_not_the_class(self):
+        """The measurement's are NVIDIA's (the 4x T4 box's): AMD keeps the existing sizing whatever the card count."""
+        c = self.write(backend="hip")
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+
+    def test_a_larger_card_is_not_the_class(self):
+        """An 80 GB card is not the 16 GB class (qfn_fit.t4_sized's band): the keys were measured on the 16 GB
+        class's cards - the larger card keeps the existing sizing."""
+        c = self.write(card={"name": "A100", "vram_gb": 80.0, "arch": "80"})
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_1017_keeps_the_existing_sizing(self):
+        """1017 on the same 4x T4 box: the class rule is 1214's alone - --dspark none as before, no keys, no
+        calibration record."""
+        c = self.write(model=maya.DS4)
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("SAGUARO_DS4_DRAFT_COST", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_a_pack_without_a_drafter_gets_neither(self):
+        """The pack carries no MTP tensors (has_drafter false): no --dspark written at all, as before - the class
+        rule only decides between on and none for a pack that can draft."""
+        c = self.write(drafter=False)
+        self.assertNotIn("--dspark", c["args"])
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_drafting_off_keeps_the_users_no(self):
+        """--drafting off: the user's answer wins over the class - --dspark none, no keys, no calibration record."""
+        c = self.write(drafting="off")
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_the_config_before_and_env_win_over_the_class(self):
+        """A setting the config before carries (a hand's tweak) or --env gives keeps its value over the class's
+        keys - the class layer sits below them, as below every class key (merge_env's order)."""
+        c = self.write(old={"args": [], "env": {"SAGUARO_DS4_DRAFT_VRAM": "16", "SAGUARO_DS4_DRAFT_COST": "2"}})
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "on")     # (the class still decides --dspark: the config before's args do not name it)
+        self.assertEqual((c["env"]["SAGUARO_DS4_DRAFT_VRAM"], c["env"]["SAGUARO_DS4_DRAFT_COST"]), ("16", "2"))
+        c = self.write(a=args(env=["SAGUARO_DS4_DRAFT_VRAM=8"]))
+        self.assertEqual(c["env"]["SAGUARO_DS4_DRAFT_VRAM"], "8")
+
+    def test_a_config_before_saying_none_keeps_its_none(self):
+        """The config before's --dspark none (a kept choice, as --parallel 1's): the class does not overwrite it -
+        no keys with it (the drafter is not loaded to size)."""
+        c = self.write(old={"args": ["--pack", "/old/maya-ds4", "--max-context", "65536", "--dspark", "none"]})
+        a = c["args"]
+        self.assertEqual(a[a.index("--dspark") + 1], "none")
+        self.assertNotIn("SAGUARO_DS4_DRAFT_VRAM", c["env"])
+        self.assertNotIn("speed_calibration", c["installer"])
+
+    def test_the_class_helper(self):
+        """ds4_1214_draft_class itself: the 4x 16 GB NVIDIA layouts yes, the ones beside them no."""
+        def pc(n, card=None, backend="cuda"):
+            return {"backend": backend, "gpus": [{**(card or self.T4), "index": i} for i in range(n)]}
+        self.assertTrue(maya.ds4_1214_draft_class(pc(4)))
+        self.assertTrue(maya.ds4_1214_draft_class(pc(8)))
+        self.assertFalse(maya.ds4_1214_draft_class(pc(3)))
+        self.assertFalse(maya.ds4_1214_draft_class(pc(4, backend="hip")))
+        self.assertFalse(maya.ds4_1214_draft_class(pc(4, card={"name": "A100", "vram_gb": 80.0, "arch": "80"})))
+        self.assertFalse(maya.ds4_1214_draft_class({"gpus": []}))
 
 
 if __name__ == "__main__":

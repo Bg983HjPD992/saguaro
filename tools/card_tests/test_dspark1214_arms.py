@@ -58,6 +58,41 @@ class ArmArgs(unittest.TestCase):
                          ["--dspark", "off", "--parallel", "4"])
 
 
+class ArmEnv(unittest.TestCase):
+    """PLAN-ds4-1214-xs2-default item 2: --draft-env's keys go to the drafter's arm alone - the baseline arms
+    (--dspark none / off) keep the config's env as it is (the keys size the drafter; with none drafting the load
+    used to fail over them)."""
+
+    KEYS = ["SAGUARO_DS4_DRAFT_VRAM=32", "SAGUARO_DS4_DRAFT_COST=1"]
+
+    def test_the_drafter_arm_takes_the_keys(self):
+        self.assertEqual(arms.arm_env({"A": "1"}, self.KEYS, "on"),
+                         {"A": "1", "SAGUARO_DS4_DRAFT_VRAM": "32", "SAGUARO_DS4_DRAFT_COST": "1"})
+
+    def test_the_baseline_arms_keep_the_configs_env(self):
+        for mode in ("none", "off"):
+            self.assertEqual(arms.arm_env({"A": "1"}, self.KEYS, mode), {"A": "1"}, mode)
+
+    def test_no_keys_leaves_every_arm_alone(self):
+        for mode in ("none", "off", "on"):
+            self.assertEqual(arms.arm_env({"A": "1"}, [], mode), {"A": "1"}, mode)
+            self.assertEqual(arms.arm_env(None, self.KEYS, mode),
+                             {} if mode != "on" else dict(self.parsed()), mode)
+
+    def test_a_key_without_a_value_sets_nothing(self):
+        self.assertEqual(arms.arm_env({}, ["BROKEN"], "on"), {})
+        self.assertEqual(arms.arm_env({}, ["=8"], "on"), {})
+
+    def test_the_base_is_not_mutated(self):
+        base = {"A": "1"}
+        arms.arm_env(base, self.KEYS, "on")
+        self.assertEqual(base, {"A": "1"})
+
+    @staticmethod
+    def parsed():
+        return {"SAGUARO_DS4_DRAFT_VRAM": "32", "SAGUARO_DS4_DRAFT_COST": "1"}
+
+
 class ParseFacts(unittest.TestCase):
     def test_the_single_path(self):
         f = arms.parse_facts(single_log(), ANS, vram=VRAM)

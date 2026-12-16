@@ -220,8 +220,8 @@ def arm_env(base: dict | None, draft_env: list, mode: str) -> dict:
     if not draft_env or mode != "on":
         return env
     for kv in draft_env:
-        k, _, v = kv.partition("=")
-        if k:
+        k, sep, v = kv.partition("=")
+        if sep and k:
             env[k] = v
     return env
 
