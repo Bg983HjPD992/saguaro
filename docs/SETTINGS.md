@@ -1416,6 +1416,20 @@ log says `ds4: CPU lane iq2_xs rows: AVX-512` when they apply.
 | --- | --- | --- |
 | `SAGUARO_DS4_IQ512` | by CPU (above) | `1`: these rows for every call of the three types wherever the CPU runs them (tests: `ds4_iq512_rows_test` checks them against ggml-cpu); `0`: never |
 
+## DeepSeek: the CPU lane's second-generation IQ2 / IQ3 rows (opt-in)
+
+On a CPU with AVX2 or later, the IQ2_XXS / IQ2_S experts' rows and the IQ3_XXS rows can come from the CPU lane's
+second-generation kernels (`src/kernels/cpu/iq2v_rows.cpp`, `iq3v_rows.cpp` - the forms saguaro-hy4's lane runs):
+ggml-cpu's dot to the bit, a third to a half faster than the rows the DeepSeek lane took before. Every form this CPU
+runs (AVX2, AVX2 + AVX-VNNI, and on Ice Lake / Zen 4-and-later the 512-bit form) is checked against ggml-cpu's dot at
+the start and timed against the rows before; the fastest that gives its bits is taken, and on an AVX-512 CPU a
+call of several tokens keeps the native lane's AVX-512 rows unless the form wins the 4-token timing too. The choice
+changes no answer. There are no AVX1 forms: an AVX-only CPU (Xeon E5 v1 / v2) keeps the AVX1 rows whatever this says.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `SAGUARO_DS4_CPU_ROWS2` | off | `1`: the second-generation forms in the lane's load-time check and timing (tests: `ds4_iq_avx1_rows_test`, `ds4_iq512_rows_test` with it on); `0` / unset: the rows before |
+
 ## DeepSeek: a GEMV call's int8 inputs rounded in one launch
 
 A GGUF pack's Q8_0 (and low-bit dense) GEMVs round their activations to int8 first. This used to take one small launch

@@ -6,6 +6,8 @@
 
 #if defined(MAYA_NATIVE_EXPERTS)
 #include "maya/kernels/cpu/native_expert.hpp"
+#include "maya/kernels/cpu/iq2v_rows.hpp"
+#include "maya/kernels/cpu/iq3v_rows.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
@@ -68,9 +70,11 @@ kc::NativeFmt native(const IqCpu& f) {   // (the fields the rows read; no lookup
 
 // ---- what this CPU runs: AVX2 + FMA (the OS saving the YMM state), and AVX-512 F / BW + VBMI with BMI2 (the ZMM state);
 // x512: AVX-512 F / BW / VL / DQ with BMI2 (no VBMI: Skylake-SP Xeons too), pop512: and VPOPCNTDQ; avx1: AVX with
-// SSSE3 and SSE4.1 and the YMM state, without AVX2 / FMA (Sandy / Ivy Bridge: the AVX1 rows of iq_avx1_kern.inc)
+// SSSE3 and SSE4.1 and the YMM state, without AVX2 / FMA (Sandy / Ivy Bridge: the AVX1 rows of iq_avx1_kern.inc);
+// vnni256 / z512: the second-generation rows' forms (iq2v_rows.cpp, iq3v_rows.cpp: SAGUARO_DS4_CPU_ROWS2)
 struct IqCpuIsa {
     bool avx2 = false, w512 = false, bmi2 = false, x512 = false, pop512 = false;
+    bool vnni256 = false, z512 = false;   // AVX-VNNI; AVX-512 F BW VL DQ VBMI BITALG VNNI (the 512-bit second-generation forms)
     bool avx1 = false;   // AVX (the OS saving the YMM state) without AVX2 + FMA: the AVX1 rows (iq_avx1_kern.inc)
 };
 IqCpuIsa iq_isa() {
@@ -109,6 +113,9 @@ IqCpuIsa iq_isa() {
     c.x512 = c.avx2 && (xcr0 & 0xE6) == 0xE6 && ((r[1] >> 16) & 1u) && ((r[1] >> 17) & 1u) && ((r[1] >> 30) & 1u) &&
              ((r[1] >> 31) & 1u) && ((r[1] >> 8) & 1u);   // AVX-512 F, DQ, BW, VL; BMI2
     c.pop512 = c.x512 && ((r[2] >> 14) & 1u);              // AVX-512 VPOPCNTDQ
+    c.z512 = c.x512 && c.w512 && ((r[2] >> 12) & 1u) && ((r[2] >> 11) & 1u);   // and VBMI, BITALG, VNNI
+    cpuid(7, 1);
+    c.vnni256 = c.avx2 && ((r[0] >> 4) & 1u);              // AVX-VNNI
 #endif
     return c;
 }
@@ -655,6 +662,24 @@ bool g_iq1m_fma = true;   // IQ1_M's last step one FMA (gcc's build of ggml-cpu)
 #include "ds4_iq512_kern.inc"
 bool g_x512_18 = false;   // IQ3_XXS on these rows rather than the ones above (own())
 
+// ---- the second-generation rows (maya/kernels/cpu/iq2v_rows.hpp, iq3v_rows.hpp - the forms saguaro-hy4's lane runs):
+// IQ2_XXS / IQ2_S (iq2v, forms 1-3) and IQ3_XXS (iq3v, forms 1-5), ggml-cpu's dot to the bit and a third to a half
+// faster than this lane's earlier rows.  SAGUARO_DS4_CPU_ROWS2=1 (default off): own() checks each form this CPU runs
+// against ggml-cpu's dot and times them against the rows before, taking the fastest; unset or =0: these rows are
+// never touched.  The forms need AVX2 or later (none for AVX1), so an AVX-only CPU keeps the AVX1 rows either way.
+bool rows2_on() {
+    static const bool v = [] {
+        const char* e = std::getenv("SAGUARO_DS4_CPU_ROWS2");
+        return e != nullptr && std::atoi(e) != 0;
+    }();
+    return v;
+}
+int g_iq2v = 0, g_iq2sv = 0;   // IQ2_XXS / IQ2_S: the form own() took (0: the rows above)
+bool g_iq2v_multi = false, g_iq2sv_multi = false;   // (an AVX-512 CPU's calls of several tokens: the native lane's
+                                                    //  AVX-512 rows unless the form is faster at 4)
+int g_iq3v = 0;   // IQ3_XXS: the form own() took (0: the rows above)
+bool g_iq3v_multi = false;   // (calls of several tokens: the rows above unless the form is faster at 4)
+
 template <int TY, int NT>
 void x512_pass(const uint8_t* w, size_t rb, int nb, const block_q8_K* const* y, float* const* out, int r0, int r1) {
     if constexpr (TY == 29) {
@@ -786,9 +811,16 @@ void own_rows(int type, const uint8_t* w, size_t rb, int n, const void* const* a
               int r1) {
 #if defined(IQ_X86)
     if (isa().avx1) return avx1::rows(type, w, rb, n, act, nt, out, r0, r1);
-    if (type == GGML_TYPE_IQ2_XXS) return iq_rows_n<16>(w, rb, n, act, nt, out, r0, r1);
-    if (type == GGML_TYPE_IQ2_S) return iq_rows_n<22>(w, rb, n, act, nt, out, r0, r1);
+    if (type == GGML_TYPE_IQ2_XXS) {
+        if (g_iq2v > 0) return kc::iq2v::rows(g_iq2v, w, rb, n, act, nt, out, r0, r1);
+        return iq_rows_n<16>(w, rb, n, act, nt, out, r0, r1);
+    }
+    if (type == GGML_TYPE_IQ2_S) {
+        if (g_iq2sv > 0) return kc::iq2v::rows(10 + g_iq2sv, w, rb, n, act, nt, out, r0, r1);
+        return iq_rows_n<22>(w, rb, n, act, nt, out, r0, r1);
+    }
     if (type == GGML_TYPE_IQ3_XXS) {
+        if (g_iq3v > 0 && (nt == 1 || g_iq3v_multi)) return kc::iq3v::rows_iq3xxs(g_iq3v, w, rb, n, act, nt, out, r0, r1);
         if (g_x512_18) return x512_rows<18>(w, rb, n, act, nt, out, r0, r1);
         return iq_rows_n<18>(w, rb, n, act, nt, out, r0, r1);
     }
@@ -863,7 +895,8 @@ bool own_check(int type) {
 
 #if defined(IQ_X86)
 // the time (us, best of 5 rounds) of 32 rows of 16 blocks of the type against nt tokens: ours with the IQ3 grids as
-// broadcasts + blends (variant 1) or by vpgatherdd (2), or the native lane's rows (0: the GLM lane's / ggml-cpu's)
+// broadcasts + blends (variant 1) or by vpgatherdd (2), a second-generation form v (variant 2 + v: iq2v / iq3v's,
+// for every call while timed), or the native lane's rows (0: the GLM lane's / ggml-cpu's)
 double time_variant(int type, int variant, int nt = 1) {
     const ggml_type t = (ggml_type) type;
     const int n = 4096, rows = 32;
@@ -891,7 +924,14 @@ double time_variant(int type, int variant, int nt = 1) {
                   type == GGML_TYPE_IQ2_XXS ? &g_ct16 :
                   type == GGML_TYPE_IQ1_S && isa().bmi2 && !iq1_no_pdep() ? &g_iq1_pdep : nullptr;
     const bool keep = gflag != nullptr && *gflag;
-    if (gflag != nullptr) *gflag = variant >= 2;
+    if (gflag != nullptr) *gflag = variant == 2;
+    int* gv = type == GGML_TYPE_IQ2_XXS ? &g_iq2v : type == GGML_TYPE_IQ2_S ? &g_iq2sv :
+              type == GGML_TYPE_IQ3_XXS ? &g_iq3v : nullptr;
+    const int keep_v = gv != nullptr ? *gv : 0;   // (IQ2_XXS / IQ2_S / IQ3_XXS: variant 2 + v = the second-
+    if (gv != nullptr) *gv = variant >= 3 ? variant - 2 : 0;   // generation form v, for every call while timed)
+    bool* gm = type == GGML_TYPE_IQ3_XXS ? &g_iq3v_multi : nullptr;
+    const bool keep_m = gm != nullptr && *gm;
+    if (gm != nullptr) *gm = true;
     double best = 1e30;
     for (int round = 0; round < 6; ++round) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -908,6 +948,8 @@ double time_variant(int type, int variant, int nt = 1) {
         if (round > 0) best = std::min(best, us);
     }
     if (gflag != nullptr) *gflag = keep;
+    if (gv != nullptr) *gv = keep_v;
+    if (gm != nullptr) *gm = keep_m;
     return best;
 }
 #endif  // IQ_X86
@@ -917,7 +959,9 @@ double time_variant(int type, int variant, int nt = 1) {
 // give the same bits, so the choice changes no answer).  DS4_IQ_OWN=0: the native lane's rows; =1: ours without
 // measuring (DS4_IQ_GATHER=1: the IQ3 grids by vpgatherdd); DS4_IQ_AVX2=1: our AVX2 rows on an AVX-512 CPU too.
 // IQ2_XS / IQ1_M (and IQ3_XXS with DS4_IQ512=1) on the AVX-512 rows without VBMI where x512_from says so, checked the
-// same way and not timed.
+// same way and not timed.  SAGUARO_DS4_CPU_ROWS2=1 (default off): IQ2_XXS / IQ2_S / IQ3_XXS also take the
+// second-generation forms (iq2v_rows.hpp, iq3v_rows.hpp) in the same timing - checked against ggml-cpu's dot and
+// taken only when faster, as the rows before are.
 bool own(int type) {
 #if defined(IQ_X86)
     int k;
@@ -957,8 +1001,11 @@ bool own(int type) {
         });
         return ok1[k];
     }
-    // (IQ2 on an AVX-512 CPU: the GLM lane's AVX-512 rows serve them, unless DS4_IQ_AVX2; IQ1_S has no such rows)
-    if (!allowed || ((k == 2 || k == 3) && isa().w512 && !force_avx2) || (k >= 5 && x512_from(type) == 0)) return false;
+    // (IQ2 on an AVX-512 CPU: the GLM lane's AVX-512 rows serve them, unless DS4_IQ_AVX2 or SAGUARO_DS4_CPU_ROWS2 -
+    // then our rows and the second-generation forms are timed against them; IQ1_S has no such rows)
+    const bool r2 = rows2_on();
+    if (!allowed || ((k == 2 || k == 3) && isa().w512 && !force_avx2 && !r2) || (k >= 5 && x512_from(type) == 0))
+        return false;
     static std::once_flag once[7];
     static bool ok[7];
     std::call_once(once[k], [&] {
@@ -1029,11 +1076,88 @@ bool own(int type) {
             if (good_g) tg = std::min(tg, time_variant(type, 2, nt));
         }
         if (gflag != nullptr) *gflag = tg < tb;
-        ok[k] = std::min(tb, tg) < 0.9 * tn;
+        double tv = 1e30;
+        std::string vrep;
+        if (r2 && (k == 2 || k == 3)) {   // (IQ2_XXS / IQ2_S: the second-generation forms this CPU runs, each checked
+                                          //  against ggml-cpu's dot)
+            int& gv = k == 2 ? g_iq2v : g_iq2sv;
+            bool& gmulti = k == 2 ? g_iq2v_multi : g_iq2sv_multi;
+            bool vok[4] = {false, isa().avx2, isa().avx2 && isa().vnni256 && kc::iq2v::vnni_form(), isa().z512};
+            for (int v = 1; v <= 3; ++v)
+                if (vok[v]) {
+                    gv = v;
+                    vok[v] = own_check(type);
+                    gv = 0;
+                }
+            double tvs[4] = {1e30, 1e30, 1e30, 1e30};
+            for (int it = 0; it < 5; ++it)
+                for (int v = 1; v <= 3; ++v)
+                    if (vok[v]) tvs[v] = std::min(tvs[v], time_variant(type, 2 + v, nt));
+            int best = 0;
+            for (int v = 1; v <= 3; ++v) {
+                if (vok[v] && tvs[v] < tv) tv = tvs[v], best = v;
+                vrep += " v" + std::to_string(v) + " " + (vok[v] ? std::to_string((int) tvs[v]) : std::string("-"));
+            }
+            if (best > 0 && tv < std::min(tb, tg)) {
+                gv = best;
+                if (gflag != nullptr) *gflag = false;
+            }
+            // (an AVX-512 CPU's calls of several tokens: the native lane's AVX-512 rows unless the form is faster at 4)
+            if (gv > 0 && isa().w512) {
+                double tn4 = 1e30, tv4 = 1e30;
+                for (int it = 0; it < 3; ++it) {
+                    tn4 = std::min(tn4, time_variant(type, 0, 4));
+                    tv4 = std::min(tv4, time_variant(type, 2 + gv, 4));
+                }
+                gmulti = tv4 < 0.9 * tn4;
+                vrep += " | 4 tokens: native " + std::to_string((int) tn4) + " us, v" + std::to_string(gv) + " " +
+                        std::to_string((int) tv4) + " us";
+            }
+        } else if (r2 && k == 0) {   // (IQ3_XXS: the second-generation forms, as IQ2's; the calls of several tokens keep the
+                                     //  rows above unless the form is faster at 4)
+            const bool vn = isa().vnni256 && kc::iq3v::vnni_form();
+            bool vok[6] = {false, isa().avx2, isa().avx2 && vn, isa().avx2, isa().avx2 && vn, isa().z512};
+            for (int v = 1; v <= 5; ++v)
+                if (vok[v]) {
+                    g_iq3v = v;
+                    g_iq3v_multi = true;
+                    vok[v] = own_check(type);
+                    g_iq3v = 0;
+                    g_iq3v_multi = false;
+                }
+            double tvs[6] = {1e30, 1e30, 1e30, 1e30, 1e30, 1e30};
+            for (int it = 0; it < 5; ++it)
+                for (int v = 1; v <= 5; ++v)
+                    if (vok[v]) tvs[v] = std::min(tvs[v], time_variant(type, 2 + v, nt));
+            int best = 0;
+            for (int v = 1; v <= 5; ++v) {
+                if (vok[v] && tvs[v] < tv) tv = tvs[v], best = v;
+                vrep += " v" + std::to_string(v) + " " + (vok[v] ? std::to_string((int) tvs[v]) : std::string("-"));
+            }
+            if (best > 0 && tv < std::min(tb, tg)) {
+                g_iq3v = best;
+                const bool g2 = gflag != nullptr && *gflag;   // (the rows above as chosen: the blend or gather form)
+                if (g2 ? good_g : good) {
+                    double to4 = 1e30, tv4 = 1e30;
+                    for (int it = 0; it < 3; ++it) {
+                        to4 = std::min(to4, time_variant(type, g2 ? 2 : 1, 4));
+                        tv4 = std::min(tv4, time_variant(type, 2 + best, 4));
+                    }
+                    g_iq3v_multi = tv4 < to4;
+                    vrep += " | 4 tokens: before " + std::to_string((int) to4) + " us, v" + std::to_string(best) + " " +
+                            std::to_string((int) tv4) + " us";
+                } else {
+                    g_iq3v_multi = true;   // (the rows above differ from ggml-cpu's dot here: the form for every call)
+                }
+            }
+        }
+        ok[k] = std::min(std::min(tb, tg), tv) < 0.9 * tn;
         if (std::getenv("SAGUARO_DS4_IQ_VERBOSE") != nullptr)
-            std::fprintf(stderr, "saguaro ds4: CPU lane %s rows (%d token%s): native %.0f us, ours %.0f us%s -> %s\n",
-                         ggml_type_name((ggml_type) type), nt, nt > 1 ? "s" : "", tn, tb, gflag != nullptr ? (std::string(" (second form: gather / one table / pdep ") + std::to_string((int) tg) + " us)").c_str() : "",
-                         ok[k] ? (gflag != nullptr && *gflag ? "ours (second form)" : "ours") : "native");
+            std::fprintf(stderr, "saguaro ds4: CPU lane %s rows (%d token%s): native %.0f us, ours %.0f us%s%s -> %s\n",
+                         ggml_type_name((ggml_type) type), nt, nt > 1 ? "s" : "", tn, tb, gflag != nullptr ? (std::string(" (second form: gather / one table / pdep ") + std::to_string((int) tg) + " us)") : "", vrep.c_str(),
+                         ok[k] ? ((k == 2 ? g_iq2v : k == 3 ? g_iq2sv : k == 0 ? g_iq3v : 0) > 0 ? (std::string("ours (v") + std::to_string(k == 2 ? g_iq2v : k == 3 ? g_iq2sv : g_iq3v) + ")").c_str()
+                                    : gflag != nullptr && *gflag ? "ours (second form)" : "ours")
+                                : "native");
     });
     return ok[k];
 #else
@@ -1044,12 +1168,19 @@ bool own(int type) {
 // iq_cpu_iq1s_rows: whether IQ1_S may take its own rows at all (the engine's one-GPU decode path)
 std::atomic<bool> g_iq1_on{true};
 // own(type) for a call of nt tokens: IQ1_S's rows only from 2 tokens on (one token: ggml-cpu's dot, as fast) - except
-// without pdep (iq1_no_pdep): then ours for every call, ggml-cpu's dot taking pdep's microcode on such a CPU
+// without pdep (iq1_no_pdep): then ours for every call, ggml-cpu's dot taking pdep's microcode on such a CPU; and
+// IQ2_XXS / IQ2_S on an AVX-512 CPU with SAGUARO_DS4_CPU_ROWS2: one token only, unless the form won the 4-token
+// timing (g_iq2v_multi / g_iq2sv_multi) - the native lane's AVX-512 rows keep the multi-token calls
 bool own_nt(int type, int nt) {
     if (type == GGML_TYPE_IQ1_S && !iq1_no_pdep() && (nt < 2 || !g_iq1_on.load(std::memory_order_relaxed))) return false;
     if (type == GGML_TYPE_Q2_K && nt < 2) return false;   // (the AVX1 rows: slower than ggml's dot at one token)
 #if defined(IQ_X86)
     if (!own(type)) return false;
+    // (IQ2 on an AVX-512 CPU with SAGUARO_DS4_CPU_ROWS2: ours for a decode's one token, where own() timed them; the
+    //  native lane's AVX-512 multi-token rows keep the calls of several tokens unless the form is faster at 4)
+    if ((type == GGML_TYPE_IQ2_XXS || type == GGML_TYPE_IQ2_S) && isa().w512 && nt > 1 &&
+        !(type == GGML_TYPE_IQ2_XXS ? g_iq2v > 0 && g_iq2v_multi : g_iq2sv > 0 && g_iq2sv_multi))
+        return false;
     return !x512_type(type) || nt >= x512_from(type);   // (IQ1_M on Zen 4: from 2 tokens)
 #else
     return own(type);
