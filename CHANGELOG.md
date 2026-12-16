@@ -104,9 +104,9 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
 - **New `POST /v1/cache/clear` (opt-in `SAGUARO_CACHE_CLEAR_API=1`): the server's conversation cache can be
   emptied while the engine runs** - the Monitor's conversation rows and the client sessions' records, keeping a row
   with a turn running and answering what the engine still holds (`engine_held`) rather than claiming it (no wire
-   command from the server forces the engine's own tiers). An ops lever for the long-running serve instead of a
-   restart (the idea of Basalt #2576, no code copied, credited in NOTICE.md). Default off; not yet witnessed on a
-   real engine.
+  command from the server forces the engine's own tiers). An ops lever for the long-running serve instead of a
+  restart (the idea of Basalt #2576, no code copied, credited in NOTICE.md). Default off; not yet witnessed on a
+  real engine.
 - **New opt-in `SAGUARO_DF2_FUSE=1`: the DFlash2 drafter's GEMMs run fused with the elementwise step that follows
    them** - the prepare convolution's dynamic projection with its conv+quant, q/k/v with their norm+rope, and the
    context's k/v with their ring write - one launch per pair instead of two (`engines/qfn/src/kernels/cuda/
