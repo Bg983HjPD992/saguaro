@@ -44,6 +44,18 @@ older multi-GPU hardware (NVIDIA Turing T4 - sm_75 tensor cores, Xeon AVX1 CPUs)
   keep their launch. Needs the prompt lookup on (`--suffix-draft`); default off; the four-arm card A/B (skip off/on
   crossed with `SAGUARO_DS4_DRAFT_COST` off/on, greedy answers byte-equal, decode not slower) is not yet measured,
   as QFN's above is.
+- **New opt-in `SAGUARO_DS4_MTP_PASSES=1`: a `--parallel` round with more drafting conversations than one DSpark
+  drafter pass holds drafts them in grouped passes** (port of QFN's `SAGUARO_MTP_DRAFT_PASSES`, the batched MTP
+  draft passes). DS4's drafter already batches - `Model::draft_multi` runs the conversations' DSpark blocks in one
+  pass where they fit one (the window's 16 rows: three with the block's 5) - but a round with more drafting
+  conversations than one pass holds (four chats, say) drafts none at all, the measured verdict on per-slot drafter
+  passes at several chats. The switch gathers those rounds' drafting conversations into balanced passes of a size
+  one pass holds - four chats become two passes of two - one `draft_multi` per pass, a pass of one never launched.
+  The drafts each pass draws are the per-slot path's exactly (`draft_multi`'s contract) and the verification is
+  untouched (`verify_multi` takes each draft as a point), so the switch moves which rounds draft and in how many
+  launches only - on vs off the committed tokens can differ where the switch gives a conversation drafts the
+  switch-off round did not draw, which is what the card A/B (1214 xs2 cap 32, 1/2/4 chats, off/on) measures. The
+  rules are a pure header (`src/ds4/ds4_mtp_passes.hpp`) with a CPU test (`ds4_mtp_passes_test`); default off.
 - **New opt-in `SAGUARO_GRID_PAD=1`: the native MMVQ and bf16 launch grids pad on RDNA4** (port of Strata #2492).
   A grid that sits just under a whole multiple of the device's wave slots (a 4095-block decode grid on a 4096-slot
   device, for one) pads up, and the padded workgroups exit before row indexing, so greedy answers stay
