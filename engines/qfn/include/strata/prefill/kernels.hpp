@@ -101,6 +101,13 @@ void gather_rows16(const uint16_t* x16, const int32_t* src, uint16_t* dst16, int
 /// bo[t, :] = shared[t, :] * sigmoid(sg[t]) + sum_k w[t, k] * D[slot[t, k], :]
 void moe_combine(const float* D, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo,
                  int64_t T, void* stream, const float* row_sd = nullptr);
+/// SAGUARO_PF_DM_F16 (Avalon BRIEF 4): the same over FP16 down rows (`D16`), each widened as it is read - the same
+/// k order and expression as moe_combine, the inputs differing only by the rows' FP16 rounding.
+void moe_combine16(const uint16_t* D16, const int32_t* slot, const float* w, const float* shared, const float* sg,
+                   float* bo, int64_t T, void* stream, const float* row_sd = nullptr);
+/// dst[0, rows*N) = the FP16 bits of src, saturated at +-65504 (hf_sat, the house funnel): the DM_F16 path's
+/// staging of the FP32 down products into Dm16's rows.
+void dm_rows_to_f16(const float* src, uint16_t* dst, int64_t rows, void* stream);
 /// --peer-device's prompt share as sums: bo[t, :] = (sum over the k with slot[t, k] < rows_local of w[t, k] *
 /// D[slot[t, k], :], in k order) + peer[t, :] + shared[t, :] * sigmoid(sg[t]).  `peer` (the peer's per-token sums)
 /// may be mapped host memory.

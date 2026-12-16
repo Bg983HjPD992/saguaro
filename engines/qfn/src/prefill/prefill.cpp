@@ -527,6 +527,19 @@ inline bool pf_hcdown() {
     static const bool v = [] { const char* e = std::getenv("SAGUARO_PF_HCDOWN"); return e && e[0] == '1'; }();
     return v;
 }
+// Avalon BRIEF 4 (f0ba896's FP16 down rows), opt-in SAGUARO_PF_DM_F16=1: the prompt path's expert-down rows live in
+// Dm as FP16 - half the FP32 footprint (T x K x N) that competes with the expert cache on a 16 GB card.  The down
+// products still run in FP32 (the pinned MMQ writes floats): into a staging buffer of dm_stage_rows() rows, converted
+// into Dm16 per batch (dm16_convert_kernel); the combine reads the FP16 rows (moe_combine16).  The numerics change -
+// the rows round to FP16, saturated at +-65504 - so this is opt-in and the card A/B + the KL gate decide (the
+// SAGUARO_PF_FUSED_SM75 precedent, CHANGELOG 0.1.31).  Off (the default): the FP32 Dm exactly as before.  The chunk
+// takes it only where no path needs Dm whole in FP32 (dm16_chunk): not a fused layout or layer, not the WMMA tiles,
+// not with a peer device (--peer-device).  The summed down (Avalon's ggml_mul_mat_id_sum, BRIEF 4 step 3) stays
+// behind the Dm measurement: SAGUARO_PF_DOWN_SUM is not read yet - it needs the summed MMQ the pinned mmq.cuh lacks.
+inline bool dm_f16_wanted() {
+    static const bool v = [] { const char* e = std::getenv("SAGUARO_PF_DM_F16"); return e != nullptr && e[0] == '1'; }();
+    return v;
+}
 constexpr int64_t XN_PAD = 64;
 // S (opt-in SAGUARO_HCD_EXACT=1, on chunks of SAGUARO_PF_SWITCH_MIN_T+ tokens): the HC down projection by a WMMA kernel with
 // hipBLASLt's own k order (bitwise: strata_pf_hcdown_exact_bf16), xn16 written with token stride 10240 + 64 (the inject
@@ -599,6 +612,16 @@ struct Alloc {
         used += bytes;
         return (T*) p;
     }
+};
+
+// SAGUARO_PF_DM_F16's down batch: one MMQ launch's worth of a group's rows.  A whole-expert batch runs experts
+// [e0, e1) with the group bounds at e0 (the weights stride with the expert index); a slice runs one expert's rows
+// [lo, hi) with the bounds pair dm_split holds (the expert of more than the staging's rows).  The launch writes
+// the group-local rows [lo, hi) at the staging's head; the row map (dm_ids, when lo > 0) shifts them back.
+struct DmUnit {
+    int32_t e0, e1;
+    int64_t lo, hi, maxr;
+    bool slice;
 };
 
 }  // namespace
@@ -1012,6 +1035,16 @@ struct Prefill::Impl {
     uint8_t *grp_gu = nullptr, *grp_d = nullptr;
     float *Xscale = nullptr, *Hscale = nullptr, *grp_tail = nullptr;   // NVFP4: activation scales, expert tails
     float* row_sd = nullptr;          // NVFP4 in MMQ: each Dm row's s_down, applied by the combine as it reads the row
+    // SAGUARO_PF_DM_F16 (this chunk's decision, carve): the down rows in FP16 (Dm16, Dm null), the FP32 staging the
+    // products write into (Dm_s, dm_stage_rows() rows), the batch row map of an oversized group (dm_ids: group-local
+    // row -> the batch's staging row, + the MMQ ids pad), the split experts' bounds pair (dm_split, 2 entries), and
+    // the row map's host side.  Off (the default): Dm, as before.
+    uint16_t* Dm16 = nullptr;
+    float* Dm_s = nullptr;
+    int32_t* dm_ids = nullptr;
+    int32_t* dm_split = nullptr;
+    bool dm16 = false;
+    std::vector<int32_t> dm_ids_host;
     std::vector<int32_t> bounds_host;
     std::unique_ptr<mmq::Context> mmq_ctx;
     std::vector<int32_t> ids_host, slot_host, src_host, cnt, off;
@@ -1545,6 +1578,24 @@ bool fp16_bufs(const MmqPlan& mp) { return mp.fallback || pf_wmma(); }
 bool fused_layout(size_t T, bool src) {
     return src && fused_ring() && mmq_plan().any && ring_slots(T) > STAGE && (int64_t) T >= stream_all_min();
 }
+// SAGUARO_PF_DM_F16's staging: the FP32 rows a chunk's down products write into before they are converted into Dm16.
+// A typical 16-expert group holds T*K*16/n_expert rows (T*K/8 at 128 experts); a group bigger than the staging runs
+// its experts as batches of these many rows, and an expert of more still as row slices (the layer's batch plan).
+int64_t dm_stage_rows(size_t T) { return std::max<int64_t>(1, (int64_t) T * K / 8); }
+// The chunk's DM_F16 decision - the same pure function wherever a chunk's MoE set is priced or laid out (carve and
+// bytes_needed_impl), so the two cannot disagree: the env, and none of the paths that need Dm whole in FP32.  The
+// fused kernels write a layer's rows in one launch and the WMMA tiles and the peer's copies have no batch-local row
+// map; a --peer-device box (set_peer_portable, before any allocation) keeps the FP32 Dm whatever set_peer makes of
+// the peer.  The fo layers (no MMQ, the fused kernels cover their formats) would be left without an expert path
+// once the fused path is forced off, so they decline the chunk too.
+bool dm16_chunk(size_t T, bool src) {
+    if (!dm_f16_wanted()) return false;
+    if (fused_layout(T, src) || pf_wmma() || core::peer_portable()) return false;
+    const MmqPlan& mp = mmq_plan();
+    for (const char c : mp.fo)
+        if (c) return false;
+    return true;
+}
 // The MoE buffers MMQ and the fused path share: GU and H in floats, Xq and Hq in bytes.  Without `fused` (the
 // default): MMQ's, for T tokens.
 struct MoeBufs { size_t gu, h, xq, hq; };
@@ -1556,7 +1607,7 @@ MoeBufs moe_bufs(size_t T, int64_t n_expert, bool fused) {
             std::max(mmq::q8_bytes((int64_t) (ts * K), N), fused::act_bytes((int64_t) T, N)),
             mmq::q8_bytes((int64_t) (ts * K), FF)};
 }
-uint64_t moe_set_bytes(size_t T, int64_t n_expert, bool fused) {
+uint64_t moe_set_bytes(size_t T, int64_t n_expert, bool fused, bool dm16) {
     const MmqPlan& mp = mmq_plan();
     const MoeBufs mb = moe_bufs(T, n_expert, fused);
     Alloc a; a.count_only = true; bool ok = true;
@@ -1565,7 +1616,15 @@ uint64_t moe_set_bytes(size_t T, int64_t n_expert, bool fused) {
     if (fp16_bufs(mp)) a.take<uint16_t>(T * K * N, ok);
     a.take<float>(mb.gu, ok);
     if (fp16_bufs(mp)) a.take<uint16_t>(T * K * FF, ok);
-    a.take<float>(T * K * N, ok); a.take<float>(T * FF, ok);
+    if (dm16) {   // Dm16 + the staging + the batch row map + the slice bounds (carve lays them out in this order)
+        a.take<uint16_t>((size_t) T * K * N, ok);
+        a.take<float>((size_t) dm_stage_rows(T) * N, ok);
+        a.take<int32_t>((size_t) (T * K + mmq::ids_pad()), ok);
+        a.take<int32_t>(4, ok);
+    } else {
+        a.take<float>(T * K * N, ok);
+    }
+    a.take<float>(T * FF, ok);
     a.take<float>(T * FF, ok); a.take<uint16_t>(T * FF, ok); a.take<float>(T * N, ok); a.take<float>(T, ok);
     if (mp.any) {
         a.take<uint8_t>(mb.xq, ok);
@@ -1917,9 +1976,12 @@ bool Prefill::carve(size_t T, void* alloc) {
         // one region for the attention half's and the MoE half's scratch (see gdn_set_bytes)
         const bool fz = fused_layout(T, m.src != nullptr);
         m.fused_bufs = fz;
+        const bool dm16 = dm16_chunk(T, m.src != nullptr);   // the same decision bytes_needed_impl prices with
+        m.dm16 = dm16;
         const MoeBufs mb = moe_bufs(T, m.g->n_expert, fz);
         const uint64_t region = std::max({gdn_set_bytes(T), qsa_set_bytes(T, m.cap, m.max_blocks, m.sel_batch,
-                                                                           m.attn_batch, s), moe_set_bytes(T, m.g->n_expert, fz)});
+                                                                           m.attn_batch, s),
+                                          moe_set_bytes(T, m.g->n_expert, fz, dm16)});
         uint8_t* base = o.take<uint8_t>((size_t) region, ok);
         m.region = base;
         m.region_bytes = region;
@@ -1945,7 +2007,28 @@ bool Prefill::carve(size_t T, void* alloc) {
         m.Xs = fp16_bufs(mp) ? c.take<uint16_t>(T * K * N, ok) : nullptr;
         m.GU = c.take<float>(mb.gu, ok);
         m.Hh = fp16_bufs(mp) ? c.take<uint16_t>(T * K * FF, ok) : nullptr;
-        m.Dm = c.take<float>(T * K * N, ok);
+        if (dm16) {   // SAGUARO_PF_DM_F16: the rows in FP16, the products' FP32 staging, the batch row map, the slice bounds
+            m.Dm = nullptr;
+            m.Dm16 = c.take<uint16_t>((size_t) T * K * N, ok);
+            m.Dm_s = c.take<float>((size_t) dm_stage_rows(T) * N, ok);
+            m.dm_ids = c.take<int32_t>((size_t) (T * K + mmq::ids_pad()), ok);
+            m.dm_split = c.take<int32_t>(4, ok);
+            m.dm_ids_host.assign((size_t) T * K, 0);
+            static bool dm16_said = false;
+            if (ok && !dm16_said) {
+                dm16_said = true;
+                std::fprintf(stderr, "saguaro prefill: SAGUARO_PF_DM_F16: the expert-down rows in FP16 (Dm16 %lld MiB at "
+                                     "this chunk's %zu tokens, the staging %lld MiB); the rows round - the card A/B and the "
+                                     "KL gate decide\n",
+                             (long long) (((size_t) T * K * N * 2) >> 20), T, (long long) ((dm_stage_rows(T) * N * 4) >> 20));
+            }
+        } else {
+            m.Dm16 = nullptr;
+            m.Dm_s = nullptr;
+            m.dm_ids = nullptr;
+            m.dm_split = nullptr;
+            m.Dm = c.take<float>(T * K * N, ok);
+        }
         m.sgate = c.take<float>(T * FF, ok); m.sup = c.take<float>(T * FF, ok); m.sh_h = c.take<uint16_t>(T * FF, ok);
         m.shared = c.take<float>(T * N, ok); m.sg = c.take<float>(T, ok);
         if (mp.any) {
@@ -2994,7 +3077,7 @@ uint64_t Prefill::bytes_needed_impl(const core::ModelGeometry& g, const core::Se
     const int64_t cap = strata::kernels::qsa_selection_width(strata::kernels::kTopkMaxCells, s);
     const int64_t max_blocks = ss.qsa_states[ss.qsa_primary()].max_cells / s.idx_block + 2;
     o.take<uint8_t>((size_t) std::max({gdn_set_bytes(T), qsa_set_bytes(T, cap, max_blocks, 256, 32, s),
-                                       moe_set_bytes(T, g.n_expert, fused_layout(T, src))}), ok);
+                                       moe_set_bytes(T, g.n_expert, fused_layout(T, src), dm16_chunk(T, src))}), ok);
     for (int i = 0; i < DQ; ++i) { o.take<uint16_t>(GUW * N, ok); o.take<uint16_t>(N * FF, ok); }
     if (mmq_plan().any) {
         const MmqPlan& mp = mmq_plan();
@@ -4950,7 +5033,11 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     const bool fused_only = mmq_plan().any && mmq_plan().fo[(size_t) l];
                     const bool fused_nat = (use_mmq || fused_only) && stream_all && no_peer && lay.native && !had_gu && !had_d &&
                                            fused::native_supported(mmq_gt, mmq_dt);
-                    const bool fused_l = (use_mmq && stream_all && no_peer && !lay.native && fused::enabled()) || fused_nat;
+                    // SAGUARO_PF_DM_F16: the fused kernels write a layer's rows in one launch (no batch-local row map),
+                    // so a DM_F16 chunk's layers take the MMQ grouping path instead - the chunk declined the fused layout
+                    // and the fo layers already (dm16_chunk), and a peer device declines it too
+                    const bool fused_l = !m.dm16 &&
+                                         ((use_mmq && stream_all && no_peer && !lay.native && fused::enabled()) || fused_nat);
                     // #583 / #954: the fused layout's GU/H/Xq hold the grouping tables and the int8 rows, sized for
                     // stream_all_min() - 1 tokens of MMQ's rows, so a layer that takes MMQ or the FP16 path at the FULL
                     // chunk would write T*K rows into a (stream_all_min() - 1)*K-row buffer: an illegal access, or a kernel
@@ -5443,6 +5530,12 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         }
                         // multi-GPU: the peer's share, enqueued before the primary's own experts so both cards work at once
                         peer_now = use_mmq && !order_peer.empty();
+                        if (peer_now && m.dm16) {
+                            // (dm16_chunk declines a --peer-device box; this is the backstop for anything that drifts)
+                            err = "prefill: SAGUARO_PF_DM_F16 does not run with the peer's prompt share (layer " +
+                                  std::to_string(l) + ")";
+                            return false;
+                        }
                         if (peer_now) {
                             PeerPrefill& P = *m.pp;
                             // the host route's copies beside the compute stream: the primary's own experts start at once
@@ -5853,6 +5946,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         // one expert's products from its blob on the device; `slot` (a ring slot, or -1 for a resident
                         // expert) is released once the blob is read; `cslot`: the expert-cache slot the blob is in (-1:
                         // a ring slot or the peer's), which SAGUARO_MMQ_DIRECT reads in place
+                        std::vector<DmUnit> dm_units;   // SAGUARO_PF_DM_F16: this group's down batches (scratch)
                         auto compute = [&](size_t j, const uint8_t* blob_dev, int slot, int32_t cslot) -> bool {
                             const int32_t e = order[j];
                             pt.mark(kPfDequant, cs);
@@ -5975,14 +6069,90 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                 }
                                 mmq::Product dn;
                                 dn.w = m.grp_d; dn.type = mmq_dt; dn.w_rows = N; dn.w_cols = FF; dn.expert_bytes = mmq_db;
-                                dn.n = ngx; dn.xq = m.Hq; dn.bounds = m.bounds_dev + n + 1 + g * (MMQ_GROUP + 1);
-                                dn.ids = m.ids_identity; dn.total_rows = nr; dn.max_rows = maxr; dn.dst = m.Dm + r0 * N;
+                                dn.xq = m.Hq;
                                 dn.ld_dst = N;
                                 dn.y_scale = mmq::fp4_activations(mmq_dt) ? m.Hscale : nullptr;
-                                if (direct) dn.tab = &td;
-                                m.mmq_ctx->run(dn, m.cs);
+                                const int32_t* dnb = m.bounds_dev + n + 1 + (size_t) g * (MMQ_GROUP + 1);
+                                if (m.dm16) {
+                                    // SAGUARO_PF_DM_F16: the group's down in FP32 batches into the staging, each
+                                    // batch's rows converted into Dm16 as they land.  A group of the staging's rows or
+                                    // fewer runs as one product with the identity row map; a bigger one splits into
+                                    // batches of whole experts of the staging's rows or fewer, and an expert of more
+                                    // into row slices - a batch's rows land at the staging's head, so the row map
+                                    // (dm_ids, uploaded once for the group) shifts each group-local row by its
+                                    // batch's first, and a slice's bounds are the pair dm_split holds.
+                                    const int32_t* hgb = m.bounds_host.data() + n + 1 + (size_t) g * (MMQ_GROUP + 1);
+                                    const int64_t cap = dm_stage_rows(T);
+                                    dm_units.clear();
+                                    int32_t a0 = -1;
+                                    int64_t b_lo = 0, b_hi = 0, b_max = 0;
+                                    bool shifted = false;
+                                    for (int32_t a = 0; a < ngx;) {
+                                        const int64_t rows_a = hgb[a + 1] - hgb[a];
+                                        if (rows_a > cap) {   // an expert of more than the staging: close the open
+                                                               // batch, then the expert's row slices
+                                            if (a0 >= 0) { dm_units.push_back(DmUnit{a0, a, b_lo, b_hi, b_max, false}); a0 = -1; }
+                                            for (int64_t s = hgb[a]; s < hgb[a + 1]; s += cap) {
+                                                const int64_t s2 = std::min<int64_t>(s + cap, hgb[a + 1]);
+                                                dm_units.push_back(DmUnit{a, a + 1, s, s2, s2 - s, true});
+                                                shifted = shifted || s > 0;
+                                            }
+                                            ++a;
+                                            continue;
+                                        }
+                                        if (a0 >= 0 && b_hi - b_lo + rows_a > cap) {   // the staging is full: close it
+                                            dm_units.push_back(DmUnit{a0, a, b_lo, b_hi, b_max, false});
+                                            a0 = -1;
+                                        }
+                                        if (a0 < 0) { a0 = a; b_lo = hgb[a]; b_max = rows_a; }
+                                        b_hi = hgb[a + 1];
+                                        b_max = std::max(b_max, rows_a);
+                                        shifted = shifted || b_lo > 0;
+                                        ++a;
+                                    }
+                                    if (a0 >= 0) dm_units.push_back(DmUnit{a0, ngx, b_lo, b_hi, b_max, false});
+                                    if (shifted) {
+                                        for (const DmUnit& u : dm_units)
+                                            for (int64_t c = u.lo; c < u.hi; ++c) m.dm_ids_host[(size_t) c] = (int32_t) (c - u.lo);
+                                        if (m.up_ring.h2d(m.dm_ids, m.dm_ids_host.data(), (size_t) nr * 4, m.cs) != cudaSuccess) {
+                                            err = "prefill: the DM_F16 row map's upload failed";
+                                            return false;
+                                        }
+                                    }
+                                    for (const DmUnit& u : dm_units) {
+                                        mmq::Product d1 = dn;
+                                        d1.n = u.e1 - u.e0;
+                                        d1.bounds = u.slice ? m.dm_split : dnb + u.e0;
+                                        d1.ids = u.lo == 0 ? m.ids_identity : m.dm_ids;
+                                        // total_rows stays the group's: it is the row count Hq was quantized with, and
+                                        // the q8_1 layout's row stride (the batch's own row count would address the
+                                        // wrong activations); the grid's column bound comes from max_rows
+                                        d1.total_rows = nr;
+                                        d1.max_rows = u.maxr;
+                                        d1.dst = m.Dm_s;
+                                        if (u.slice) {
+                                            const int32_t pr[2] = {(int32_t) u.lo, (int32_t) u.hi};
+                                            if (m.up_ring.h2d(m.dm_split, pr, sizeof pr, m.cs) != cudaSuccess) {
+                                                err = "prefill: the DM_F16 slice bounds' copy failed";
+                                                return false;
+                                            }
+                                        }
+                                        if (direct) {   // the in-place weights: the batch's experts' addresses
+                                            mmq::WeightTab sub{};
+                                            for (int z = 0; z < d1.n; ++z) sub.p[z] = td.p[u.e0 + z];
+                                            d1.tab = &sub;
+                                        }
+                                        m.mmq_ctx->run(d1, m.cs);
+                                        dm_rows_to_f16(m.Dm_s, m.Dm16 + (r0 + u.lo) * N, u.hi - u.lo, m.cs);
+                                    }
+                                } else {
+                                    dn.n = ngx; dn.bounds = dnb;
+                                    dn.ids = m.ids_identity; dn.total_rows = nr; dn.max_rows = maxr; dn.dst = m.Dm + r0 * N;
+                                    if (direct) dn.tab = &td;
+                                    m.mmq_ctx->run(dn, m.cs);
+                                }
                                 if (lay.native && lay.fmt[(size_t) l].tail_off)   // s_down: applied by the combine
-                                    mmq::down_row_scales(m.row_sd + r0, dn.bounds, ngx, m.grp_tail, nr, m.cs);
+                                    mmq::down_row_scales(m.row_sd + r0, dnb, ngx, m.grp_tail, nr, m.cs);
                                 if (direct) {
                                     tgu = mmq::WeightTab{};
                                     td = mmq::WeightTab{};
@@ -6018,7 +6188,16 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             // gate/up input (Xs above) is handled the same way.
                             if (had_d) strata::kernels::hadamard_rows_f16(m.Hh + o0 * FF, ne, FF, had_block, had_sh, m.cs);
                             pt.mark(kPfGemmD, cs);
-                            m.gemm.f16(m.Hh + o0 * FF, m.dq_d[q], m.Dm + o0 * N, ne, N, FF);
+                            if (m.dm16) {   // SAGUARO_PF_DM_F16: the FP32 product into the staging, its rows into Dm16
+                                const int64_t cap = dm_stage_rows(T);
+                                for (int64_t s = 0; s < ne; s += cap) {
+                                    const int64_t nn = std::min(cap, ne - s);
+                                    m.gemm.f16(m.Hh + (o0 + s) * FF, m.dq_d[q], m.Dm_s, nn, N, FF);
+                                    dm_rows_to_f16(m.Dm_s, m.Dm16 + (o0 + s) * N, nn, m.cs);
+                                }
+                            } else {
+                                m.gemm.f16(m.Hh + o0 * FF, m.dq_d[q], m.Dm + o0 * N, ne, N, FF);
+                            }
                             return true;
                         };
                         if (!stream_all) {
@@ -6109,8 +6288,18 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         }
                         stats_.cpu_share = cpu_share_env() >= 0.0 ? cpu_share_env() : m.cpu_share_now;
                         const int64_t r0c = T * K - rows_cpu;
-                        cudaMemcpyAsync(m.Dm + (size_t) r0c * N, m.cpu_rows, (size_t) rows_cpu * N * sizeof(float),
-                                        cudaMemcpyHostToDevice, m.cs);
+                        if (m.dm16) {   // SAGUARO_PF_DM_F16: the pool's FP32 rows through the staging into Dm16's tail
+                            const int64_t cap = dm_stage_rows(T);
+                            for (int64_t s = 0; s < rows_cpu; s += cap) {
+                                const int64_t nn = std::min(cap, rows_cpu - s);
+                                cudaMemcpyAsync(m.Dm_s, m.cpu_rows + (size_t) s * N, (size_t) nn * N * sizeof(float),
+                                                cudaMemcpyHostToDevice, m.cs);
+                                dm_rows_to_f16(m.Dm_s, m.Dm16 + (size_t) (r0c + s) * N, nn, m.cs);
+                            }
+                        } else {
+                            cudaMemcpyAsync(m.Dm + (size_t) r0c * N, m.cpu_rows, (size_t) rows_cpu * N * sizeof(float),
+                                            cudaMemcpyHostToDevice, m.cs);
+                        }
                         if (use_mmq && !fused_l && lay.native && lay.fmt[(size_t) l].tail_off)
                             cudaMemcpyAsync(m.row_sd + r0c, m.cpu_ones, (size_t) rows_cpu * sizeof(float),
                                             cudaMemcpyHostToDevice, m.cs);
@@ -6133,6 +6322,9 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         moe_combine_peer16(m.Dm, m.slot_dev, m.w, m.shared, m.sg, m.pp->host_sum16, m.pp->back_at, m.bo, T, m.cs);
                     else if (peer_now && m.pp->sums)
                         moe_combine_peer(m.Dm, m.slot_dev, m.w, m.shared, m.sg, m.pp->host_sum, m.pp->back_at, m.bo, T, m.cs);
+                    else if (m.dm16)
+                        moe_combine16(m.Dm16, m.slot_dev, m.w, m.shared, m.sg, m.bo, T, m.cs,
+                                      use_mmq && !fused_l && lay.native && lay.fmt[(size_t) l].tail_off ? m.row_sd : nullptr);
                     else
                         moe_combine(m.Dm, m.slot_dev, m.w, m.shared, m.sg, m.bo, T, m.cs,
                                     use_mmq && !fused_l && lay.native && lay.fmt[(size_t) l].tail_off ? m.row_sd : nullptr);
@@ -6146,10 +6338,18 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             for (float v : h) c += !std::isfinite(v);
                             return c;
                         };
+                        auto bad16 = [&](const uint16_t* d, int64_t n) {
+                            std::vector<uint16_t> h((size_t) n);
+                            cudaMemcpy(h.data(), d, (size_t) n * 2, cudaMemcpyDeviceToHost);
+                            int64_t c = 0;
+                            for (uint16_t v : h) c += (v & 0x7C00) == 0x7C00;   // Inf or NaN (hf_sat stores no Inf)
+                            return c;
+                        };
                         // (fused: GU and H hold the grouping tables and int8 rows, not floats)
                         // (the CPU's rows, the last rows_cpu of GU and H, are never written by the GPU: not checked)
                         const int64_t gpu_rows = T * K - rows_cpu;
-                        const int64_t bgu = fused_l ? 0 : bad(m.GU, gpu_rows * GUW), bdm = bad(m.Dm, T * K * N),
+                        const int64_t bgu = fused_l ? 0 : bad(m.GU, gpu_rows * GUW),
+                                      bdm = m.dm16 ? bad16(m.Dm16, T * K * N) : bad(m.Dm, T * K * N),
                                       bbo = bad(m.bo, T * N);
                         const int64_t bh = m.H && !fused_l && !mmq::swiglu_q8_requested() ? bad(m.H, gpu_rows * FF) : -1;
                         static int64_t reported = -1;

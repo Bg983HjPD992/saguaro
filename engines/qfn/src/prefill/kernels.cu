@@ -2143,6 +2143,79 @@ __global__ void moe_combine4_kernel(const float* __restrict__ Dm, const int32_t*
     bo[i] = make_float4(s.x + sh.x * g, s.y + sh.y * g, s.z + sh.z * g, s.w + sh.w * g);
 }
 
+// SAGUARO_PF_DM_F16 (Avalon BRIEF 4, f0ba896's FP16 down rows): the prompt path's expert-down rows in Dm as FP16.
+// The down products still run in FP32 (the pinned MMQ writes floats); their rows land in a staging buffer and are
+// converted into Dm16 here - the one funnel hf_sat, saturated like every other FP16 image (a value past 65504 would
+// otherwise store inf and turn the token's sum into NaN; the peer's sums take the same funnel, sums_to_f16_kernel).
+// Four values per thread: one float4 load, one uint2 store (a row is N*2 bytes, a multiple of 8; N a multiple of 4).
+__global__ void dm16_convert_kernel(const float4* __restrict__ src, uint2* __restrict__ dst, int64_t n4) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n4) return;
+    const float4 a = src[i];
+    uint2 v;
+    ushort* u = reinterpret_cast<ushort*>(&v);
+    u[0] = hf_sat(a.x);
+    u[1] = hf_sat(a.y);
+    u[2] = hf_sat(a.z);
+    u[3] = hf_sat(a.w);
+    dst[i] = v;
+}
+// moe_combine_kernel / moe_combine4_kernel over FP16 rows: the same k order and the same expression, the row
+// widened as it is read (and row_sd applied to it, as the FP32 path does).  The inputs differ from the FP32 path's
+// only by the rows' FP16 rounding - the parity the card A/B and the KL gate weigh.
+__global__ void moe_combine16_kernel(const uint16_t* __restrict__ Dm, const int32_t* __restrict__ slot,
+                                     const float* __restrict__ w, const float* __restrict__ shared,
+                                     const float* __restrict__ sg, float* __restrict__ bo, int64_t T,
+                                     const float* __restrict__ row_sd) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * N) return;
+    const int64_t t = i / N, d = i % N;
+    float s = 0.0f;
+#pragma unroll
+    for (int k = 0; k < TOPK; ++k) {
+        const int64_t r = slot[t * TOPK + k];
+        float v = __half2float(__ushort_as_half(Dm[r * N + d]));
+        if (row_sd) v *= row_sd[r];   // the product scale_down_rows stored
+        s = fmaf(w[t * TOPK + k], v, s);
+    }
+    bo[i] = s + shared[i] * sigm(sg[t]);
+}
+// W (X5): four columns per thread, one uint2 load per slot; the per-element expression and the k order are unchanged
+// (bitwise equal to moe_combine16_kernel).  Needs 16-byte aligned Dm / shared / bo (N * 2 bytes per row is a
+// multiple of 16 where N is a multiple of 8; the scalar kernel takes the rest, as moe_combine takes its unaligned case).
+__global__ void moe_combine4_16_kernel(const uint16_t* __restrict__ Dm, const int32_t* __restrict__ slot,
+                                       const float* __restrict__ w, const float4* __restrict__ shared,
+                                       const float* __restrict__ sg, float4* __restrict__ bo, int64_t T,
+                                       const float* __restrict__ row_sd) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;   // float4 index
+    if (i >= T * (N / 4)) return;
+    const int64_t t = i / (N / 4), d = (i % (N / 4)) * 4;
+    float4 s = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float4 v[TOPK];
+    float ww[TOPK];
+#pragma unroll
+    for (int k = 0; k < TOPK; ++k) {
+        ww[k] = w[t * TOPK + k];
+        const int64_t r = slot[t * TOPK + k];
+        const uint2 h = *reinterpret_cast<const uint2*>(Dm + r * N + d);
+        const __half2* p = reinterpret_cast<const __half2*>(&h);
+        const float2 a = __half22float2(p[0]), b = __half22float2(p[1]);
+        v[k] = make_float4(a.x, a.y, b.x, b.y);
+        if (row_sd) {   // NVFP4 in MMQ: the row's s_down, as moe_combine4_kernel applies it
+            const float sd = row_sd[r];
+            v[k] = make_float4(v[k].x * sd, v[k].y * sd, v[k].z * sd, v[k].w * sd);
+        }
+    }
+#pragma unroll
+    for (int k = 0; k < TOPK; ++k) {
+        s.x = fmaf(ww[k], v[k].x, s.x); s.y = fmaf(ww[k], v[k].y, s.y);
+        s.z = fmaf(ww[k], v[k].z, s.z); s.w = fmaf(ww[k], v[k].w, s.w);
+    }
+    const float g = sigm(sg[t]);
+    const float4 sh = shared[i];
+    bo[i] = make_float4(s.x + sh.x * g, s.y + sh.y * g, s.z + sh.z * g, s.w + sh.w * g);
+}
+
 // ---------------------------------------------------------------- QSA helpers
 __global__ void rms_rows_kernel(float* __restrict__ x, const float* __restrict__ w, int64_t cols, int64_t ld, float eps) {
     __shared__ float sh[32];
@@ -3018,6 +3091,27 @@ void moe_combine(const float* Dm, const int32_t* slot, const float* w, const flo
 #endif
     moe_combine_kernel<<<blocks_for(T * N), 256, 0, (cudaStream_t) stream>>>(Dm, slot, w, shared, sg, bo, T, row_sd);
     check("moe_combine");
+}
+void dm_rows_to_f16(const float* src, uint16_t* dst, int64_t rows, void* stream) {
+    if (rows <= 0) return;
+    const int64_t n4 = rows * N / 4;
+    dm16_convert_kernel<<<blocks_for(n4), 256, 0, (cudaStream_t) stream>>>(reinterpret_cast<const float4*>(src),
+                                                                           reinterpret_cast<uint2*>(dst), n4);
+    check("dm_rows_to_f16");
+}
+void moe_combine16(const uint16_t* Dm, const int32_t* slot, const float* w, const float* shared, const float* sg,
+                   float* bo, int64_t T, void* stream, const float* row_sd) {
+#ifndef STRATA_W_NO_COMB
+    if (((reinterpret_cast<uintptr_t>(Dm) | reinterpret_cast<uintptr_t>(shared) | reinterpret_cast<uintptr_t>(bo)) & 15) == 0
+            && (N % 8) == 0) {
+        moe_combine4_16_kernel<<<blocks_for(T * (N / 4)), 256, 0, (cudaStream_t) stream>>>(
+            Dm, slot, w, reinterpret_cast<const float4*>(shared), sg, reinterpret_cast<float4*>(bo), T, row_sd);
+        check("moe_combine16");
+        return;
+    }
+#endif
+    moe_combine16_kernel<<<blocks_for(T * N), 256, 0, (cudaStream_t) stream>>>(Dm, slot, w, shared, sg, bo, T, row_sd);
+    check("moe_combine16");
 }
 void rms_rows(float* x, const float* w, int64_t rows, int64_t cols, int64_t ld, float eps, void* stream) {
     if (rows <= 0) return;
