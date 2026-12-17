@@ -82,9 +82,9 @@ class MiniRepo(unittest.TestCase):
     def setUp(self):
         SCRATCH.mkdir(exist_ok=True)
         self.repo = Path(tempfile.mkdtemp(dir=SCRATCH))
-        (self.repo / "ref").mkdir()
-        (self.repo / "ref" / "SPEC-saguaro.md").write_text(MINI_SPEC, encoding="utf-8")
-        (self.repo / "ref" / "DECISIONS.md").write_text(MINI_DECISIONS, encoding="utf-8")
+        (self.repo / "docs" / "spec").mkdir(parents=True)
+        (self.repo / "docs" / "spec" / "SPEC.md").write_text(MINI_SPEC, encoding="utf-8")
+        (self.repo / "docs" / "spec" / "DECISIONS.md").write_text(MINI_DECISIONS, encoding="utf-8")
         (self.repo / "test_a.py").write_text(TAG + "\n", encoding="utf-8")
         (self.repo / "test_b.cpp").write_text(TAG7 + "\n", encoding="utf-8")
 

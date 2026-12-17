@@ -9,9 +9,9 @@
                                                  test carries any more, or a weakened pin / grown
                                                  pending list against the previous spec.lock in git)
 
-Parses the SPEC's rule tables (ref/SPEC-saguaro.md: every `| <ID> | ... |` row of the CTX, MEM, LIFE,
+Parses the SPEC's rule tables (docs/spec/SPEC.md: every `| <ID> | ... |` row of the CTX, MEM, LIFE,
 SCHED, DRAFT, DET, ERR, PERS, OBS, PERF, PLAT, CFG, BLD, AUTH and VER tables, plus the LIFE invariants
-written as list items) and the decision log (ref/DECISIONS.md, D-001..), then scans the tree's test
+written as list items) and the decision log (docs/spec/DECISIONS.md, D-001..), then scans the tree's test
 files for `@rule <ID>` tags (`# @rule CTX-1` in Python, `// @rule LIFE-11` in C/C++, `@rule("MEM-5")`
 also accepted) and reports, per rule, which tests carry it.
 
@@ -365,16 +365,17 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true",
                     help="CI mode: report coverage + pending, exit 1 only on the failures above")
     ap.add_argument("--repo", default=None, help="repo root (default: the tree holding tools/)")
-    ap.add_argument("--spec", default=None, help="SPEC file (default: <repo>/ref/SPEC-saguaro.md)")
-    ap.add_argument("--decisions", default=None, help="DECISIONS file (default: <repo>/ref/DECISIONS.md)")
+    ap.add_argument("--spec", default=None, help="SPEC file (default: <repo>/docs/spec/SPEC.md)")
+    ap.add_argument("--decisions", default=None,
+                    help="DECISIONS file (default: <repo>/docs/spec/DECISIONS.md)")
     ap.add_argument("--lock", default="spec.lock", help="lock file, repo-relative (default: spec.lock)")
     ap.add_argument("--against", default="HEAD",
                     help="git ref whose spec.lock is the previous one (default: HEAD)")
     args = ap.parse_args(argv)
 
     repo = Path(args.repo) if args.repo else Path(__file__).resolve().parents[2]
-    spec_path = Path(args.spec) if args.spec else repo / "ref" / "SPEC-saguaro.md"
-    dec_path = Path(args.decisions) if args.decisions else repo / "ref" / "DECISIONS.md"
+    spec_path = Path(args.spec) if args.spec else repo / "docs" / "spec" / "SPEC.md"
+    dec_path = Path(args.decisions) if args.decisions else repo / "docs" / "spec" / "DECISIONS.md"
     lock_path = repo / args.lock
     for p, what in ((spec_path, "SPEC"), (dec_path, "DECISIONS"), (lock_path, "spec.lock")):
         if not p.exists():

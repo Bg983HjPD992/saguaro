@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet numpy jinja2 regex pyyaml tqdm psutil 'jsonschema>=4.18,<5'
-      # VER-1/VER-3: every DECIDED rule of ref/SPEC-saguaro.md carries pinned tests or a pending: Pn line in
+      # VER-1/VER-3: every DECIDED rule of docs/spec/SPEC.md carries pinned tests or a pending: Pn line in
       # spec.lock; a DECIDED rule with neither, a pin no test carries any more, or a grown pending list fails
       # here (the report of coverage and the pending list goes to the run log)
       - name: Spec trace - rule coverage and spec.lock (CPU only)
