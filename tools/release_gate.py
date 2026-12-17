@@ -126,20 +126,26 @@ not run is a FAIL, not AWAY - --release refuses while any host has no recorded r
 have PASSed: a release needs basic checks that ran.  The release notes' check line (printed with the release
 commands) lists which hosts the rc passed on.
 
-Before any host is touched, the gate runs tools/check_non_linux.py on the checkout it is run from: the Mac
-build's platform/ and core/ sources compiled in both worlds (the Linux definitions and the non-Linux stubs a Mac
-compiles) and their symbols compared - a Linux-only signature change whose stub was not updated (12-05's
-numa_bind broke the macOS link and was found only on the Mac) refuses the deployment here, on the box with the
-compiler, instead of on a deploy.  The check SKIPs - exit 0 - on a box with no C++ compiler; --dry-run prints
-and runs nothing, so it never reaches the pre-check.
+Before any host is touched, the gate runs two local pre-checks on the checkout it is run from.
+tools/check_non_linux.py: the Mac build's platform/ and core/ sources compiled in both worlds (the Linux
+definitions and the non-Linux stubs a Mac compiles) and their symbols compared - a Linux-only signature change
+whose stub was not updated (12-05's numa_bind broke the macOS link and was found only on the Mac) refuses the
+deployment here, on the box with the compiler, instead of on a deploy.  The check SKIPs - exit 0 - on a box
+with no C++ compiler.  tools/check_stock_configure.py: the build configured exactly the way the stock setup
+shares it - one folder, every engine in it (the top project's options plus -DSAGUARO_QFN=ON, the option list
+read from saguaro.py's own builder functions) - and dry-run with ninja (the default target, then every target
+the manifest declares); 1.4.0-beta.2 shipped with a build ninja refused only in that folder ("tq.cuh is
+defined as an output multiple times") while every one-engine build passed, and the check refuses the tree here
+instead.  It SKIPs - exit 0 - with no llama.cpp checkout or no compiler for a backend.  --dry-run prints and
+runs nothing, so it never reaches the pre-checks.
 
 The beta install is set up once with the stock commands (its model, its own port, beside production); the gate
 updates its code and runs the checks.  The served-smoke and restart-saves steps run the install's own run config
 (--config, or its most recently used saguaro-*.json) on the gate's own port.
 
 Exit code: 0 a PASS or a recorded AWAY, 1 a FAIL, 2 nothing ran (unknown host, the production
-install as --beta, an unreachable host, a step's own AWAY - its exit 254 - the non-Linux stubs pre-check refusing
-the checkout, or --release refused).
+install as --beta, an unreachable host, a step's own AWAY - its exit 254 - a local pre-check (the non-Linux
+stubs, the stock configure) refusing the checkout, or --release refused).
 The pure parts (the steps' command generation, the table, the release plan) need no ssh and no GPU:
 tools/test_release_gate.py.
 """
@@ -2208,6 +2214,19 @@ def main(argv=None) -> int:
         print(f"refused: the non-Linux stubs check failed on this checkout - the Mac build breaks where its "
               f"non-Linux stubs drifted from the Linux definitions (12-05, numa_bind); fix it before the gate "
               f"deploys {a.ref}")
+        return 2
+    # the stock-configure pre-check (the module docstring): the folder the stock setup shares - every engine
+    # in one configure - configured and dry-run on this checkout, before any host is touched
+    # (1.4.0-beta.2 shipped a build ninja refused exactly there while every one-engine build passed).
+    # (The check SKIPs - exit 0 - with no llama.cpp checkout or no compiler for a backend.)
+    print("--- stock configure (local: tools/check_stock_configure.py on this checkout) ---", flush=True)
+    check = subprocess.run([sys.executable, str(ROOT / "tools" / "check_stock_configure.py")],
+                           capture_output=True, text=True)
+    print((check.stdout or "") + (check.stderr or ""), end="")
+    if check.returncode != 0:
+        print(f"refused: the stock-configure check failed on this checkout - the build the stock setup shares "
+              f"(every engine in one folder) does not configure or dry-run (1.4.0-beta.2's tq.cuh); fix it "
+              f"before the gate deploys {a.ref}")
         return 2
     return run_host(a.host, a.ref, a, path)
 
