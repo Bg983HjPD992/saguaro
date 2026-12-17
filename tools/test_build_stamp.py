@@ -387,6 +387,30 @@ class CleanRebuildTest(unittest.TestCase):
             re_mock.assert_not_called()                        # (no "nothing to compare" answer: the run fails)
             ce_mock.assert_not_called()                        # (and nothing is compiled: there is nothing with)
 
+    def test_an_empty_build_folder_names_the_migrations_leftover_folder(self):
+        # (PLAN-update-no-stamp item 2: the folder is empty because an earlier Makefiles->Ninja migration moved it
+        #  to <tree>-<build-dir>.makefiles-prev beside the tree and never put it back - one line says where the
+        #  folder from before is and that it can be deleted once a good build is in it)
+        with tempfile.TemporaryDirectory(dir=_scratch_root()) as d:
+            root = _fake_tree(Path(d))
+            build = root / "build"
+            build.mkdir(parents=True)
+            left = root.parent / f"{root.name}-build.makefiles-prev"
+            left.mkdir()
+            cfg = {"exe": str(build / "qfn" / "saguaro-qfn"), "backend": "cuda", "gpu": [0]}
+            says = []
+            with mock.patch.object(SG, "ROOT", root), mock.patch.object(SG, "BUILD", build), \
+                    mock.patch.object(SG, "STAMP", build / "MAYA-BUILD.json"), \
+                    mock.patch.object(SG, "refresh_engine") as re_mock, \
+                    mock.patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(a))):
+                with self.assertRaises(SystemExit):                # (the engine is missing too: the run fails)
+                    SG.stamp_clean_rebuild(cfg, "saguaro-qfn", None)
+            re_mock.assert_not_called()
+            lines = [s for s in says if "makefiles-prev" in s]
+            self.assertEqual(len(lines), 1, says)
+            self.assertIn(str(left), lines[0])
+            self.assertIn("deleted", lines[0])
+
     def test_metal_qfn_moves_its_build_folder_aside(self):
         # (UPDATE 1: a stamp mismatch rebuilds from a clean build dir on EVERY backend, never incrementally -
         #  Metal's saguaro-qfn builds into its own build-metal/qfn: moved aside whole, as on CUDA)

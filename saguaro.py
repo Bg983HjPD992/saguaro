@@ -4200,6 +4200,28 @@ def engine_file_present(cfg: dict) -> bool:
     return bool(exe) and Path(str(exe)).exists()
 
 
+def makefiles_leftover() -> Path | None:
+    """The folder an earlier, failed Makefiles->Ninja migration left beside the tree (PLAN-update-no-stamp item 2):
+    it moved this install's build folder to <tree>-<build-dir>.makefiles-prev, next to the tree, and never put it
+    back - which leaves the install with an EMPTY build folder and a --update that had nothing to say about it
+    (mortar, 1.4.0-beta.3: build-hip/ empty, every config "not checked", exit 0).  None: no such folder."""
+    prev = ROOT.parent / f"{ROOT.name}-{BUILD.name}.makefiles-prev"
+    return prev if prev.is_dir() else None
+
+
+def note_makefiles_leftover() -> bool:
+    """One line when the build folder is EMPTY and the migration's leftover folder is beside the tree: where the
+    folder from before is, and that it can be deleted once a good build is in it.  True when the line was said."""
+    if BUILD.is_dir() and any(BUILD.iterdir()):
+        return False                                       # (not empty: a leftover does not explain this folder)
+    prev = makefiles_leftover()
+    if prev is None:
+        return False
+    say(f"  {BUILD} is empty: an earlier Makefiles->Ninja migration moved this install's build folder to {prev} "
+        "and never put it back - that folder can be deleted once a good build is in it")
+    return True
+
+
 def rebuild_engine_target(cfg: dict, meta: dict, backend: str, src: str, llama: Path, target: str,
                           qfn_aside: bool = False, fresh: bool = False) -> None:
     """Compile `target` on the config's backend into the build folder, which the caller has made clean: `qfn_aside` -
@@ -4298,6 +4320,9 @@ def stamp_clean_rebuild(cfg: dict, target: str, expected: str | None, why: str |
     moved aside) - None asks engine_file_present."""
     meta = read_json(STAMP)
     if not meta:
+        # (PLAN-update-no-stamp item 2: the folder holds nothing because an earlier Makefiles->Ninja migration moved
+        #  it aside and never put it back - say where the folder from before is, so the operator can see it)
+        note_makefiles_leftover()
         present = engine_file_present(cfg) if engine_present is None else engine_present
         if not present:
             # (PLAN-update-no-stamp item 1: the engine file itself is MISSING - not merely unstamped.  Nothing names
