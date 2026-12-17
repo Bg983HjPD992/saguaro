@@ -1506,7 +1506,7 @@ if (Test-Path ".venv\\Scripts\\python.exe") {
   $rc = $LASTEXITCODE
   if ($rc -ne 0) { exit $rc }
 {CHECK}
-}}
+}
 exit 0
 """.replace("{REPO_URL}", REPO_URL).replace("{CHECK}", indented(_update_report_check_win("update-gate.log"))))
 

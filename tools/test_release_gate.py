@@ -849,6 +849,9 @@ class WinUpdateStep(unittest.TestCase):
         self.assertIn("not checked", s)
         self.assertIn("exit $bad", s)
         self.assertLess(s.index("--update --ref"), s.index("exit $bad"))  # (after the update ran)
+        # (PowerShell parses the WHOLE script before running any of it: one stray brace and the step cannot run
+        #  at all, healthy install or not - every brace in the generated text is structural, so they must balance)
+        self.assertEqual(s.count("{"), s.count("}"))
 
 
 class WinVenvBootstrap(unittest.TestCase):
