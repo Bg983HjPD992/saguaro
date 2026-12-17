@@ -1,152 +1,97 @@
-# REVIEW-RESULT.md - int-14b review (read-only; this file is the only one written)
+# REVIEW-RESULT-spec-docs-in-repo
 
-MERGE-WITH-NITS
+VERDICT: MERGE-WITH-NITS
 
-Review of `git diff ec13d46d15155dadac13b73e718f3690a7d214e3..HEAD` (branch `saguaro/q1-int-14b`, HEAD
-`edc1808e66`, 15 first-parent commits: 10 `--no-ff` merges, 3 `int-14b integration fix:` commits, the Q3 move
-`4e5f076ffc`, the report `edc1808e66`) against `PLAN-int-14b.md` and `REPORT-int-14b.md`. Working tree clean.
-All runs CPU-only: configure rc 0 (`scratch/build`, `-G Ninja -DCMAKE_BUILD_TYPE=Release -DMAYA_BUILD_TESTS=ON
--DMAYA_NATIVE_EXPERTS=OFF`, `SAGUARO_QFN=OFF`), build rc 0 (up to date, ninja), ctest 87/87, serve suite 2065 OK
-(skipped=24), tools suite 3135 (4 failures + 2 errors + 33 skipped, all in the report's pre-existing set - see O1),
-`mem-plan` 0/0/0/1 over the four fixtures, `tools/lint/raw_alloc.py` rc 0, `tools/gen_tuning_table.py --check`
-rc 0, `tools/check_env_ban.py` rc 0 (3115 reads / 2262 pairs). No GPU: no CUDA/HIP target built, `CUDA_VISIBLE_DEVICES=`
-for every test run, no engine binary touched.
-
-## Verdict
-
-**MERGE-WITH-NITS.** No correctness bug found in the merge work; no required plan item skipped; no test weakened;
-feature-OFF paths unchanged; the generated file untouched; locks/threads/stdout clean; nothing outside the repo, no
-secrets. The nits are a stale line citation in the report and a cosmetic leftover; the observations ride for the
-manager (one of them the manager's own confirmation of the conditional branches' review status, and the tools-suite
-failure-count delta that corroborates the report's flake analysis).
+Reviewed `git diff 8136ddd99080d235aed6b12d7c31070089edbab7..HEAD` (commits `7308f6f775`, `98b4d053f4`,
+`7e0b1b3550`, `5ff5d1b938`) against PLAN-spec-docs-in-repo.md and REPORT-spec-docs-in-repo.md. Working
+tree clean at review time. All checks CPU-only; no GPU, no engine, no `nvidia-smi`.
 
 ## Findings
 
-### Blocking
+### N1 (nit, correctness — no behaviour impact) — `tools/test_decisions_signed.py:99`
 
-None.
+`BASELINE` (lines 28-68) stores each entry's **sha256 hex digest**, but `check()` compares
+`_digest(old) == _digest(line)` — it re-hashes the already-hashed value, so the comparison can never
+match (verified: `BASELINE["D-001"] == _digest(line)` is True, `_digest(BASELINE["D-001"]) ==
+_digest(line)` is False). Consequences:
 
-### Nits
+- The "unchanged since the move" fast path (line 99-100) is dead code against the real BASELINE: every
+  real entry is treated as "changed" and re-checked for a signature. Since all 39 entries are signed by
+  Ken (and `test_every_entry_is_signed_by_ken` pins that), enforcement is **strictly stronger** than
+  documented — no test passes or fails differently than intended, and I could construct no case where an
+  unsigned change slips through.
+- The `CheckTests` fixtures (lines 124-127) use a baseline of **raw row text**, not hashes, so the unit
+  tests exercise a different baseline format than production and cannot catch this mismatch — which is
+  why 8/8 pass despite the bug.
+- The docstring (lines 6-11) and the inline comment (line 100) describe a mechanism the real BASELINE
+  does not implement.
 
-- **N1 (report accuracy, cosmetic).** `REPORT-int-14b.md:106` cites the unmapped `POST /slots/` as
-  `serve/server.py:10431`; on the final tree it is `serve/server.py:10446` (the metrics-owner merge's +28 lines in
-  `serve/server.py` shifted it). The finding itself stands - verified pre-existing: the route is at
-  `serve/server.py:10431` at base `ec13d46d15`, and the run's `serve/server.py` diff adds no route mapping.
+Fix when touched: compare `old == _digest(line)` at line 99, or store raw lines in BASELINE. Not a
+merge-blocker: the VER-5 guarantee holds today and the plan item is delivered.
 
-### Observations (for the manager, not defects of this change)
+### Verified clean (no findings)
 
-- **O1 (tools-suite count, corroborates the report).** This review's full tools re-run: 3135 tests, **4** failures +
-  2 errors + 33 skipped; the report's run had **5** failures. The deterministic set is identical in both
-  (`test_api_doc.test_no_unmapped_route_families`, `test_rename_upstream.RealTree` x2,
-  `test_repo_tidy.test_no_task_files_tracked`, plus the `test_glm_oracle`/`test_shards` loader errors - the two
-  `ref/`-module environmental ones). The delta is exactly the ZFS-mtime flaky pair the report itself characterizes
-  (`REPORT-int-14b.md:117-125`): `test_setup_ling.Steps.test_model_step_checks_the_sha256` FAILS in this review's
-  isolation run (matching the report's "failed 4/5 in isolation"), and
-  `test_setup_hy4.Steps.test_files_in_place_are_checked_not_downloaded` PASSES in this review's full run (matching
-  "passes in isolation"). `saguaro.py`'s whole-run diff is docstring-only (verified), so `sha256_checked` is
-  unchanged - the flake is pre-existing and environmental, as disclosed.
-- **O2 (cosmetic).** An empty `src/mem/` directory remains in the worktree after `4e5f076ffc`'s `git mv` (untracked,
-  zero references anywhere - `git ls-files src/mem` is empty; tree-wide grep finds no `maya::mem` or `src/mem`
-  reference outside two comments that describe the move).
-- **O3 (the plan's STATUS.md check, substituted - disclosed).** `PLAN-int-14b.md:7` says to check
-  `../../sup/STATUS.md` for the three conditional branches' review status. That path is outside the worktree and
-  unreadable under the run's hard containment constraint (as for this review); the coder took the status from the
-  branches' own tips instead and disclosed it (`REPORT-int-14b.md:58-72`). This review verified the substitute's
-  evidence: each conditional branch tip carries its own `REVIEW-RESULT.md` commit - `466a8fa41f` (reconcile,
-  MERGE-WITH-NITS), `fb8c7848cc` (route-allocs pass 2, MERGE-WITH-NITS), `95eb9b5453` (metrics-owner,
-  MERGE-WITH-NITS) - and each is an ancestor of the merge that took the branch (`git merge-base --is-ancestor`
-  verified for all three), so the branches were reviewed before the merges. The plan's gate (merge only reviewed
-  branches; skip and list the rest) is satisfied - nothing was skipped, nothing to list. The manager may still want
-  to cross-check the three against `sup/STATUS.md` from outside the worktree.
-
-## Verification detail (each item the brief names)
-
-- **Correctness of the conflict resolutions.** The both-sides-kept CMake anchors are all present and coherent:
-  `CMakeLists.txt:305-326` (ledger + overloads + reconcile test blocks beside each other),
-  `CMakeLists.txt:2255-2283` (the `gpu::fake` expert-cache block above the planner's CLI + table test, one anchor,
-  both kept), `CMakeLists.txt:281-288` (`maya_mem_planner` out of the guard, beside `maya_artifact`),
-  `engines/qfn/CMakeLists.txt:26-41` (HEAD's `SAGUARO_QFN_IN_PARENT` block above the branch's
-  `runtime/mem/include` include directory - both intents kept), `.github/workflows/windows.yml:116-123` (HEAD's
-  clang-cl structure kept, comment-only update to the sub-build reality). The `p1-one-cmake` migration is intact at
-  `CMakeLists.txt:2754-2899` (`add_subdirectory(engines/qfn ... EXCLUDE_FROM_ALL)` in both the CUDA and HIP
-  branches, no `ExternalProject_Add` left).
-- **Generated file.** `git diff --stat` over `serve/qfn_engine.py`, `engines/qfn/serve/server.py`,
-  `tools/saguaro/extract_qfn_engine.py` for the whole range: empty (0-line diff), as the report claims. The run's
-  one generated header, `include/saguaro/config/tuning_table_generated.hpp`, matches its generator
-  (`tools/gen_tuning_table.py --check` rc 0) and its inertness is pinned by `tools/test_gen_tuning_table.py`
-  (17 tests, green in this review's tools run).
-- **Feature OFF unchanged.** `SAGUARO_QFN` defaults OFF and every one-cmake change sits inside the `SAGUARO_QFN`
-  region. The ledger/overheads/reconcile/planner/settings/tuning pieces are observe-only (nothing in the engines
-  links them; `tools/test_gen_tuning_table.py` fails the day anything reads the tuning header). The engine's routed
-  allocations (`engines/qfn/include/strata/core/mem_route.hpp`) perform the exact raw calls and only record -
-  verified by the branch's own review (F1-F8 fixed) and by the two `gpu_fake_expert_cache_*` tests, which exercise
-  the routed path against the fake and pass here. The metrics-owner server side is gated:
-  `serve/mem_ledger.py:53-58` (`section(None)` -> None), `:61-65` (`prom_rows(None)` -> []), and
-  `serve/server.py`'s `if mem_rows:` guard means `/metrics` output is byte-identical when the engine reports no
-  ledger (every pre-ledger build); the engine-info comprehension drops only a `"mem"` key older builds never carry.
-- **Locks / threads / stdout.** `runtime/mem/include/saguaro/mem/ledger.hpp` is one `std::mutex` with the `_locked`
-  bodies taken only by callers already holding it (`ledger.hpp:471` - the single-acquisition shape the branch's
-  step-2 TSan fix established); no nested acquire of the non-reentrant mutex. `mem_route.hpp`'s `tracked_mu()`
-  scopes are strictly limited and every Ledger call happens outside them (`mem_route.hpp:188-195`, `:209-222`,
-  `:231-238`); the Ledger never calls back into the route, so no lock cycle. Per-owner atomics read lock-free
-  (TSan-verified on the branch). No new direct stdout writes in production code - the runtime pieces format into
-  buffers (`reconcile.hpp:106,113`; `load_overheads.hpp:134,139`); the one load-time print
-  (`serve/mem_ledger.py:92-104`) is once-per-start and exception-guarded so a print can never end a load. The added
-  `std::printf` lines in the diff are all test-harness result lines in the house style.
-- **Tests really exercise the change.** ctest 87/87 in this review's run, including the four new runtime modules
-  (`mem_ledger_test` 139, `mem_overheads_test` 83, `mem_reconcile_test` 81, `mem_planner_test` 183 checks - the last
-  against the moved header, proving the Q3 move), both `gpu_fake_expert_cache_*` tests (the routed allocation path
-  on CPU), and the two repaired `read_beat_test`/`read_layers_test` (the `f52c09b905` fix). The new tools modules
-  (`test_mem_route_mini`, `test_raw_alloc_lint`, `test_settings_schema` 35, `test_check_env_ban` 11,
-  `test_gen_tuning_table` 17) and `serve/test_mem_ledger.py` (21) are green. No test weakened: the only assertion
-  changes in the whole diff are (a) the two ExternalProject-mechanism pins retired in `tools/test_qfn_cmake.py:29-32`
-  - the reviewed F-1 retirement (`c737de9c94`), pins on strings that count 0 after the migration they ordered, with
-  the remaining pins holding (this review re-ran the module's tree checks via the tools suite; `text.count` of both
-  retired strings is 0 in `CMakeLists.txt`); (b) the route-allocs mechanical `cudaMalloc` -> `routed_cudaMalloc`
-  rewrites in the engine test files, which keep every `CK`/`CHECK` assertion (sampled:
-  `engines/qfn/tests/hip/handoff.cpp`, `engines/qfn/tests/cuda/pa_bench.cpp`,
-  `engines/qfn/src/core/pin_budget_test.cpp`).
-- **The three fix commits.** `f52c09b905`: the read-beat include-path break verified pre-existing at base
-  `2b1823be41` (`read_beat.hpp` carries the `protocol_out.hpp` include there, the two targets carry no `include`
-  path); the fix is the house pattern, both tests pass. `fc4cd5e426`: the five added allowlist pairs each match a
-  real `SAGUARO_*` read in the tree (verified by grep), 2257 -> 2262 pairs, and `tools/check_env_ban.py` passes on
-  the merged tree (3115 reads). `c4eaed0521`: adds `runtime/mem/include` to the two top-level `gpu_fake_expert_cache`
-  targets only (`CMakeLists.txt:2256,2263`), the same path the engine gets; both pass.
-- **No paths outside the repo, no secrets.** Scanned every added/modified file: the only absolute paths in the diff
-  are in `REPORT-int-14b.md`'s own text (the run's venv python - the permitted one - and the worktree path). No
-  credential-like content. No `scratch/` or agent working file in the tree (`REVIEW-RESULT.md`/`FIX-REPORT.md`
-  dropped per the house convention; `REPORT-int-14b.md` tracked, the force-add past `info/exclude` the house way).
-- **Commit hygiene.** All 10 merges are real `--no-ff` merges (two parents each, parents verified), in the plan's
-  order; zero `Co-Authored-By`/`Claude-Session`/`Assisted-by` lines in the range; single author; named-path adds
-  only (no stray file in any commit).
+- **Docs verbatim**: all five files `cmp`-identical to their `ref/` originals (SPEC.md <-
+  ref/SPEC-saguaro.md, ARCH.md <- ref/ARCH-saguaro.md, DECISIONS.md <- ref/DECISIONS.md, MIGRATION.md <-
+  ref/PLAN-migration.md, DECISIONS-p3.md <- ref/DECISIONS-ken-p3.md); `docs/spec/README.md` carries the
+  three required points (source of truth, Ken signs alone, change = PR touching docs/spec/ that Ken
+  signs) at docs/spec/README.md:3-27.
+- **Item 2 grep**: no tool or test reads `ref/` SPEC/ARCH/DECISIONS any more. The 21 remaining
+  `ref/...` mentions (runtime/mem headers, CMakeLists fixtures, tools/lint/layering.py:4,325,
+  tools/gen_tuning_table.py:12,173, tools/measure/agent_gaps.py:2, tools/review_lint.py:2,
+  tests/fixtures/mem_planner/*) are comment/docstring/print citations, not reads — the report discloses
+  them as open question O2; the plan's "tools or test reading" wording does not require sweeping them.
+  `tools/test_setup_qfn.py:1750` reads `ref/live-ud-q4.json`, which is not one of the five documents and
+  is out of the plan's scope.
+- **trace defaults**: tools/spec/trace.py:368-370 (help) and :377-378 (paths) now point at
+  `docs/spec/SPEC.md` / `docs/spec/DECISIONS.md`; the docstring at :12-14 follows.
+- **Tests really exercise the change**: `tools/test_spec_trace.py:85-87` writes the MiniRepo fixtures
+  under `docs/spec/` and :262-263 call `trace.main(["--check", "--repo", ...])` with the **defaults**,
+  so the new default paths are covered end-to-end. No assertion was weakened or removed (the diff to
+  that file is the three fixture lines only).
+- **`trace.py --check` reproduced**: rc 0, `129 rules, 129 DECIDED, 0 PROPOSED`, coverage 17/129
+  (VER-5 now covered via the new test's `@rule` tag), 107 pending, 6 process, 0 warnings — matches the
+  report's re-run claim.
+- **Test modules run (one at a time, CPU only)**: `python -m unittest tools.test_spec_trace -v` → 17/17
+  OK (rc 0); `python -m unittest tools.test_decisions_signed -v` → 8/8 OK (rc 0). The 39 BASELINE hashes
+  all match the real DECISIONS lines (recomputed independently); all 39 rows have exactly 6 cells, so
+  `signed_by_ken`'s last-cell check (tools/test_decisions_signed.py:85-88) is sound on the current log.
+- **spec.lock**: only the two header comment lines changed (spec.lock:1,6); the 129 rule lines are
+  untouched (`parse_lock` ignores comments; trace output above confirms 129 rules).
+- **`.github/workflows/tests.yml:37`**: comment-only change.
+- **Generated file**: `serve/qfn_engine.py` untouched (not in the diff).
+- **Locks/threads/stdout**: no concurrency or logging changes in this diff — nothing to interleave.
+- **Feature OFF**: no feature flag in this plan; the only behaviour change (trace defaults) is the
+  plan's point, and every reader was moved with it.
+- **Paths/secrets**: no absolute paths or secrets in any code change; the `/opt/...` strings in the diff
+  are inside the verbatim MIGRATION/ARCH document text and the report's prose, not code.
+- **Commits**: each numbered step is its own commit with named-path adds (step 1 `7308f6f775` = the 6
+  doc files; step 2 `98b4d053f4` = the 4 tool/config files; step 3 `7e0b1b3550` = the new test), matching
+  the report's table; no `git add -A` evidence, no attribution lines.
 
 ## Plan conformance
 
-Every numbered item of `PLAN-int-14b.md` (no PLAN-UPDATE or RCA names other binding plans; the plan names
-`ref/P3-BREAKDOWN.md` Q3 for step 3 - read in-tree, conformance checked against its text):
+| # | PLAN item | status |
+|---|---|---|
+| 1 | Add docs/spec/{SPEC,ARCH,DECISIONS,MIGRATION,DECISIONS-p3}.md verbatim from ref/ + README (source of truth, Ken signs, PR process) | done — commit `7308f6f775`; all five cmp-identical (re-verified), README at docs/spec/README.md |
+| 2 | trace.py --spec/--decisions defaults point at docs/spec/; every other tool/test reading ref/ SPEC/ARCH/DECISIONS moves too; trace --check rc 0 with counts reported | done — commit `98b4d053f4`; grep found no other reader (only comment citations, disclosed as O2); rc 0 and counts reproduced by this review |
+| 3 | A test that fails when docs/spec/DECISIONS.md changes without a "Signed: Ken" on the changed entry | done — commit `7e0b1b3550`; 8/8 OK reproduced; carries N1 (dead baseline fast path, no enforcement loss) |
 
-| # | plan item | status |
-|---|-----------|--------|
-| 1 | Merge `saguaro/q1-p1-one-cmake`, one `--no-ff`, conflicts resolved keeping both sides' intent | done - merge `465a52d875`; the three conflict resolutions verified above (`CMakeLists.txt`, `engines/qfn/CMakeLists.txt`, `windows.yml`) |
-| 2 | Merge the P2 branches in order - settings-toml, tuning-gen, ledger-lib, overloads, planner - then any of reconcile / route-allocs / metrics-owner reviewed by then (check `../../sup/STATUS.md`), skip and list the rest | done - all eight merged in order, none skipped: `a7b0c23511`, `baaecbac5c`, `cdedff87db`, `a40a76662b`, `0be75a9ac5`, `9741a3dda5`, `9d223782dc`, `6d9f732b23`. The STATUS.md check was substituted by the branches' own `REVIEW-RESULT.md` commits (the path is outside the worktree; disclosed, `REPORT-int-14b.md:58-72`); all three verdicts MERGE-WITH-NITS and ancestors of their merges - verified, see O3 |
-| 3 | Move the planner to `runtime/mem` as namespace `saguaro::mem` (Q3), one commit | done - `4e5f076ffc`: `git mv` of `planner.hpp` + `plan_main.cpp`, namespace + includes moved, `maya_mem_planner` out of the `MAYA_BUILD_TESTS` guard; matches Q3's text (`ref/P3-BREAKDOWN.md:26`) exactly; no stale reference tree-wide; `mem_planner_test` 183 checks pass against the moved header |
-| 4 | After each merge: build (cmake, CPU targets) + the CPU test suites (serve + tools + runtime); breakage fixed in a separate `int-14b integration fix:` commit; never weaken a test; design calls written in the REPORT | done - the three fix commits (`f52c09b905`, `fc4cd5e426`, `c4eaed0521`), each named per the convention and each verified above; final tree re-verified by this review (configure rc 0, build rc 0, ctest 87/87, serve 2065 OK, tools 3135 with only the pre-existing set, `mem-plan` 0/0/0/1); no test weakened (above); the two design-call items (rename exception list, repo-tidy regex) and the ZFS-mtime flake are in the REPORT per the plan's rule (`REPORT-int-14b.md:108-125`) |
-| 5 | `REPORT-int-14b.md`: merged/skipped per branch, conflicts and how resolved, test results, "Rules checked" | done - `edc1808e66`; all four elements present; the headline claims re-verified by this review (counts, verdicts, fix contents); the one stale line citation is N1 |
-| 6 | Re-merge `saguaro/q1-int-14a` at the end ("its agent may still push fixes") | done (no-op, verified) - `ec13d46d15` is an ancestor of HEAD (`git merge-base --is-ancestor`), the local `saguaro/q1-int-14a` tip is `ec13d46d15`, so the end-of-plan re-merge is "Already up to date" as the report states; no commit needed |
-| 7 | No GPU | observed - no CUDA/HIP target in the build (`SAGUARO_QFN=OFF`, no toolkit), `CUDA_VISIBLE_DEVICES=` on every test run, no engine binary executed |
+No item missing, no item deferred by the coder. The report's "Rules checked" section is present
+(REPORT-spec-docs-in-repo.md:119-125).
 
-No item is unmet, and no item was left by the coder as a design call that the plan required it to decide (the two
-design-call items are pre-existing-failure disclosures the plan routes to the manager, not plan items of this
-integration).
+Rules checked: VER-1, VER-3, VER-5 (docs/spec/SPEC.md; the trace's rule set — this review re-ran
+`trace.py --check` rc 0 and confirmed spec.lock's 129 lines and pins unchanged; VER-5 via the new signing
+test)
 
-Rules checked: VER-6, R24 (the review-lint contract this file is written under); MEM-1, MEM-2, MEM-3, MEM-7, CFG-1,
-CFG-2, CTX-3, OBS-3, OBS-4, BLD-1, BLD-2, BLD-3 as cited by the merged branches' own reviews and reports
-(`plans/arch-next/SPEC-saguaro.md` is not in this worktree - `plans/` is absent - so the ids are taken from the
-in-tree SPEC citations of the merged branches).
+## GPU tests owed to the manager
 
----
+None from this diff — it is docs and CPU-only Python tooling; nothing here touches a device. The standing
+card-side GPU list of REPORT-int-14b.md (full CUDA + HIP gfx906 builds and card checks) is unchanged and
+still owed by the manager's schedule.
 
-Review process: read-only apart from this file and `scratch/` logs; relative paths only (the one permitted
-absolute path: `/opt/llm/saguaro/.venv/bin/python`); no `cd`, no `git stash`, no `pkill -f`/`pgrep -f`; no
-sub-agents; no questions asked; test modules the plan names run one at a time (ctest, then serve, then tools);
-nothing GPU touched; `git status` clean before and after.
+## Reviewer house rules
+
+Read-only review: REVIEW-RESULT.md is the only file written; nothing edited, nothing committed, no `cd`,
+no `git stash`, relative paths only, no path outside the worktree (temp output under scratch/), no
+sub-agents, no questions asked, test modules run one at a time, CPU only.
