@@ -8,6 +8,9 @@ from pathlib import Path as _P
 _QFN = str(_P(__file__).resolve().parents[1] / "engines" / "qfn")
 if _QFN not in _sys.path:
     _sys.path.append(_QFN)   # (strata_control: QFN's own package; appended, so the shared tools/ come first)
+_TOOLS = str(_P(__file__).resolve().parents[1] / "tools")
+if _TOOLS not in _sys.path:
+    _sys.path.append(_TOOLS)   # (machine_profile: the machine tuning profile layer, CFG-6 - the shared tools/ folder)
 
 import collections
 import base64
@@ -35,6 +38,7 @@ from strata_control import draft_layer  # noqa: E402
 from strata_control import drafting  # noqa: E402
 from strata_control import user_args  # noqa: E402
 from strata_control import gpu_roles  # noqa: E402
+import machine_profile  # noqa: E402  (tools/: the machine tuning profile, CFG-6/ARCH 4.2)
 from serve import logit_bias as bias_api  # noqa: E402
 from serve.engine_stats import EngineLog, EngineStats  # noqa: E402
 from serve import logctx  # noqa: E402
@@ -4107,7 +4111,18 @@ def engine_args(cfg: dict) -> list[str]:
     args += parallel_args(cfg, args)
     args += pool_cores_args(cfg, args)
     args = learned_profile_args(cfg, args)
+    args = machine_tuning_args(cfg, args)
     return repeatable_sanitize(cfg, args)
+
+def machine_tuning_args(cfg: dict, args: list[str]) -> list[str]:
+    """CFG-6 / ARCH 4.2 (PLAN-p11-calib-profile step 2): the machine tuning profile at load.  The file the
+    calibration wrote (tools/calibrate.py -> var/tuning/<device-key>.toml) is resolved AFTER the compiled
+    tuning row and BEFORE the config's own overrides - its args' flags and the environment's keys - and
+    each value the profile sets is said with its source ("[saguaro] tuning: ...").  The values ride the
+    args channel (the flags the engine reads); a value the config or the environment already names is
+    left to it.  ignore_machine_profile (the config's key or its "settings" block, CFG-6's off switch)
+    and the --repeatable mode (which pins what the profile would move) turn it off."""
+    return machine_profile.tuning_args(cfg, args, repeatable=repeatable_on(cfg))
 
 def repeatable_env_on(value) -> bool:
     """The engine's SAGUARO_REPEATABLE switch rule (strata/program/repeatable.hpp's repeatable_env): set and non-zero
