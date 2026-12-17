@@ -1,147 +1,174 @@
-# REVIEW-RESULT - int-140b4 (the nine 1.3.11 fixes + setup-peer-device-mismatch onto int-140b2)
+# REVIEW-RESULT - int-140b5 (the v1.4.0-beta.4 integration: update-no-stamp + ci-stock-configure onto int-140b4)
 
 Verdict: MERGE-WITH-NITS
 
-Reviewed `git diff 2cb9dc67ec26989913235661adc02c94d03193cd..HEAD` (HEAD `afa6803da2`, 12 commits on the line: the
-ten merges in the plan's order, then `d6172cbaef` the CHANGELOG/VERSION move, then `afa6803da2` the report) read-only
-against PLAN-int-140b4.md and REPORT-int-140b4.md. The whole diff is 43 files, +2483/-106; excluding the report
-itself, 42 files +2328/-106, exactly the report's count. Every merge's second parent is the plan's branch tip in the
-plan's order, verified against the merge structure (below). No correctness bug found; no required plan item skipped.
-Every test the report names was re-run here CPU-only, one module at a time, counts matching, plus the six adjacent
-modules the report left for the manager (all green - see below). No GPU built or run: no CUDA/HIP test binary, no
-engine, no nvidia-smi; the only builds are a CPU CMake configure of `engines/qfn` and two `g++` compiles of the
-Metal arithmetic headers, all under `scratch/review/`.
+Reviewed `git diff b5acf1c121..HEAD` (HEAD `3bddc73df9`; 3 first-parent commits: the two --no-ff merges 8e87cc7451
+and 9e3a5f03f4 in the plan's order, then the report 3bddc73df9) read-only against PLAN-int-140b5.md and
+REPORT-int-140b5.md. 9 files +937/-23 (8 files +832/-23 excluding the report - the report's own count, consistent).
+No correctness bug found; no required plan item missing or deferred. One disclosed deviation (the report's tracking
+state, nit N1) and one cosmetic nit; the rest are observations.
 
-## Plan conformance (binding)
+## Merge fidelity (re-verified first-hand, not from the report)
 
-Every item the PLAN requires, done (commit) or not:
+- Both merges are real merge commits: 8e87cc7451's parents are b5acf1c121 (int-140b4's tip, the plan's base) and
+  f6d1dbb874 (q1-update-no-stamp's tip, `git merge-base --is-ancestor` confirmed); 9e3a5f03f4's parents are
+  8e87cc7451 and 47a1f114cc (q1-ci-stock-configure's tip, likewise). 8e87cc7451 is an ancestor of 9e3a5f03f4 -
+  the plan's order (update-no-stamp first, ci-stock-configure second) holds.
+- Both branches' merge-base with the integration line is 2cb9dc67ec ("Saguaro 1.4.0-beta.3 (prerelease)", int-140b2's
+  tip) - the plan's "built on int-140b2" holds.
+- Merge 1's branch carries its own review record: FIX-REPORT.md ("every FIX-FIRST finding ... fixed") plus the four
+  review-follow-up commits in its history (76197b0843 the stray `}}` + brace pin, 4d9f026c65/2bd912e899/db3499a26a
+  the wording/comment/footer nits 3-5). FIX-REPORT.md is dropped from the merged tree per afbbc11d3b's rule
+  (verified: not in HEAD's tree). Merge 2's branch has no in-tree review artifact (observation O1 - the plan asserts
+  "both passed review"; the manager holds the record).
+- The one conflict, CHANGELOG.md: HEAD carries exactly one "### Saguaro 1.4.0-beta.4 (prerelease)" section
+  (grep -c = 1) - int-140b4's own (d6172cbaef: intro + the ten 1.3.11-fix bullets) with merge 1's bullet folded in
+  as its last bullet, both intents present. The branch's duplicate header/intro is gone. This is exactly the plan's
+  condition ("one beta.4 section if int-140b4 has none yet" - int-140b4 has one, so no new section was written).
+- Merge 2's auto-merge of tools/release_gate.py verified: both intents side by side - the docstring's two-local-
+  pre-checks paragraph and the exit-code line (tools/release_gate.py:129-148), the update step's report check in
+  `_update_report_check`/`_update_report_check_win` (:566, :1468) with both steps' tee + exit-code capture
+  (:588, :1490), and the stock-configure pre-check wired into `main()` after check_non_linux and before run_host
+  (:2275-2287). --dry-run returns at :2241-2263, before both pre-checks - the docstring's claim holds.
+- The stray `}}` (76197b0843): the generated win update step's braces balance on HEAD (counted: 10/10) and the
+  brace-balance pin is in tools/test_release_gate.py (WinUpdateStep.test_the_update_report_is_the_verdict_too,
+  `assertEqual(s.count("{"), s.count("}"))`).
+- serve/qfn_engine.py and engines/qfn/serve/server.py: 0-line diff - the generated-file rule is not engaged.
+- VERSION stays 1.4.0-beta.4 (neither branch moves it; serve/test_update.py's heading pin unaffected).
 
-| item | status |
-|---|---|
-| 1. Base is int-140b2 (= v1.4.0-beta.3, `2cb9dc67ec`) | **done** - merge 1 (`3d719daa45`)'s first parent is `2cb9dc67ec`; the whole diff starts there |
-| 2. Merge the nine 1.3.11 branches of int-1311a, in the plan's order | **done** - merges 1-9, each second parent the plan's tip in order: `84a81a62e8` p40-dense-f32-thresholds (`3d719daa45`), `5db2616294` hip-batch-fault-226k (`bf702faaa6`), `adb00a77a9` setup-single-gpu-keep (`aea35b381a`), `c6eeb5493b` ctx-bar-unbacked (`313f050b15`), `9551bd9a97` ctx-overalloc-notice (`f0a828e712`), `5e727bf276` wait-forever-refusal (`5d06304d26`), `7fe089b259` grow-or-wait-1311 (`8e7cbadfa6`), `a2dc14908f` metal-ctx-check-1311 (`6feff4885c`), `848c16b4b4` mac-slotgive-review (`5180ce3d98`); each tip reachable and reviewed on its own branch (those reviews ride in the history). The p40 branch ref no longer exists; merged via the reachable tip `84a81a62e8` that int-1311a's merge 1 recorded, as MERGE-STATUS.md anticipated |
-| 3. Merge setup-peer-device-mismatch | **done** - merge 10 (`04e540067f`), second parent `1aebd21068` |
-| 4. Conflicts resolved by PORTING each fix's intent onto 1.4's code, never reverting 1.4 work | **done** - every conflict verified resolved onto 1.4: CHANGELOG/VERSION kept 1.4 in merges 1/3/4/5/6/7/8/10 with the one beta.4 section written once at the end (`d6172cbaef`); serve/server.py purely additive over 1.4 in merges 4/5 (zero lines of 1.4 removed, re-verified, py_compile clean); generate.cpp's BIDLE resolved to 1.4's `protocol_printf` in merge 9 (the three BIDLE sites - generate.cpp:24651, :24704, :24797 - each single, on disjoint paths, no duplicate emission); window.cpp purely additive in merge 8; the branches' agent working files dropped per afbbc11d3b's rule in every merge |
-| 5. Where a 1.3.x fix is already superseded by 1.4 (say which commit/rule), keep 1.4 and say so in the report | **done** - the report's superseded check: none of the ten was already superseded, with the two near-cases named (1.4's Planner `kv_ctx_guarantee` is the CUDA/HIP load-time guarantee the Metal check complements, merge 8; 1.4's protocol channel is why merge 9's BIDLE resolved to 1.4's call); no 1.3.x fix was dropped |
-| 6. A check that fails also on int-140b2 is listed, not fixed | **done** - no check failed (all 19 Python modules and the C++ targets green, re-run here), so the plan's "list, not fix" branch had nothing to list; the report says so |
-| 7. CHANGELOG: a "1.4.0-beta.4 (prerelease)" section naming the 1.3.11 fixes once (short) | **done** - `d6172cbaef`: one `### Saguaro 1.4.0-beta.4 (prerelease)` section (CHANGELOG.md:22) naming the ten fixes once, short (nine bullets; ctx-bar-unbacked and ctx-overalloc-notice share one); VERSION 1.4.0-beta.3 -> 1.4.0-beta.4 per serve/test_update.py's heading pin, the module re-run here 31 OK |
-| 8. REPORT-int-140b4.md untracked | **done with a disclosed deviation** - the report is written and thorough (`afa6803da2`), but committed (tracked) because the run's instruction requires committing the report, which conflicts with the plan's "untracked" wording; the coder flags this as its open question 1. The substantive requirement (a complete report) is met; only the tracked/untracked status deviates, per a conflicting operator instruction |
+## Correctness trace of the saguaro.py change (merge 1's core)
 
-No required item is unmet; the one deviation (item 8) is a status detail forced by the run's own instruction and is
-disclosed, not a skipped substantive item.
+- `engine_file_present` (saguaro.py:4237), `makefiles_leftover` (:4245), `note_makefiles_leftover` (:4254): the
+  leftover line fires only when the build folder is empty/missing AND `<tree>-<build-dir>.makefiles-prev` exists
+  beside the tree - one line via the existing `say`, no new stdout channel.
+- `stamp_clean_rebuild` (saguaro.py:4344): the new `engine_present` parameter is consumed only in the no-build-info
+  branch (:4364-4381). Engine missing -> `fail(...)` naming `--setup --rebuild` with the house "Update stopped"
+  footer (:4374-4378); `fail` ends in `sys.exit(1)` (setup.py:71-80), so there is no fall-through to
+  `refresh_engine`. Engine present -> `return refresh_engine(cfg)`, byte-for-byte the old behaviour.
+- `do_update`'s flip (:4802-4806): `verdict == "current" and not old.is_file()` -> "rebuild". `old` comes from
+  `aside_if_in_use(exe)` (:4568), which returns a Path unconditionally (p itself on Linux even when the file is
+  absent; the moved-aside path on Windows), so `old.is_file()` is a safe, correct test. The flip cannot fire for
+  an "unknown" verdict. A fail() inside the engine phase is caught by `except SystemExit: broken = True`
+  (:4832-4833), the config lands in `failed`, and do_update returns 1 (:4918-4920) - the run fails, it does not
+  print a tidy summary. The rollback restores nothing when there was no engine from before (backup is None,
+  stamp_before None - verified the branch at :4839-4870).
+- Feature-OFF byte-identity: with the engine present and the stamp matching, the flip's condition is False and the
+  path is untouched; with the engine present and no build record, `engine_present=True` (both call sites pass
+  `old.is_file()`, :4815-4816 and :4825) takes the old `refresh_engine` answer. The only behaviour changes are the
+  feature's own three: missing engine + stamp current -> rebuild; missing engine + no record -> fail; the leftover
+  line. Both call sites are in do_update; no other caller of `stamp_clean_rebuild` exists (grep verified).
 
-## Correctness
+## Release-gate change (both merges)
 
-- **Merge structure**: the ten merges and their second parents match the plan's order exactly (table above); merge 1's
-  first parent is the base; merge 6 (`5d06304d26`) has the two merge bases the report claims (`84a81a62e8` and
-  `d252157ace`, the branch's own v1.3.10 base merge `654ed1549e`), so the recursive merge carried only the branch's
-  own commits.
-- **The wait-forever-refusal bound** (serve/qfn_engine.py): `room_idle` is a per-request count bumped only at idle
-  refusals (:2870, outside any lock) and reset when a running request ends (:2903-2904, under the existing
-  `slot_cv`, no nested acquire of a non-reentrant lock); past `ROOM_IDLE_REFUSALS_MAX = 2` (:2803) the request ends
-  with EngineOutOfVram/EngineOutOfRam carrying the numbers. The raise lands after the slot is freed and before
-  `no_room += 1`, so the counter stays balanced; the busy-slot path never counts, and item C's single-refusal course
-  still answers on the retry (pinned at serve/test_saguaro_fake.py:111).
-- **grow-or-wait** (generate.cpp): the decision is the pure header `strata/program/grow_wait.hpp`; `grow_waits` is
-  pump-thread-local like `bs` (fixed-size, never resized), no new locks or threads; every new line is a single
-  stderr fprintf or one stdout fwrite+fflush, matching the file's existing one-write pattern. The three BIDLE sites
-  (generate.cpp:24651, :24704, :24797) are each emitted once, on disjoint paths, through 1.4's `protocol_printf`.
-- **Feature OFF unchanged**: the Monitor's red tail and notice are scoped to `.sbar--tail`/`.c-unbacked` (the base
-  `.sbar` rule byte-identical); the 5 ms serve-loop poll runs only while a wait is active (generate.cpp:24915);
-  every Metal edit is inside `#if defined(SAGUARO_GPU_METAL)` with the CUDA/HIP `#else` lines kept verbatim; below
-  the refusal bound the only change is the wait log line's text (serve/qfn_engine.py:2885), whose pins hold (the six
-  adjacent modules re-run green here). The one shape change with the feature silent is /health's `over_allocated`
-  key (INFO-1 below).
-- **Generated file**: serve/qfn_engine.py's change rode in via merge 6, byte-for-byte the branch's fix; the generator
-  pair (engines/qfn/serve/server.py, tools/saguaro/extract_qfn_engine.py) does not exist in this tree and the file's
-  own header says "This file is the source: edit it directly", so no hand-edit or regeneration was due (verified).
-- **Tests exercise the change**: the new tests are substantive and pin the new behaviour (the hopeless card ends with
-  the numbers within seconds and the engine goes on; the kept-reserve notice fires only on a real keep; the peer
-  rule's arithmetic; the grow-or-wait decision's branches). No test was weakened (see NIT-1 for the one direction
-  change, analysed and routed to the manager).
-- **No paths outside the repo, no secrets**: the diff's only absolute-path hit is a test fixture value (`lib_dirs`),
-  not a filesystem access; tests use `tempfile.TemporaryDirectory` under TMPDIR; no credentials or keys.
+- `_update_report_check` (tools/release_gate.py:566): the generated bash keeps the update's own exit code via
+  `${PIPESTATUS[0]}` read on the line after the tee pipeline (valid under the step's `set -e` - the pipeline's
+  status is tee's, 0), then fails on "0/N configs current" (`: *0/[0-9]+ configs current`, matching saguaro.py:4912's
+  footer) or any "not checked" line, or a missing/empty log. The regex was checked against the footer's actual
+  format; the "not checked" strings are only printed at saguaro.py:4906/:4916 (the other grep hits are comments/
+  docstrings), so no plausible false-positive path.
+- `_update_report_check_win` (:1468) applies the same rule in PowerShell; `$LASTEXITCODE` after `Tee-Object` is the
+  native command's code (Tee is a cmdlet), so the update's exit is what the step judges. Pinned as text (the win
+  host's shell is not bash) plus the brace pin - reasonable for a CPU-only review; the real PowerShell run is on
+  the manager's list.
+- The stock-configure pre-check in `main()` (:2275-2287) follows check_non_linux's exact pattern (capture, echo,
+  refuse with 2). tools/check_stock_configure.py (new, 324 lines): CPU-only by construction - the option list is
+  read from saguaro.py's own builders (`compile_engine`/`compile_engine_hip` under a patched `cmake_steps` that
+  raises before any build step - signatures verified against saguaro.py:3489/:3818/:3615), only `-B` is repointed
+  into `scratch/check-stock-configure/<variant>/`, then `ninja -n` over the default target and every manifest
+  target. SKIPs (exit 0): Windows, no llama.cpp checkout, no compiler for a backend. Verified here: the module
+  SKIPs on this box (no third_party/llama.cpp) with exit 0, as the report says.
+
+## Tests exercise the change (verified, not taken on trust)
+
+- tools/test_update_cli.py: five new tests drive the real `do_update` on a fake install - missing engine + matching
+  stamp builds it (rc 0, engine file written), missing engine + no record exits 1 with nothing compiled, the
+  leftover line is said once and only for an empty folder, and a full folder says nothing about a leftover.
+- tools/test_build_stamp.py: three new/extended tests call `stamp_clean_rebuild` directly - the SystemExit fail,
+  the leftover line, and the present-but-unstamped fallback (the pre-existing test gained one line writing the
+  engine file so its premise is explicit; its assertions - `refresh_engine` called once, `compile_engine` never -
+  are unchanged: an adaptation to the new behaviour, not a weakening).
+- tools/test_release_gate.py: the generated bash check is RUN (bash -c on four synthetic logs: healthy passes,
+  mortar shape fails with both messages, partial fails, missing log fails) - the check's logic is exercised, not
+  just pinned as text.
+- tools/test_check_stock_configure.py: the drift guard compares the check's captured line against a second,
+  independent capture of the same builders, plus the shape pins (SAGUARO_QFN=ON, both ggml dirs, the tree's build/
+  as -B, Ninja, the builder's cmake first).
+- No test changed from answered to refused; no assertion weakened anywhere in the diff (the only pre-existing
+  test touched is the build_stamp one above).
+
+## Re-run verification (CPU only, one module at a time, counts matching the report)
+
+| module | report | this review |
+|---|---|---|
+| tools.test_build_stamp | 28 OK | 28 OK |
+| tools.test_update_cli | 63 OK | 63 OK |
+| tools.test_check_stock_configure | 4 OK | 4 OK |
+| tools.test_release_gate | 157 OK | 157 OK |
+| tools/check_stock_configure.py run | SKIP, exit 0 | SKIP, exit 0 |
+
+No GPU built or run; no engine, no nvidia-smi, no CUDA/HIP test binary. The plan names no test modules of its own;
+the four above are the modules the merged branches' own commits name (grep over both branch ranges).
+
+## Plan conformance
+
+PLAN-int-140b5.md is prose without numbered items; each requirement it states, as a row:
+
+| # | plan requirement | status |
+|---|---|---|
+| 1 | Base: int-140b4 | done - b5acf1c121 is merge 1's first parent (8e87cc7451) |
+| 2 | Merge update-no-stamp (reviewed, built on int-140b2) | done - 8e87cc7451, second parent f6d1dbb874, merge-base 2cb9dc67ec; review record in the branch history (FIX-REPORT + nit fixes) |
+| 3 | Merge ci-stock-configure (reviewed, built on int-140b2) | done - 9e3a5f03f4, second parent 47a1f114cc, merge-base 2cb9dc67ec; in the plan's order, after merge 1 (O1: no in-tree review artifact for this branch - the plan's premise, the manager's record) |
+| 4 | Conflicts keep both intents | done - CHANGELOG.md: one beta.4 section, int-140b4's content intact, the branch's bullet folded in (verified byte-level against the branch's own section) |
+| 5 | A check failing also on int-140b4 is listed, not fixed | done - nothing to list: no conflict resolution touched a check that failed on int-140b4; every named module green on the final tree |
+| 6 | CHANGELOG: one beta.4 section IF int-140b4 has none yet, naming the two | done - condition not met (int-140b4 carries the section, d6172cbaef), no new section written; merge 1's bullet joined it; merge 2's branch touches no CHANGELOG (verified) |
+| 7 | REPORT-int-140b5.md | done with disclosed deviation - the file exists and describes the work, but is committed (3bddc73df9) where the plan says "untracked"; force-added past the shared exclude, flagged in the report's open question 1 (N1) |
+
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent from this worktree, as in the int-140b4 and
+p25 reviews; the diff changes only --update's CLI path, the release-gate tooling and a new CPU-only pre-check -
+SPEC BLD-5 is cited in the touched code's comments but its behaviour is unchanged, and no engine/runtime rule
+surface moves).
 
 ## Findings by severity
 
-No MAJOR finding; nothing blocking. NITs and INFOs below, each carried from a branch review or cosmetic.
+Blocking: none.
 
-- **NIT-1 (the one test-direction change; routed to the manager per the brief).** serve/test_saguaro_fake.py:122.
-  The base's `test_a_card_too_small_for_the_prompt_waits_and_is_never_refused` (:118) asserted a 128-token prompt on
-  a 1 MiB card WAITS and is NEVER refused (`assertNotIn("error", ended)`, caller cancels). HEAD's
-  `test_a_card_that_can_never_hold_the_prompt_ends_with_the_numbers_not_a_wait` asserts the same request ENDS with
-  EngineOutOfVram carrying the numbers ("128", "262,144", "waiting for a slot cannot answer it") within 30 s, and the
-  engine goes on for what fits. This is the direction the brief's rule names, so it goes to the manager. My reading
-  is that it is NOT the rule's FIX-FIRST case, for five reasons: (a) the base test did not assert "answered" - it
-  asserted "never refused / waits forever" (a pending state), while the actual answered test
-  (`test_an_admission_refused_once_is_waited_out_and_answered_on_the_retry`, serve/test_saguaro_fake.py:111) is
-  preserved and still asserts answered, so the rule's literal "from answered" trigger does not fire; (b) no assertion
-  is weakened - the replacement pins strictly more (exception type, the numbers, a time bound, engine-continues);
-  (c) the change is the intended behaviour of the wait-forever-refusal fix being merged, required by that branch's
-  own plan ("the plan's case asserting the new behaviour"), and disclosed (REPORT-int-140b4.md:31-34); (d) the
-  authoritative branch review `5e727bf276` (in the merged history) weighed this exact change and judged it "not the
-  brief's FIX-FIRST direction", noting the old assertion could not hold on the base (item C answers on retry), that
-  int-14a's `730692ce6f` (already in the base) made the same adaptation, and that the new tests are stronger;
-  (e) no working request is affected - a request whose need is past everything the engine can free now ends with a
-  clear error instead of hanging forever, and servable requests are still answered (pinned at :111). I therefore do
-  not hold the merge for it, but the manager should confirm, since the brief routes any such change here.
-- **NIT-2.** saguaro.py:2350 - `keep_config_gpus`'s `int(prev["gpu"][0])` tracebacks on a hand-edited non-integer
-  config entry, where the old join degraded to the picker's clean refusal. Carried from the setup-single-gpu-keep
-  branch review (NIT-2); edge case only, the branch's tests pass.
-- **NIT-3.** `kept_reserve_says` is not wired into `write_config_qfn` / `write_config_qwen4`, so on those families a
-  display-state change rewrites the rule's reserve with no setup line. The branch plan's six wirings (GLM, DeepSeek,
-  ERNIE, MiniMax, Hy4, Ling) are complete; whether Ken's intent covers Qwen4/QFN is the manager's call. Carried from
-  the setup-single-gpu-keep branch review (NIT-1); the report's open question 2.
-- **NIT-4.** Missing trailing newlines: engines/qfn/metal/src/engine/ctx_check.h:80,
-  engines/qfn/include/strata/program/grow_wait.hpp:54, engines/qfn/src/program/grow_wait_test.cpp:64. Cosmetic (the
-  house has fixed such before).
-- **NIT-5.** generate.cpp:19081 - slot_yarn's YaRN-row wait branch returns before `device_fatal_if_sticky` (:19084),
-  whereas slot_grow_or_end checks it before waiting (:18749): a dead context waits to the serve-loop guard instead of
-  aborting at once. Pacing/ordering only; carried from the grow-or-wait branch review; the report's open question 4.
-- **NIT-6.** `GrowWait::next`/`said` is not reset across slot reuse (struct at generate.cpp:18646; slot_end resets
-  only `.waiting` at :18692), so a reused slot's new wait's first give-way run is delayed up to kRetryMs. Pacing only;
-  carried from the grow-or-wait branch review; the report's open question 4.
-- **INFO-1.** serve/server.py:10358 - /health now always carries `"over_allocated"` (false when the engine reports no
-  whole-context figure or the RAM cannot be read): a JSON shape change even when the feature is silent. Inherent to a
-  flag that must exist to be read; the two figures ride only when there are some; accepted in the branch review.
-- **INFO-2.** The report's file count (42 files, +2328/-106) excludes REPORT-int-140b4.md itself; the full diff is 43
-  files, +2483/-106. Consistent, not a discrepancy.
-- **INFO-3 (closes a gap the report left open).** The six adjacent CPU modules the wait-forever-refusal branch review
-  hand-checked but did not run - serve/test_batch_admit_fallback, test_room_wait_bound, test_paul_kv_giveway,
-  test_paul_kv_rc3, test_lone_in_main, test_vram_refusal - were run here, all green (14 / 6 / 16 / 11 / 8 / 4 tests),
-  so the refusal bound's pins hold against the merged tree. test_qfn_vram_finish (also on that list) re-ran 6 OK.
-- **Carried disclosures** (from the branch reviews, left as the branches left them, not re-litigated here): the
-  EngineOutOfVram error code's 503-vs-400 phrasing (report open question 3) and the cosmetic need-vs-ctx_fits
-  boundary in the Metal check (report open question 5).
+N1 (nit, disclosed): REPORT-int-140b5.md is committed where PLAN-int-140b5.md says "untracked". The deviation is
+flagged in the report's open question 1 with the drop command offered; it follows the run brief ("until its report
+is committed") and the line's precedent - int-140b4's report was committed the same way (afa6803da2) and its review
+(170d713a7e) accepted it as done-with-deviation, and the p25-merge review (0db05d5ecf) judged the identical case
+N1. A tracking-state deviation touching no code; the manager's call.
 
-## Tests re-run by this review (CPU-only, one module at a time)
+N2 (nit, cosmetic): tools/test_release_gate.py:185 - a comment line sits after the `return` inside the nested
+`run()` helper of test_a_clean_update_report_passes_and_a_checked_nothing_one_fails, indented as if it guarded
+code it does not. Dead comment, no behavioural effect.
 
-Python, counts matching the report exactly: tools.test_dense_f32_thresholds 7, tools.test_maya_hip 67,
-tools.test_maya_prefill 9, tools.test_setup_ds4 130, tools.test_setup_hy4 38, tools.test_setup_ling 39,
-tools.test_setup_mm3 38, tools.test_setup_qwen4 119, serve.test_context_panel 47, serve.test_dashboard 107,
-serve.test_saguaro_fake 5 (TMPDIR=scratch), tools.test_grow_or_wait 9, serve.test_qfn_vram_finish 6,
-tools.test_qfn_fit 64, tools.test_setup_qfn 223 (1 skip), tools.test_settings_doc 5, tools.test_tuning_doc 3,
-tools.test_docs_new_engines 7, serve.test_update 31. C++: a CPU CMake configure of engines/qfn (scratch/review/build,
-no CUDA/HIP targets) built grow_wait_test ("all passed"), batch_rows_test ("ok") and vram_park_pick_test ("24 checks
-OK") warning-free; ctx_check_test compiled with `g++ -std=c++20 -Wall -Wextra -Werror` - 26/26 ok, exit 0;
-arena_budget_test compiled with `g++ -std=c++20 -Wall -Wextra` - 72 checks ok. Plus the six adjacent modules of
-INFO-3, all green.
+O1 (observation): merge 2's branch (q1-ci-stock-configure) carries no in-tree review artifact (no REVIEW-RESULT/
+FIX-REPORT commit in its 3-commit range), while the plan asserts "both passed review". Merge 1's branch proves its
+review in-history. The plan's parenthetical is the plan author's premise, not a coder deliverable; noted so the
+manager can cross-check the record from outside the worktree.
 
-## GPU / real-box checks left to the manager
+O2 (observation): tools/check_stock_configure.py's docstring says the capture writes nothing into build/ - true of
+the capture itself, but `compile_engine` calls `fresh_qfn_build(BUILD / "qfn")` (saguaro.py:3346) before the
+capture point, which would delete a real `build/qfn` whose CMakeCache.txt still holds pre-rename STRATA_* options.
+That folder cannot re-configure anyway and the stock setup itself drops it on the next build, so the effect is the
+setup's own repair arriving one step early; a box with such a cache is repaired by running the check. No action
+owed; noted for accuracy.
 
-The report's list stands complete; this review adds nothing to it and ran none of it (no GPU, no Metal toolchain):
-the p40 gemm_f32_parity on the P40 and the real CUDA 12.x sm_61 build; the hip-batch-fault mortar-card repro, the
-real HIP/CUDA compile of verify.cpp and the parity set; the setup-single-gpu-keep mortar box (9070 XT + iGPU re-setup),
-a two-card HIP box, the notice end to end and the NVIDIA keep regression; the ctx-bar/overalloc served page against a
-real engine's HMEM/KMEM figures and /health end to end; the grow-or-wait card wait behaviour (generate.cpp's TU
-compiles only in a GPU build); the Metal build and load-time lines on a Mac plus the macos.yml CI run; the mac-slotgive
-Mac served-smoke / restart-saves / long-ctx and the CUDA runtime suite; and setup-peer-device-mismatch on Paul's box
-(a 2x P40 byte-identical, no_peer, Flash-Next, the session-save line).
+O3 (observation): the gate's report check fails a hypothetical zero-config beta install ("0/0 configs current"
+matches `: *0/[0-9]+ configs current`). Fail-closed, and the gate's beta install is always set up with a model
+config, so unreachable in practice; noted only for completeness.
 
-## Rules checked
+GPU / real-box checks owed to the manager (the report's list, verified plausible - none run here): (1)
+check_stock_configure.py for real on a box with a llama.cpp checkout and CUDA 12.x (sm_75/sm_61) and/or ROCm;
+(2) the win host's update step under real PowerShell; (3) a real `saguaro.py --update` against an install with an
+empty/migrated build folder; (4) the full release gate end to end on the rc.
 
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is not in this worktree, so no SPEC rule ids apply; the
-conformance lint tools/review_lint.py and docs/LINTS.md are present, and this review carries their pieces - the verdict
-line, the Plan conformance table above, and this line - plus the brief's operational rules: read-only apart from this
-file, relative paths only, no cd / no git stash, CPU-only tests one module at a time, no GPU, no sub-agents, scratch/
-for artifacts, and no attribution lines).
+## Review-run notes
+
+REVIEW-RESULT.md the only file written and committed. The shared exclude (the common git dir's info/exclude) names
+both REVIEW-RESULT.md (line 42) and REPORT-int-140b5.md (line 1659) - the report's cite verified - but both files
+are already tracked in this worktree (int-140b4's review, and the coder's force-add), so a plain named-path add
+works; no force-add was needed here. No code edited; no attribution lines in the range (grep over b5acf1c121..HEAD commit bodies:
+0). No GPU, no engine, no nvidia-smi; no path outside the worktree read, listed or written; relative paths only;
+no cd, no cd .., no git stash, no git add -A (named-path add); the plan-named test modules run one at a time,
+CPU-only; no sub-agents; no questions asked.
