@@ -154,6 +154,57 @@ class UpdateStep(unittest.TestCase):
         s = dict(RG.steps_for("mangonel", "v1.3.0-rc8", knobs(beta="/opt/llm/my beta")))["update"]
         self.assertIn("BETA='/opt/llm/my beta'", s)
 
+    def test_the_update_report_is_the_verdict_too(self):
+        """(PLAN-update-no-stamp item 3: --update exits 0 while it checked nothing - "0/N configs current", every
+        config "not checked" - so the step reads the update's own report, not only its exit code.  Mortar 12-17 on
+        v1.4.0-beta.3 passed the gate this way and the served smoke failed after it.)"""
+        s = steps()["update"]
+        self.assertIn("tee update-gate.log", s)                        # (the report is kept, not only streamed)
+        self.assertIn("${PIPESTATUS[0]}", s)                           # (the update's own exit code is still read)
+        self.assertIn("configs current", s)
+        self.assertIn("not checked", s)
+        self.assertIn("exit $bad", s)
+
+    def test_a_clean_update_report_passes_and_a_checked_nothing_one_fails(self):
+        """The generated check's logic, run here (bash only, no ssh, no install): a run that checked every engine
+        passes; "0/N configs current" fails; any "not checked" line fails; and a run with no report at all fails."""
+        if shutil.which("bash") is None:
+            self.skipTest("no bash")
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "update-gate.log"
+
+            def run(text):
+                if text is None:
+                    log.unlink(missing_ok=True)
+                else:
+                    log.write_text(text, encoding="utf-8")
+                p = subprocess.run(["bash", "-c", RG._update_report_check(str(log))],
+                                   capture_output=True, text=True)
+                return p.returncode, p.stdout
+
+                # (what a healthy update prints: every config rebuilt or already current)
+            rc, out = run("  saguaro-x.json: engine rebuilt\n"
+                          "  [ok] Saguaro 1.4.0-beta.4 (v1.4.0-beta.4): 3/3 configs current (engine, and the "
+                          "picture reader where one is installed)\n")
+            self.assertEqual((rc, out), (0, ""))
+            # (mortar 12-17: nothing checked, nothing built, exit 0)
+            rc, out = run("  saguaro-x.json: engine not checked (no build stamp in /opt/llm/saguaro-beta/build-hip: "
+                          "nothing to compare the engine with) - ./saguaro.sh --setup --rebuild compiles it here\n"
+                          "  [ok] Saguaro 1.4.0-beta.3 (v1.4.0-beta.3): 0/3 configs current (engine, and the "
+                          "picture reader where one is installed)\n"
+                          "  [!]  not checked: /opt/llm/saguaro-beta/saguaro-x.json (the reason is above)\n")
+            self.assertEqual(rc, 1)
+            self.assertIn("no config current", out)
+            self.assertIn("did not check every engine", out)
+            # (one config checked, one not: the step still fails)
+            rc, out = run("  [ok] Saguaro 1.4.0-beta.4: 2/3 configs current\n"
+                          "  [!]  not checked: /opt/llm/saguaro-beta/saguaro-y.json (the reason is above)\n")
+            self.assertEqual(rc, 1)
+            self.assertIn("saguaro-y.json", out)
+            rc, out = run(None)
+            self.assertEqual(rc, 1)
+            self.assertIn("wrote no report", out)
+
 
 class BuildLogStep(unittest.TestCase):
     def test_the_stop_and_error_markers(self):
@@ -786,6 +837,18 @@ class WinUpdateStep(unittest.TestCase):
         s = win_steps()["update"]
         self.assertIn('if (Test-Path ".venv\\Scripts\\python.exe") {', s)   # (only an existing install updates)
         self.assertLess(s.index('git clone'), s.index("--update --ref"))
+
+    def test_the_update_report_is_the_verdict_too(self):
+        """(PLAN-update-no-stamp item 3 on the win host: the same rule as the Linux gate's update step - the
+        update's own report, not only its exit code, decides.  Pinned as text: the win host's shell is PowerShell,
+        not bash, so it is not run here.)"""
+        s = win_steps()["update"]
+        self.assertIn("Tee-Object -FilePath update-gate.log", s)        # (the report is kept, not only streamed)
+        self.assertIn("$rc = $LASTEXITCODE", s)                         # (the update's own exit code is still read)
+        self.assertIn("configs current", s)
+        self.assertIn("not checked", s)
+        self.assertIn("exit $bad", s)
+        self.assertLess(s.index("--update --ref"), s.index("exit $bad"))  # (after the update ran)
 
 
 class WinVenvBootstrap(unittest.TestCase):

@@ -557,11 +557,35 @@ def _vram_block(host: str = "") -> str:
             "fi\n")
 
 
+def _update_report_check(log: str) -> str:
+    """PLAN-update-no-stamp item 3: the update's OWN report decides the step.  --update exits 0 while it checked
+    nothing - an engine with no build stamp is "not checked", and the run then ends "0/N configs current" - so the
+    gate passed an install whose engines were never compiled and the served smoke failed after it (mortar,
+    12-17 on v1.4.0-beta.3).  The step fails on either line: "0/N configs current", or any "not checked"."""
+    q = shlex.quote(log)
+    return (f"LOG={q}\n"
+            "if [ ! -s \"$LOG\" ]; then echo \"the update wrote no report ($LOG)\"; exit 1; fi\n"
+            "bad=0\n"
+            "line=$(grep -E 'configs current' \"$LOG\" | tail -1)\n"
+            "if printf '%s' \"$line\" | grep -qE ': *0/[0-9]+ configs current'; then\n"
+            "  echo \"the update reports no config current: $line\"\n"
+            "  bad=1\n"
+            "fi\n"
+            "if grep -q 'not checked' \"$LOG\"; then\n"
+            "  echo \"the update did not check every engine:\"\n"
+            "  grep -n 'not checked' \"$LOG\" | tail -5\n"
+            "  bad=1\n"
+            "fi\n"
+            "exit $bad\n")
+
+
 def _step_update(ref: str, beta: str) -> str:
     """The stock install/update: a missing beta install is cloned and set up (the README's clone line, then the
     setup at the ref with the recommended answers, --no-start so the gate owns the server's lifecycle); an existing
     one takes the stock update (./saguaro.sh --update --ref: the ref checked out, then the engines of EVERY installed
-    config whose source changed rebuilt - not the last setup's model alone, 1.3.3-rc1's gate on the Mac)."""
+    config whose source changed rebuilt - not the last setup's model alone, 1.3.3-rc1's gate on the Mac).  The
+    update's own report is the step's verdict too (_update_report_check): a run that checked nothing is not a pass,
+    however it exited."""
     return f"""set -e
 BETA={beta}
 if [ ! -d "$BETA/.git" ]; then
@@ -573,8 +597,10 @@ if [ ! -d "$BETA/.git" ]; then
 fi
 cd "$BETA"
 git fetch origin --tags
-./saguaro.sh --update --ref {shlex.quote(ref)}
-"""
+./saguaro.sh --update --ref {shlex.quote(ref)} 2>&1 | tee update-gate.log
+rc=${{PIPESTATUS[0]}}
+if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+{indented(_update_report_check("update-gate.log"))}"""
 
 
 def _step_build_log(beta: str) -> str:
@@ -1433,11 +1459,34 @@ def steps_for_win(ref: str, a) -> list:
     return steps
 
 
+def _update_report_check_win(log: str) -> str:
+    """PLAN-update-no-stamp item 3 on the win host's step, the same rule as _update_report_check: the update's own
+    report is the verdict - "0/N configs current" or any "not checked" fails the step however it exited."""
+    q = _psq(log)
+    return (f"$log = {q}\n"
+            "if (-not (Test-Path $log) -or (Get-Item $log).Length -eq 0) { Write-Output \"the update wrote no "
+            "report ($log)\"; exit 1 }\n"
+            "$bad = 0\n"
+            "$line = Select-String -Path $log -Pattern 'configs current' | Select-Object -Last 1\n"
+            "if ($line -and $line.Line -match ': *0/[0-9]+ configs current') {\n"
+            "  Write-Output \"the update reports no config current: $($line.Line)\"\n"
+            "  $bad = 1\n"
+            "}\n"
+            "$nc = @(Select-String -Path $log -Pattern 'not checked')\n"
+            "if ($nc.Count -gt 0) {\n"
+            "  Write-Output \"the update did not check every engine:\"\n"
+            "  $nc | Select-Object -Last 5 | ForEach-Object { Write-Output $_.Line }\n"
+            "  $bad = 1\n"
+            "}\n"
+            "exit $bad\n")
+
+
 def _step_update_win(ref: str, beta: str) -> str:
     """The stock install/update: a missing beta install is cloned (the README's clone line) and the checkout moved
     to <ref> - the setup step sets it up (its card rules are faked, which a fresh install's stock setup cannot do
     on a cardless VM); an existing one takes the stock update too (saguaro.py --update --ref: the ref checked out
-    above, then every installed config's changed engines rebuilt - the Linux gate's ./saguaro.sh --update --ref)."""
+    above, then every installed config's changed engines rebuilt - the Linux gate's ./saguaro.sh --update --ref).
+    The update's own report is the step's verdict too (_update_report_check_win, PLAN-update-no-stamp item 3)."""
     return (f"BETA={_psq(beta)}\n"
             f"$env:GATE_REF = {_psq(ref)}\n"
             + """if (-not (Test-Path (Join-Path $BETA ".git"))) {
@@ -1452,11 +1501,19 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path ".venv\\Scripts\\python.exe") {
   # an existing install takes the stock update; a fresh clone has no config and no .venv yet - the setup step
   # does it (with the card rules faked)
-  & ".venv\\Scripts\\python.exe" saguaro.py --update --ref $env:GATE_REF
-  exit $LASTEXITCODE
-}
+  & ".venv\\Scripts\\python.exe" saguaro.py --update --ref $env:GATE_REF 2>&1 |
+    Tee-Object -FilePath update-gate.log
+  $rc = $LASTEXITCODE
+  if ($rc -ne 0) { exit $rc }
+{CHECK}
+}}
 exit 0
-""".replace("{REPO_URL}", REPO_URL))
+""".replace("{REPO_URL}", REPO_URL).replace("{CHECK}", indented(_update_report_check_win("update-gate.log"))))
+
+
+def indented(text: str) -> str:
+    """A generated block indented one level, so it reads as part of the step it is pasted into."""
+    return "\n".join(("  " + ln) if ln else ln for ln in text.splitlines())
 
 
 def _step_check_win(beta: str) -> str:
