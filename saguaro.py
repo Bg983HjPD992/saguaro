@@ -4331,7 +4331,9 @@ def stamp_clean_rebuild(cfg: dict, target: str, expected: str | None, why: str |
             #  report a config whose engine cannot be served as up to date - mortar, 1.4.0-beta.3's exit 0)
             fail(f"the engine is missing ({Path(str(cfg.get('exe') or '')).resolve()}) and this install holds no "
                  f"build record ({STAMP}) to compile one with",
-                 f"{ME} --setup --rebuild compiles it here")
+                 f"{ME} --setup --rebuild compiles it here",
+                 end="Update stopped. Fix the item above and run it again - everything already done is kept and "
+                     "skipped.")
         # (the engine IS there, only unstamped: the source refresh's "no build stamp, nothing to compare" answer
         #  stands, as it always has - the "engine not checked" path)
         return refresh_engine(cfg)
