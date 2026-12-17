@@ -54,6 +54,18 @@ the fix's intent went onto 1.4's code).
   `--peer-device 1` beside `--expert-profile` instead of the layer split (measured on a P40 + GTX 1080: 6K/24K/45K
   reads 768/752/719 -> 1071/1084/1019 tok/s); equal or near-equal cards keep the split, and `"no_peer": true` in
   the config forces it back.
+- **Fixed: `--update` no longer reports success when an engine's build folder is empty.** The 12-17 gate on mortar
+  (v1.4.0-beta.3): `build-hip/` was empty - an earlier, failed Makefiles→Ninja migration of beta.1 had moved it to
+  `saguaro-beta-build-hip.makefiles-prev` and never put it back - so every `--update` said "engine not checked (no
+  build stamp ...)" for each config, ended "0/3 configs current" and exited 0; the release gate counted that a PASS
+  and the served smoke then failed on the engine that was never compiled. `--update` now builds a config whose
+  engine **file is missing** (the same clean rebuild a differing stamp's engine takes) and exits non-zero when that
+  build fails - a missing engine is never "up to date", however its stamp reads. With no build record at all there
+  is no compiler, arch list or llama.cpp to build with, so a config whose engine is missing **and** whose install
+  holds no stamp fails the run, naming `--setup --rebuild`; an engine that is merely unstamped keeps today's notice.
+  An empty build folder with the migration's leftover `<tree>-<build-dir>.makefiles-prev` beside the tree is named
+  in one line, with where the folder from before is and that it can be deleted after a good build. The gate's
+  update step now fails on "0/N configs current" or any "not checked" instead of taking the update's exit 0.
 
 ### Saguaro 1.4.0-beta.3 (prerelease)
 

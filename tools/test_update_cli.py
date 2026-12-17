@@ -341,6 +341,78 @@ class UpdateOnAFakeInstall(unittest.TestCase):
         self.assertFalse(any("already up to date" in x for x in oks), oks)
         self.assertTrue(any("engine not checked (no build stamp" in w for w in warns), warns)
 
+    def test_a_missing_engine_is_built_even_when_its_stamp_says_current(self):
+        """(PLAN-update-no-stamp item 1: a config whose engine binary is GONE is not "current" however the build
+        stamp reads - the update compiles it, as it does for a differing stamp, instead of reporting the install
+        up to date with no engine to serve.)"""
+        inst = FakeInstall(self.tmp / "prod", models=("glm",))
+        BS.write_stamp(inst.build / "maya.stamp", "maya", {}, BS.compute_stamp(inst.root, "maya", {}))
+        inst.exe["glm"].unlink()                                  # (the engine is missing, the stamp is the tree's)
+        built = []
+        rc, warns, oks = self.run_update_said(inst, built)
+        self.assertEqual(rc, 0)
+        self.assertEqual(built, ["maya"])                         # (it was built)
+        self.assertEqual(inst.exe["glm"].read_text(), "engine-maya-after")
+        self.assertFalse(any("already up to date" in x for x in oks), oks)
+
+    def test_a_missing_engine_with_no_build_record_fails_the_run(self):
+        """(PLAN-update-no-stamp item 1's hard half, mortar 12-17: the build folder empty, so there is no build
+        record to compile with and no engine to serve - the update exits non-zero instead of "0/1 configs current"
+        with exit 0, which is what the served smoke then tripped over.)"""
+        inst = FakeInstall(self.tmp / "prod", models=("glm",))
+        inst.stamp.unlink()
+        inst.exe["glm"].unlink()
+        built = []
+        rc, warns, oks = self.run_update_said(inst, built)
+        self.assertEqual(rc, 1)                                    # (non-zero: the update did not happen)
+        self.assertEqual(built, [])                                # (nothing compiled: there is nothing to build with)
+
+    def empty_build_install(self, leftover):
+        """(An install whose build folder is EMPTY and whose engine is gone - the mortar 12-17 shape.  leftover:
+        the folder an earlier Makefiles->Ninja migration left beside the tree, or None for no leftover.)"""
+        inst = FakeInstall(self.tmp / "prod", models=("glm",))
+        for f in inst.build.iterdir():                             # (the folder is EMPTY - the migration's doing:
+            f.unlink()                                             #  stamp, engines and all, gone with it)
+        if leftover:
+            left = inst.root.parent / f"{inst.root.name}-build.makefiles-prev"
+            left.mkdir()
+            (left / "MAYA-BUILD.json").write_text("{}", encoding="utf-8")
+        return inst
+
+    def update_said_lines(self, inst):
+        import contextlib
+        says, warns, oks = [], [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(a))))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns.append))
+            rc = SG.do_update(inst.args())
+        return rc, says, warns, oks
+
+    def test_an_empty_build_folder_names_the_migrations_leftover_folder(self):
+        """(PLAN-update-no-stamp item 2: the build folder is empty because an earlier Makefiles->Ninja migration
+        moved it to <tree>-<build-dir>.makefiles-prev beside the tree and never put it back - the update says so in
+        one line, where the folder from before is and that it can be deleted, instead of leaving the operator with
+        "not checked" alone.)"""
+        inst = self.empty_build_install(leftover=True)
+        rc, says, warns, oks = self.update_said_lines(inst)
+        self.assertEqual(rc, 1)                                    # (the missing engine still fails the run)
+        lines = [s for s in says if "makefiles-prev" in s]
+        self.assertEqual(len(lines), 1, says)                      # (one line, and only the leftover's)
+        self.assertIn(f"{inst.root.name}-build.makefiles-prev", lines[0])
+        self.assertIn("deleted", lines[0])
+
+    def test_a_full_build_folder_says_nothing_about_a_leftover(self):
+        """(The leftover line is for an EMPTY build folder only: an install whose folder holds its stamp and its
+        engines is not explained by a folder from before.)"""
+        inst = FakeInstall(self.tmp / "prod", models=("glm",))
+        (inst.root.parent / f"{inst.root.name}-build.makefiles-prev").mkdir()
+        rc, says, warns, oks = self.update_said_lines(inst)
+        self.assertEqual(rc, 0)
+        self.assertEqual([s for s in says if "makefiles-prev" in s], [])
+
     def test_a_qwen4_config_on_the_old_engine_is_moved_before_the_check(self):
         """(1.3.2: an install whose configs are all Qwen4 on 1.3.1's saguaro-qfn-qwen4 - --update moves each to
         saguaro-qfn as the start does, then checks and rebuilds THAT engine; before, it said "not one of this
@@ -391,6 +463,20 @@ class UpdateOnAFakeInstall(unittest.TestCase):
                 patch.dict(os.environ, {"SAGUARO_UPDATE_REEXEC": "1"}):
             rc, _, _ = self.update_said(FakeInstall(self.tmp / "again", models=("glm",)))
         self.assertEqual((rc, len(execs)), (0, 1))                   # (once: the new version's run does not again)
+
+    def run_update_said(self, inst, built):
+        """(do_update on this install, with the engines the build compiled recorded in `built` and what it said
+        captured - say/ok/warn.)"""
+        import contextlib
+        warns, oks = [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches(built):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say"))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns.append))
+            rc = SG.do_update(inst.args())
+        return rc, warns, oks
 
     @staticmethod
     def update_said(inst):

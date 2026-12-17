@@ -352,12 +352,14 @@ class CleanRebuildTest(unittest.TestCase):
     def test_no_build_info_at_all_falls_back_to_the_source_refresh(self):
         # (an engine with no stamp record AND no MAYA-BUILD.json: nothing names the compiler, the archs or
         #  llama.cpp - a clean rebuild cannot run, and refresh_engine's "no build stamp, nothing to compare"
-        #  answer stands, as it always has: the "engine not checked" path)
+        #  answer stands, as it always has: the "engine not checked" path.  The engine IS there - PLAN-update-no-stamp
+        #  item 1 keeps today's notice for an unstamped-but-present engine; a MISSING one fails the run, next test)
         with tempfile.TemporaryDirectory(dir=_scratch_root()) as d:
             root = _fake_tree(Path(d))
             build = root / "build"
             build.mkdir(parents=True)
             cfg = {"exe": str(build / "saguaro-ds4"), "backend": "cuda", "gpu": [0]}
+            Path(cfg["exe"]).write_text("engine-before")
             with mock.patch.object(SG, "ROOT", root), mock.patch.object(SG, "BUILD", build), \
                     mock.patch.object(SG, "STAMP", build / "MAYA-BUILD.json"), \
                     mock.patch.object(SG, "refresh_engine", return_value=None) as re_mock, \
@@ -365,6 +367,49 @@ class CleanRebuildTest(unittest.TestCase):
                 SG.stamp_clean_rebuild(cfg, "maya-ds4", None)
             re_mock.assert_called_once_with(cfg)
             ce_mock.assert_not_called()
+
+    def test_a_missing_engine_with_no_build_info_fails_the_run(self):
+        # (PLAN-update-no-stamp item 1, mortar 12-17: the build folder empty - no MAYA-BUILD.json - and the engine
+        #  file GONE too.  There is no compiler, no arch list and no llama.cpp to build with and no engine to
+        #  serve: stamp_clean_rebuild fails instead of handing --update the "nothing to compare" answer that made
+        #  the run exit 0 with "0/3 configs current" and the served smoke fail on a file that does not exist)
+        with tempfile.TemporaryDirectory(dir=_scratch_root()) as d:
+            root = _fake_tree(Path(d))
+            build = root / "build"
+            build.mkdir(parents=True)
+            cfg = {"exe": str(build / "saguaro-ds4"), "backend": "cuda", "gpu": [0]}
+            with mock.patch.object(SG, "ROOT", root), mock.patch.object(SG, "BUILD", build), \
+                    mock.patch.object(SG, "STAMP", build / "MAYA-BUILD.json"), \
+                    mock.patch.object(SG, "refresh_engine") as re_mock, \
+                    mock.patch.object(SG, "compile_engine") as ce_mock, mock.patch.object(SG, "say"):
+                with self.assertRaises(SystemExit):
+                    SG.stamp_clean_rebuild(cfg, "maya-ds4", None)
+            re_mock.assert_not_called()                        # (no "nothing to compare" answer: the run fails)
+            ce_mock.assert_not_called()                        # (and nothing is compiled: there is nothing with)
+
+    def test_an_empty_build_folder_names_the_migrations_leftover_folder(self):
+        # (PLAN-update-no-stamp item 2: the folder is empty because an earlier Makefiles->Ninja migration moved it
+        #  to <tree>-<build-dir>.makefiles-prev beside the tree and never put it back - one line says where the
+        #  folder from before is and that it can be deleted once a good build is in it)
+        with tempfile.TemporaryDirectory(dir=_scratch_root()) as d:
+            root = _fake_tree(Path(d))
+            build = root / "build"
+            build.mkdir(parents=True)
+            left = root.parent / f"{root.name}-build.makefiles-prev"
+            left.mkdir()
+            cfg = {"exe": str(build / "qfn" / "saguaro-qfn"), "backend": "cuda", "gpu": [0]}
+            says = []
+            with mock.patch.object(SG, "ROOT", root), mock.patch.object(SG, "BUILD", build), \
+                    mock.patch.object(SG, "STAMP", build / "MAYA-BUILD.json"), \
+                    mock.patch.object(SG, "refresh_engine") as re_mock, \
+                    mock.patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(a))):
+                with self.assertRaises(SystemExit):                # (the engine is missing too: the run fails)
+                    SG.stamp_clean_rebuild(cfg, "saguaro-qfn", None)
+            re_mock.assert_not_called()
+            lines = [s for s in says if "makefiles-prev" in s]
+            self.assertEqual(len(lines), 1, says)
+            self.assertIn(str(left), lines[0])
+            self.assertIn("deleted", lines[0])
 
     def test_metal_qfn_moves_its_build_folder_aside(self):
         # (UPDATE 1: a stamp mismatch rebuilds from a clean build dir on EVERY backend, never incrementally -

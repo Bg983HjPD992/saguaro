@@ -4234,6 +4234,37 @@ def lived_build_targets(cfg: dict, meta: dict, backend: str, target: str) -> lis
     return sorted(names)
 
 
+def engine_file_present(cfg: dict) -> bool:
+    """Is the engine binary a config names actually there?  --update's "not just unstamped" (PLAN-update-no-stamp
+    item 1): an engine that is MISSING is not an engine that is out of date - there is no file to compare, no file
+    to serve, and a run that reports it up to date hands the supervisor a config the server cannot start."""
+    exe = cfg.get("exe")
+    return bool(exe) and Path(str(exe)).exists()
+
+
+def makefiles_leftover() -> Path | None:
+    """The folder an earlier, failed Makefiles->Ninja migration left beside the tree (PLAN-update-no-stamp item 2):
+    it moved this install's build folder to <tree>-<build-dir>.makefiles-prev, next to the tree, and never put it
+    back - which leaves the install with an EMPTY build folder and a --update that had nothing to say about it
+    (mortar, 1.4.0-beta.3: build-hip/ empty, every config "not checked", exit 0).  None: no such folder."""
+    prev = ROOT.parent / f"{ROOT.name}-{BUILD.name}.makefiles-prev"
+    return prev if prev.is_dir() else None
+
+
+def note_makefiles_leftover() -> bool:
+    """One line when the build folder is EMPTY or MISSING and the migration's leftover folder is beside the tree:
+    where the folder from before is, and that it can be deleted once a good build is in it.  True when the line
+    was said."""
+    if BUILD.is_dir() and any(BUILD.iterdir()):
+        return False                                       # (not empty: a leftover does not explain this folder)
+    prev = makefiles_leftover()
+    if prev is None:
+        return False
+    say(f"  {BUILD} is empty or missing: an earlier Makefiles->Ninja migration moved this install's build folder "
+        f"to {prev} and never put it back - that folder can be deleted once a good build is in it")
+    return True
+
+
 def rebuild_engine_target(cfg: dict, meta: dict, backend: str, src: str, llama: Path, target: str,
                           qfn_aside: bool = False, fresh: bool = False) -> None:
     """Compile `target` on the config's backend into the build folder, which the caller has made clean: `qfn_aside` -
@@ -4310,7 +4341,8 @@ def compile_with_migration(cfg: dict, meta: dict, backend: str, src: str, llama:
     return compile_fn()
 
 
-def stamp_clean_rebuild(cfg: dict, target: str, expected: str | None, why: str | None = None) -> None:
+def stamp_clean_rebuild(cfg: dict, target: str, expected: str | None, why: str | None = None,
+                        engine_present: bool | None = None) -> None:
     """--update's clean rebuild (PLAN-build-stamp-1310 item 2, UPDATE 1's "always ... never incrementally" on
     EVERY backend; PLAN-p1-bld5-freshness step 2 sends a stale-object engine here too, with `why` naming it): the
     engine is rebuilt from a clean build dir, so no object a missed dependency left stale can link into it.
@@ -4324,11 +4356,28 @@ def stamp_clean_rebuild(cfg: dict, target: str, expected: str | None, why: str |
     it rebuilt, the folder from before deleted only after all of them built (put back when one did not).
     Prints which engine and which stamps moved (or `why`, when the rebuild is for an object, not a stamp).
     Returns None - or the source refresh's "nothing to compare" answer when the install holds no build info at all
-    (the fallback below): --update then says the engine is not checked, as it always has."""
+    (the fallback below) and the engine file IS there: --update then says the engine is not checked, as it always
+    has.  A config whose engine file is MISSING and whose install holds no build info fails here (PLAN-update-no-stamp
+    item 1) - there is nothing to compile it with, and the run must not report success.  `engine_present`: the
+    engine from before is there however the config names it (do_update's, once a running engine's file has been
+    moved aside) - None asks engine_file_present."""
     meta = read_json(STAMP)
     if not meta:
-        # (nothing names the compiler, the archs or llama.cpp: a clean rebuild cannot run - the source refresh's
-        #  "no build stamp, nothing to compare" answer stands, as it always has: the "engine not checked" path)
+        # (PLAN-update-no-stamp item 2: the folder holds nothing because an earlier Makefiles->Ninja migration moved
+        #  it aside and never put it back - say where the folder from before is, so the operator can see it)
+        note_makefiles_leftover()
+        present = engine_file_present(cfg) if engine_present is None else engine_present
+        if not present:
+            # (PLAN-update-no-stamp item 1: the engine file itself is MISSING - not merely unstamped.  Nothing names
+            #  the compiler, the archs or llama.cpp, so there is no build to run here: the update fails rather than
+            #  report a config whose engine cannot be served as up to date - mortar, 1.4.0-beta.3's exit 0)
+            fail(f"the engine is missing ({Path(str(cfg.get('exe') or '')).resolve()}) and this install holds no "
+                 f"build record ({STAMP}) to compile one with",
+                 f"{ME} --setup --rebuild compiles it here",
+                 end="Update stopped. Fix the item above and run it again - everything already done is kept and "
+                     "skipped.")
+        # (the engine IS there, only unstamped: the source refresh's "no build stamp, nothing to compare" answer
+        #  stands, as it always has - the "engine not checked" path)
         return refresh_engine(cfg)
     backend = cfg.get("backend", "cuda")
     src = S.source_hash(S.ENGINE_SOURCES)
@@ -4750,6 +4799,11 @@ def do_update(a) -> int:
             #  dir; an engine this version does not stamp, or an engine file built elsewhere, falls back to the
             #  source-hash refresh exactly as before)
             verdict, target, expected = engine_stamp_verdict(cfg)
+            if verdict == "current" and not old.is_file():
+                # (PLAN-update-no-stamp item 1: a MISSING engine is not "current", however the stamp reads - it
+                #  takes the same clean rebuild a differing stamp's engine takes, and a build that fails fails the
+                #  run (the rollback below puts nothing back: there is no engine from before))
+                verdict, expected = "rebuild", expected
             if verdict == "current":
                 # (BLD-5 per-object freshness, PLAN-p1-bld5-freshness step 2: the tree stamp says WHICH tree built
                 #  this binary; the link manifest beside it says which objects are in it, and tools/stamp.py verify
@@ -4758,15 +4812,18 @@ def do_update(a) -> int:
                 #  with no manifest was built before BLD-5: the tree stamp's answer stands, as it always has.)
                 ov, detail = engine_object_stamp_verdict(cfg)
                 if ov == "stale":
-                    unchecked = stamp_clean_rebuild(cfg, target, expected, why=detail)
+                    unchecked = stamp_clean_rebuild(cfg, target, expected, why=detail,
+                                                engine_present=old.is_file())
                 else:
                     if ov in ("unproven", "unreadable"):
                         warn(f"  {target}: the link manifest cannot prove this engine's objects ({detail}) - the "
                              f"build stamp is the only answer; if in doubt rebuild it ({ME} --setup --rebuild)")
                     say(f"  {target}: up to date (build stamp {expected})")
             elif verdict == "rebuild":
-                unchecked = stamp_clean_rebuild(cfg, target, expected)   # (the no-build-info fallback's answer,
-            else:                                                        #  or None: the engine was rebuilt)
+                # (the no-build-info fallback's answer, or None: the engine was rebuilt.  engine_present: do_update's
+                #  own - a Windows install whose running engine was moved aside still HAS its engine from before)
+                unchecked = stamp_clean_rebuild(cfg, target, expected, engine_present=old.is_file())
+            else:
                 unchecked = refresh_engine(cfg)
             phase = "vision"                                  # (the engine is current now - built or was already,
             if not refresh_vision(cfg, moved_aside=vaside is not None):   #  and the stamp says so: a reader whose
