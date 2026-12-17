@@ -154,7 +154,7 @@ function Banners({m}) {
   // the GPU card's restart advice (memory the expert pool could have at the next start) lives here (PROPOSAL
   // change 5: notes and advice go to the tooltip or Banners - this is the slot for it), not under the rows;
   // the Experts card's threshold advice too (change 7)
-  const adv = gpuAdvice(m.engine || {}, m.gpu_map);
+  const adv = gpuAdvice(m.engine || {}, m.gpu_map, m);
   if (adv) out.push(["info", adv]);
   if (hasExpertTiers(m.tiers, eng)) {   // (never experts advice on a page whose Experts card shows no tiers)
     const ta = tierAdvice(m.tiers.now, eng);
@@ -737,24 +737,39 @@ function gpuLinkLine(m, reads) {
   if (!rs.length || links.some((l) => l == null)) return "";
   return `PCIe ${[...new Set(links)].join(" + ")}`;
 }
+// Cards whose memory is not the card's own - Apple's unified memory (a card without a PCIe at all, ADDENDUM 8's
+// signal) or an integrated chip the payload itself names (unified / integrated, on the card or its hardware row).
+// On those the free memory is NOT room for the expert pool: the engine sizes its arena from its footprint cap, not
+// from the card's free memory, so a restart gives the pool nothing and the free RAM is what the K/V needs to grow
+// (ref/mac-note-1349).  Discrete cards keep today's advice; a card the payload says nothing about (no hardware row
+// to match) stays as it was.  Pure: a page-logic test can run it.
+function unifiedCard(g, rows) {
+  if (g.unified || g.integrated) return true;
+  const r = rows.find((x) => x.index != null && x.index === g.index);
+  return !!r && ((r.unified || r.integrated) || !(r.pcie_gen_max || r.pcie_gen));
+}
 // the memory the expert pool could have at the next start (the advice the GPU card's note used to print):
 // another program's hold, or a card's free memory, worth N more experts after a restart. "" when the pool is
-// already complete, there is no engine split to grow, or nothing is held back.  Pure: a page-logic test can run it.
-export function gpuAdvice(eng = {}, map) {
+// already complete, there is no engine split to grow, nothing is held back, or every card's memory is unified
+// (unifiedCard - a restart gives those nothing).  `m`: the page's metrics, for the cards' hardware rows.
+// Pure: a page-logic test can run it.
+export function gpuAdvice(eng = {}, map, m) {
   if (!map || !map.length) return "";
   if (eng.expert_slots && eng.experts && eng.expert_slots >= eng.experts) return "";
-  const one = map.length === 1;
+  const cards = map.filter((g) => !unifiedCard(g, ((m || {}).hardware || {}).gpus || []));
+  if (!cards.length) return "";
+  const one = cards.length === 1;
   const more = (g, b) => (g.slots && (g.parts || {}).pool ? Math.max(0, Math.floor(b / (g.parts.pool / g.slots))) : 0);
   const where = (gs) => (one ? "this GPU" : gpuList(gs));
   const pools = (gs) => (one ? "the expert pool" : gs.length > 1 ? "their expert pools" : "its expert pool");
   // A dedicated helper (or drafter-only device) has no primary pool to grow on restart.
   const hasPrimaryPool = (g) => g.slots > 0 && (g.parts || {}).pool > 0;
-  const others = map.filter((g) => hasPrimaryPool(g) && (g.parts.other || 0) >= 0.5 * GIB);
+  const others = cards.filter((g) => hasPrimaryPool(g) && (g.parts.other || 0) >= 0.5 * GIB);
   if (others.length) {
     const b = others.reduce((a, g) => a + g.parts.other, 0), n = others.reduce((a, g) => a + more(g, g.parts.other), 0);
     return `Other programs hold ${gb(b)} GB on ${where(others)}: with them closed, a restart gives ${pools(others)} about ${fmt(n)} more experts.`;
   }
-  const frees = map.filter((g) => hasPrimaryPool(g) && !g.vision_lent && (g.free || 0) >= 2 * GIB);
+  const frees = cards.filter((g) => hasPrimaryPool(g) && !g.vision_lent && (g.free || 0) >= 2 * GIB);
   if (frees.length) {
     const b = frees.reduce((a, g) => a + g.free, 0), n = frees.reduce((a, g) => a + more(g, g.free - GIB), 0);
     return `${gb(b)} GB of ${where(frees)} are free: a restart gives ${pools(frees)} about ${fmt(n)} more experts.`;

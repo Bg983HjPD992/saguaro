@@ -2250,6 +2250,18 @@ lend.gpu_map[1].parts.pool = 10737418240; lend.gpu_map[1].slots = 2000; lend.gpu
 const held = {live: {}, requests: [], engine: {}, hardware: {gpus: []}, hardware_static: {},
   gpu_map: [{index: 0, dev: 0, name: "Tesla T4", total: 25769803776, free: 536870912,
              parts: {pool: 17179869184, other: 2147483648}, slots: 1000}]};
+// PLAN-monitor-unified-advice (ref/mac-note-1349): a Mac - one unified-memory card (the payload says no PCIe,
+// as ADDENDUM 8's Apple row) with 10 GB free and a pool to grow: a restart gives NOTHING (the arena is sized from
+// the engine's footprint cap, not from the free memory), so the page says nothing - and the same card with the
+// payload naming the chip integrated (an APU that does have a PCIe link): no advice either
+const mac = {live: {}, requests: [], engine: {}, hardware_static: {},
+  hardware: {gpus: [{index: 0, util: 12, mem_used: 23921868800, mem_total: 34359738368, temp: null,
+                     power: null, power_limit: null, pcie_rx_mb: null}]},
+  gpu_map: [{index: 0, dev: 0, name: "Apple M4", total: 34359738368, free: 10737418240,
+             parts: {weights: 12884901888, kv: 2147483648, pool: 6442450944}, slots: 3000}]};
+const apu = JSON.parse(JSON.stringify(mac));
+apu.hardware.gpus[0].integrated = true;
+apu.hardware.gpus[0].pcie_gen = 4; apu.hardware.gpus[0].pcie_gen_max = 4; apu.hardware.gpus[0].pcie_width = 8;
 const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 const renderAll = (v) => { if (v == null || typeof v === "boolean") return "";
   if (Array.isArray(v)) return v.map(renderAll).join("");
@@ -2258,12 +2270,13 @@ const renderAll = (v) => { if (v == null || typeof v === "boolean") return "";
   const at = Object.entries(v.props).filter(([k, x]) => k !== "children" && !k.startsWith("on") && x != null && x !== false)
     .map(([k, x]) => ` ${k}="${esc(x)}"`).join("");
   return `<${v.type}${at}>${renderAll(v.props.children)}</${v.type}>`; };
-let pg = "", od = "", ld = "", hd = "";
+let pg = "", od = "", ld = "", hd = "", mp = "";
 const cap = () => { st.S.conn = "ok";
   st.S.metrics = m; pg = renderAll(mo.MonitorPage());
   st.S.metrics = odd; od = renderAll(mo.MonitorPage());
   st.S.metrics = lend; ld = renderAll(mo.MonitorPage());
-  st.S.metrics = held; hd = renderAll(mo.MonitorPage()); return null; };   // (hooks run inside)
+  st.S.metrics = held; hd = renderAll(mo.MonitorPage());
+  st.S.metrics = mac; mp = renderAll(mo.MonitorPage()); return null; };   // (hooks run inside)
 render(html`<${cap}/>`, el);
 const has = (s, ...subs) => subs.map((x) => s.includes(x));
 const n = (s, sub) => s.split(sub).length - 1;
@@ -2271,7 +2284,9 @@ console.log(JSON.stringify({
   models: [mo.gpuModelsLine(m), mo.gpuModelsLine(odd), mo.gpuModelsLine({}),
            mo.monitorModelLine(m), mo.monitorModelLine(null)],
   advice: [mo.gpuAdvice(m.engine, m.gpu_map), mo.gpuAdvice({}, held.gpu_map), mo.gpuAdvice({}, null),
-           mo.gpuAdvice({experts: 10, expert_slots: 40}, held.gpu_map)],
+           mo.gpuAdvice({experts: 10, expert_slots: 40}, held.gpu_map),
+           mo.gpuAdvice({}, mac.gpu_map, mac), mo.gpuAdvice({}, apu.gpu_map, apu),
+           mo.gpuAdvice({}, mac.gpu_map)],
   mg: has(pg, "<b>Qwen3.8 Flash Next</b> · UD-Q4_K_XL · 4 × Tesla T4 · Saguaro 1.2.4-pre",
           'aria-label="GPUs"', 'class="card__sub">4 × Tesla T4 · PCIe Gen3 x16',
           'class="ghead"', ">Used GB<", ">PCIe in<", '>GPU 0</b><span class="dim">L 0–10<',
@@ -2291,7 +2306,8 @@ console.log(JSON.stringify({
              n(od, 'class="grow" aria-expanded'), n(od, 'class="grow grow--tot"'), n(od, "PCIe Gen")],
   lend: has(ld, "Reading a prompt: the pool lends it up to 1.0 GB (hatched)",
             'class="gbar__lent" style="width:10%'),
-  held: has(hd, "callout callout--info", "Other programs hold 2.0 GB on this GPU", "about 125 more experts")}));""")
+  held: has(hd, "callout callout--info", "Other programs hold 2.0 GB on this GPU", "about 125 more experts"),
+  macPage: [!mp.includes("restart gives"), mp.includes(">Apple M4</span>")]}));""")
         # the card model, once, for the sub and the header line (and nothing when nothing is known)
         self.assertEqual(got["models"][0], "4 × Tesla T4")
         self.assertEqual(got["models"][1], "Apple M4 + RX 9070 XT + Tesla P4")
@@ -2305,6 +2321,12 @@ console.log(JSON.stringify({
                                            "a restart gives the expert pool about 125 more experts.")
         self.assertEqual(got["advice"][2], "")                          # (no engine split: no advice)
         self.assertEqual(got["advice"][3], "")                          # (a complete pool: nothing to gain)
+        # PLAN-monitor-unified-advice (ref/mac-note-1349): unified memory gets NO restart advice - the arena is
+        # sized from the engine's footprint cap, so a restart gives the pool nothing and the free RAM is the K/V's
+        self.assertEqual(got["advice"][4], "")                          # (Apple: the payload says no PCIe)
+        self.assertEqual(got["advice"][5], "")                          # (an integrated chip the payload names)
+        self.assertIn("about 4,500 more experts", got["advice"][6])     # (a card the payload cannot identify keeps today's advice)
+        self.assertEqual(got["macPage"], [True, True])                  # (the Mac's page: no advice banner, the table as it was)
         self.assertEqual(got["mg"], [True] * len(got["mg"]), [x for x in got["mg"] if not x])
         self.assertEqual(got["mgCount"], [8, 0, 0, 0])   # 4 rows x 2 mini meters; no per-row card name,
                                                          # no old subtitle, no "Hardware" heading left
