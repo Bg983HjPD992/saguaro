@@ -8,11 +8,23 @@ merge 211fe52d47's CHANGELOG conflict resolution. Report only; no fixes committe
 
 ## Verdict
 
-**MERGE-WITH-NITS** - step 1's code commits are correct and step 2's merge resolution is verified clean (both
+MERGE-WITH-NITS - step 1's code commits are correct and step 2's merge resolution is verified clean (both
 CHANGELOG entries byte-identical, nothing else touched); the nits are the three beta.2 changelog bullets that
 overstate what is live at beta.2 (N1-N3 below). They are docs-only and block nothing - the commits stand as
 committed - but the bullets should be reworded before the notes go to GitHub Releases, which the CHANGELOG
 header says carries them. No fix is committed here (the plan's rule: report only).
+
+## Plan conformance
+
+The binding conformance list the REVIEW-BRIEF requires (VER-6b): every numbered item PLAN-review-hand-1217.md
+requires, each marked done (with the commit that produced it) or not. The plan names no PLAN-UPDATE or RCA as
+binding, so its two numbered review items are the whole list. Both are done and nothing is held back, so no
+FIX-FIRST trigger fires and the merge verdict above stands.
+
+| # | PLAN-review-hand-1217.md item | Status | Committed in |
+|---|-------------------------------|--------|--------------|
+| 1 | Review int-140b2 hand commits 13374702d1 (VERSION + CHANGELOG 1.4.0-beta.2) and the beta.3 pair 71c3973032 (tq.cuh CONFIGURE_DEPENDS line removed) + 2cb9dc67ec (CHANGELOG 1.4.0-beta.3): is every changelog claim true to the merged code, does any claim overstate, and is the beta.1 section losing the Ninja bullet (moved to beta.2) correct? | done | 58106a0b6e (step 1); claims checked and nits N1-N3 in "Step 1" below |
+| 2 | Review saguaro/q1-int-1311b merge 211fe52d47: the CHANGELOG conflict resolution kept both entries intact (compared with both parents) and nothing else changed in the merge. | done | c08f7b3e69 (step 2); verified in "Step 2" below |
 
 ## Step 1 - int-140b2 hand commits (13374702d1, 71c3973032, 2cb9dc67ec)
 
@@ -231,6 +243,10 @@ the fix and builds with it") is the manager's, on record in 71c3973032; the merg
 remain owed as REPORT-int-140b2.md lists them - not re-run here.
 
 ## Rules checked
+
+Rules checked: none touched - a read-only docs/merge review (changelog claims + a CHANGELOG merge resolution)
+changes no product behaviour and SPEC-saguaro.md is absent from this worktree; the review-conformance rules
+VER-6 and R24 are the ones this review satisfies (the Plan conformance table above and this line).
 
 - Read-only review: no code, no generated file, no test touched; the only files written are the two task
   artifacts REVIEW-RESULT.md and REPORT-review-hand-1217.md (both force-added past the shared info/exclude
