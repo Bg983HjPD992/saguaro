@@ -4210,15 +4210,16 @@ def makefiles_leftover() -> Path | None:
 
 
 def note_makefiles_leftover() -> bool:
-    """One line when the build folder is EMPTY and the migration's leftover folder is beside the tree: where the
-    folder from before is, and that it can be deleted once a good build is in it.  True when the line was said."""
+    """One line when the build folder is EMPTY or MISSING and the migration's leftover folder is beside the tree:
+    where the folder from before is, and that it can be deleted once a good build is in it.  True when the line
+    was said."""
     if BUILD.is_dir() and any(BUILD.iterdir()):
         return False                                       # (not empty: a leftover does not explain this folder)
     prev = makefiles_leftover()
     if prev is None:
         return False
-    say(f"  {BUILD} is empty: an earlier Makefiles->Ninja migration moved this install's build folder to {prev} "
-        "and never put it back - that folder can be deleted once a good build is in it")
+    say(f"  {BUILD} is empty or missing: an earlier Makefiles->Ninja migration moved this install's build folder "
+        f"to {prev} and never put it back - that folder can be deleted once a good build is in it")
     return True
 
 
