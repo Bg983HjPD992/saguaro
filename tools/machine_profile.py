@@ -264,9 +264,11 @@ def rows_for_qfn(cfg: dict, result: dict, *, date: str | None = None,
     values, rejected = {}, []
     for key, raw in (result.get("settings") or {}).items():
         field = SETTINGS_TO_FIELDS.get(key)
+        bare = key[2:] if key.startswith("--") else key
         if field is None or field not in CALIBRATABLE[FAMILY]:
-            rejected.append(f"{key}: not an exact-choice field ({_reason(field or key)}): rejected, the "
-                            "rest still applies (D-024)")
+            rejected.append(f"{key}: not an exact-choice field "
+                            f"({_reason(bare if bare in LOSSY else field or key)}): rejected, the rest "
+                            "still applies (D-024)")
             continue
         values[field] = number(raw)
     if not values:
@@ -358,17 +360,18 @@ def load_profile(path) -> dict | None:
 
 
 def write_profile(directory, device: dict, made_by_: dict, rows: list, *, say=print,
-                  build_stamp_cur: str | None = None) -> Path:
+                  build_stamp_cur: str | None = None, replaces=None) -> Path:
     """Write (or update) this machine's profile: the new rows replace the file's rows of the same
-    (family, quant) - a row with no values REMOVES the old one (the measurement kept no winner: the
-    compiled defaults are the fastest here) - and the others are kept, but only the ones that pass the
-    same guardrails and the same build stamp a load applies (a row a load would reject never survives a
-    rewrite).  An unreadable or stale file is replaced, with one line.  Atomic: a half-written profile
-    is never what a load finds."""
+    (family, quant) - `replaces` names further (family, quant) keys this calibration owns that carry no
+    row any more (a measurement that kept no winner REMOVES the old row: the compiled defaults are the
+    fastest here) - and the others are kept, but only the ones that pass the same guardrails and the
+    same build stamp a load applies (a row a load would reject never survives a rewrite).  An unreadable
+    or stale file is replaced, with one line.  Atomic: a half-written profile is never what a load
+    finds."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     path = profile_path(directory, device["key"])
-    replaced = {(r.get("family"), r.get("quant")) for r in rows}
+    replaced = {(r.get("family"), r.get("quant")) for r in rows} | {tuple(k) for k in (replaces or ())}
     old = load_profile(path)
     keep = []
     if old is not None:
@@ -386,23 +389,25 @@ def write_profile(directory, device: dict, made_by_: dict, rows: list, *, say=pr
 
 
 def write_machine_profile(cfg: dict, result: dict, *, directory=None, exe=None, say=print, probe: bool = True,
-                          stamp=None) -> Path | None:
+                          stamp=None, key: str | None = None) -> Path | None:
     """The calibration driver's write (PLAN-p11-calib-profile step 1): this measurement's winners to
-    `var/tuning/<device-key>.toml` (or `directory` - the tests' seam).  The engine's build stamp goes
-    into made_by and the evidence (`stamp` overrides the probe - the seam; else tools/build_stamp.py's
-    reader on `exe` or the config's).  None when there were no winners and no file to correct: nothing
-    is created for a machine whose compiled defaults already win."""
+    `var/tuning/<device-key>.toml` (or `directory` - the tests' seam; `key` names the card set instead
+    of probing).  The engine's build stamp goes into made_by and the evidence (`stamp` overrides the
+    probe - the seam; else tools/build_stamp.py's reader on `exe` or the config's).  None when there
+    were no winners and no file to correct: nothing is created for a machine whose compiled defaults
+    already win."""
     cur = stamp if stamp is not None else stamp_of(exe or cfg.get("exe"))
     rows, notes = rows_for_qfn(cfg, result, build_stamp=cur)
     for note in notes:
         say(f"  {note}")
     directory = Path(directory) if directory is not None else PROFILE_DIR
-    device = device_block(cfg, probe=probe, say=say)
+    device = device_block(cfg, key=key, probe=probe, say=say)
     path = profile_path(directory, device["key"])
     if not rows and not path.exists():
         say("  no winners: the compiled defaults are already the fastest here - no profile written")
         return None
-    return write_profile(directory, device, made_by(build_stamp=cur), rows, say=say, build_stamp_cur=cur)
+    return write_profile(directory, device, made_by(build_stamp=cur), rows, say=say, build_stamp_cur=cur,
+                         replaces={(FAMILY, quant_of(cfg))})
 
 
 # ---- the reader: the load's validate + resolve (PLAN-p11-calib-profile steps 2-3) --------------------------
