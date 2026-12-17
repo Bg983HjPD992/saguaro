@@ -16,6 +16,10 @@ worker count needs a restart per value.  The first two and the workers by decode
 A setting is kept only when it beats the default by more than MIN_GAIN in an interleaved re-measurement - the
 adaptive expert tier and the OS make single measurements noisy by a few percent.
 
+The winners also go to this machine's tuning profile (var/tuning/<device-key>.toml, CFG-6; ARCH 4.2): the engine's
+load (serve/qfn_engine.py's engine_args) resolves them after the compiled tuning row and before the config's own
+overrides, and says which source set each value.
+
     python tools/calibrate.py strata-q2_0.json        # measure and print; setup.py --calibrate also saves it
 """
 from __future__ import annotations
@@ -30,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))
+
+import machine_profile as MP  # noqa: E402  (tools/: the machine tuning profile, CFG-6/ARCH 4.2 - the winners also go to var/tuning/)
 
 MIN_GAIN = 0.03                    # a setting must beat the default by this much to be kept
 PCIE_FRACS = (0.0, 0.2, 0.35, 0.55, 0.75)
@@ -115,9 +121,13 @@ class Session:
             self.rate()
 
 
-def run(cfg: dict, say=print, start_engine=None) -> dict:
+def run(cfg: dict, say=print, start_engine=None, profile_dir=None) -> dict:
     """Measure on the engine `cfg` describes; returns {"settings": {flag: value}, "report": {...}}.
-    `start_engine(args)` returns a started engine (serve.server.StrataEngine or a stand-in in tests)."""
+    `start_engine(args)` returns a started engine (serve.server.StrataEngine or a stand-in in tests).
+    The winners also go to the machine tuning profile (var/tuning/<device-key>.toml, CFG-6;
+    PLAN-p11-calib-profile step 1): the row for this (family, quant) is replaced - removed when the
+    measurement kept no winner - and `profile_dir` overrides the folder (the tests' seam).  A profile
+    that cannot be written never fails the calibration: the config's settings stay."""
     if start_engine is None:
         from serve.server import StrataEngine, child_env
 
@@ -137,7 +147,14 @@ def run(cfg: dict, say=print, start_engine=None) -> dict:
     if split and "--layer-split" not in args:   # several cards: measured as it runs
         args += ["--layer-split", str(cfg.get("layer_split") or "auto")]
     long_ids = (lambda nonce: long_prompt(tok, nonce)) if split and "--prefill-pipe" in args else None
-    return measure(args, ids_list, start_engine, say, long_ids=long_ids)
+    res = measure(args, ids_list, start_engine, say, long_ids=long_ids)
+    try:
+        path = MP.write_machine_profile(cfg, res, directory=profile_dir, say=say)
+        if path is not None:
+            say(f"  machine profile: {path}")
+    except Exception as e:                         # a profile that cannot be written never fails a calibration
+        say(f"  the machine profile was not written ({e}): the config's settings stay")
+    return res
 
 
 def pipe_number(v: str | None) -> float | None:
