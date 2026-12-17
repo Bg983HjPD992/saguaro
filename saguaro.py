@@ -4779,7 +4779,7 @@ def do_update(a) -> int:
                 # (the no-build-info fallback's answer, or None: the engine was rebuilt.  engine_present: do_update's
                 #  own - a Windows install whose running engine was moved aside still HAS its engine from before)
                 unchecked = stamp_clean_rebuild(cfg, target, expected, engine_present=old.is_file())
-            else:                                                        #  or None: the engine was rebuilt)
+            else:
                 unchecked = refresh_engine(cfg)
             phase = "vision"                                  # (the engine is current now - built or was already,
             if not refresh_vision(cfg, moved_aside=vaside is not None):   #  and the stamp says so: a reader whose
