@@ -44,6 +44,10 @@ Back to the [README](../README.md).
 - **From another device:** `./saguaro.sh --setup --host 0.0.0.0 --api-key <secret>`. Always set a key.
 - **Tuning:** `./saguaro.sh --calibrate` tunes the engine to your hardware in 10-15 minutes. Every setting:
   [SETTINGS.md](SETTINGS.md).
+- **Memory:** the engine keeps a ledger of every byte it holds, tagged by owner and device, prints what it measured
+  at load, and serves the figures per owner at `/metrics` - plus a `mem-plan --plan` check of whether a model fits
+  before you load it. Nothing here changes what the model does; it is all observation. The full page:
+  [MEMORY.md](MEMORY.md).
 - **Repeatable answers:** drafting proposes tokens and the verify step decides which are kept, so an answer with
   drafting on is near-identical to plain greedy's but not bit-identical: the verify window's width shifts the logits,
   and where two tokens nearly tie the pick can flip - a near-tie can differ run to run (measured 12-05: 1 token in
@@ -53,6 +57,34 @@ Back to the [README](../README.md).
 - <a name="deepseek-engram-prompt-read-ahead"></a><a name="deepseek-conversations-kept"></a><a name="deepseek-loading-the-experts"></a>**Each model's own options** - GLM-5.3-Flash's several requests at once (`--parallel`), long contexts and DFlash2
   drafter; DeepSeek's kept conversations, expert loading and Engram read-ahead; MiniMax's thinking levels:
   [MODELS.md](MODELS.md).
+
+## Memory: what the engine holds
+
+The engine keeps a **ledger** of every byte of memory it holds, tagged by *who* holds it (weights, K/V, experts,
+the vision tower, scratch, the BLAS workspaces, the graph pools, communication buffers, the driver, pinned staging)
+and *where* those bytes live (a device, pinned host, pageable host, or one unified pool). It is observation only -
+it records, it does not decide.
+
+What you see, and where:
+
+- **At load**, the engine prints the named overheads it measured - the context creation, the BLAS workspaces, the
+  graph pools, communication, the vision tower, the drafter - and the server prints the ledger's owner x device
+  table in MiB, once per start.
+- **At `/metrics`**, the ledger's figures ride the `"mem"` section (JSON) and `saguaro_mem_bytes{device,owner}`
+  (Prometheus), one sample per owner per device. The reconcile gap metrics (`saguaro_reconcile_gap_bytes`,
+  `saguaro_reconcile_host_gap_bytes`, `saguaro_reconcile_footprint_gap_bytes`) and the over-bound / approximate
+  flags ride alongside. Nothing appears on the web page - it stays clean.
+- **The warnings.** When the ledger's figures drift from the OS's own view of the process past a bound (64 MiB per
+  card, 256 MiB for the host by default), the reconciler logs one `reconcile mismatch:` line naming the gap, the
+  bound and the top owners. A leak detector watches each owner over a 30-minute window and reports an owner whose
+  memory only ever grows.
+- **Before you load**, `mem-plan --plan <fixture>` checks whether a model fits: it prints the verdict (`valid` /
+  `invalid`), need vs have per device and node, and - when invalid - the shortfall and the suggestions. Over-
+  allocation is loaded and flagged, not refused; only a model that physically cannot run stops the load.
+
+The figures appear once the engine reports its ledger; an engine that says nothing shows nothing. The full page -
+every owner, every metric name with its unit, the exact warning lines, the `settings.toml` keys and the validator's
+messages - is [MEMORY.md](MEMORY.md).
 
 ## The HTTP API: every route
 

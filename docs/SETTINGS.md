@@ -9,6 +9,11 @@ The settings below are environment variables named `SAGUARO_*`: set them before 
 with `./saguaro.sh --setup --env SAGUARO_NAME=value`. Every setting has one name: the earlier `MAYA_*` and `STRATA_*`
 spellings no longer count (tools/saguaro/migrate_configs.py moves a config's `env` to the new names).
 
+A separate, newer set of user settings lives in a model config's `"settings"` block, described by
+`config/settings.toml` and checked by `tools/settings_schema.py` - see
+[The settings schema](#the-settings-schema-configsettings.toml). What the engine's memory ledger records, and how
+you see it, is on its own page: [MEMORY.md](MEMORY.md).
+
 The switches that turn something off - `SAGUARO_GLM_NO_SPEC` (no drafting on a split: token by token), `SAGUARO_GLM_NO_MTP`
 (the NextN draft block not loaded) and `SAGUARO_GLM_NO_PREFILL` (prompts read token by token) - are on with `1`, and off
 when unset or set to `0`, `false`, `off`, `no` or nothing. (Before v1.1.56 any value turned them on, `0` included.)
@@ -2840,3 +2845,60 @@ to a private writable directory to enable it (disabled by default). Snapshot
 files can contain conversation data. `SAGUARO_METAL_SLOT_MIN` sets the minimum
 prompt length (default 1024 tokens); `SAGUARO_METAL_SLOT_GB` sets the total disk
 budget (default 16 GB). DFlash does not support these snapshots.
+
+## The settings schema (`config/settings.toml`)
+
+A model config can carry a `"settings"` block - a set of user settings that are *not* `SAGUARO_*` environment
+variables. They are described by one schema file, `config/settings.toml`, and checked by one validator,
+`tools/settings_schema.py`. The schema is the single source of truth: every key, its type, its default, its range,
+the rule id it serves and a one-line doc live there (`config/settings.toml:1-21`).
+
+The keys seeded in the schema today:
+
+| key | type | default | what it does |
+|---|---|---|---|
+| `force_config` | bool | `false` | accept a config CTX-3 rejects, or one inside the reserve; the load runs shared, labelled FORCED (`saguaro_forced` in `/metrics`). Config file only - never env, never the command line (`config/settings.toml:25-30`) |
+| `memory_mode` | string (`shared`/`dedicated`) | `shared` | shared: the box runs other things and memory is given back under pressure; dedicated: only the LLM runs here and the guarantee is locked at load (`config/settings.toml:32-38`) |
+| `ram_cap_mib` | int | `0` | cap on the host RAM the planner may use, in MiB; 0 = no cap (`config/settings.toml:40-46`) |
+| `vram_cap_mib` | array of int | `[]` | per-GPU caps on the VRAM the planner may use, in MiB, one entry per GPU; 0 or absent = no cap (`config/settings.toml:48-55`) |
+| `full_context_conversations` | int (sentinel `parallel`) | `parallel` | how many conversations get a full-context guarantee; `parallel` = every conversation (`config/settings.toml:57-64`) |
+| `ignore_machine_profile` | bool | `false` | ignore the machine tuning profile and run the compiled defaults (`config/settings.toml:66-71`) |
+| `turbo.available` | bool | `false` | the model config makes Turbo available (`config/settings.toml:79-84`) |
+| `turbo.level.drop` | int (0..9) | `0` | drop the N lowest router weights per token; 0 = exact (`config/settings.toml:92-99`) |
+| `turbo.level.skip` | string (`off`/`ssd`/`ram`) | `off` | skip experts read from SSD or not resident in VRAM (`config/settings.toml:101-107`) |
+
+Every key is config-file only: none of them may come from a `SAGUARO_*` env read (`config/settings.toml:12-13`,
+`tools/settings_schema.py:15-17`).
+
+The `force_config` doc string names the FORCED label (`saguaro_forced` in `/metrics`) and the over-allocation
+flagging is the P3 behaviour `ref/DECISIONS-ken-p3.md` sets (the context bar's red segment, the Monitor notice, the
+load-time warning line / `/metrics` / `/health`); neither is wired into the server yet - the schema and the
+validator are what exist today. See [MEMORY.md](MEMORY.md).
+
+**The validator.** `tools/settings_schema.py` loads the schema and a config's `"settings"` block and reports every
+problem with the key's dotted path and the rule id the schema gives it (`tools/settings_schema.py:151-169`). It
+never silently drops a key. The problem kinds (`tools/settings_schema.py:48-59`):
+
+- **unknown** - a key the schema does not name, at any depth: `unknown setting - not in config/settings.toml
+  (CFG-1: an unknown key stops the load)` (`tools/settings_schema.py:163-166`);
+- **type** - e.g. `expected a bool, got str` (`tools/settings_schema.py:206-221`);
+- **range** - e.g. `expected at least 0, got -1` / `expected at most 9, got 12`
+  (`tools/settings_schema.py:226-232`);
+- **value** - e.g. `expected one of ['shared', 'dedicated'], got 'turbo'`, or a sentinel mismatch
+  (`tools/settings_schema.py:175-180`, `tools/settings_schema.py:222-225`).
+
+`resolve()` fills every absent key with the schema's default and refuses (`SettingsError`, carrying every problem)
+rather than resolving settings it did not validate (`tools/settings_schema.py:235-244`). The stop is the caller's -
+config validity at load stops, setup offers the suggestion (`tools/settings_schema.py:14-15`).
+
+From the command line, to check one or more configs:
+
+```
+python3 tools/settings_schema.py <config.json> ...
+```
+
+It prints each problem as `<config>: <key>: <message>  [<rule>]` and exits 1 on problems, 2 on a schema or read
+error (`tools/settings_schema.py:303-324`).
+
+What the engine's memory ledger records - the owners, the load-time table, the per-owner `/metrics` figures, the
+reconcile and leak warnings - is on its own page: [MEMORY.md](MEMORY.md).
