@@ -8,9 +8,11 @@ merge 211fe52d47's CHANGELOG conflict resolution. Report only; no fixes committe
 
 ## Verdict
 
-**MERGE-WITH-NITS** (provisional until step 2 lands; step 1's findings are nits - the code commits are correct,
-three beta.2 changelog bullets overstate what is live at beta.2, and the notes should be reworded before they
-go to GitHub Releases, which the CHANGELOG header says carries them).
+**MERGE-WITH-NITS** - step 1's code commits are correct and step 2's merge resolution is verified clean (both
+CHANGELOG entries byte-identical, nothing else touched); the nits are the three beta.2 changelog bullets that
+overstate what is live at beta.2 (N1-N3 below). They are docs-only and block nothing - the commits stand as
+committed - but the bullets should be reworded before the notes go to GitHub Releases, which the CHANGELOG
+header says carries them. No fix is committed here (the plan's rule: report only).
 
 ## Step 1 - int-140b2 hand commits (13374702d1, 71c3973032, 2cb9dc67ec)
 
@@ -173,9 +175,53 @@ instead of hand-kept code lists."
   robustness) and the int-14b integration fixes are not claimed in the beta.2 section - a changelog need not
   list every commit, and none of their changes contradicts a claim made.
 
-## Step 2 - saguaro/q1-int-1311b merge 211fe52d47 (CHANGELOG conflict resolution)
+## Step 2 - saguaro/q1-int-1311b merge 211fe52d47 (CHANGELOG conflict resolution) - VERIFIED
 
-PENDING - the next commit completes this section and the final verdict.
+The merge: 211fe52d47 "Merge saguaro/q1-setup-peer-device-mismatch into saguaro/q1-int-1311b (CHANGELOG: both
+entries kept)", parents 264f6ecf4b (p1, the int-1311b tip) and 1aebd21068 (p2, the peer-device branch tip),
+merge-base 84a81a62e8. It is on saguaro/q1-int-1311b (`git branch --contains`).
+
+The conflict: both parents added content at the top of the CHANGELOG - p1 added the "### Saguaro 1.3.10
+(2026-12-16)" section (+128 lines, at the top, above the then-top "### Saguaro 1.3.11 (unreleased)") and a
+108-line bullet block at the END of that 1.3.11 section (the single-card HIP re-run fix, the Monitor's context
+bar, the red over-allocation notice, the M2 Max capture bullet - 236 lines added over base in two hunks); p2
+added the 14-line "--peer-device" bullet at the end of the same 1.3.11 section, directly after its last
+paragraph (no blank line before it). Same end-of-section slot, both sides added -> conflict.
+
+### Both entries kept intact - verified against both parents
+
+- p1's entry on top of p2: `git diff 1aebd21068 211fe52d47 -- CHANGELOG.md` adds exactly p1's 236 added lines
+  (the 1.3.10 section + the 108-line block) plus one blank line - those 236 lines diff byte-identical against
+  the added lines of `git diff <base> 264f6ecf4b -- CHANGELOG.md`; 2 hunks, ZERO removed lines.
+- p2's entry on top of p1: `git diff 264f6ecf4b 211fe52d47 -- CHANGELOG.md` adds exactly p2's 14-line bullet
+  plus one blank line - those 14 lines diff byte-identical against the added lines of
+  `git diff <base> 1aebd21068 -- CHANGELOG.md`; 1 hunk, ZERO removed lines.
+- The merge file's layout (the four states extracted and diffed): p1's block, blank line, p2's bullet, blank
+  line, "### Saguaro 1.3.9 (2026-12-14)" - both entries verbatim, sections in the file's newest-first order
+  (1.3.10 above 1.3.11-unreleased, as p1 had them).
+
+### Nothing else changed in the merge - verified
+
+- The dense combined diff (`git show --cc 211fe52d47`) shows ONE file: CHANGELOG.md - the only file differing
+  from BOTH parents. The other 9 files the merge touches (REPORT-setup-peer-device-mismatch.md,
+  docs/FEATURES.md, docs/SETTINGS.md, docs/TUNING.md, saguaro.py, tools/qfn_fit.py, tools/test_qfn_fit.py,
+  tools/test_setup_qfn.py, tools/test_setup_qwen4.py) each match p2 byte-exactly - they came in clean from the
+  peer-device branch; the merge itself edited none of them.
+- Cross-check: `git diff --stat <base> 1aebd21068` (what the branch contributed: 10 files, +605/-6) and
+  `git diff --stat 264f6ecf4b 211fe52d47` (what the merge brought over p1: the same 10 files, +606/-6) agree
+  file for file; the single delta is CHANGELOG +14 -> +15 - the resolution's one blank line.
+
+### The resolution's two disclosures (formatting, not content)
+
+- One blank line beyond the strict union of the two entries: between p1's last bullet and p2's bullet - the
+  file's convention separates every block by a blank line, and in p2 the bullet interrupted the paragraph above
+  it with no blank line before it. No entry line altered, none removed (zero deletions against either parent).
+- p2's bullet sits at the END of the 1.3.11 section (after p1's block) rather than at its p2 position (directly
+  after the SAGUARO_GEMM_AUTOTUNE paragraph) - both parents claimed the same end-of-section slot, so the
+  resolution kept the target branch's block first and appended the incoming bullet; the entry's content is
+  byte-identical either way.
+
+Step 2 verdict: the plan's claim holds - both entries kept intact, nothing else changed in the merge.
 
 ## GPU tests owed to the manager
 
@@ -186,9 +232,9 @@ remain owed as REPORT-int-140b2.md lists them - not re-run here.
 
 ## Rules checked
 
-- Read-only review: no code, no generated file, no test touched; REVIEW-RESULT.md the only file written
-  (force-added past the shared info/exclude that names it, line 42, the house way); no fixes committed (the
-  plan's rule).
+- Read-only review: no code, no generated file, no test touched; the only files written are the two task
+  artifacts REVIEW-RESULT.md and REPORT-review-hand-1217.md (both force-added past the shared info/exclude
+  that names them - lines 42 and 1629, the house way); no fixes committed (the plan's rule).
 - No GPU, no engine, no nvidia-smi, no build; CPU-only commands; cmake used for its documented help text only
   (`cmake --help-command configure_file`, `cmake --version`), nothing configured or generated.
 - Worktree containment: relative paths only; no path outside the worktree read, listed or written.
