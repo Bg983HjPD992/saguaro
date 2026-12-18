@@ -58,8 +58,9 @@ fourteen methods: `_say_malformed`, `_say_repaired`, `_resumed_sampling`, the lo
   pair; 2266 pairs from 3119 read sites, check rc 0 after; the int-p11a admin-move fix's shape).
   tools/test_check_env_ban carries no count pin; cfg7's KEY_FILES globs serve/*.py, so generate.py is
   scanned - it reads no config key, no pin owed.
-- **Cleanup: none owed** (part B's shape) - the AST/word-count pass found no dead import: all 30
-  serve.frontend import names still have a reader in server.py (CALL_END among them - :4379 and :8107),
+- **Cleanup: none owed** (part B's shape) - the AST/word-count pass found no dead import: all 29
+  serve.frontend import names (:194-200) still have a reader in server.py (CALL_END among them -
+  :4379 and :8107),
   and every name the moved code read from server.py lives there - except one the move's lazy reads
   missed, as the review found (F1): `fair_read_yield_seconds`, which the resumed fair-read pause calls
   (serve/generate.py:509). It lives in server.py, but no lazy read was added for it, so the claim
