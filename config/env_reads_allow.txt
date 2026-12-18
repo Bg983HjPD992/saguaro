@@ -914,6 +914,7 @@ saguaro.py	SAGUARO_NO_BROWSER
 saguaro.py	SAGUARO_SH
 saguaro.py	SAGUARO_UPDATE_REEXEC
 serve/frontend.py	SAGUARO_DS4_KEEP_THINKING
+serve/generate.py	SAGUARO_GLM_THINK_RESERVE
 serve/lifeline.py	SAGUARO_LIFELINE
 serve/lifeline.py	SAGUARO_RUNTIME_PROFILE
 serve/logctx.py	SAGUARO_LOG_TIME
