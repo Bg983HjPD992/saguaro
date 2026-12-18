@@ -216,7 +216,8 @@ class LoadRefusalReachesTheDriver(unittest.TestCase):
             with self.assertRaises(QE.EngineDied) as ctx:
                 QE.StrataEngine("saguaro-qfn", ["--batch", "1", "--log", str(self.log)], log=str(self.log))
             err = ctx.exception
-        self.assertNotIsInstance(err, QE.EngineOutOfVram)      # (never "try it again": the config is the failure)
+        self.assertFalse(hasattr(QE, "EngineOutOfVram"))    # (the class is gone - the ERR set's Removed list,
+                                                            #  CTX-1: a load refusal was never "try it again")
         self.assertEqual(err.exit_code, 1)
         self.assertIn("not guaranteed at load", str(err))
         self.assertIn("849684", str(err))                      # (the numbers: the context the box holds)

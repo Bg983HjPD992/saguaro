@@ -1,44 +1,38 @@
-"""A DONE / BDONE that says `vram` fails that request the #879 way (sent once more when nothing went out), not the
-engine; and the engine's stdout ERR lines reach its log."""
+"""p3-delete-qe-refusals (1.4 P3 item 13, the ERR set's Removed list, CTX-1 / D-001): a DONE / BDONE that says
+`vram` or `ram` is no longer a request's failure - the engine WAITS and PAUSES for memory (BWAIT / BPAUSE, the
+interim line protocol's heartbeats) and never ends a request for it, so the driver's raise_bad_finish keeps only
+#879's non-finite, and the engine's ERR / BRE text is the request's ValueError like any other engine word -
+EngineOutOfVram / EngineOutOfRam are gone.  And the engine's stdout ERR lines still reach its log."""
 import queue
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 
-from serve.qfn_engine import EngineNonFinite, EngineOutOfRam, EngineOutOfVram, StrataEngine, engine_refusal, raise_bad_finish
+from serve.qfn_engine import EngineNonFinite, StrataEngine, engine_refusal, raise_bad_finish
 
 
 class BadFinish(unittest.TestCase):
-    def test_vram_is_its_own_error(self):
-        with self.assertRaises(EngineOutOfVram) as c:
-            raise_bad_finish("vram")
-        self.assertIsInstance(c.exception, EngineNonFinite)   # Service.run's retry-once path
-        self.assertIn("no free memory", str(c.exception))
+    def test_vram_and_ram_finishes_raise_nothing(self):
+        # (the old mapping is gone: a stray `vram` / `ram` end is not a memory refusal - the request ends with
+        #  what it made; the engine waits for memory instead, BWAIT / BPAUSE)
+        raise_bad_finish("vram")
+        raise_bad_finish("ram")
 
     def test_nonfinite_unchanged(self):
-        with self.assertRaises(EngineNonFinite) as c:
+        with self.assertRaises(EngineNonFinite):
             raise_bad_finish("nonfinite")
-        self.assertNotIsInstance(c.exception, EngineOutOfVram)
 
-    def test_ram_is_the_servers_error(self):
-        with self.assertRaises(EngineOutOfRam) as c:
-            raise_bad_finish("ram")
-        self.assertIsInstance(c.exception, EngineOutOfVram)   # the same retry-once, then 503
-        self.assertIn("no RAM is left", str(c.exception))
+    def test_memory_words_in_err_text_are_the_engine_s_own_words(self):
+        # (CTX-1 / D-038: no class re-casts the text; the ValueError carries the engine's line as it is)
         e = engine_refusal("no RAM is left to pin 300000 cells of context in slot 2")
-        self.assertIsInstance(e, EngineOutOfRam)
+        self.assertIsInstance(e, ValueError)
+        self.assertNotIsInstance(e, EngineNonFinite)
         self.assertIn("300000 cells", str(e))
-        self.assertNotIsInstance(engine_refusal("a token id is outside the vocabulary"), EngineNonFinite)
-
-    def test_vram_refusal_says_vram(self):
-        # P124e round 6: the grow's VRAM refusal never reaches the user as a RAM shortage
         e = engine_refusal("no VRAM is left for this request's context (546145 tokens): the card's expert cache "
                            "gave all it can")
-        self.assertIsInstance(e, EngineOutOfVram)
-        self.assertNotIsInstance(e, EngineOutOfRam)
+        self.assertIsInstance(e, ValueError)
         self.assertIn("no VRAM is left", str(e))
-        self.assertNotIn("no RAM is left", str(e))
 
     def test_ordinary_finishes_pass(self):
         for f in ("stop", "length", "cancel", None):

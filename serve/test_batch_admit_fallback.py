@@ -41,7 +41,6 @@ if str(ROOT) not in sys.path:
     sys.path[:0] = [str(ROOT)]
 
 from serve import qfn_engine as QE
-from serve.qfn_engine import EngineOutOfRam, EngineOutOfVram
 from tools import engine_lines
 
 FAKE = r'''import sys, time
@@ -177,8 +176,9 @@ class BatchAdmitFallback(unittest.TestCase):
                                                   {}, threading.Event()):
                         if t is not None:
                             out.append(t)
-                except EngineOutOfVram as e:            # (EngineOutOfRam is an EngineOutOfVram)
-                    raised = e
+                except ValueError as e:                 # (p3-delete-qe-refusals: the memory refusal is gone -
+                    raised = e                          #  a ValueError here is ContextTooLong / the engine's own
+                                                        #  word / #879, never a no-VRAM / no-RAM class)
             finally:
                 last = dict(eng.last or {})            # (unload() resets it: the figures are taken first)
                 busy = list(eng.slot_busy)
@@ -222,20 +222,27 @@ class BatchAdmitFallback(unittest.TestCase):
                     pass
 
     def test_the_memory_refusal_is_gone_from_the_wait_path(self):
-        """Source pin (RCA item C): the request-time memory refusal for a conversation within --max-context is
-        deleted - _leave_slot's 'fails: nothing else runs' path no longer raises EngineOutOfVram / EngineOutOfRam;
-        the request waits for the engine's own give and a slot is tried again.  The refusals that remain are
-        ContextTooLong (pinned above) and device faults: the engine's own end markers (a DONE / BDONE saying vram
-        or ram, an ERR / BRE saying no RAM / no VRAM is left - raise_bad_finish / engine_refusal) and EngineDied."""
+        """Source pin (RCA item C; p3-delete-qe-refusals closes it engine-side's twin too): the request-time memory
+        refusal is deleted everywhere - _leave_slot's cancel/degenerate guard returns (the old raise_bad_finish there
+        is gone), raise_bad_finish keeps only #879's non-finite, and the driver defines no memory-refusal class
+        (EngineOutOfVram / EngineOutOfRam / GpuBusy - the ERR set's Removed list, CTX-1 / D-001: the request waits
+        for the engine's own give - BWAIT / BPAUSE heartbeats - and a slot is tried again).  The refusals that
+        remain are ContextTooLong (pinned above) and device faults: the engine's own end marker (a DONE / BDONE
+        saying nonfinite - raise_bad_finish) and EngineDied."""
         src = (ROOT / "serve/qfn_engine.py").read_text(encoding="utf-8")
         self.assertNotIn("fails: nothing else runs", src)
         self.assertNotIn("nothing runs and nothing ended: no room is coming back", src)
         body = src.split("def _leave_slot")[1].split("def _admission_wait")[0]
-        self.assertEqual(body.count("raise_bad_finish"), 1)   # (the cancel/degenerate guard at the top - not the wait's last resort)
+        self.assertEqual(body.count("raise_bad_finish"), 0)   # (the guard's old memory refusal is gone with it)
         self.assertIn("if cancel.is_set() or left <= 0:", body)
         self.assertIn("raise ContextTooLong", body)           # (the one conversation refusal that stays)
         self.assertIn("waits for the engine's own give", src)
-        self.assertIn('if finish == "vram":', src)            # (raise_bad_finish: the device-fault ends stay)
+        self.assertNotIn("class EngineOutOfVram", src)        # (the classes are gone - the ERR set's Removed
+        self.assertNotIn("class EngineOutOfRam", src)         #  list; the AST pin over all of serve/ is
+        self.assertNotIn("class GpuBusy", src)                #  serve/test_delete_qe_refusals.py's)
+        self.assertNotIn("raise GpuBusy", src)                # (ERR-8: the BGEN-refusal path waits and retries)
+        self.assertNotIn('if finish == "vram":', src)         # (raise_bad_finish: #879 only)
+        self.assertNotIn('if finish == "ram":', src)
 
     # @rule CTX-1
     def test_a_refusal_with_another_slot_decoding_waits_and_tries_a_slot_again(self):
@@ -349,7 +356,7 @@ class SeveralWithoutRoom(unittest.TestCase):
                         out[k] = [t for t in eng.generate_batched([1000 * k] + PROMPT, new, {}, threading.Event())
                                   if t is not None]
                         err[k] = None
-                    except EngineOutOfVram as e:
+                    except ValueError as e:
                         out[k], err[k] = [], e
                     took[k] = time.monotonic() - t0
                 try:

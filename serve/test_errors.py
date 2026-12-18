@@ -263,7 +263,10 @@ class ErrLint(unittest.TestCase):
 
     def test_the_allowlist_is_exactly_the_known_cases(self):
         self.assertEqual(set(L.ERROR_BODY_ALLOWLIST), {"serve/model_pull.py"})
-        self.assertEqual(set(L.MEMORY_KIND_ALLOWLIST), {"serve/server.py"})
+        # (the memory-kind allowlist is EMPTY and stays that way: the driver's EngineOutOfVram / EngineOutOfRam
+        #  are gone - p3-delete-qe-refusals, the ERR set's Removed list, CTX-1 / D-001 - and serve/server.py's
+        #  _memory_refusal guard went with them; an entry may only be removed, never re-added)
+        self.assertEqual(set(L.MEMORY_KIND_ALLOWLIST), set())
         for allow in (L.ERROR_BODY_ALLOWLIST, L.MEMORY_KIND_ALLOWLIST):
             for rel, (why, expires) in allow.items():
                 self.assertTrue(why.strip(), f"{rel}: the entry has no reason")

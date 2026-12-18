@@ -162,8 +162,8 @@ class Handover(unittest.TestCase):
                                                   {}, threading.Event()):
                         if t is not None:
                             out.append(t)
-                except QE.EngineOutOfVram as e:
-                    raised = e
+                except ValueError as e:   # (p3-delete-qe-refusals: the memory-refusal classes are gone -
+                    raised = e            #  the engine's ERR text is the request's ValueError)
             finally:
                 last = dict(eng.last or {})
                 busy = list(eng.slot_busy)
@@ -227,7 +227,7 @@ class Handover(unittest.TestCase):
                         out[k] = [t for t in eng.generate_batched([1000 * k + i % 90 for i in range(2000)],
                                                                   MAX_NEW, {}, threading.Event()) if t is not None]
                         err[k] = None
-                    except QE.EngineOutOfVram as e:
+                    except ValueError as e:
                         out[k], err[k] = [], e
                 try:
                     th = [threading.Thread(target=one, args=(k,), daemon=True) for k in range(2)]
