@@ -19,7 +19,7 @@ output scratch/which_methods_changed.out; scratch/step0.md records the table):
 | saguaro/q1-int-p3d | ~50 hunks | **_answer** (the SCHED-11/ERR-10 max_wait_s deadline on `cancel`, and `yield from self._ensure_engine(cancel, stat)` in place of `self.ensure_engine()`); its other near-region hunks are prometheus, prepare's vision-encode and _queue_wait's WaitExpired check - outside the generate row |
 | saguaro/q1-int-p6c | 12 hunks (conv_ui, Service init, json_from_text, jobs, make_handler) | none |
 | saguaro/q1-p11-server-split-c | 6 hunks (its families move: chat_prompt/tokenize/detokenize/count_tokens, _closed_as_rendered, _opens_thinking/_collapse delegators) | none (its hunks end at the families row's methods; _say_malformed's @staticmethod line is context) |
-| saguaro/q1-p11-server-split-d | no serve/server.py diff | none |
+| saguaro/q1-p11-server-split-d | 10 hunks, 14+/190- (the serve-import line plus close_for_restart, _engine_ready, unload, _is_running, delete_leftover, start_queue_watch, set_conv_priority, _progress, _turn - part D's driver/queues moves) | none (no hunk reaches a generate-row method) |
 | saguaro/q1-int-p11a | large (admin/metrics/conv_ui/auth moves) | none |
 
 So **`_answer` stays put** (the plan's "one an active branch edits stays put"): int-p3d's SCHED-11 deadline
