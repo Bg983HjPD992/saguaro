@@ -1,122 +1,138 @@
-# FIX-REPORT-monitor-unified-advice (1.3.11)
+# FIX-REPORT-monitor-unified-advice (1.3.11) - re-review fix pass
 
-Fixes for REVIEW-RESULT.md (verdict FIX-FIRST, review of 2b17107757..54e71e0c24) against
-PLAN-monitor-unified-advice.md incl. its binding UPDATE 1 (ref/mac-note-1448.md). Every FIX-FIRST
-finding (Critical 1-3, items 7-10 of the review's checklist) and both nits are addressed below;
-the one Medium finding is fixed too (it was cheap once the engine's report existed).
+Fixes for the current REVIEW-RESULT.md (verdict FIX-FIRST; the re-review of
+`2b17107757..6cf5d1bb70`) against PLAN-monitor-unified-advice.md incl. its binding UPDATE 1
+(ref/mac-note-1448.md). This pass addresses the re-review's own findings: its single FIX-FIRST
+(Critical 1) and its three nits/observations (2-4). The previous fix pass (commits 11fd28158d,
+9321d75f08, 6cf5d1bb70; report at git history's FIX-REPORT.md) is unchanged here - the re-review
+verified its Critical 1-3, Medium 4 and nit 5 as FIXED, and this pass touches none of that work
+except to restore the exclusivity Critical 1 of THIS review found the fix pass had broken.
 
 ## Finding -> what changed (or why not)
 
-### Critical 1 - the change did what UPDATE 1 forbids: it DROPPED the restart advice on unified memory
-FIXED (commit 9321d75f08, serve/web/monitor.js). gpuAdvice() no longer returns "" for unified cards.
-The new pure `unifiedAdvice(eng)` prints the corrected advice whenever the engine reports its own
-unified-memory figures (Critical 2), so the advice stands with its figure right, as UPDATE 1 demands
-("do not drop the advice on unified memory; make its figure right"). A unified card whose engine
-reports no plan still gets no advice: the free-memory figure is the wrong one (ref/mac-note-1349) and
-nothing honest stands in for the engine's - UPDATE 1's own route is the engine's report, and the fix
-adds the figures there. The test that locked in "" (serve/test_dashboard.py:2326-2327 old numbering)
-is replaced by the corrected-figure assertions (Critical 3).
+### Critical 1 (FIX-FIRST) - the feature-OFF discrete path was NOT byte-identical: gpuAdvice lost the others/frees exclusivity
+FIXED (commit e45b1f21e7, serve/web/monitor.js + serve/test_dashboard.py).
 
-### Critical 2 - UPDATE 1's figures were missing (room, slot count, cost text)
-FIXED on both ends:
+The re-review's demonstration is exact: at the base (2b17107757:serve/web/monitor.js) the
+"Other programs hold" branch RETURNED, so the free-memory branch only ran when nothing was held.
+The previous fix pass made both branches PUSH into `out` and joined them, so a plain discrete box
+with one card held by other programs (`parts.other >= 0.5 GiB`) AND another with free memory
+(`free >= 2 GiB`, `!vision_lent`) showed BOTH sentences - and the two quoted different expert counts
+for the same restart (the review's node demo: "about 62 more experts" then "about 562 more experts").
+That violates the plan's letter ("Discrete cards keep today's advice unchanged", PLAN:7 / UPDATE 1's
+"Discrete cards unchanged", PLAN:16) and the REVIEW-BRIEF's byte-identical feature-OFF requirement,
+on a reachable production shape: `parts.other` is real NVML telemetry (serve/gpu_map.py:128-136), and
+a desktop/browser holding >= 0.5 GiB VRAM beside an engine card with >= 2 GiB free is common. No test
+covered it (the `held` fixture's free is 0.5 GiB < 2 GiB; the mangonel fixture has other=0).
 
-- Engine report (commit 11fd28158d) - UPDATE 1: "if it does not report them, add the two numbers to
-  the engine's report rather than estimating in JS". The QFN Metal engine computed every figure in
-  `stream_arena` and logged them to stderr only. engines/qfn/metal/src/engine/window.cpp now prints,
-  after the fill, an INFO line on stdout: `metal_footprint_cap_bytes= metal_footprint_planned_bytes=
-  metal_arena_bytes= metal_arena_slots=` - the same plan the stderr line above it states
-  (footprint_plan over the arena's used bytes, against footprint_cap), the slot count from the new
-  public `ExpertStream::slots_live()` (engines/qfn/metal/src/engine/stream.h:59: the arena's slots
-  that can hold experts, its retired ones left out). serve/server.py parses EVERY `INFO k=v` line
-  generically into the engine's facts (serve/server.py:1858-1863), and /metrics' engine carries them
-  (serve/server.py:6691-6696, the engine dict merging engine.info) - so the numbers are in /metrics with no server change, which is the
-  route UPDATE 1 names first ("read both from what the engine reports - find it in /metrics or
-  /health").
-- The page (commit 9321d75f08, serve/web/monitor.js) - `metalPlan(eng)` reads the four figures from
-  `m.engine`; `unifiedAdvice(eng)` computes the room as **(footprint cap - planned footprint)**, not
-  the device's free memory (PLAN:14-15), and the slot count as room / (arena bytes / arena slots) -
-  the engine's own slot size, arithmetic on the engine's reported numbers, never an estimate in JS
-  (PLAN:15-16). The advice says the cost: "... - the room comes out of the conversations' K/V room."
-  (PLAN:16-17).
-- Generator rule: this run's instruction names engines/qfn/serve/server.py and
-  tools/saguaro/extract_qfn_engine.py, but neither exists in this tree (engines/qfn/ holds
-  src/include/metal/tests/tools and no serve/; tools/saguaro/ holds no extractor - the generator was
-  deleted in an earlier cycle, per the int-1311b history). The engine's source is engines/qfn/
-  itself, which is what was changed. serve/qfn_engine.py (the launcher) is untouched - it carries no
-  part of the engine's report.
+What changed:
+- serve/web/monitor.js (gpuAdvice, the two discrete branches at ~809-822): the two discrete signals
+  are exclusive again - `if (others.length) {...} else if (frees.length) {...}` - restoring the base's
+  return-style exclusivity. The unified sentence (`ua`, pushed separately above at ~800) is the
+  exception the join was meant for: it is the engine-wide figure for the unified cards, so a mixed box
+  says `ua` plus AT MOST ONE discrete sentence. With the feature OFF (`cards == map`) the output is
+  byte-identical to the base for every discrete shape (verified, below).
+- serve/test_dashboard.py (PageLogic.test_the_gpu_table_and_the_system_strip_are_fixed): a new `both`
+  case pins the review's exact shape - one discrete Tesla T4 with 1.0 GB held by other programs AND
+  10.0 GB free - and asserts the held sentence ALONE ("Other programs hold 1.0 GB on this GPU: ...
+  about 62 more experts.") and the absence of the contradictory "are free" sentence. The existing
+  held/nopcie/mac/apu/mapflag/two-argument cases are untouched and still pass.
 
-### Critical 3 - the tests codified the overridden behaviour
-FIXED (commit 9321d75f08, serve/test_dashboard.py). PageLogic.test_the_gpu_table_and_the_system_strip
-_are_fixed now asserts one case per kind, as the review requires:
+Verification (CPU only): a differential node check runs the real serve/web/monitor.js (HEAD) and the
+base monitor.js (extracted to scratch/oldweb/) side by side (scratch/fix_check.py -> scratch/fix_check.mjs).
+Feature-OFF discrete both/held/frees all match the base byte-for-byte; the Mac unified path still
+produces its corrected sentence ("3.1 GB of the engine's footprint cap are free ... about 1,537 more
+experts - the room comes out of the conversations' K/V room."). The whole serve.test_dashboard module
+passes (107 OK). No pre-existing assertion was weakened; the test diff is additive (one new fixture,
+one new advice entry, two new assertions).
 
-- **Metal with engine-reported figures** (the `mac` fixture carries the engine's four metal_ figures -
-  the Mac note's shape: 26.8 GB cap, 23.5 GB planned, 14.4 GB arena, 6710 slots): gpuAdvice returns
-  the exact corrected banner - "3.1 GB of the engine's footprint cap are free above the planned
-  footprint: a restart gives the expert pool about 1,537 more experts - the room comes out of the
-  conversations' K/V room." - and the rendered Mac page carries that banner, NOT the wrong "of this
-  GPU are free" figure, while the GPU table still draws (">Apple M4</span>").
-- **Integrated chip** (`apu`: the payload names the chip integrated over a real PCIe link, the engine
-  reports no plan): "" - the honest silence (no engine figures; the free-memory figure is wrong).
-- **Discrete**: unchanged - the held-by-other-programs case still yields its exact text, the
-  two-argument / old-payload call still yields today's "about 4,500 more experts", and the new
-  `nopcie` case (Medium 4) pins that a PCIe-less discrete card keeps today's advice.
+Note on the mixed box: when the engine reports a Metal plan, `unifiedCard` (monitor.js:749-754) treats
+EVERY card on that engine as unified ("on a Mac there is no telemetry row to name the card with at
+all"), so a Mac+discrete box on one metal-plan engine yields the `ua` sentence alone, not `ua` + a
+discrete sentence. That is pre-existing semantics from the previous fix pass (9321d75f08), which the
+re-review verified as OK; this pass does not change it. The exclusivity fix is about the discrete
+(feature-OFF) path, which is what Critical 1 is about.
 
-The replaced assertions were exactly the ones UPDATE 1 retracted (the "" for Mac/APU); no pre-existing
-check was weakened - the held text, the 4,500 contrast, the table-geometry counts and every other
-assertion in the module are untouched and pass.
+### Nit 2 - the corrected banner can only appear after the first request (INFO line is post-READY)
+NOT CHANGED - not cheap, and the proposed hardening does not fully close the window.
 
-### Medium 4 - a discrete card whose telemetry never reports PCIe silently lost its advice
-FIXED (commit 9321d75f08, serve/web/monitor.js + test). The "no PCIe at all = unified" heuristic is
-gone. `unifiedCard(g, rows, eng)` now believes only two honest signals: the payload's explicit flag
-(`unified`/`integrated` on the gpu_map entry or its hardware row - as soon as the payload says so,
-per the plan), or the engine's own unified-memory report (`metalPlan` - the Metal engine's INFO
-figures; on a Mac there is no telemetry hardware row to name the card with at all, so the engine's
-report is the honest signal there). A discrete card whose telemetry lacks PCIe readings - the tree's
-own Tesla P4 fixture shape - keeps today's advice, so the plan's letter ("discrete cards keep today's
-advice unchanged", PLAN:7; UPDATE 1:16) holds. The new `nopcie` test case pins it. The server-side
-payload flag (the REPORT's question-2 item) is NOT added: the telemetry readers have no integrated
-flag to emit (NVML serve/telemetry.py:292-293, AMD sysfs serve/telemetry.py:621 - both report the
-PCIe link when the card has one), and the engine's report - which UPDATE 1 required anyway - is the
-stronger signal; the page honours an explicit flag the moment a payload grows one.
+The re-review marks this "optional hardening" and "self-healing", and notes this tree's own engine
+prints no VRAM lines (REPORT open question 3), so `gpuAdvice` cannot fire here at all. Two reasons it
+is not a cheap fix:
+1. It is a C++ change in engines/qfn/metal/src/engine/window.cpp that is NOT compile-verifiable in
+   this Linux worktree (no macOS SDK) - the same constraint the previous pass disclosed for its C++
+   change. Adding unverifiable engine code for a window that cannot occur in this tree is a poor trade.
+2. The proposed remedy (print the INFO line at load time from the pre-fill plan, footprint_cap /
+   footprint_plan known before make_arena) is INCOMPLETE for the stated goal: `metalPlan` (monitor.js:
+   761-769) requires ALL FOUR figures (cap, planned, arena bytes, arena slots) to be present and > 0
+   before it names a card unified, and `unifiedAdvice` needs the arena bytes/slots to compute the slot
+   count. The arena's used bytes and live slot count are only known AFTER the fill (window.cpp's
+   `st_->arena_used_bytes()` / `st_->slots_live()`). Printing cap+planned early would still leave
+   `metalPlan` null, so the card would still not be named unified and the free-memory branch would
+   still show the old banner until the full four-figure line lands post-fill. The early print would
+   not close the window it targets.
 
-### Nit 5 - the gpu_map-entry flag branch of unifiedCard was untested
-FIXED (commit 9321d75f08, serve/test_dashboard.py). The new `mapflag` case - a gpu_map entry with
-`unified: true`, no hardware rows, no engine plan - exercises the `g.unified || g.integrated` branch
-of unifiedCard and asserts "".
+Left to the manager with the rest of the engine work (compile on macOS, on-Mac banner check). If the
+window ever matters on a real box, the honest fix is to make the engine emit all four figures at once
+as early as they are jointly known, not to split the line.
 
-### Nit 6 - REPORT-monitor-unified-advice.md committed against the plan's "untracked" note
-NOT CHANGED. The review itself calls the deviation "disclosed; harmless in itself" and leaves it to
-the manager to overrule (REVIEW-RESULT.md:63-64). Un-committing the previous report is a manager
-call, and this run's instruction has FIX-REPORT.md committed the same way - force-added past the
-shared .git/info/exclude that names both (the house way from int-1311a/b), recorded here.
+### Nit 3 - REPORT-monitor-unified-advice.md (and FIX-REPORT.md) committed although the plan notes the report untracked
+NOT CHANGED - a report-bookkeeping note, left to the manager (the re-review concurs: "a
+report-bookkeeping note, not a required feature item", REVIEW-RESULT observation 3).
+
+This FIX-REPORT.md is committed the same way the previous pass committed its report and REPORT-
+monitor-unified-advice.md: force-added past the shared .git/info/exclude that names the task files
+(the house way from int-1311a/b), because this run's instruction is to write AND commit the report.
+Recorded here for the manager to overrule (e.g. `git rm --cached` the report files at release time).
+
+### Nit 4 / observation - UPDATE 1's "do not drop the advice on unified memory" for a payload-named integrated chip whose engine reports no plan resolves to ""
+NOT CHANGED - correct as built; the re-review marks it "Observation only".
+
+The apu case (an integrated chip the payload names, the engine reporting no plan) resolves to "" -
+the honest silence. This follows the ORIGINAL plan's integrated-chip clause ("no restart advice ...
+also AMD/NVIDIA integrated chips if the payload says so", PLAN:6-7) and UPDATE 1's no-estimation rule
+(PLAN:15-16: the slot count comes from the engine's own numbers, "rather than estimating in JS").
+With no engine plan there is no honest room figure and nothing honest stands in for the engine's, so
+"" is right; the previous fix pass disclosed it as "honest silence". No test change needed - the apu
+case already asserts "".
 
 ## Tests run (CPU only; no GPU, no engine, no CUDA/HIP binaries, no nvidia-smi)
 
 - `/opt/llm/saguaro/.venv/bin/python -m unittest serve.test_dashboard.PageLogic.test_the_gpu_table_and_the_system_strip_are_fixed -v`
-  -> ok (1 test, 0.8 s; node v20.19.2). Log: scratch/fix_targeted_test.log.
+  -> ok (1 test, 0.8 s; node v20.19.2). Log: scratch/fix_targeted.log.
 - `/opt/llm/saguaro/.venv/bin/python -m unittest serve.test_dashboard -v` -> **Ran 107 tests, OK**
-  (66.5 s, rc=0). Log: scratch/fix_full_module.log.
+  (65.8 s, rc=0). Log: scratch/fix_full_module.log.
+- Differential node check of HEAD vs base gpuAdvice: `/opt/llm/saguaro/.venv/bin/python
+  scratch/fix_check.py` -> FEATURE-OFF BYTE-IDENTICAL vs BASE: True (rc=0). Script: scratch/fix_check.py,
+  generated harness: scratch/fix_check.mjs, base monitor.js: scratch/oldweb/monitor.js.
 - serve.test_dashboard is the module the plan names ("the monitor's JS test": its PageLogic cases run
-  serve/web/monitor.js through node). No other module references gpuAdvice/unifiedCard/unifiedAdvice/
-  metalPlan (tree-wide grep); nothing else ran.
+  serve/web/monitor.js through node). A tree-wide grep confirms only serve/test_dashboard.py and
+  serve/web/monitor.js reference gpuAdvice/unifiedCard/unifiedAdvice/metalPlan; no other module ran.
+- The pre-existing SyntaxWarning (invalid escape `\/` in an untouched JS string, test_dashboard.py:2499)
+  is present at the base too (the re-review verified it against 2b17107757); not introduced here.
 
-## GPU work left to the manager (none owed beyond the real-hardware checks)
+## GPU work left to the manager (none run by this pass; listed per instruction)
 
-- **Compile the Metal engine build on macOS**: the C++ change (window.cpp's INFO line, stream.h's
-  slots_live()) is not compile-verifiable in this Linux worktree - the Metal sources need the macOS
-  SDK. It is one printf and one counting accessor over existing members; the Mac build is the check.
-- **The on-Mac verification UPDATE 1 implies** (the review's "real-hardware verification", REVIEW-
-  RESULT.md:121-123): on the 1448 box, start the engine and confirm (a) its stdout carries the new
-  INFO line and /metrics' engine carries metal_footprint_cap_bytes / metal_footprint_planned_bytes /
-  metal_arena_bytes / metal_arena_slots; (b) the Monitor's banner shows the corrected figure against
-  the engine's arena plan (planned 23.5 of the 26.8 GB cap -> ~3 GB of room -> ~1400 slots at the
-  arena's own slot size) and says the K/V cost; (c) an SAGUARO_METAL_ARENA_GB at or above the cap
-  shows no banner (no room left under the cap).
+- **Compile the Metal engine build on macOS**: window.cpp's INFO line and stream.h's `slots_live()`
+  (from the previous pass) are not compile-verifiable in this Linux worktree (no macOS SDK). This pass
+  added no C++, so this is unchanged from the previous pass's list.
+- **On-Mac verification on the 1448 box** (the previous pass's list, still owed): (a) after the first
+  request, /metrics' engine carries the four `metal_` figures; (b) the Monitor's banner shows the
+  corrected figure (cap - planned room, slot count at the arena's own slot size) with the K/V cost
+  text; (c) an arena at or above the cap shows no banner; (d) optionally watch the start-to-first-
+  request window of nit 2 (this pass left nit 2 unfixed, so the window stands).
+- **A discrete both-signals box** (the shape Critical 1 fixed): if convenient, confirm on real hardware
+  that a card held by other programs beside a card with free memory shows the held sentence alone. The
+  page logic is verified by the node differential check above; this is a real-hardware confirmation only.
+- No GPU test was owed or run here: this pass's only change is page JS (gpuAdvice's exclusivity) and
+  its node-driven test (CPU only). The engine C++ is untouched by this pass.
 
 ## Commits
 
-- 11fd28158d - the engine's report (engines/qfn/metal/src/engine/window.cpp, stream.h)
-- 9321d75f08 - the page and its tests (serve/web/monitor.js, serve/test_dashboard.py)
+- e45b1f21e7 - the exclusivity fix and its test (serve/web/monitor.js, serve/test_dashboard.py)
 - this report (FIX-REPORT.md, force-added past the shared info/exclude that names it)
 
-Rules checked: none touched
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md and tools/review_lint.py are absent from
+this worktree; the diff touches no SPEC rule). serve/qfn_engine.py untouched (the generated file);
+no C++ changed by this pass, so the generator rule (engines/qfn/serve/server.py +
+tools/saguaro/extract_qfn_engine.py, neither present in this tree) is moot here.
