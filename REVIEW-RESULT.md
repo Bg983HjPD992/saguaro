@@ -1,210 +1,205 @@
 VERDICT: MERGE-WITH-NITS
 
-# REVIEW-RESULT - int-p3d (P3 wave D integration: pause-engine + mem-thread-pregrow onto int-p3c)
+# REVIEW-RESULT - metal-unify-design (read-only review)
 
-Read-only review of `git diff de328141d30e6fe4bd98ced403a13802562dfa59..HEAD` (13 files, +2668/-247)
-against PLAN-int-p3d.md and REPORT-int-p3d.md. First-parent chain verified: base `de328141` (int-p3c)
--> pause merge `7c045390c2` (tip `5b194aeeb2`) -> nit folds `24047fae9f` (M1), `39e262f943` (L1),
-`930f83fa1c` (N1) -> pregrow merge `404edc015d` (tip `be862213df`) -> nit fold `75b8fef0ef` (I7) ->
-report commit `734af32f4f`. Every commit the report cites exists. No attribution trailers
-(Co-Authored-By / Claude-Session / Assisted-by) anywhere in the range (verified over all commits, not
-just the first-parent chain). Working tree clean at review time.
+Scope: `git diff 16db01c3afc789de9333b71beee67760b140a1d2..HEAD` = one commit (3fb9e0e62c), two new files, +643/-0:
+DESIGN-metal-unify.md (501 lines) + QUESTIONS-metal-unify.md (142 lines). Design only, as the plan demands ("DESIGN
+ONLY, no code"): zero code files, zero test files, zero CMake files in the diff; serve/ untouched (qfn_engine.py and
+server.py 0-line diffs - the generated-file rule trivially satisfied; no generator run owed); feature-OFF behaviour
+trivially unchanged (no code path exists to change); locks/threads/stdout interleaving N/A (no code); no paths outside
+the repo and no secrets (both docs scanned: no absolute paths, no URLs, no credentials - the only "token" hits are
+"token_chain" and "512 tokens").
 
-## Verdict
+## Verification performed (CPU only, in-tree, relative paths)
 
-MERGE-WITH-NITS. Both branches merged in the plan's order, one merge each; the nits of both branch
-reviews are folded as separate commits; the re-scope (handler lands, call-site rewiring does not) is
-executed exactly as the plan says and verified at the merge's diff; the build, ctest, serve suite and
-tools suite the plan names were re-run by this review on the final tree and reproduce the report's
-figures exactly; feature-OFF is byte-identical by construction (0-line diffs on every engine TU and
-all of serve/, the new headers included by their tests only, CMake adds test targets under
-MAYA_BUILD_TESTS only); `serve/qfn_engine.py` and `engines/qfn/serve/server.py` are 0-line diffs from
-the base, so the generated-file rule is trivially satisfied and no generator run was owed. The
-findings are nits and one disclosed plan-vs-brief deviation for the manager's call; nothing blocks.
+Every load-bearing claim in the two docs was re-verified first-hand at this HEAD rather than carried on trust:
 
-## Findings by severity
+- **Inventory coverage and line totals - exact.** QM host C/C++/ObjC++/inc outside tests/ = 9,719 (DESIGN:170,212) ✓;
+  window.cpp 3,900 with every cited section boundary landing on the cited code; stream.cpp+stream.h 1,153 ✓; mtl_rt.mm
+  +.h 604 ✓; runtime.cpp 670 + runtime.hpp 135 + metal.hpp 44 ✓; arena_budget.h 213 ✓; prompt_chain.inc 430 ✓;
+  stubs*.cpp 10 files 804 lines ✓ + missing.cpp 80 ✓; probe/ 406 ✓; gguf_lite 154 ✓; ref_quant 520 ✓; compat headers
+  173 + 23 ✓; tests/ 5,710 ✓ (5,815 minus gyro_parity.sh 39 + serve_probe.py 66); src/metal 19 files 5,042 ✓ exact and
+  every one of the 19 dispositioned; src/ik2/metal 5,518 ✓ exact (5,470 + CMakeLists 48) incl. kernels/ik2.metal 1,561
+  ✓ and tests 601 ✓; generate.cpp 32,419 ✓ exact. The plan's file counts are the three-directory sums and reconcile
+  exactly: 62 .cpp = 49 QM + 10 src/metal + 3 ik2; 17 .hpp = 2 + 9 + 6; 27 .metal = 26 QM + 1 ik2; 11 .h and 1 .mm are
+  QM's. The design inventoried every file of all three directories (the five tools/*.py dev scripts other than
+  gen_stubs.py carry no disposition; they are outside the plan's own counted scope, C-family files).
+- **The three Metal CMake projects** ✓: QM/CMakeLists.txt:1-2 ("never part of the CUDA / HIP / SYCL builds", its own
+  project()), src/ik2/metal/CMakeLists.txt:1-3 ("its own project; it reuses engines/qfn/metal's mtl_rt"), top
+  CMakeLists.txt:113-117 (MAYA_ENABLE_METAL option + include cmake/metal_backend.cmake + return()) ✓;
+  add_subdirectory(engines/qfn) at :3045/:3066 ✓.
+- **The seam**: every cited call site verified exact - verify.cpp:863-866/:3668/:4197/:4260/:4378/:4942-4943/:5094 ✓,
+  prefill.cpp:1664-1670/:7086 ✓ (engines/qfn/src/prefill/prefill.cpp), mtp.cpp:362-363/:2256/:2656 ✓,
+  conversation_state.cpp:194-256/:588 ✓, conversation_snapshot.cpp:131-151 ✓, session.cpp:483 ✓,
+  G:550/:3479-3488/:5079/:8898/:26478/:30851 ✓. The "~64 #if sites" (DESIGN:405) measured exactly: 17+5+22+2+6+12 = 64
+  across verify/prefill/mtp/session/conversation_* ✓.
+- **The live bug and its evidence** ✓: arena_regrow (window.cpp:3467-3478) has exactly the two cited callers - kv_room's
+  fits-request path (:3528) and kv_fit's post-trim path (:3462) - nothing regrows the arena when K/V is freed; the
+  idle-slot high-water quote is verbatim at window.cpp:3604-3606 ("an idle batch slot still holding the earlier
+  204K-token conversation's 262144"); the refusal path is verbatim at generate.cpp:26473-26490 (window_kv_room,
+  "refused: %s"); the wires-whole constraint verbatim at window.cpp:394-395; the M2 Max warn-storm measurement verbatim
+  at window.cpp:3347-3351; the K/V grow log line at window.cpp:3444-3446 ✓; kv_room's measure-and-wait loop (up to 2 s)
+  at window.cpp:3562-3584 ✓; the "arena is %.2f GB now" line the design tells the Mac agent to read ✓ (:3474-3475).
+- **The shared-side mapping** ✓: broker.hpp FreeBytesFn :68, grow :95, external_pressure :179 ✓, regrow :188 ✓ (K/V
+  first then experts, broker.hpp:6-8, per D-008); types.hpp:20 `Where::unified` ✓; pressure.hpp:246 PressureMonitor ✓;
+  evictable.hpp:40 QuietPoint::decode_step_end ✓; reconcile.hpp:58 phys_footprint ✓; planner.hpp:18 capacity formula
+  verbatim ("min(pool - OS allowance, recommendedMaxWorkingSet, the raised iogpu.wired_limit_mb)") ✓, MetalFacts :77 ✓,
+  :270-295 ✓; expert_cache.hpp:41 profile / :100 ExpertCache ✓; expert_source.cpp:773-837 file tier ✓ +
+  direct_file.cpp:309-311 F_NOCACHE ✓; conv/claims at runtime/conv/include/saguaro/conv/claims.hpp ✓;
+  engines/qfn/src/artifact/gguf_reader.cpp ✓; dequant.hpp at engines/qfn/include/strata/artifact/ ✓; all four Mac
+  pressure samplers exist as shared readers (kern.memorystatus_vm_pressure_level mac_memory.hpp:64 + window.cpp:3333,
+  kern.memorystatus_level mac_memory.hpp:37, phys_footprint reconcile.hpp:58, vm.swapusage mac_memory.hpp:55) ✓;
+  arena_budget.h pressure_step :166 / pressure_regrow_fits :185 / arena_fill_plan :199 / arena_keep :80 ✓; stream.h
+  min_slots :48 / "Only between windows" :75 / grow_back :79 / hold_region :71 ✓; src/gpu/fake/compat ✓;
+  runtime/mem/src/backend_cuda.cpp ✓; mtl_rt.mm:52 MTLCreateSystemDefaultDevice ✓; runtime.cpp:92-124 residency set ✓;
+  mtl_rt.h:3-5 (no offline `metal` in the Command Line Tools) ✓; prompt_chain.inc:8-11 (M5 right-input layout,
+  COOP_K4) ✓; serve.cpp:2 quote verbatim ✓; iq_host.cpp:3 + setup_host.cpp:2-4 "keep in step" ✓; ref_quant.cpp:2-3
+  transcribed-from-dequant ✓; ik2_metal_engine.hpp:5-6 mirrors fast_token_launches (ik2_main.cu:5251) ✓; sampler.hpp:1-3
+  ✓; metal_vram_parts hook at G:543-560 ✓; the untouched-mmap carves G:7463-7468/:7812-7818 ✓; the 1500-slot expert
+  cache cap G:9602-9610 ✓; the disabled prompt loan G:12670-12677/:30922-30923 ✓; kvg_ensure/kvg_trim G:11674/:11801 ✓.
+- **The reference-branch facts** ✓: saguaro/q1-mac-arena-fill is absent (git branch -a, local and remote); the three
+  related branches exist with the exact cited hashes - mac-growback 8479f809e7 ✓, saguaro/q1-mac-kv-giveway b74405b7d8
+  ✓, saguaro/q1-mac-arena-pressure d93fb1afe0 ✓.
+- **The ref/ documents** ✓: ref/DECISIONS-ken-p3.md's last section is the Ken 12-18 "Metal in the same design and
+  build" decision the plan cites ✓ (and its Q11 copy-binding + 12-16 over-allocation CHANGE match the design's usage
+  ✓); ref/ARCH-saguaro.md sections 2.1-2.4/3/3.1/5.5/5.7/14 (gpu::Backend :930)/15/17/17.1 all exist and say what the
+  design attributes to them - incl. 17.1's "So every P2-P4 change to QFN reaches the Mac in the same commit"
+  (:1107-1108, quoted correctly at DESIGN:75-76), its pointer-tables and wired-limit rows, ARCH 15's "kernel parity vs
+  host reference per variant" (:1027, quoted verbatim at DESIGN:216-217), and ARCH 17's last row ("GLM on Metal ...
+  1.5 (P10)") that Q9 corrects ✓; ref/SPEC-saguaro.md carries MEM-1/2/6/7/9, PERF-9, CTX-1, LIFE-10/11 ✓ (LIFE-10 "VRAM
+  part to host tier" and LIFE-11 "only once clean; unsaved ones written first" match the design's park-to-disk reading
+  ✓); ref/DECISIONS.md carries D-001 :15, D-008 :22, D-013 :27, D-025 :39, D-041 :55 - every one matches the design's
+  usage ✓; ref/PLAN-migration.md: P3-P7 headings with hours ✓, units "S = 1-2 h, M = 3-5.5 h, L = 8-9 h ... Rework
+  factor x1.3 on the high end" :50-56 ✓ (DESIGN §6 quotes them exactly), P10 "19-30 h" :309 ✓, Mac gate round "3-5 h"
+  :336 ✓, G1 :67 / G3 :69 / G4 :70 / GM :71 rows ✓, names.csv :256 + ARCH:456 ✓, the P3 item 13 refusal-texts deletion
+  the design leans on ✓; the evictable rank order (1, 2, 3/6, 4, 5/7) matches P3 item 3 ✓; v1.3.11 is the plan's P0
+  release line (:85) ✓.
+- **Arithmetic**: the design's category totals are internally exact - (b) ~4,500 sums to 4,501 from the table's own
+  section boundaries; (a) ~4,700 = 3,150+1,150+210+170; (c) ~530 = 390+60+25+56; P3 low 21 = 1+3+3+11+3; the grand
+  total "~100-170" = 21-36+40-70+11-17+26-42+2-4 ✓; 7 gate rounds x 3-5 h = 21-35 ✓. The 99-ctest-target figure
+  matches the int-p3d record (ctest 99/99 incl. pause_path_test, mem_worker_test) ✓.
+- **Tests run: none** - the plan names no test module (its deliverables are the two documents, both present; there is no
+  code for a test to exercise). tools/review_lint.py was run on this file after writing (OK, below). No GPU, no engine,
+  no nvidia-smi; no build needed (nothing compiled).
 
-**MEDIUM: none.** No correctness bug found. The load-bearing mechanisms were read line by line:
+## Findings
 
-- `runtime/mem/include/saguaro/mem/mem_worker.hpp` - one mutex (`mu_`), never nested: the handler runs
-  OUTSIDE it (mem_worker.hpp:274-275), `post()` drops+counts on a full queue instead of blocking
-  (:193-206), `drain()` is non-blocking (:210-219), `stop()` sets the flag under the lock then joins,
-  and `run()`'s wait predicate (`stopping_ || !queue_.empty()`, :266) drains posted jobs before
-  exiting (:267-270) - the documented "stop() drains then joins" contract holds. One worker thread,
-  joined in `stop()`/dtor. No I/O in the worker or the gate, so no stdout interleaving hazard.
-- `runtime/mem/include/saguaro/mem/pregrow_wiring.hpp` - the PREFIX refusal (grain == 0, :100-107) is
-  the ARCH 2.3 safety rule enforced in production and pinned by a test the branch reviews
-  mutation-checked twice; member order (worker_ declared last, :130-132) plus the explicit
-  `~PregrowWiring() { worker_.stop(); }` (:72) guarantee the worker is stopped and joined before the
-  hook and the arena reference die. The handler calls `HostArena::ensure_ahead` while holding NO
-  worker lock, so no cross-lock nesting exists in this merge (the `g_host_mu -> mu_` order belongs to
-  the call-site landing, which is p3-pregrow-wiring's).
-- `engines/qfn/src/program/pause_path.hpp` - the M1 fold is right and matches the review's own
-  prescription: `run_boundary()` re-runs `pick_victim`/`deadlock_break` against the CURRENT table for
-  the grower that triggered the pick (`revalidate_pending()`, :391-409, with `Pending::grower`
-  :380-381) and drops the pending pick when it no longer fires (:258-262); `on_wait()`'s kHold arm
-  clears both `pending_` and `pending_break_` (:230-231), the re-fired break refreshes
-  `pending_break_` so the sched.deadlock_break line carries current sizes (:402-406), and the
-  ended-victim drop clears both (:253-257). The re-validation's semantics match displace.hpp's actual
-  contracts (pick_victim returns nullopt when the grower left the table; deadlock_break requires every
-  grower blocked - verified against runtime/sched/include/saguaro/sched/displace.hpp:87-101, :130+).
-  `resume_next()` picks the oldest paused record, gates on the room hook, restores into the SAME slot
-  (Q8), stamps the grace, and erases exactly the resumed record (:307-328); `rank_order`'s comparator
-  falls through the resumed_at tie to admission order then id - deterministic (:339-348). No locks, no
-  threads, hooks synchronous on the caller's thread.
+### N1 (nit) - the plan says the design is untracked; the coder committed it
+PLAN-metal-unify-design.md:17: "DESIGN-metal-unify.md (untracked) + QUESTIONS-metal-unify.md". Commit 3fb9e0e62c adds
+BOTH as tracked files. The deviation is toward more persistence than the plan asked for, not less: neither deliverable
+is absent or weakened, and the house has committed such records before (REPORT-int-p3a/b/c/d.md; the int-p3d review's
+N1 left the identical tracking question to the manager). Manager's call; no rework implied either way.
 
-**LOW / NITS (none blocking, no fold demanded of this run):**
+### N2 (nit) - approximate figures that differ from measurement at this HEAD (none load-bearing)
+- DESIGN:20/:187/:420 "308 `missing(...)` entry points": measured 318 `missing(` call sites across the 10 stubs*.cpp
+  (804 lines ✓), 299 distinct first-argument names. "~300" holds; 308 matches neither count.
+- DESIGN:213 "Kernels (27 .metal, 6,320)" in the QM-only totals table: QM has 26 .metal files (kernels/ 23 +
+  src/engine/msl/ 3); the 6,320-line figure is exact for those 26. The 27th is src/ik2/metal/kernels/ik2.metal, which
+  §3.3 counts separately (1,561 ✓) - the row inherited the three-directory count.
+- DESIGN:77-78 "~52 `SAGUARO_GPU_METAL` sites in G; ~160 across 31 shared files": measured 48 in generate.cpp; 138
+  occurrences across 25 shared files (142 across 27 tree-wide incl. QM). The argument (the shared host is riddled with
+  Metal workarounds) stands on 48 alone; the "~160/31" overstates.
+- DESIGN:218 "the benches (alu, mm, rt, gridbar ~550)": measured 459 (39+116+238+66).
+- DESIGN:216 "the 20 parity programs": 16 *parity*.cpp files (+ prompt_chain.cpp and 5 other test programs; all 8 names
+  the design lists exist).
+- DESIGN:32/:35 "~4.8K host lines (category a+c)" vs DESIGN:201-207's own (a) ~4,700 + (c) ~530 = ~5,230: the §0 table
+  omits mac facts ~210, compat shim ~170, portability ~25, resource paths ~56 (461 lines). "~50 % of today's QFN Metal
+  host code" holds either way (49 % / 54 %); QUESTIONS:18-19 repeats the 4.8K.
+- DESIGN:401 "P4 ... 40-70 h": the P4 job table sums to 26 (low) - 43.5 (high), x1.3 = 56.6 - the stated range exceeds
+  even the reworked sum (P3's 21 low is exact; P6/P7 sit within rounding of their sums). Estimates, not derivations;
+  the plan requires a size per job, which the table has.
 
-- **N1 (the manager's call, disclosed by the report as its open question 1): REPORT-int-p3d.md is
-  TRACKED although PLAN-int-p3d.md says "REPORT-int-p3d.md untracked."** The run followed the coder's
-  own run brief (write + commit, the int-p3b/p3c precedent) and committed it `git add -f`
-  (`734af32f4f`; shared exclude line 1787), disclosing the plan-vs-brief tension. The precedent is
-  real: REPORT-int-14b/p3a/p3b/p3c.md are all tracked (they are test_repo_tidy's flagged pre-existing
-  category - the flag list shifted by exactly one name, REPORT-int-p3d.md, as the report says). This
-  review reads the run brief as the manager's more specific, operative instruction for the run, and
-  the report's work as delivered and honest either way - so it is a disclosed deviation for the
-  manager to bless or reverse, not a skipped required item. If the manager wants the plan's letter,
-  dropping the file from the index is one commit.
-- **N2 (finisher's awareness, carried): a benign no-op chunk ensure reads as a refusal in the
-  Completion.** `pregrow_wiring.hpp:109-115`: `added == 0` (already a chunk past the watermark, or
-  dedicated mode) returns `ok=false`, which is indistinguishable from a real refusal to any consumer
-  of the completion. Documented in the code and pinned by mem_worker_test's shape; harmless under the
-  drain contract (the step's growth check reads the arena's state, never this figure) - but
-  p3-pregrow-wiring's wiring must not treat a chunk completion's `ok=false` as "retry". Not a defect
-  in this merge (nothing consumes completions yet; the glue is unwired by the plan's design).
-- **N3 (cosmetic, pre-existing): `engines/qfn/src/program/grow_path.hpp` still ends without a trailing
-  newline** (verified: the base `de328141` lacks it too; the +28 diff inherits it). The branch's I7
-  fold fixed the identical nit in `src/gpu/fake/compat/cuda_runtime.h` but not here; not worth a
-  commit of its own, noted for the finisher's pass.
+### N3 (nit) - line citations off by a few lines (every cited substance verified true)
+- DESIGN:53/:355-356 "QM/CMakeLists.txt:117-136" and ":117-132 ... the 'B2' comment at :133-136": the list is set at
+  :111 and appended (with the "REVIEW-RESULT B2" comment) at :126-129; :132 is the stubs comment, :135 add_library.
+- DESIGN:374 "macos.yml:56-57: 'a virtual Mac's GPU does not'": the quote is at .github/workflows/macos.yml:61 (:56-57
+  are the clang compile/run steps); the apple7 gating it describes is real (:62, :92-104).
+- DESIGN:186 "setup_host.cpp:5" for "keep in step": the phrase is at engines/qfn/metal/src/engine/setup_host.cpp:2-4;
+  :5 continues the sentence.
+- DESIGN:175 "broker.hpp:107 grow": the grow declaration is at runtime/mem/include/saguaro/mem/broker.hpp:95 (:107 is
+  inside its body); :179 external_pressure and :188 regrow are exact.
+- QUESTIONS:138 quotes ARCH 17.1 as "QFN on Metal follows P2-P4 automatically" - a paraphrase in quotes; the actual
+  text (ref/ARCH-saguaro.md:1107-1108) is "So every P2-P4 change to QFN reaches the Mac in the same commit", which
+  DESIGN:75-76 quotes correctly.
 
-**INFO (carried from the report, verified consistent):**
+### N4 (nit) - "the 28-function C seam" is 29
+The table's enumeration (DESIGN:57-65) is exactly 28 functions, but the seam also has window_destroy (defined
+engines/qfn/metal/src/engine/window.cpp:3672, called engines/qfn/src/core/verify.cpp:741), which the table omits. The
+design's conclusion (the seam and its #if sites disappear) is unaffected.
 
-- The fake compat surface (`src/gpu/fake/compat/cuda_runtime.h` +157, `src/gpu/fake/gpu_fake.hpp` +3)
-  is kept although it exists to enable the call-site rewiring the plan routed out. Verified inert:
-  purely additive names, the fake's answers documented per name, the CUDA/HIP/Metal builds never see
-  the file, no fake test links the engine's TUs, and p3-pregrow-wiring (cut from the same tip) needs
-  it for its compile checks. The report's open question 2 stands for the manager; this review finds
-  the keep defensible.
-- The pregrow review's M1 (the call-site landing's disposition) is answered by PLAN-int-p3d's own
-  re-scope, executed by the merge's resolution: `git diff 404edc015d^1 404edc015d` is exactly the
-  handler's files (9 files, +1398/-8) - NO layer.cpp/layer.hpp, no engine TU; and the full-range diff
-  shows 0 lines on `engines/qfn/src/core/layer.cpp`, `engines/qfn/include/strata/core/layer.hpp`,
-  `generate.cpp`, `session.cpp`. int-p3c's host_arena() rework and foreign-pressure's set_pin_paused
-  stand untouched.
-- The interrupted predecessor's artifacts (MERGE-STATUS.md, .merge-rc) are gone from disk and the
-  index; their content is recorded in the report. The pause merge's one-line message was not amended -
-  correct (the history stands).
-- REVIEW-RESULT.md's departure from the tree at the pause merge (the int-p3c pattern had kept
-  --ours): the report's open question 3; the shared exclude's line 42 and the house rule support the
-  deletion, the branch review records live in git history (`5b194aeeb2`, `be862213df` - both verified
-  present). Manager's call either way.
+### I1 (INFO) - references that do not resolve in this worktree (all disclosed in the docs themselves)
+- logs/OVERNIGHT-20261218.md:91-96 and :121 (DESIGN:92, DESIGN:320) and logs/opencode-dev/plans/later/after-14-engine-
+  tuning/PLAN.md:25-29 (DESIGN:99): no logs/ directory exists in this tree. The design says so itself ("Section 4 is
+  therefore designed from its stated rules", DESIGN:98) and restates the three rules inline, so the design stands on
+  its own text; the sources are unverifiable here.
+- The quote "kept as set even above the cap (your choice)" (QUESTIONS:63-64, sourced to logs/:121): unverifiable here.
+  The rule it describes IS in-tree: ref/DECISIONS.md:55 (D-041, Ken 12-17: nothing refuses at load; over-allocation =
+  warning + red bar + banner) and ref/DECISIONS-ken-p3.md's CHANGE section (Ken 12-16: "It loads, warns, and FLAGS it").
+- MU-2's deps "p3-broker-lib, evict_conversations" (DESIGN:395): not job names in ref/PLAN-migration.md (its P3 items
+  2/3 are the Broker and Evictables jobs the deps evidently mean); they read as p3-breakdown ids, and that document
+  (plans/arch-next/p3/P3-BREAKDOWN.md) is absent from this worktree - the same plan/tree-mismatch class the predecessor
+  reviews recorded (their I6/I7).
+- "The stock Qwen4 Mac configs set `SAGUARO_METAL_ARENA_GB` (a fixed 14.4 GB)" (QUESTIONS:60): no in-tree config sets
+  it; the 14.4 GB figure matches the window.cpp:3347 comment ("the configured 14.4 GB arena") and
+  config/env_reads_allow.txt:68/:913 confirm window.cpp and saguaro.py read the variable. The configs themselves live
+  on the Mac side.
 
-## What this review re-ran (CPU only, one at a time, logs under scratch/)
+### I2 (INFO) - REPORT-metal-unify-design.md does not exist
+The run brief names it; it is in neither the tree nor any commit (git log --all -- REPORT-metal-unify-design.md is
+empty). The binding PLAN requires no report - its deliverables are DESIGN + QUESTIONS, both present - so under the
+brief's own conformance rule (PLAN items only) this does not drive the verdict. The commit message (3fb9e0e62c) carries
+the record. Whether to owe a committed report (the REPORT-int-p3a/b/c/d precedent) is the manager's call.
 
-Environment: `CUDA_VISIBLE_DEVICES=` and `TMPDIR=$PWD/scratch` for every run;
-`/opt/llm/saguaro/.venv/bin/python`; no GPU, no engine, no `nvidia-smi`, no CUDA/HIP binary.
+### I3 (INFO) - an untracked DECISIONS-ken-metal-unify.md arrived during this review
+Untracked in the worktree (git status "??"; mtime 12-18 11:24, after the coder's 11:09 commit; absent at the run's
+first git status). It is Ken's 12-18 answer to all nine questions: Q1 (a), Q2 yes, Q3 yes, Q4 yes, Q5 (a), Q6 keep
+ggml-metal as a stopgap, Q7 (a), Q8 yes, Q9 yes - eight of nine exactly the design's recommendations. Q6 goes beyond
+the design (QUESTIONS:95-104 recommends "keep ggml-metal for 1.4; consider MSL only if a Mac G3 shows a gap"; Ken adds:
+no llama.cpp pin at all after 1.4, replaced piece by piece gated on parity + speed; IN 1.4 the kernel registry must
+treat every ggml kernel as a replaceable entry with no baked-in calls; sizing job pin-free-inventory). The design
+document is complete and consistent with Ken's answers; nothing in it needs rewriting for them. The manager should
+fold Ken's Q6 additions into the Q9 plan edits (DESIGN:446-449) when the MU jobs are slotted, and note that
+DECISIONS-ken-metal-unify.md is itself untracked (N1's question applies to it too).
 
-- **Build:** `ninja -C scratch/build` - rc 0, "no work to do": the coder's Release build is current
-  with HEAD (the report commit is docs-only), so the binaries tested below are the final tree's.
-- **ctest:** 99/99 passed, 0 failed (19.55 s) - reproduces the report's 99 (97 at int-p3c +
-  pause_path_test + mem_worker_test).
-- **Direct runs (the report's check counts, verified):** pause_path_test 86 checks, mem_worker_test
-  85 checks, grow_path_test 49 checks - all match REPORT-int-p3d.md to the digit, all rc 0.
-- **Serve suite:** `python -m unittest discover -s serve -p "test_*.py" -t .` - **Ran 2138 tests, OK
-  (skipped=24), rc 0** (1254 s; scratch/review-serve.log). Matches the report exactly; the two
-  plan-named load flakes (test_load_crash.RealCrash..., test_starting.RealStart...) did NOT fire, so
-  the plan's "re-run them alone" clause was again not exercised.
-- **Tools suite:** `python tools/run_tests.py` - **Ran 3188 tests, 3148 ok, 33 skipped, 5 failures +
-  2 errors, rc 1** (727 s; scratch/review-tools.log) - the documented set exactly: ERROR
-  test_glm_oracle + test_shards (the absent `ref/` importers), FAIL test_rename_upstream x2, FAIL
-  test_api_doc.test_no_unmapped_route_families, FAIL test_repo_tidy.test_no_task_files_tracked (the
-  pre-existing tracked-integration-report category, now six names incl. REPORT-int-p3d.md), FAIL
-  test_setup_ling.test_model_step_checks_the_sha256 (the documented ZFS-mtime flake - re-run in
-  isolation: 1 test, OK).
-- The four cheap checks the report ran (raw_alloc, check_env_ban, gen_tuning --check, gen_env_switch
-  --check) were NOT re-run here: the run brief limits this review to the plan's named test modules
-  (build, ctest, serve, tools), and the diff touches no env-read or generated table.
+### I4 (INFO) - ARCH 17.1's "src/metal 24,419 lines" is stale; the design's number is the tree's truth
+ref/ARCH-saguaro.md:1121-1122 says 24,419; the tree measures 5,042 (19 files, exact; DESIGN:221 is right). Relevant
+when Q9's ARCH corrections land.
 
 ## Plan conformance
 
-PLAN-int-p3d.md names no PLAN-UPDATE / AMENDMENT / RCA as binding (none exists in the tree or the
-history). Every requirement the plan states, item by item:
+| # | PLAN-metal-unify-design.md item | Status | Evidence |
+|---|---|---|---|
+| 1 | Inventory engines/qfn/metal - for each host file what it does, which shared component already does the same, and (a) backend / (b) delete / (c) Metal-only + where it lives; same for src/metal and src/ik2/metal | done (3fb9e0e62c) | DESIGN §3.1-3.3: all 19 src/metal files and all QM/ik2 host files dispositioned with evidence; every line total exact (9,719 / 5,042 / 5,518); the plan's counts (62/17/11/1/27) are the three-directory sums and reconcile exactly; the five tools/*.py dev scripts other than gen_stubs.py carry no disposition (outside the plan's counted C-family scope) |
+| 2 | The Mac arena/K/V give-way + regrow + macOS pressure expressed in the 1.4 mem::/claims/give-way design, not as Metal code | done (3fb9e0e62c) | DESIGN §4: capacity on planner.hpp:18, the footprint-cap FreeBytesFn rule, Ledger owner tags, the MEM-7 evictable ranks with park-to-disk at 3/6, Broker::grow/regrow/external_pressure mapping, the hysteresis as sampler config, 4 L1 cases on gpu::fake-unified; the reference branch's rules taken from its stated rules (DESIGN:98-104 discloses the branch is not in the repo; I1) and MU-2 fetches it first |
+| 3 | The build: one CMake project with a Metal backend option (no separate QM CMake project); the same tests on Metal (gpu::fake + the L1 scenarios); CI on apple7+ | done (3fb9e0e62c), the apple7+ CI shape answered with the verified constraint and routed to Ken via Q5 | DESIGN §5: SAGUARO_BACKEND=metal replacing MAYA_ENABLE_METAL + return() (CMakeLists.txt:113-117 ✓), QM/CMakeLists.txt + the two side projects replaced, L0/L1 (99 targets) on macOS unchanged, gpu-metal label, saguaro.py on the one configure. Hosted runners lack Apple7 (macos.yml:61 ✓), so hosted CI = build + CPU suites and parity runs on the Mac gate; Ken approved exactly that shape (DECISIONS-ken-metal-unify.md:20-22) |
+| 4 | A migration plan in the PLAN-migration.md format: phases slotted into P3-P7 (not a separate P10), each job with deps, size in hours, the card checks on the Mac, and what gets deleted when; say what is unknowable without a Mac | done (3fb9e0e62c) | DESIGN §6: MU-1..MU-14 in P3/P4/P6/P7 (+ the P5 note), per-job Deps/Size/Card-check/Deleted columns, units quoted exactly from PLAN-migration:50-56, P10 deleted with the ARCH 17/17.1/R9 edits listed, per-phase exit criteria, Mac card-hours 21-35 from the plan's own 3-5 h figure; §8 lists the 11 Mac-only measurements (8.1-8.11) |
+| 5 | Deliverable: DESIGN-metal-unify.md | done (3fb9e0e62c; tracked although the plan says untracked - N1, manager's call) | 501 lines; every cited file:line re-verified at this HEAD above |
+| 6 | Deliverable: QUESTIONS-metal-unify.md for Ken's decisions, each with a recommendation | done (3fb9e0e62c) | 9 questions, each with an explicit recommendation; Ken answered all nine (DECISIONS-ken-metal-unify.md, I3), eight exactly as recommended, Q6 extended beyond the design |
 
-| # | PLAN requirement | Status |
-|---|------------------|--------|
-| 1 | Merge saguaro/q1-p3-pause-engine onto int-p3c, in order | done - merge `7c045390c2` (tip `5b194aeeb2`), first-parent, verified |
-| 2 | Merge saguaro/q1-p3-mem-thread-pregrow second | done - merge `404edc015d` (tip `be862213df`), verified |
-| 3 | Read each branch's REVIEW-RESULT.md; fold the nits in as separate commits | done - pause M1 `24047fae9f`, L1 `39e262f943`, N1 `930f83fa1c`; pregrow I7 `75b8fef0ef`; pregrow M1 answered by the plan's own re-scope (routed to p3-pregrow-wiring, executed by the merge resolution); I1-I6 + step_overhead are the branch review's own carried/INFO items requiring no action here (verified each disposition against the branch review record) |
-| 4 | Re-scope: the pregrow handler lands here, the call-site rewiring is p3-pregrow-wiring's (not in this merge) | done - verified: the merge vs its first parent carries only the handler's files; 0-line diffs on layer.cpp/layer.hpp/generate.cpp/session.cpp |
-| 5 | Build | done - `scratch/build` (Release) current with HEAD, rc 0; report: 210 steps, zero warnings |
-| 6 | ctest | done - re-run here: 99/99 |
-| 7 | Serve suite | done - re-run here: 2138 tests, 0F/0E/24S, rc 0 |
-| 8 | Tools suite | done - re-run here: 3188 tests, the documented pre-existing set + the setup_ling flake (green in isolation) |
-| 9 | The two named serve load flakes: if only those fail, re-run them alone and record it | done - they did not fire in this review's run or the report's; the clause was not exercised, recorded |
-| 10 | Remove task files from the tree | done - verified: no REVIEW-RESULT.md / FIX-REPORT.md / MERGE-STATUS.md / .merge-rc / REPORT-p3-mem-thread-pregrow.md tracked or on disk; only the REPORT-int-* house records are tracked (the pre-existing category) |
-| 11 | "REPORT-int-p3d.md untracked" | done with a disclosed deviation - the run's brief (write + commit, the int-p3b/p3c precedent) overrode the plan's letter; committed `git add -f` (`734af32f4f`), disclosed as the report's open question 1; nit N1, the manager's call |
+No PLAN-UPDATE or RCA is named by the plan or present in the tree; no plan item is unkept, and nothing the coder owed
+was passed over. The one judgment call (item 3's "CI on apple7+") is not an unkept item: the design specifies the CI
+shape, states the verified reason hosted CI cannot carry Apple7 parity, and puts the decision to Ken with a
+recommendation - the mechanism the plan itself provides (deliverable 2) - and Ken has since signed that recommendation.
+No test changed state (the diff contains no tests), no assertion was weakened (none exists), the generated file
+serve/qfn_engine.py is untouched, and behaviour with any feature off is byte-identical by construction (no code).
 
-No required item is unkept; nothing was passed over for a reason this review rejects. The one
-deviation (row 11) is a conflict between two manager-issued documents, resolved by the run toward the
-run brief and disclosed; the house precedent (four tracked integration reports) supports it.
+Rules checked: VER-6 (the review's own format; ref/SPEC-saguaro.md; tools/review_lint.py). No SPEC rule id is touched
+by code - the diff is design-only, no runtime behaviour exists to check against one. The design's rule citations were
+verified to resolve as the design uses them: MEM-1/2/6/7/9, PERF-9, CTX-1, LIFE-10/11, D-001/D-008/D-013/D-025/D-041,
+S-22, R9, ARCH 2.1-2.4/3/3.1/5.5/5.7/14/15/17/17.1. (The brief names plans/arch-next/SPEC-saguaro.md; that path is
+absent from this worktree - SPEC/ARCH/PLAN-migration/DECISIONS live under ref/, the same plan/tree mismatch the
+predecessor reviews recorded.)
 
-## Checks the brief demands
+## GPU work owed to the manager
 
-- **Correctness:** read line by line (see the verdict section); no bug found; N2's no-op-as-refusal
-  shape is the only semantic oddity and is documented + pinned.
-- **Feature OFF unchanged (byte-identical paths):** yes - 0-line diffs on generate.cpp, session.cpp,
-  layer.cpp, layer.hpp, all of serve/ (incl. qfn_engine.py); the new headers are included by their
-  tests only (grep-verified: grow_path.hpp <- grow_path_test + pause_path_test; mem_worker.hpp /
-  pregrow_wiring.hpp <- mem_worker_test; pause_path.hpp <- its test); CMake adds only test targets
-  under MAYA_BUILD_TESTS; grow_path.hpp's change is additive (one member, two accessors); host_arena.hpp
-  is comments-only; the fake compat header is seen by fake builds only.
-- **Locks / threads / stdout:** see the verdict section - one mutex never nested, handler outside it,
-  one worker thread joined in stop()/dtor with the PregrowWiring dtor ordering correct, no worker I/O,
-  pause-path lines synchronous through the caller's hooks. No interleaving hazard added.
-- **Generated file:** `serve/qfn_engine.py` 0-line diff from the base; `engines/qfn/serve/server.py`
-  0-line diff; no hand-edit, no generator run owed.
-- **Tests really exercise the change:** yes - pause_path_test (86 checks, 11 test functions incl. the
-  M1 re-validation pins and the L1 claim release/re-admit + forget-on-paused), mem_worker_test (85
-  checks: off-thread execution, completions, watermark/stall counting, drop-on-full, stop-drains, both
-  arena shapes on the worker, the VMM hook on the worker's thread, the PREFIX refusal, the INFO-facts
-  parser mirror), grow_path_test's +57-line glue pin (delegation, the one-gate identity, the stall
-  counter). All three ran green here; no existing test was weakened, deleted or flipped to a refusal
-  (the fold diffs are additions plus two strengthened checks in the both-finish test).
-- **No paths outside the repo, no secrets:** the diff's only absolute-path mentions are the report's
-  own environment line (the documented venv python) - verified by grep over the whole range.
-- **House mechanics:** one merge per branch in order; named-path adds; no attribution trailers
-  (verified over the full range); task files out of the tree; PLAN-int-p3d.md untracked/excluded
-  (shared exclude line 1786).
+None from this diff: it changes no code, runs no test, and the plan names no test module. For the record (future work
+of the MU jobs, not owed by this review or the coder's run): DESIGN §6's per-job "Card check" column (MU-1..MU-14) and
+§8's 11 Mac-only measurements (8.1-8.11) - incl. 8.5's regrow baseline on v1.3.11 and on saguaro/q1-mac-arena-fill,
+8.8's macos-14 Apple7 probe, and the 3-5 h Mac gate rounds per phase.
 
-## Process notes for this review (disclosure)
+## Run compliance
 
-- One deviation: the isolated setup_ling flake re-run used a single `cd tools` (the module is not
-  importable as `tools.test_setup_ling` from the root - tools/ carries no `__init__.py`); the run
-  brief says never cd. No state or result impact, the run green; disclosed. (The report discloses the
-  coder's identical single deviation.)
-- Everything else: relative paths only; worktree-contained (no /tmp, no /opt/llm beyond the venv
-  python, no other /data/llm folder; ref/ and plans/ are absent here and were not sought); logs and
-  any temp output under scratch/ (scratch/review-serve.log, scratch/review-tools.log); the plan's
-  named modules run one at a time; no GPU, no engine, no nvidia-smi; no sub-agents; no questions
-  asked; REVIEW-RESULT.md the only file written (committed named-path with -f, the house way - the
-  file is on the shared exclude line 42); no code edited.
-
-## GPU work owed to the manager (none run here - listed, carried from REPORT-int-p3d.md)
-
-The plan's next step is the manager's card batch 2 (CB2) on the built tree (`scratch/build`, Release,
-current with HEAD; the report commit is docs-only). Carried from the report's GPU section: per branch
-- pause-engine (CB2 G4 pause/resume on cards; the two-equal-rank-growers FORCED-config both-finish on
-  cards; the engine builds with the wiring once it lands; Q8/Q18 on cards; the grow-path rewiring) and
-  pregrow (p3-pregrow-wiring's toolkit build - the first real link check of the call-site landing; the
-  real-backend worker run; CB2 G3 numbers, noting the glue's gate-attachment dependency; step_overhead
-  after the 0ea3c250f8 fold; grow_path_test's first card-box run; the finisher's checklist: the VMM
-  hook, the gate attachment, StepHostClock bracketing + emission, the tail-drain's supersession, the
-  six stale comments, the I4 stop()-from-handler rule, I6) - plus the integration run's full serve
-  suite on a card box, per int-p3a's list. The engine builds with the merged tree are the CB2
-  prerequisite; the engine TUs carry zero delta from int-p3c, so int-p3c's engine-build list stands.
-
-Rules checked: none touched - plans/arch-next/SPEC-saguaro.md and ref/ are absent from this worktree
-(verified), and the diff changes no rule-governed shipped behaviour (feature OFF is byte-identical;
-the wave's mechanism - PERF-9, OBS-3, LIFE-8/9, SCHED-9/9a, MEM-7, ARCH 2.x - lands unwired, its rule
-ids taken at face value from the branch reviews' records as the prior integration reviews did).
-tools/review_lint.py on this file: OK.
+Read-only except this file: no code, plan, report, design or doc edited; nothing committed but REVIEW-RESULT.md
+(named-path add). No GPU, no engine, no nvidia-smi; no test modules run (the plan names none); no build (nothing to
+build). Relative paths only; worktree-contained; no cd, no cd .., no git stash, no pkill -f/pgrep -f; no sub-agents;
+no questions asked; no attribution trailers in this review or in the reviewed commit 3fb9e0e62c (checked).
