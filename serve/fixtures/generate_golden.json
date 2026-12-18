@@ -1,0 +1,2650 @@
+{
+ "thinking_close_tool_call": {
+  "calls": [
+   {
+    "max_new": 3000,
+    "prompt_len": 2,
+    "sampling": {
+     "_conv_id": 1
+    }
+   },
+   {
+    "max_new": 186,
+    "prompt_len": 150,
+    "sampling": {
+     "_conv_id": 1,
+     "_turn_hist": 2,
+     "penalty_last_n": 128,
+     "repetition_penalty": 1.15
+    }
+   },
+   {
+    "max_new": 186,
+    "prompt_len": 248,
+    "sampling": {
+     "_conv_id": 1,
+     "_turn_hist": 2,
+     "penalty_last_n": 128,
+     "repetition_penalty": 1.15
+    }
+   },
+   {
+    "max_new": 186,
+    "prompt_len": 347,
+    "sampling": {
+     "_conv_id": 1,
+     "_turn_hist": 2,
+     "penalty_last_n": 128,
+     "repetition_penalty": 1.15
+    }
+   }
+  ],
+  "loop_guard_counts": {
+   "collapsed": 0,
+   "detected": 3,
+   "kept_going": 0,
+   "penalised": 2,
+   "stopped": 0,
+   "thinking_closed": 1,
+   "tool_blocked": 0,
+   "tool_repeats": 0
+  },
+  "stream": [
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "I"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "n"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "d"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "t"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "o"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "l"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "i"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "s"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "t"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "t"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "h"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "m"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ":"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "\n"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "5"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "2"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "6"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "4"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "8"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": ","
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "0"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "1"
+   },
+   {
+    "complete": true,
+    "event_kind": "reasoning",
+    "kind": "event",
+    "text": "7"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_start",
+    "kind": "event",
+    "text": ""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "{"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\"path\":"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "/"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "s"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "r"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "c"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "/"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "m"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "a"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "i"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "n"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "."
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "p"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "y"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "}"
+   },
+   {
+    "call": {
+     "arguments": {
+      "path": "/src/main.py"
+     },
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_call",
+    "kind": "event",
+    "text": ""
+   },
+   {
+    "kind": "done",
+    "value": {
+     "completion_tokens": 438,
+     "finish": "stop",
+     "reasoning_tokens": 345,
+     "reused": 0,
+     "stop_sequence": null,
+     "timings": null
+    }
+   }
+  ]
+ },
+ "tool_call": {
+  "calls": [
+   {
+    "max_new": 3000,
+    "prompt_len": 2,
+    "sampling": {
+     "_conv_id": 1
+    }
+   }
+  ],
+  "loop_guard_counts": {
+   "collapsed": 0,
+   "detected": 0,
+   "kept_going": 0,
+   "penalised": 0,
+   "stopped": 0,
+   "thinking_closed": 0,
+   "tool_blocked": 0,
+   "tool_repeats": 0
+  },
+  "stream": [
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "R"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "a"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "d"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "i"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "n"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "g"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "t"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "h"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": " "
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "f"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "i"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "l"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "e"
+   },
+   {
+    "complete": true,
+    "event_kind": "content",
+    "kind": "event",
+    "text": "."
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_start",
+    "kind": "event",
+    "text": ""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "{"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\"path\":"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "/"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "s"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "r"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "c"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "/"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "m"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "a"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "i"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "n"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "."
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "p"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "y"
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "\""
+   },
+   {
+    "call": {
+     "arguments": {},
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_args",
+    "kind": "event",
+    "text": "}"
+   },
+   {
+    "call": {
+     "arguments": {
+      "path": "/src/main.py"
+     },
+     "name": "read_file"
+    },
+    "complete": true,
+    "event_kind": "tool_call",
+    "kind": "event",
+    "text": ""
+   },
+   {
+    "kind": "done",
+    "value": {
+     "completion_tokens": 109,
+     "finish": "stop",
+     "reasoning_tokens": 0,
+     "reused": 0,
+     "stop_sequence": null,
+     "timings": null
+    }
+   }
+  ]
+ }
+}
