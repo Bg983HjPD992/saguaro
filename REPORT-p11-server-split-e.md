@@ -60,8 +60,14 @@ fourteen methods: `_say_malformed`, `_say_repaired`, `_resumed_sampling`, the lo
   scanned - it reads no config key, no pin owed.
 - **Cleanup: none owed** (part B's shape) - the AST/word-count pass found no dead import: all 30
   serve.frontend import names still have a reader in server.py (CALL_END among them - :4379 and :8107),
-  and every name the moved code read from server.py still lives there (the lazy reads resolve; the suite
-  is green). Six names now have their ONLY reader in serve/generate.py - THINK_GRACE,
+  and every name the moved code read from server.py lives there - except one the move's lazy reads
+  missed, as the review found (F1): `fair_read_yield_seconds`, which the resumed fair-read pause calls
+  (serve/generate.py:509). It lives in server.py, but no lazy read was added for it, so the claim
+  "the lazy reads resolve" was false for that name - a NameError on the fair-read pause-resume path,
+  which no test covered. Fixed after the review: the lazy import carries it now, and
+  serve/test_generate.py's FairReadPauseResume drives the path (it fails with the exact NameError on
+  the pre-fix tree); an AST name-resolution scan over the moved bodies finds no other gap. Six names
+  now have their ONLY reader in serve/generate.py - THINK_GRACE,
   without_reasoning, reclose_as_reasoning, fair_slice_seconds, fair_read_seconds, own_prompt_figures -
   but they are not dead (LOOP_STOP and think_boundary still have in-file readers: `_answer`'s LOOP_STOP
   handler, the :1164 helper); ARCH 16's generate row lists Service methods only, so they stay - see O3.
