@@ -737,27 +737,69 @@ function gpuLinkLine(m, reads) {
   if (!rs.length || links.some((l) => l == null)) return "";
   return `PCIe ${[...new Set(links)].join(" + ")}`;
 }
-// Cards whose memory is not the card's own - Apple's unified memory (a card without a PCIe at all, ADDENDUM 8's
-// signal) or an integrated chip the payload itself names (unified / integrated, on the card or its hardware row).
-// On those the free memory is NOT room for the expert pool: the engine sizes its arena from its footprint cap, not
-// from the card's free memory, so a restart gives the pool nothing and the free RAM is what the K/V needs to grow
-// (ref/mac-note-1349).  Discrete cards keep today's advice; a card the payload says nothing about (no hardware row
-// to match) stays as it was.  Pure: a page-logic test can run it.
-function unifiedCard(g, rows) {
+// Cards whose memory is not the card's own.  Two honest signals say so: the payload names the card (unified /
+// integrated on the gpu_map entry or on its hardware row - an AMD/NVIDIA integrated chip is covered as soon as
+// the payload says so), or the engine itself reports its unified-memory footprint plan (metalPlan: the Metal
+// engine's own INFO figures - every card on such an engine is unified, and on a Mac there is no telemetry row to
+// name the card with at all, ref/mac-note-1349).  On those the free memory is NOT room for the expert pool: the
+// engine sizes its arena from its footprint cap, not from the card's free memory (ref/mac-note-1349; UPDATE 1
+// makes the figure right - unifiedAdvice).  Discrete cards keep today's advice - a discrete card whose telemetry
+// happens not to report PCIe is not unified by that alone (REVIEW medium 4: only the payload or the engine says
+// so).  A card the payload and the engine say nothing about stays as it was.  Pure: a page-logic test can run it.
+function unifiedCard(g, rows, eng) {
   if (g.unified || g.integrated) return true;
+  if (metalPlan(eng)) return true;
   const r = rows.find((x) => x.index != null && x.index === g.index);
-  return !!r && ((r.unified || r.integrated) || !(r.pcie_gen_max || r.pcie_gen));
+  return !!r && !!(r.unified || r.integrated);
+}
+// The engine's own unified-memory figures (PLAN-monitor-unified-advice UPDATE 1, ref/mac-note-1448): the Metal
+// engine reports the footprint cap it runs against, the footprint it plans to hold and the arena's bytes and slot
+// count on its INFO line (engines/qfn/metal/src/engine/window.cpp); serve/server.py parses every INFO line into
+// the engine's facts, so /metrics carries them and the page reads them here from m.engine.  Null when the engine
+// reports none (every other engine, an older Metal build): there is no honest room figure then - the card's free
+// memory is the wrong one (ref/mac-note-1349).  Pure: a page-logic test can run it.
+function metalPlan(eng) {
+  const e = eng || {};
+  const cap = +e.metal_footprint_cap_bytes || 0;
+  const planned = +e.metal_footprint_planned_bytes;
+  const bytes = +e.metal_arena_bytes || 0;
+  const slots = +e.metal_arena_slots || 0;
+  return cap > 0 && Number.isFinite(planned) && planned >= 0 && bytes > 0 && slots > 0
+    ? {cap: cap, planned: planned, bytes: bytes, slots: slots} : null;
+}
+// UPDATE 1: the advice on unified memory is NOT dropped - its figure is made right.  The room a bigger arena has
+// is (footprint cap - planned footprint), not the device's free memory, and the slot count the arena's own slot
+// size gives (its bytes over its slots - the engine's own numbers, never an estimate in the page).  The room
+// comes out of the conversations' K/V room: the advice says the cost.  "" when the engine reports no plan (the
+// free-memory figure would be wrong - ref/mac-note-1349 - and nothing honest stands in for the engine's) or no
+// room is left under the cap (an arena set above the cap is kept as set).  Pure: a page-logic test can run it.
+function unifiedAdvice(eng) {
+  const p = metalPlan(eng);
+  if (!p) return "";
+  const room = p.cap - p.planned;
+  const n = Math.floor(room / (p.bytes / p.slots));
+  if (room <= 0 || n <= 0) return "";
+  return `${gb(room)} GB of the engine's footprint cap are free above the planned footprint: a restart gives the `
+    + `expert pool about ${fmt(n)} more experts - the room comes out of the conversations' K/V room.`;
 }
 // the memory the expert pool could have at the next start (the advice the GPU card's note used to print):
-// another program's hold, or a card's free memory, worth N more experts after a restart. "" when the pool is
-// already complete, there is no engine split to grow, nothing is held back, or every card's memory is unified
-// (unifiedCard - a restart gives those nothing).  `m`: the page's metrics, for the cards' hardware rows.
-// Pure: a page-logic test can run it.
+// another program's hold, or a card's free memory, worth N more experts after a restart - and on unified memory,
+// where the engine reports its plan, the room under the engine's footprint cap at the cost of the K/V
+// (unifiedAdvice, UPDATE 1).  "" when the pool is already complete, there is no engine split to grow, nothing is
+// held back, or the only cards are unified ones the engine reports no plan for.  `m`: the page's metrics, for the
+// cards' hardware rows.  Pure: a page-logic test can run it.
 export function gpuAdvice(eng = {}, map, m) {
   if (!map || !map.length) return "";
   if (eng.expert_slots && eng.experts && eng.expert_slots >= eng.experts) return "";
-  const cards = map.filter((g) => !unifiedCard(g, ((m || {}).hardware || {}).gpus || []));
-  if (!cards.length) return "";
+  const rows = ((m || {}).hardware || {}).gpus || [];
+  const cards = map.filter((g) => !unifiedCard(g, rows, eng));
+  const out = [];
+  // a unified-memory card speaks through the engine's own plan only (UPDATE 1): one engine-wide figure, and
+  // silence when the engine reports none (the card's free memory is not the pool's room - ref/mac-note-1349)
+  if (cards.length < map.length) {
+    const ua = unifiedAdvice(eng);
+    if (ua) out.push(ua);
+  }
   const one = cards.length === 1;
   const more = (g, b) => (g.slots && (g.parts || {}).pool ? Math.max(0, Math.floor(b / (g.parts.pool / g.slots))) : 0);
   const where = (gs) => (one ? "this GPU" : gpuList(gs));
@@ -767,14 +809,14 @@ export function gpuAdvice(eng = {}, map, m) {
   const others = cards.filter((g) => hasPrimaryPool(g) && (g.parts.other || 0) >= 0.5 * GIB);
   if (others.length) {
     const b = others.reduce((a, g) => a + g.parts.other, 0), n = others.reduce((a, g) => a + more(g, g.parts.other), 0);
-    return `Other programs hold ${gb(b)} GB on ${where(others)}: with them closed, a restart gives ${pools(others)} about ${fmt(n)} more experts.`;
+    out.push(`Other programs hold ${gb(b)} GB on ${where(others)}: with them closed, a restart gives ${pools(others)} about ${fmt(n)} more experts.`);
   }
   const frees = cards.filter((g) => hasPrimaryPool(g) && !g.vision_lent && (g.free || 0) >= 2 * GIB);
   if (frees.length) {
     const b = frees.reduce((a, g) => a + g.free, 0), n = frees.reduce((a, g) => a + more(g, g.free - GIB), 0);
-    return `${gb(b)} GB of ${where(frees)} are free: a restart gives ${pools(frees)} about ${fmt(n)} more experts.`;
+    out.push(`${gb(b)} GB of ${where(frees)} are free: a restart gives ${pools(frees)} about ${fmt(n)} more experts.`);
   }
-  return "";
+  return out.join(" ");
 }
 // memory pressure worth a line at the top (ADDENDUM 7), judged by the ENGINE's own rule (W2, PLAN-w2-ram-alert):
 // free RAM under the floor this engine keeps free for parking conversations (engine.park_free_mib) and the
