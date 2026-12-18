@@ -69,9 +69,11 @@ fourteen methods: `_say_malformed`, `_say_repaired`, `_resumed_sampling`, the lo
   serve/test_generate.py's FairReadPauseResume drives the path (it fails with the exact NameError on
   the pre-fix tree); an AST name-resolution scan over the moved bodies finds no other gap. Six names
   now have their ONLY reader in serve/generate.py - THINK_GRACE,
-  without_reasoning, reclose_as_reasoning, fair_slice_seconds, fair_read_seconds, own_prompt_figures -
-  but they are not dead (LOOP_STOP and think_boundary still have in-file readers: `_answer`'s LOOP_STOP
-  handler, the :1164 helper); ARCH 16's generate row lists Service methods only, so they stay - see O3.
+  without_reasoning, reclose_as_reasoning, fair_slice_seconds, fair_read_seconds, own_prompt_figures:
+  each appears exactly once in server.py, at its own definition - dead code there pending a later
+  part's move (LOOP_STOP and think_boundary are different names, and they do keep in-file readers:
+  `_answer`'s LOOP_STOP handler at :7862, the :1164 helper). Keeping them is defensible for a
+  move-only change - ARCH 16's generate row lists Service methods only - so they stay; see O3.
 
 ## The pin - output byte-identical (4a159bad82, committed first)
 
