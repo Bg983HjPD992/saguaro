@@ -806,13 +806,17 @@ export function gpuAdvice(eng = {}, map, m) {
   const pools = (gs) => (one ? "the expert pool" : gs.length > 1 ? "their expert pools" : "its expert pool");
   // A dedicated helper (or drafter-only device) has no primary pool to grow on restart.
   const hasPrimaryPool = (g) => g.slots > 0 && (g.parts || {}).pool > 0;
+  // the two discrete signals are exclusive, as at the base (2b17107757: the held branch returned, so the free-memory
+  // branch only ran when nothing was held): a card held by other programs AND another with free memory says the
+  // held sentence alone, never both (REVIEW-RESULT Critical 1 - the join quoted two different expert counts for
+  // the same restart).  The unified sentence (ua above) is the exception: it is the engine-wide figure for the
+  // unified cards, so a mixed box says it plus at most one of the two discrete sentences.
   const others = cards.filter((g) => hasPrimaryPool(g) && (g.parts.other || 0) >= 0.5 * GIB);
+  const frees = cards.filter((g) => hasPrimaryPool(g) && !g.vision_lent && (g.free || 0) >= 2 * GIB);
   if (others.length) {
     const b = others.reduce((a, g) => a + g.parts.other, 0), n = others.reduce((a, g) => a + more(g, g.parts.other), 0);
     out.push(`Other programs hold ${gb(b)} GB on ${where(others)}: with them closed, a restart gives ${pools(others)} about ${fmt(n)} more experts.`);
-  }
-  const frees = cards.filter((g) => hasPrimaryPool(g) && !g.vision_lent && (g.free || 0) >= 2 * GIB);
-  if (frees.length) {
+  } else if (frees.length) {
     const b = frees.reduce((a, g) => a + g.free, 0), n = frees.reduce((a, g) => a + more(g, g.free - GIB), 0);
     out.push(`${gb(b)} GB of ${where(frees)} are free: a restart gives ${pools(frees)} about ${fmt(n)} more experts.`);
   }

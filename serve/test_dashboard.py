@@ -2278,6 +2278,12 @@ mapflag.gpu_map[0].unified = true;
 // only the payload's flag or the engine's own plan makes a card unified (REVIEW medium 4)
 const nopcie = JSON.parse(JSON.stringify(mac));
 nopcie.engine = {};
+// REVIEW-RESULT Critical 1's shape: one plain discrete card with BOTH signals - 1.0 GB held by other programs
+// AND 10.0 GB free - must say the held sentence alone, as at the base (the held branch used to return, so the
+// free-memory branch never ran beside it; the two sentences quoted different expert counts for one restart)
+const both = {live: {}, requests: [], engine: {}, hardware: {gpus: []}, hardware_static: {},
+  gpu_map: [{index: 0, dev: 0, name: "Tesla T4", total: 16106127360, free: 10737418240,
+             parts: {pool: 17179869184, other: 1073741824}, slots: 1000}]};
 const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 const renderAll = (v) => { if (v == null || typeof v === "boolean") return "";
   if (Array.isArray(v)) return v.map(renderAll).join("");
@@ -2302,8 +2308,9 @@ console.log(JSON.stringify({
    advice: [mo.gpuAdvice(m.engine, m.gpu_map), mo.gpuAdvice({}, held.gpu_map), mo.gpuAdvice({}, null),
             mo.gpuAdvice({experts: 10, expert_slots: 40}, held.gpu_map),
             mo.gpuAdvice(mac.engine, mac.gpu_map, mac), mo.gpuAdvice({}, apu.gpu_map, apu),
-            mo.gpuAdvice({}, mapflag.gpu_map, mapflag), mo.gpuAdvice({}, nopcie.gpu_map, nopcie),
-            mo.gpuAdvice({}, mac.gpu_map)],
+             mo.gpuAdvice({}, mapflag.gpu_map, mapflag), mo.gpuAdvice({}, nopcie.gpu_map, nopcie),
+             mo.gpuAdvice({}, both.gpu_map, both),
+             mo.gpuAdvice({}, mac.gpu_map)],
   mg: has(pg, "<b>Qwen3.8 Flash Next</b> · UD-Q4_K_XL · 4 × Tesla T4 · Saguaro 1.2.4-pre",
           'aria-label="GPUs"', 'class="card__sub">4 × Tesla T4 · PCIe Gen3 x16',
           'class="ghead"', ">Used GB<", ">PCIe in<", '>GPU 0</b><span class="dim">L 0–10<',
@@ -2349,7 +2356,12 @@ console.log(JSON.stringify({
         self.assertEqual(got["advice"][6], "")                          # (the gpu_map entry naming the card itself - REVIEW nit 5's branch)
         self.assertEqual(got["advice"][7], "10.0 GB of this GPU are free: a restart gives the expert pool about "
                                            "4,500 more experts.")        # (a discrete card whose telemetry reports no PCIe keeps today's advice - REVIEW medium 4)
-        self.assertIn("about 4,500 more experts", got["advice"][8])     # (a card the payload cannot identify keeps today's advice)
+        # REVIEW-RESULT Critical 1: the both-signals discrete card (1.0 GB held AND 10.0 GB free) says the held
+        # sentence alone - the free-memory branch is exclusive with it, as at the base, never both sentences
+        self.assertEqual(got["advice"][8], "Other programs hold 1.0 GB on this GPU: with them closed, "
+                                           "a restart gives the expert pool about 62 more experts.")
+        self.assertNotIn("are free", got["advice"][8])                   # (the second, contradictory sentence is gone)
+        self.assertIn("about 4,500 more experts", got["advice"][9])      # (a card the payload cannot identify keeps today's advice)
         self.assertEqual(got["macPage"], [True, True, True])            # (the Mac's page: the corrected banner, not the free-memory figure, and the table as it was)
         self.assertEqual(got["mg"], [True] * len(got["mg"]), [x for x in got["mg"] if not x])
         self.assertEqual(got["mgCount"], [8, 0, 0, 0])   # 4 rows x 2 mini meters; no per-row card name,
