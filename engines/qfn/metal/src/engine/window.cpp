@@ -1638,10 +1638,21 @@ bool Window::stream_arena(std::string& err) {
     {   // what the process really holds now, against the plan and the cap (a number that disagrees is a bug in the count)
         const ProcMem pm1 = proc_mem();
         const double cap = footprint_cap(am);
+        const FootprintPlan fp1 = footprint_plan(am, (double) st_->arena_used_bytes());
         std::fprintf(stderr, "strata metal stream: resident footprint after the fill: the process holds %.1f GB (%.1f GB resident), "
-                             "planned %.1f GB, cap %.1f GB%s\n", pm1.footprint / gb, pm1.rss / gb,
-                     footprint_plan(am, (double) st_->arena_used_bytes()).total / gb, cap / gb,
+                     "planned %.1f GB, cap %.1f GB%s\n", pm1.footprint / gb, pm1.rss / gb,
+                     fp1.total / gb, cap / gb,
                      pm1.footprint > cap ? " - OVER THE CAP" : "");
+        // The Monitor's unified-memory restart advice (PLAN-monitor-unified-advice UPDATE 1, ref/mac-note-1448): on
+        // unified memory the room a bigger arena has is what the footprint cap leaves above the planned footprint,
+        // and the slot count the arena's own slot size gives - both the engine's own numbers.  The line above is the
+        // log; this is the engine's REPORT: stdout's INFO lines are /metrics' engine facts (serve/server.py parses
+        // every one), and the page reads them from there (serve/web/monitor.js) - the card's free memory, the wrong
+        // figure ref/mac-note-1349 found, is never used for them.
+        std::printf("INFO metal_footprint_cap_bytes=%.0f metal_footprint_planned_bytes=%.0f metal_arena_bytes=%.0f "
+                    "metal_arena_slots=%zu\n",
+                    cap, fp1.total, (double) st_->arena_used_bytes(), st_->slots_live());
+        std::fflush(stdout);
     }
     g_stream_window = this;
     std::atexit(stream_atexit);

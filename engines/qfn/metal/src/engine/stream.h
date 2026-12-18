@@ -53,6 +53,15 @@ public:
                     const std::function<bool(uint64_t)>& grow = {});
     uint64_t shrink_to() const { return shrink_to_; }
     uint64_t arena_used_bytes() const { return arena_live_; }   // the arena's bytes in use (its retired slots left out)
+    // the arena's slots that can hold experts (its retired ones - the fill stopped short of them - left out): the
+    // Monitor's unified-memory advice (PLAN-monitor-unified-advice UPDATE 1) takes the arena's own slot size from
+    // this count and the bytes above (window.cpp's INFO line), never from the card's free memory
+    size_t slots_live() const {
+        size_t n = 0;
+        for (size_t s = 0; s < slots_.size(); ++s)
+            if (!retired_[s]) ++n;
+        return n;
+    }
     uint64_t prompt_bytes() const { return standalone_bytes_; }   // the prompt's own buffers (standalone_region), 0 in the arena
     bool ready() const { return !chunks_.empty(); }
     // the arena's buffers (at most 4, each within the device's maxBufferLength): chunk(i) for i >= count is chunk 0
