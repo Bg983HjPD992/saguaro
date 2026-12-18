@@ -6,20 +6,31 @@ the server emits).  Pinned per scenario: the whole stream (every event's kind, t
 name/arguments, every done), the engine calls the server made (each call's prompt length, limit and sampling
 - the resumed calls' sampling is _resumed_sampling's and the loop guard's own), and the loop guard's counts.
 
+The fair-read pause-resume path (SAGUARO_FAIR_READ_S) has its own test too: the move to serve/generate.py
+broke exactly that path - the moved `sliced` called `fair_read_yield_seconds` without the lazy import
+carrying it (REVIEW-RESULT's F1, a NameError mid-request, and no test covered it) - so it drives
+generate.sliced through a paused read and its resume.
+
     python -m unittest serve.test_generate -v
 
 CPU only: the tree's own qwen3 template, the byte tokenizer, a stub engine; no GPU, no engine, no card.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import itertools
 import json
+import os
 import sys
 import threading
+import time
+import types
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from serve import generate  # noqa: E402
 from serve.frontend import ChatTemplate  # noqa: E402
 from serve.server import IM_END, ByteTokenizer, Service  # noqa: E402
 
@@ -140,6 +151,128 @@ class ThePin(unittest.TestCase):
         self.assertEqual(b["loop_guard_counts"]["detected"], 0)
         done_b = [e for e in b["stream"] if e["kind"] == "done"][0]["value"]
         self.assertEqual(done_b["finish"], "stop")
+
+
+class FairReadEngine:
+    """A multi engine that keeps a stopped read: its first call is the prompt read - a read tick (None), then
+    another past SAGUARO_FAIR_READ_S - with the read's progress in `_tls.pp` like the drivers report it; a request
+    waits behind it, so the read pauses there and the engine keeps what it read.  The second call is the resumed
+    answer.  `started` says the request it paused for went on at once (the yield wait ends without a heartbeat)."""
+
+    multi = 1
+    can_pause = True
+
+    def __init__(self):
+        self.last = None
+        self.paused = False
+        self.calls = []
+        self._tls = types.SimpleNamespace(pp=[40, 100])   # a read in progress: 40 of 100 prompt tokens
+
+    def generate(self, ids, max_new, sampling, cancel, embeddings=None):
+        self.calls.append((list(ids), max_new, dict(sampling or {})))
+        if len(self.calls) == 1:
+            yield None                       # the first read tick: arms the fair-read timer
+            time.sleep(0.02)                 # past SAGUARO_FAIR_READ_S (0.01): the next tick pauses
+            yield None                       # the second read tick: the pause fires on it
+            return
+        for t in (5, 6, 7, 8):
+            yield t
+        self.last = {"finish": "stop"}
+
+    def waiting_behind(self, timeout):
+        return [object()]                    # a request waits behind the read
+
+    def pause(self, keep=None):
+        self.paused = True
+
+    def started(self, pending):
+        return True                          # it went on at once: the engine takes it up ahead of them
+
+
+class FairReadFifo:
+    """No step-aside and nothing else in the line: the pause is the fair read's own, and the place comes straight
+    back (the request it paused for has started)."""
+
+    def waiting(self):
+        return 0
+
+    def step_aside(self, prio):
+        return False
+
+    def yield_place(self, units, priority, tag):
+        return object()
+
+    def wait_turn(self, place, timeout):
+        return True
+
+    def leave(self, place):
+        pass
+
+
+class FairReadStat:
+    """The request's live figures as sliced reads them: a normal-priority read, at the engine."""
+
+    prio = 1
+    fifo_prio = 1
+    at_engine = True
+    had_to_wait = False
+
+    def clear(self):
+        pass
+
+
+class FairReadPauseResume(unittest.TestCase):
+    """SAGUARO_FAIR_READ_S (docs/DIVERGENCE.md:699, upstream PR #144's): a prompt read that long with a request
+    waiting behind it pauses at the engine's next chunk - the engine keeps what it read - and goes on once that
+    request has started.  The move to serve/generate.py broke exactly this path (REVIEW-RESULT's F1: the moved
+    `sliced` called `fair_read_yield_seconds` without the lazy import carrying it - a NameError mid-request, on
+    any server running the feature, and no test covered it), so this drives generate.sliced through the pause and
+    the resume: the stream completes, the engine paused, and the resumed call carries _resumed_sampling's
+    _turn_hist."""
+
+    ENV = ("SAGUARO_FAIR_SLICE_S", "SAGUARO_FAIR_READ_S", "SAGUARO_FAIR_READ_YIELD_S")
+
+    def setUp(self):
+        self.env = {k: os.environ.get(k) for k in self.ENV}
+        os.environ["SAGUARO_FAIR_SLICE_S"] = "0"
+        os.environ["SAGUARO_FAIR_READ_S"] = "0.01"         # the read pauses past this
+        os.environ["SAGUARO_FAIR_READ_YIELD_S"] = "0.25"   # (the yield wait ends at once: started() says True)
+
+    def tearDown(self):
+        for k, v in self.env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_the_pause_resumes_without_a_name_error(self):
+        engine = FairReadEngine()
+        svc = types.SimpleNamespace()
+        svc.engine = engine
+        svc.status_lock = threading.Lock()
+        svc.status = {"busy": False, "queued": 0, "phase": "reading the prompt", "prompt_tokens": 0,
+                      "started": 0.0, "tool": None, "tail": "", "max_tokens": 0, "generated": 0}
+        svc.active = 1
+        svc.stopping = False
+        svc.fifo = FairReadFifo()
+        svc._wall_tick = lambda: None
+        svc.touch_telemetry = lambda: None
+        svc._resumed_sampling = generate.resumed_sampling
+        svc._read_position = lambda: [40, 100]   # (R122's read tick sees it; the fifo says no step-aside)
+        ids = [11, 22, 33]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            stream = list(generate.sliced(svc, ids, 10, None, threading.Event(), None, [True, True],
+                                          FairReadStat(), None))
+        said = buf.getvalue()
+        self.assertEqual(stream, [None, None, 5, 6, 7, 8])   # two read heartbeats, then the resumed answer
+        self.assertIn("fair read: 40 of 100 prompt tokens read, paused for 1 waiting request(s)", said)
+        self.assertIn("fair slice: 0 tokens written, the engine goes to the next request", said)
+        self.assertTrue(engine.paused)
+        self.assertEqual(len(engine.calls), 2)
+        self.assertEqual(engine.calls[0][0], ids)
+        self.assertEqual(engine.calls[1][0], ids)                       # the resumed call: the prompt, nothing written
+        self.assertEqual(engine.calls[1][2], {"_turn_hist": len(ids)})   # _resumed_sampling's boundary
 
 
 if __name__ == "__main__":

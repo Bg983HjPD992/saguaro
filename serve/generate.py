@@ -209,7 +209,8 @@ def sliced(svc, ids, max_new, sampling, cancel, emb, hold, stat, guard=None) -> 
     of its own ends and the request's own sampling follows; or the answer ends there (LOOP_STOP).  Until then the
     engine calls and their sampling are the ones without it."""
     from serve.server import (LOOP_STOP, PRIORITY_HIGH, PRIORITY_NAMES, fair_read_seconds,
-                              fair_slice_seconds, own_prompt_figures, think_boundary)   # (it stays serve/server.py's; lazy: it imports this module)
+                              fair_read_yield_seconds, fair_slice_seconds, own_prompt_figures,
+                              think_boundary)   # (it stays serve/server.py's; lazy: it imports this module)
     produced, cur, left, smp = [], list(ids), max_new, sampling
     segments = []                                   # each slice's DONE (engine.last), summed at the end
     # (R122 + task f1: the level this answer gives its place up at is NOT captured once - a conversation's
