@@ -339,7 +339,7 @@ sudo systemctl restart saguaro   # ... or restart the supervised servers (llama-
   built answers `--plan --settings-file <config> --json`. A config that fits - or an engine with no planner to ask -
   goes on as before. When the planner finds a config **over-allocated** - every card holds its share and only the
   context's full depth is short of host RAM - the update warns with the numbers (what is short, the context the
-  machine guarantees) and goes on; the config loads with the load-line warning, the red context bar and the banner
+  machine guarantees) and goes on; the config loads with the load line, `/health` and the Monitor page flagging the over-allocated part
   (over-allocation is reported, never refused - D-041), for example:
 
       saguaro-glm.json: the new release's planner says the config is over-allocated (short 93.33 GiB, largest term:
