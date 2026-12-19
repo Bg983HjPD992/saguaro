@@ -17902,7 +17902,9 @@ vs.d_skip_usage = gs.d_skip_usage;
             main_vram_fit = [&](int64_t cells, int64_t rope_cells) -> bool {
                 for (size_t k = 0; k < bslot_ss.size(); ++k) {
                     strata::core::SessionState& u = k == 0 ? ss : stages[k - 1]->ss;
-                    const strata::core::OnDevice on_k(eslot_dev(k));
+                    // #28: stage 0's session here is the MAIN one, on the main context's card
+                    // (SAGUARO_PRIMARY_DEVICE; 0 under a layer split, eslot_dev(0)'s card) - as takeover_save's
+                    const strata::core::OnDevice on_k(k == 0 ? primary_device : eslot_dev(k));
                     if (strata::core::session_vram_fit(u, cells, rope_cells)) continue;
                     int64_t fr = 0;
                     strata::core::qsa_slot_budget_chunks(eslot_dev(k), &fr, nullptr);
