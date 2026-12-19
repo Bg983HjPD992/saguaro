@@ -14,6 +14,7 @@ A fourth (section 4) keeps a load from holding memory that no context is using.
 | `tools/refresh_prices.py` | before cutting the release: refill the shipped Saved-line price fallback `data/api-prices.json` from OpenRouter's public model list (the file's `match`, `api`, `peak` and ids stay as written; docs/SETTINGS.md) | no |
 | `tools/check_pre75.py` | do the CUDA sources the Pascal builds compile (saguaro-ik2, engines/qfn) keep every sm_70+ device intrinsic (`__nanosleep`, wmma, mma.sync / cp.async PTX, ...) inside a guard that excludes `__CUDA_ARCH__ < 700` - run it in CI (every push, `tests.yml`), and build QFN and ik2 for sm_61 on the P40 box before cutting a release: GitHub's runners cannot build CUDA for sm_61, and 1.2.5 shipped an unguarded `__nanosleep` in saguaro-ik2 that way | no |
 | `tools/check_non_linux.py` | do the Mac build's host sources keep their non-Linux stubs in step with the Linux definitions - the `platform/` and `core/` sources of `engines/qfn/metal`'s host list compiled twice (the Linux world, and `-U__linux__`, the world a Mac compiles) with the Metal build's own flags, the strong `strata::` symbols compared: a Linux-only signature change whose stub drifted (12-05's `numa_bind` broke the macOS link and was found only on the Mac) fails here before the merge; `tools/release_gate.py` runs it as a pre-check on the checkout it deploys from | no |
+| `tools/check_metal_cxx.py` | does the Mac build's plain C++ compile - `engines/qfn/metal` configured with a stub toolchain (APPLE faked, the Metal-only languages skipped) and every `strata_metal_host` + `mtl_rt` source run through `-fsyntax-only` under the flags CMake generated for the Mac build: a shared header whose include directory the Metal CMakeLists never gave the target (1.4.0-beta.6's `saguaro/sample/chain.hpp`, found only on the Mac) fails here before the merge; `tools/release_gate.py` runs it as a pre-check on the checkout it deploys from; the Apple-only and ggml.h sources skip by name - the qfn-metal CI job compiles them with the real SDK | no |
 | `tools/release_gate.py <host> <ref>` | the deployment gate (below) on one test host: the candidate installed/updated with the STOCK commands into `/opt/llm/saguaro-beta` over ssh, the per-host steps run, a PASS / FAIL / AWAY table; `--release <ref>` prints the release commands only for an rc whose full gate - the soak step included - passed on every host (a beta is refused) | no (it drives the hosts; the steps run there) |
 | `tools/card_tests/stall_gate.sh [config]` | the no-hard-stalls gate (PLAN-no-hard-stalls step 3): an agent-like run on the cards - 8-16 slots with 3-120 s pauses, a ~90K-token read, one mid-run restart - FAILS if any all-slot gap exceeds 2 s; the engine's stall detector (SAGUARO_STALL_WARN_MS) names every gap in the run's report | yes (the manager runs it) |
 
@@ -45,10 +46,13 @@ stopped and ALWAYS restored, but the gate never writes into it, nor uses its por
 | Paul's box | Tesla P40 (sm_61, CUDA 12 - the toolkit that broke 1.2.14's build) |
 | the Mac | Apple Silicon (Metal) |
 
-Before any host is touched, the gate runs `tools/check_non_linux.py` on the checkout it deploys from: the Mac
-build's `platform/` and `core/` sources compiled in both worlds (the Linux definitions and the non-Linux stubs a
-Mac compiles) and their symbols compared - the 12-05 `numa_bind` break, found only on the Mac, fails here, on the
-box with the compiler, instead of in a deploy. A refusal stops the run; `--dry-run` runs nothing.
+Before any host is touched, the gate runs two pre-checks on the checkout it deploys from.
+`tools/check_non_linux.py` compiles the Mac build's `platform/` and `core/` sources in both worlds (the Linux
+definitions and the non-Linux stubs a Mac compiles) and compares their symbols - the 12-05 `numa_bind` break,
+found only on the Mac, fails here, on the box with the compiler, instead of in a deploy.
+`tools/check_metal_cxx.py` then configures the Metal project with a stub toolchain and runs the Mac build's own
+flags over its plain C++ sources - the 1.4.0-beta.6 `saguaro/sample/chain.hpp` break, found only on the Mac,
+fails here too. A refusal stops the run; `--dry-run` runs nothing.
 
 Each host, in order:
 

@@ -130,20 +130,23 @@ not run is a FAIL, not AWAY - --release refuses while any host has no recorded r
 have PASSed: a release needs basic checks that ran.  The release notes' check line (printed with the release
 commands) lists which hosts the rc passed on.
 
-Before any host is touched, the gate runs tools/check_non_linux.py on the checkout it is run from: the Mac
-build's platform/ and core/ sources compiled in both worlds (the Linux definitions and the non-Linux stubs a Mac
-compiles) and their symbols compared - a Linux-only signature change whose stub was not updated (12-05's
-numa_bind broke the macOS link and was found only on the Mac) refuses the deployment here, on the box with the
-compiler, instead of on a deploy.  The check SKIPs - exit 0 - on a box with no C++ compiler; --dry-run prints
-and runs nothing, so it never reaches the pre-check.
+Before any host is touched, the gate runs two pre-checks on the checkout it is run from.
+tools/check_non_linux.py compiles the Mac build's platform/ and core/ sources in both worlds (the Linux
+definitions and the non-Linux stubs a Mac compiles) and compares their symbols - a Linux-only signature change
+whose stub was not updated (12-05's numa_bind broke the macOS link and was found only on the Mac) refuses the
+deployment here, on the box with the compiler, instead of on a deploy.  tools/check_metal_cxx.py then configures
+engines/qfn/metal with a stub toolchain and runs the Mac build's own flags -fsyntax-only over every plain C++
+source of strata_metal_host and mtl_rt - a shared header whose include directory the Metal CMakeLists never got
+(1.4.0-beta.6's saguaro/sample/chain.hpp, found only on the Mac) refuses here too.  Both SKIP - exit 0 - on a box
+with no CMake / C++ compiler; --dry-run prints and runs nothing, so it never reaches the pre-checks.
 
 The beta install is set up once with the stock commands (its model, its own port, beside production); the gate
 updates its code and runs the checks.  The served-smoke and restart-saves steps run the install's own run config
 (--config, or its most recently used saguaro-*.json) on the gate's own port.
 
 Exit code: 0 a PASS or a recorded AWAY, 1 a FAIL, 2 nothing ran (unknown host, the production
-install as --beta, an unreachable host, a step's own AWAY - its exit 254 - the non-Linux stubs pre-check refusing
-the checkout, or --release refused).
+install as --beta, an unreachable host, a step's own AWAY - its exit 254 - a local pre-check refusing the
+checkout, or --release refused).
 The pure parts (the steps' command generation, the table, the release plan) need no ssh and no GPU:
 tools/test_release_gate.py.
 """
@@ -2230,6 +2233,18 @@ def main(argv=None) -> int:
         print(f"refused: the non-Linux stubs check failed on this checkout - the Mac build breaks where its "
               f"non-Linux stubs drifted from the Linux definitions (12-05, numa_bind); fix it before the gate "
               f"deploys {a.ref}")
+        return 2
+    # the Metal C++ pre-check (the module docstring): the Mac build's own flags over its plain C++ sources -
+    # 1.4.0-beta.6's chain.hpp include, found only on the Mac, refuses here instead of on the Mac.  (The check
+    # SKIPs - exit 0 - on a box with no CMake / C++ compiler.)
+    print("--- metal C++ (local: tools/check_metal_cxx.py on this checkout) ---", flush=True)
+    check = subprocess.run([sys.executable, str(ROOT / "tools" / "check_metal_cxx.py")],
+                           capture_output=True, text=True)
+    print((check.stdout or "") + (check.stderr or ""), end="")
+    if check.returncode != 0:
+        print(f"refused: the Metal C++ check failed on this checkout - the Mac build's plain C++ sources do "
+              f"not compile under the Mac build's own flags (1.4.0-beta.6's chain.hpp class); fix it before "
+              f"the gate deploys {a.ref}")
         return 2
     return run_host(a.host, a.ref, a, path)
 
