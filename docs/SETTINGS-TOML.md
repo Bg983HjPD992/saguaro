@@ -1,7 +1,7 @@
 # settings.toml: the user page
 
 `config/settings.toml` is the list of every setting Saguaro takes. This page tells you where the file lives, how your
-values are read, the 20 settings people change most, how to find any other one, and what the over-allocation WARNING
+values are read, the settings people change most, how to find any other one, and what the over-allocation WARNING
 means. The full table of every setting is generated from the schema and lives at the end of [SETTINGS.md](SETTINGS.md).
 
 ## Where the file lives
@@ -32,9 +32,8 @@ It prints every problem with the key's path and exits 0 when the config is clean
 - No setting in `settings.toml` comes from a `SAGUARO_*` environment variable. Every entry says `env = false`. The
   `SAGUARO_*` names are the engine's own older layer, documented in [SETTINGS.md](SETTINGS.md). A new setting goes to the
   schema, never to env.
-- `force_config` is config file only: never env, never the command line.
 
-## The 20 settings people change most
+## The settings people change most
 
 - `max_context`: the context length in tokens. A request that fits is answered. Default 32768; the setup picks a per
   family value when you leave it out.
@@ -64,7 +63,6 @@ It prints every problem with the key's path and exits 0 when the config is clean
 - `turn_log`: `true` records every turn as one JSON line beside the engine log; a string is that path.
 - `aliases`: other names this model answers to.
 - `loop_guard`: the loop guard, on unless `false`.
-- `force_config`: `true` accepts a config the planner rejects. The load runs shared, labelled FORCED. Config file only.
 
 ## How to find any other setting
 
@@ -79,22 +77,39 @@ It prints every problem with the key's path and exits 0 when the config is clean
 ## The over-allocation WARNING
 
 Over-allocating means asking for more memory than the box has: a long context, many parallel conversations, a big model
-on a small card. The promise is a WARNING, never a silent refusal. Two guards work in the current build: the self-check
-above, and the start's `RAM is tight` line below. The rest of this section is the schema's contract (rules CTX-3, CTX-7,
-CTX-1, CTX-2, ERR-8, ERR-12); its runtime lands with the migration. The release gate prints a skip line naming the two
-missing pieces until then.
+on a small card. The promise is a WARNING, never a silent refusal: an over-allocated config loads, and the part this
+machine cannot back is flagged everywhere it shows. The planner is in the build: both the setup and the update ask the
+engine's plan (`--plan --json`) for a config before they commit to it. An engine with a planner answers it; one with
+no planner to ask goes on as before, and the setup's fit rules price the layouts until its engine plans.
 
-- The CTX-3 planner checks, at setup and at load, that the guarantee physically exists in the machine's VRAM and RAM.
-  A config that fails stops the load with the numbers: need vs have per device and host, the largest term. It also
-  gives a suggested valid config: a lower context, fewer guaranteed conversations, or both. The planner is not in the
-  current build yet; the stop is owed when it lands.
-- `force_config: true` is the contract's way past. It is config file only. The load runs shared and is labelled FORCED
-  in the load line and in `/metrics`, with the guaranteed vs configured context and the shortfall. Within `max_context`
-  nothing is refused: a shortfall uses the pause and wait path and may stall. No runtime code acts on the key yet; the
-  release gate already refuses a `force_config` config.
-- While running, memory pressure never refuses a request. The model gives memory back in a fixed order, and a request
-  waits with heartbeats. The one size refusal is ContextTooLong, when a prompt plus one token is past `max_context`,
-  and that one exists today. The never-refuse rule (ERR-8) is the contract: the current engine still answers a VRAM or
-  RAM exhaustion with a 503 "try it again", and removing that path is an owed migration item.
+- The setup's plan check: the engine the setup just built answers `--plan --settings-file <config> --json` for the
+  config it wrote. A config that fits goes on. A config that asks for more than the machine can back shows the need
+  against the have and the planner's suggestions, and offers the nearest valid pair: (1) write it to the config,
+  (2) keep this config - it loads, flagged, (3) go back and choose again. Unattended (`--yes`, no terminal, systemd)
+  takes (1). The one setup refusal is the planner offering no size at all: the model cannot run on this machine at
+  any context or any number of answers at once, and that refusal carries the numbers (PLAT-5).
+- The update checks every installed config against the new release's planner before it commits to it (CTX-8, D-033;
+  [SETUP.md](SETUP.md) carries the full flow). An over-allocated config - every card holds its share and only the
+  context's full depth is short of host RAM - warns with the numbers and goes on (D-041). A config a card cannot hold
+  stops the update: at a terminal it offers the three choices (write the suggested valid context to the config, keep
+  the config as it is, or cancel and stay on the current release); unattended (`--yes`, a service, no terminal) it
+  stops before switching, keeps the old release, and notes the block under `/health` until an update completes.
+- At load, the engine's plan gate refuses one thing only: the model that physically cannot run, the weights that must
+  stay past a card's capacity, with the one ERR-12 `config_invalid` line carrying the numbers (need vs have per
+  device and host, the largest term, the suggestions), before the weights load. An over-allocated context is never
+  refused at load or anywhere (CTX-7, D-041): the load goes on, the load line warns with the numbers
+  (`OVER-ALLOCATED`: guaranteed vs configured, the shortfall per place), and `/metrics`, `/health` and the Monitor
+  page flag the part this machine cannot back.
+- `force_config` is withdrawn (D-041): there is no force key any more, and over-allocation is reported, never forced.
+  A config still naming it gets one warning line and is otherwise ignored.
+- While running, memory pressure meets the give-way first: the model gives memory back in a fixed order, and a request
+  waits with heartbeats. A conversation that grows past the guaranteed context is answered while the give-way finds
+  room. A refusal is the last resort, never a crash (D-053/D-054): when the need is past everything the engine can
+  free, the request ends with a clear error carrying the numbers and the way out - a shorter conversation, fewer at
+  once, or more memory to start with - never a wait for ever, and never the OOM killer, because the engine refuses a
+  pin that would cross the host reserve before the kernel's OOM killer would act. The one size refusal at admission
+  stays ContextTooLong: a conversation whose prompt cannot fit `max_context` even alone is refused with its sizes.
+  The server still answers the engine's memory exhaustion with the retryable 503 (the engine goes on; the client may
+  try again); removing that path is an owed migration item.
 - A start can also say `RAM is tight` when the experts leave little RAM for the rest of the PC. It suggests closing
   programs or a smaller quant. It is a warning, not a refusal, and it works today.
