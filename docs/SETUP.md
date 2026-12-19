@@ -335,6 +335,21 @@ sudo systemctl restart saguaro   # ... or restart the supervised servers (llama-
   place (kept as `<exe>.update-prev` during the build) and exits non-zero. A config whose engine cannot be compared (no build stamp in its
   build dir, or an engine this version does not build) is said as "not checked", with `--setup --rebuild` as the way
   to compile it.
+- **The update checks each config against the new release's planner** before it commits to it: the engine just
+  built answers `--plan --settings-file <config> --json`. A config that fits - or an engine with no planner to ask -
+  goes on as before. When the planner finds a config **over-allocated** - every card holds its share and only the
+  context's full depth is short of host RAM - the update warns with the numbers (what is short, the context the
+  machine guarantees) and goes on; the config loads with the load-line warning, the red context bar and the banner
+  (over-allocation is reported, never refused - D-041), for example:
+
+      saguaro-glm.json: the new release's planner says the config is over-allocated (short 93.33 GiB, largest term:
+      pinned total, configured 16 x 1048576, guaranteed 16 x 742351) - kept as it is: it loads, the load line,
+      /health and the Monitor page flag the over-allocated part (D-041); the update goes on
+
+  A config a card cannot hold still stops the update: at a terminal it offers the three choices (write the
+  suggested valid context to the config, keep the config as it is, or cancel and stay on the current release);
+  unattended (`--yes`, a service, no terminal) it stops before switching and keeps the old release, noting the
+  block under `/health` until an update completes.
 - **A stale engine is said, never compiled at a supervised start** (that would time out the supervisor's health
   check): when llama-swap or systemd starts `serve/server.py` whose config's engine was compiled from a source the
   folder does not have any more, the log carries one loud line naming `./saguaro.sh --update`, and the dashboard's
