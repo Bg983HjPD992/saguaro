@@ -1,7 +1,10 @@
 // N0.2's loader test: the tiny fixtures through both name maps, the nano geometry from metadata at the
-// plan's section 3/6 numbers (the binding test), the refusals, and the sidecar expert index. CPU only.
+// plan's section 3/6 numbers (the binding test), the refusals, and the sidecar expert index. F1 adds the
+// flash geometry's block-role map from metadata (the 52 trunk blocks + MTP blk.52, the plan's 3F map,
+// the decay floor and the logit-space bias). CPU only.
 #include "nemochonk/loader/gguf_loader.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -296,6 +299,116 @@ static void nano() {
                  84016992, 855638016, 855638016, 32.89123143994948);
 }
 
+// ---- the flash geometry (tools/nemochonk/geometry.py's FLASH_PARAMS): 52 trunk blocks + the MTP block
+// blk.52, the plan's 3F block map (DSA+MoE at 3,7,11,15,19,23,27,32,36,40,44,48; dense at 0,1,50,51;
+// the 12 FFN-less GDP blocks at 2,6,10,14,18,22,26,31,35,39,43,47; the other 24 GDP blocks MoE), the
+// tiny fixture's dimensions, and Flash's two config values: the ssm.decay_min -20 floor and the
+// logit-space router bias. The arrays are the writer's output for that geometry (the Python side pins
+// the file against the same maps).
+static std::map<std::string, maya::MetaValue> flash_meta() {
+    std::map<std::string, maya::MetaValue> m;
+    m["general.architecture"] = str("nemochonk");
+    m["general.name"] = str("NemoChonk tiny mx");
+    m["nemochonk.block_count"] = u32(53);
+    m["nemochonk.vocab_size"] = u32(256);
+    m["nemochonk.context_length"] = u32(4096);
+    m["nemochonk.embedding_length"] = u32(128);
+    m["nemochonk.attention.head_count"] = u32(4);
+    m["nemochonk.attention.key_length"] = u32(64);
+    m["nemochonk.expert_count"] = u32(16);
+    m["nemochonk.expert_used_count"] = u32(4);
+    m["nemochonk.expert_shared_count"] = u32(1);
+    m["nemochonk.moe_latent_size"] = u32(64);
+    m["nemochonk.attention.indexer.head_count"] = u32(4);
+    m["nemochonk.attention.indexer.key_length"] = u32(32);
+    m["nemochonk.attention.indexer.top_k"] = u32(8);
+    m["nemochonk.ssm.conv_kernel"] = u32(4);
+    m["nemochonk.ssm.group_count"] = u32(2);
+    m["nemochonk.ssm.state_size"] = u32(128);
+    m["nemochonk.ssm.time_step_rank"] = u32(2);
+    m["nemochonk.ssm.inner_size"] = u32(128);
+    m["nemochonk.hyper_connection.count"] = u32(3);
+    m["nemochonk.router_bias_space"] = str("logit");
+    m["nemochonk.expert_weights_scale"] = f32v(3.16);
+    m["nemochonk.expert_weights_norm"] = boolv(true);
+    m["nemochonk.nextn_predict_layers"] = u32(1);
+    m["nemochonk.ssm.decay_min"] = f32v(-20.0);
+    std::vector<int64_t> kv(53, 0), ff(53, 0), fe(53, 0);
+    for (int i : {3, 7, 11, 15, 19, 23, 27, 32, 36, 40, 44, 48}) kv[i] = 1;
+    kv[52] = 1;                                     // the MTP block is DSA
+    for (int i : {0, 1, 50, 51}) ff[i] = 256;       // the dense blocks
+    for (int i : {3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30,
+                  32, 33, 34, 36, 37, 38, 40, 41, 42, 44, 45, 46, 48, 49, 52})
+        fe[i] = 96;                                 // the 36 MoE blocks + the MTP block
+    m["nemochonk.attention.head_count_kv"] = u32arr(kv);
+    m["nemochonk.feed_forward_length"] = u32arr(ff);
+    m["nemochonk.expert_feed_forward_length"] = u32arr(fe);
+    return m;
+}
+
+static void flash() {
+    const Geometry g = geometry_from_meta(flash_meta(), "nemochonk");
+    CHECK(g.blocks.size() == 53 && g.n_trunk() == 52 && g.has_mtp, "blocks %zu trunk %d mtp %d",
+          g.blocks.size(), g.n_trunk(), (int)g.has_mtp);
+    CHECK(g.n_gdp() == 40 && g.n_dsa() == 12 && g.n_moe() == 36 && g.n_dense() == 4,
+          "counts gdp %d dsa %d moe %d dense %d", g.n_gdp(), g.n_dsa(), g.n_moe(), g.n_dense());
+    // the plan's 3F map, block by block: the 12 DSA blocks carry MoE, the dense blocks are GDP, the
+    // 12 FFN-less blocks are GDP, the other 24 are GDP + MoE, and the MTP block is DSA + MoE
+    static const int dsa[] = {3, 7, 11, 15, 19, 23, 27, 32, 36, 40, 44, 48};
+    static const int dense[] = {0, 1, 50, 51};
+    static const int none[] = {2, 6, 10, 14, 18, 22, 26, 31, 35, 39, 43, 47};
+    for (int i : dsa)
+        CHECK(g.blocks[i].mixer == 'd' && g.blocks[i].ffn == 'm' && !g.blocks[i].mtp,
+              "blk.%d: %c%c", i, g.blocks[i].mixer, g.blocks[i].ffn);
+    for (int i : dense)
+        CHECK(g.blocks[i].mixer == 'g' && g.blocks[i].ffn == 'd' && !g.blocks[i].mtp,
+              "blk.%d: %c%c", i, g.blocks[i].mixer, g.blocks[i].ffn);
+    for (int i : none)
+        CHECK(g.blocks[i].mixer == 'g' && g.blocks[i].ffn == 'n' && !g.blocks[i].mtp,
+              "blk.%d: %c%c", i, g.blocks[i].mixer, g.blocks[i].ffn);
+    for (int i = 0; i < 52; ++i) {
+        const bool in = std::find(std::begin(dsa), std::end(dsa), i) != std::end(dsa) ||
+                        std::find(std::begin(dense), std::end(dense), i) != std::end(dense) ||
+                        std::find(std::begin(none), std::end(none), i) != std::end(none);
+        if (!in)
+            CHECK(g.blocks[i].mixer == 'g' && g.blocks[i].ffn == 'm' && !g.blocks[i].mtp,
+                  "blk.%d: %c%c", i, g.blocks[i].mixer, g.blocks[i].ffn);
+    }
+    // the named slice of 7F / F-G0: blk.0 GDP+dense, blk.3 the first DSA+MoE, blk.6 GDP without FFN,
+    // blk.48 a late DSA+MoE, blk.52 the MTP block
+    CHECK(g.blocks[0].mixer == 'g' && g.blocks[0].ffn == 'd', "blk.0 %c%c", g.blocks[0].mixer,
+          g.blocks[0].ffn);
+    CHECK(g.blocks[3].mixer == 'd' && g.blocks[3].ffn == 'm', "blk.3 %c%c", g.blocks[3].mixer,
+          g.blocks[3].ffn);
+    CHECK(g.blocks[6].mixer == 'g' && g.blocks[6].ffn == 'n', "blk.6 %c%c", g.blocks[6].mixer,
+          g.blocks[6].ffn);
+    CHECK(g.blocks[48].mixer == 'd' && g.blocks[48].ffn == 'm', "blk.48 %c%c", g.blocks[48].mixer,
+          g.blocks[48].ffn);
+    CHECK(g.blocks[52].mtp && g.blocks[52].mixer == 'd' && g.blocks[52].ffn == 'm', "blk.52 mtp %c%c",
+          g.blocks[52].mixer, g.blocks[52].ffn);
+    // the sublayers: 92 contiguous over the trunk, the MTP block covers none
+    int sub = 0;
+    for (int i = 0; i < 52; ++i) {
+        const int cnt = 1 + (g.blocks[i].ffn != 'n' ? 1 : 0);
+        CHECK((int)g.blocks[i].sublayers.size() == cnt, "blk.%d sublayer count %zu", i,
+              g.blocks[i].sublayers.size());
+        for (int s : g.blocks[i].sublayers) CHECK(s == sub++, "blk.%d sublayer %d, wanted %d", i, s, sub - 1);
+    }
+    CHECK(sub == 92, "sublayers %d", sub);
+    CHECK(g.blocks[52].sublayers.empty(), "mtp sublayers %zu", g.blocks[52].sublayers.size());
+    // Flash's two config values, read from the file's keys
+    CHECK(g.has_decay_min && g.decay_min == -20.0, "decay_min %g", g.decay_min);
+    CHECK(g.router_bias_space == "logit", "router_bias_space %s", g.router_bias_space.c_str());
+    // the geometry passes the kernels' validation (3 Householder, clamp 16, the int8 K/V multiples)
+    bool valid = true;
+    try {
+        validate_geometry(g);
+    } catch (const std::exception&) {
+        valid = false;
+    }
+    CHECK(valid, "validate_geometry");
+}
+
 static void refusals() {
     Geometry g = geometry_from_meta(nano_meta(), "nemochonk");
     g.num_householder = 4;
@@ -329,6 +442,7 @@ int main() {
     tiny_blk();
     tiny_orig();
     nano();
+    flash();
     refusals();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
