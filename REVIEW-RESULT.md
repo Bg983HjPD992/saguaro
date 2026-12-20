@@ -1,10 +1,13 @@
+VERDICT: MERGE-WITH-NITS
+
 # REVIEW-RESULT: saguaro/q1-mac-mu-fixes + saguaro/q1-mac-mu5-samplers
 
 Independent review of the Mac's MU-1/MU-2/metrics fixes before integration (read-only; no code changed).
 Reviewed: 17 commits over d9b0d8a21 (int-14l) - 15 on saguaro/q1-mac-mu-fixes (tip e4653bd96) and 2 on
 saguaro/q1-mac-mu5-samplers (tip 99626f4f6). The branch touches no .cu/.cuh and no serve/ file.
 
-## Verdict: MERGE-WITH-NITS
+Rules checked: none touched (read-only review; no code changed and no SPEC rule in scope -
+plans/arch-next/SPEC-saguaro.md is not in this worktree).
 
 No correctness or locking defect found. Every check below passes; the nits are cosmetic/observability
 (items N1-N7) plus the one procedural merge-time action (item N5). Nothing requires a code change before
@@ -38,8 +41,9 @@ expert_source.cpp, host_telemetry.cpp, load_plan.hpp) and the CMake include path
   discards the stale move. `note_free`'s new `r.bytes > 0` guard only skips a 0-byte Ledger call.
 - **set_overhead (ledger.hpp)** takes the Ledger's lock, replaces-or-adds the named row; table()
   snapshots it under the same lock (ledger.hpp:355-366). Pinned by mtl_ledger_test's test_set_overhead.
-- **Compile evidence here:** HIP syntax check clean (src/ 101 of 101, engines/qfn 82 of 82, gfx1201);
-  the merged tree's generate.cpp and lock.cpp compiled through the real CUDA 13.1 qfn configuration
+- **Compile evidence here:** HIP syntax check clean (src/ 101 of 101, engines/qfn 82 of 82, gfx1201;
+  re-run at this revision with the identical result); the merged tree's generate.cpp and lock.cpp
+  compiled through the real CUDA 13.1 qfn configuration
   (object builds, rc 0, one pre-existing -Waddress warning at generate.cpp:18710 that this branch does
   not touch). The CPU build of the merged tree builds all shared libraries and tests (below).
 
@@ -115,6 +119,20 @@ Files changed on BOTH sides (auto-merged, verified by building the merged tree):
 The merged tree was materialised (scratch/merged-src) and configured: all eight shared test targets
 build and pass (above), saguaro_platform_lock builds, and the merged generate.cpp + lock.cpp compile in
 the qfn CUDA build. The branch adds no .cu, so int-14n's HIP surface is unchanged by this merge.
+
+## Plan conformance
+
+Every numbered item the PLAN (PLAN-mac-mu-fixes-review.md) requires, and its state. No PLAN-UPDATE or RCA
+is named by the plan, so none binds.
+
+| # | PLAN requirement | state |
+|---|---|---|
+| 1 | Shared code the CUDA/HIP builds also compile (runtime/mem, serve/, the Ledger, pressure): correctness, locks (the Ledger records lock fix), no behaviour change on Linux | done - section 1; the branch touches no serve/ file at all; the lock fix verified in mtl_ledger.hpp (one tracked_mu hold, settle probes outside / applies under with identity re-check); HIP syntax check re-run at this revision: clean (src/ 101 of 101, engines/qfn 82 of 82, gfx1201); commit 1356898e4 |
+| 2 | The coalesced-give rule (largest of repeated asks, sum of distinct needs) | done - section 2; run_batch verified against the rule (unified_drain.hpp:194-221); commit 1356898e4 |
+| 3 | The per-region self-check and host_untagged row | done - section 3; region_self_check at window.cpp:4203, host_untagged booked via set_overhead at window.cpp:4218; commit 1356898e4 |
+| 4 | Tests cover each fix | done - section 4; every fix has a pinning test and all named tests were built and run here CPU-only, all passing; commit 1356898e4 |
+| 5 | Merge risk against saguaro/q1-int-14n (git merge-tree): name the conflicting files | done - section 5; merge-tree clean, zero conflicting files, the two both-sides files verified by building the merged tree; commit 1356898e4 |
+| - | The task's own deliverable: REVIEW-RESULT.md written and committed | done - commit 1356898e4; this revision adds the two conformance pieces the REVIEW-BRIEF requires (this table and the Rules checked line) |
 
 ## Nits (none blocking)
 
