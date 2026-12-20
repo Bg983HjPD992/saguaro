@@ -125,6 +125,9 @@ def variants(rel: str) -> list:
         return [IQ_ONLY + inc("src/mm3")]
     if rel in ("src/ds4/ds4_iq.cu", "src/ds4/ds4_lt.cu"):   # saguaro-ds4's, saguaro-mm3's and saguaro-ling's builds
         return [[], IQ_ONLY, LING]
+    if rel.startswith("src/ds4/"):   # (maya-ds4's seats, PLAN-p7-ds4-port-1: the Ledger route - src/ds4/ds4_mem_route.hpp
+        return [inc("src/ds4", "models", "runtime/mem/include",   #  reads runtime/mem's headers; the family's declaration
+                "runtime/exec/include", "runtime/sample/include")]   #  (models/) and the runtime's seats ride along)
     if rel in ("src/kernels/cuda/glmd_dec.cu", "src/kernels/cuda/glmd_batch.cu"):   # saguaro-ling's only (never HIP-
         return [LING]   #  built anywhere else; the first HIP compile of them is this check / that build)
     if rel in ("src/kernels/cuda/elementwise.cu", "src/kernels/cuda/quantize_act.cu"):
