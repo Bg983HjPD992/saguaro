@@ -792,6 +792,77 @@ class HostRamBound(unittest.TestCase):
         self.assertEqual(RG.LONGCTX_HOST_MARGIN_GIB, 4)   # (kv_ctx_guarantee.hpp's kCtxHeadroomBytes)
 
 
+class PairSizing(unittest.TestCase):
+    """PLAN-gate-longctx-capacity item 2 (Paul's 12-20 hand-made 196608 config, ref/paul.out): the pair
+    item refused 40x on the P40 - the expert cache is not in VMM there, the slot budget is fixed
+    (580 MiB), so a 196608 config cannot hold 2 x 131072 ("the slot budget ... has no room for 117603
+    cells in slot 0").  The pair item now sizes its two conversations from what the (derived) config
+    backs - each = min(131072, the guaranteed context / 2, the slot budget's room) - the log names the
+    size, and a pair that cannot be at least 64K each is SKIPPED with the reason, not failed."""
+
+    # the engine's load line of the pair run (generate.cpp's paul-kv-giveway-164k): the guaranteed
+    # context and the slot budget's / give-way room's figures, on one line
+    PAUL_LINE = ("saguaro generate: CUDA0: the guaranteed context is 196608 of the configured 196608 cells: "
+                 "the slot budget (580 MiB) and the expert cache's give-way room (0 MiB - every slot the "
+                 "cache can give; evicted experts compute from the RAM tier) back it; 580 MiB of the budget "
+                 "is free\n")
+
+    def test_the_figures_come_from_the_engine_s_line(self):
+        self.assertEqual(RG.slot_budget_figures(self.PAUL_LINE), (580, 0))
+        self.assertEqual(RG.slot_budget_figures("the model loaded\n"), (None, None))
+        # (last line wins, as every figure here does)
+        two = self.PAUL_LINE + "saguaro generate: CUDA0: ... the slot budget (1024 MiB) and the expert " \
+                               "cache's give-way room (64 MiB - ...) back it; ...\n"
+        self.assertEqual(RG.slot_budget_figures(two), (1024, 64))
+
+    def test_the_slot_budget_s_room_excludes_the_give_way(self):
+        # (Paul's P40: the give path is off, the cache is not in VMM - the budget's room is the whole
+        #  guaranteed context there)
+        self.assertEqual(RG.slot_budget_room(196608, 580, 0), 196608)
+        # (a roomy card: the guaranteed context is (budget + give-way) per cell, so the budget's own
+        #  share is guaranteed * budget / (budget + give-way))
+        self.assertEqual(RG.slot_budget_room(400000, 1024, 4096), 80000)
+        self.assertIsNone(RG.slot_budget_room(None, 580, 0))
+        self.assertIsNone(RG.slot_budget_room(196608, None, None))
+        self.assertIsNone(RG.slot_budget_room(196608, 0, 0))
+
+    def test_paul_s_pair_is_sized_to_what_his_budget_backs(self):
+        # (2 x 131072 on the P40's fixed 580 MiB budget was refused 40x; the pair's conversations are
+        #  half the guaranteed context - 98304 each - and still run: above the 64K floor)
+        each, why = RG.pair_goal(131072, 196608, 580, 0)
+        self.assertEqual(each, 98304)
+        self.assertIn("the card guarantees 196608 cells", why)
+        self.assertIn("the slot budget alone backs 196608 cells", why)
+        self.assertGreaterEqual(each, RG.LONGCTX_PAIR_FLOOR)
+
+    def test_a_pair_below_the_floor_is_skipped_not_failed(self):
+        # (a small budget: half the guaranteed context is under the plan's 64K floor - the pair is
+        #  SKIPPED with the reason, not failed; the sizing says so)
+        each, why = RG.pair_goal(131072, 100000, 100, 0)
+        self.assertEqual(each, 50000)
+        self.assertLess(each, RG.LONGCTX_PAIR_FLOOR)
+        self.assertEqual(RG.LONGCTX_PAIR_FLOOR, 65536)
+
+    def test_no_guaranteed_line_leaves_the_plan_s_figure(self):
+        # (an engine without the guaranteed-context line: the pair sizes to the plan's figure - the
+        #  caller still clamps to the config's context, as before)
+        each, why = RG.pair_goal(131072)
+        self.assertEqual(each, 131072)
+        self.assertIn("no guaranteed-context line", why)
+        self.assertEqual(RG.pair_goal(131072, None, 580, 0)[0], 131072)
+
+    def test_the_tool_sizes_and_skips_from_these_figures(self):
+        # (the wiring, pinned as text the way the win steps are: long_ctx_check sizes the pair with
+        #  release_gate's own pair_goal, clamps to the config's context, and SKIPs below the floor)
+        src = (ROOT / "tools" / "qwen4" / "long_ctx_check.py").read_text(encoding="utf-8")
+        self.assertIn("RG.pair_goal(a.pair_tokens, g, budget_mib, givable_mib)", src)
+        self.assertIn("RG.slot_budget_figures(logs.text())", src)
+        self.assertIn("goal_pair = min(min(a.pair_tokens, ctx), each)", src)
+        self.assertIn("if goal_pair < RG.LONGCTX_PAIR_FLOOR:", src)
+        self.assertIn('SKIP pair:', src)
+        self.assertIn("skipped, not failed", src)
+
+
 class TmpLeftovers(unittest.TestCase):
     """PLAN-gate-tool-fixes-1311 item 1: the 12-17 aborted rc1 gates left 63 GB (mangonel tmpfs) and 25 GB
     (mortar tmpfs) of session saves in /tmp/qwen4-*/ and /tmp/longctx-*/.  The leftover scan on a fake /tmp:

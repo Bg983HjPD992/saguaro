@@ -26,7 +26,11 @@ CONFIG.json is a config ./saguaro.sh --setup wrote for Qwen4 - the host's produc
               read-back lines - a turn with none re-read the prompt from 0, and the RCA's failure lives in the
               restore path), the turn saves waited for before the restart (the serve path's write-behind)
   pair        two long conversations (>= --pair-tokens, the plan: 128K) grown and answered at once, one
-              thread each: both needles recalled, no refusal between them
+              thread each: both needles recalled, no refusal between them.  Each conversation is sized
+              from what the (derived) config backs - min(--pair-tokens, the engine's guaranteed context
+              / 2, the slot budget's room; release_gate.pair_goal, PLAN-gate-longctx-capacity item 2:
+              Paul's P40's fixed 580 MiB slot budget cannot hold 2 x 131072) - the log names the size,
+              and a pair that cannot be at least 64K each is SKIPPED with the reason, not failed
 
 Any refusal fails the step - EngineOutOfVram / EngineOutOfRam, "no free memory", "could not hold", the slot
 budget's "has no room for N cells", BADM with its ram/solo marker (release_gate.longctx_refusal_lines, over
@@ -414,12 +418,23 @@ def main() -> int:
             print(f"NOTE the engine printed a guaranteed context of {g} (the config's --max-context is "
                   f"{cfg_ctx}): the step proves {g}")
         goal_a = min(a.long_tokens, ctx)
-        goal_pair = min(a.pair_tokens, ctx)
         if goal_a < a.long_tokens:
             print(f"NOTE the host's context is {ctx}: the 200K item is clamped to it")
-        if goal_pair < a.pair_tokens:
-            print(f"NOTE the host's context is {ctx}: the pair's conversations are clamped to it (the plan's "
-                  f"floor is {a.pair_tokens})")
+        # ---- the pair's sizing (PLAN-gate-longctx-capacity item 2 - Paul's 12-20 hand-made 196608 config
+        # refused 2 x 131072 forty times: on a P40 the expert cache is not in VMM, the slot budget is fixed
+        # (580 MiB), so a 196608 config cannot hold 2 x 131072): each conversation is sized from what the
+        # (derived) config backs - min(--pair-tokens, the guaranteed context / 2, the slot budget's room,
+        # release_gate.pair_goal) - the log names the size, and a pair that cannot be at least 64K each is
+        # SKIPPED with the reason, not failed
+        budget_mib, givable_mib = RG.slot_budget_figures(logs.text())
+        each, pair_why = RG.pair_goal(a.pair_tokens, g, budget_mib, givable_mib)
+        goal_pair = min(min(a.pair_tokens, ctx), each)
+        pair_skip = None
+        if goal_pair < RG.LONGCTX_PAIR_FLOOR:
+            pair_skip = (f"the box cannot hold two conversations of at least {RG.LONGCTX_PAIR_FLOOR} tokens "
+                         f"each ({pair_why}; each would be {goal_pair})")
+        else:
+            print(f"NOTE the pair's conversations are ~{goal_pair} tokens each ({pair_why})", flush=True)
         # ---- grow-200k and grow-ctx: one conversation each, grown in agent-style turns, the needle checked,
         # its turn save waited for before the next one grows (the wait's window stays that conversation's
         # alone: a deeper later conversation's saves would match its count otherwise)
@@ -481,19 +496,26 @@ def main() -> int:
                     ok = True
                 results.append(ok)
                 print(f"{'PASS' if ok else 'FAIL'} restore/{name}: {why}", flush=True)
-        # ---- pair: two long conversations (>= --pair-tokens) grown and answered at once, one thread each
-        t1 = time.time()
+        # ---- pair: two long conversations (>= --pair-tokens, the plan: 128K - or what the box backs,
+        # sized above) grown and answered at once, one thread each.  A pair the box cannot hold at least
+        # 64K each of is SKIPPED with the reason, not failed (PLAN-gate-longctx-capacity item 2: Paul's
+        # P40's fixed 580 MiB slot budget cannot hold 2 x 131072 - the plan's floor decides)
+        if pair_skip is not None:
+            print(f"SKIP pair: {pair_skip} - skipped, not failed (the plan's floor: a pair below "
+                  f"{RG.LONGCTX_PAIR_FLOOR} tokens each is not a failure of the build)", flush=True)
+        else:
+            t1 = time.time()
 
-        def pair_one(tag: int) -> tuple:
-            ok, _hist, why, _expected, _mark = grow_and_check(a.port, model, tag, goal_pair, a, logs)
-            return ok, why
+            def pair_one(tag: int) -> tuple:
+                ok, _hist, why, _expected, _mark = grow_and_check(a.port, model, tag, goal_pair, a, logs)
+                return ok, why
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            pair_results = list(pool.map(pair_one, (2, 3)))
-        ok = all(r for r, _ in pair_results)
-        results.append(ok)
-        print(f"{'PASS' if ok else 'FAIL'} pair: two ~{goal_pair}-token conversations at once "
-              f"({time.time() - t1:.0f} s): " + "; ".join(why for _, why in pair_results), flush=True)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                pair_results = list(pool.map(pair_one, (2, 3)))
+            ok = all(r for r, _ in pair_results)
+            results.append(ok)
+            print(f"{'PASS' if ok else 'FAIL'} pair: two ~{goal_pair}-token conversations at once "
+                  f"({time.time() - t1:.0f} s): " + "; ".join(why for _, why in pair_results), flush=True)
         # ---- the refusals: the engine log and the server's output over the whole run (a refusal the server
         # retried and answered is still a refusal - the 12-07 rule: a refusal while a cache can yield is a bug)
         refusals = RG.longctx_refusal_lines(logs.text())

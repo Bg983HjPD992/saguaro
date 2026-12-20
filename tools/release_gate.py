@@ -1569,6 +1569,65 @@ def longctx_restore_lines(text: str) -> list:
     return [ln.strip() for ln in text.splitlines() if LONGCTX_RESTORE_RE.search(ln)]
 
 
+# The pair item's sizing (PLAN-gate-longctx-capacity item 2 - Paul's 12-20 hand-made 196608 config,
+# ref/paul.out): two conversations at once share one card's slot budget - on a P40 the expert cache is
+# not in VMM (the give path is off), the budget is fixed (580 MiB there), so a 196608 config cannot
+# hold 2 x 131072 and the refusals came 40 times ("the slot budget (SAGUARO_ELASTIC_SLOTS_MIB) has no
+# room for 117603 cells in slot 0").  The pair item now sizes its two conversations from what the
+# (derived) config backs: each = min(--pair-tokens, the engine's guaranteed context / 2, the slot
+# budget's room), the log names the size, and a pair that cannot be at least 64K each is SKIPPED with
+# the reason, not failed.
+LONGCTX_PAIR_FLOOR = 65536   # the plan's floor: a pair below it is SKIPPED, not failed
+# The engine's load line (generate.cpp's paul-kv-giveway-164k): "CUDA0: the guaranteed context is N of
+# the configured M cells: the slot budget (B MiB) and the expert cache's give-way room (G MiB - ...)
+# back it; ... of the budget is free"
+SLOT_BUDGET_RE = re.compile(r"the slot budget \((\d+) MiB\) and the expert cache's give-way room \((\d+) MiB")
+
+
+def slot_budget_figures(text: str) -> tuple:
+    """The slot budget's and the expert cache's give-way room's MiB the engine's guaranteed-context line
+    prints (last line wins); (None, None) when the log carries no such line (an engine without the
+    elastic slots' line: the pair sizes to the plan's figure and the config's context, as before)."""
+    budget = givable = None
+    for m in SLOT_BUDGET_RE.finditer(text):
+        budget, givable = int(m.group(1)), int(m.group(2))
+    return budget, givable
+
+
+def slot_budget_room(guaranteed, budget_mib, givable_mib):
+    """The cells the card's slot budget alone backs - the expert cache's give-way room left out, because
+    on a card whose expert cache is not in VMM (a P40: the give path is off) it never arrives: the
+    engine's guaranteed context is (budget + give-way room) per cell, so the budget's own share of it
+    is guaranteed * budget / (budget + give-way room).  None when the figures are unknown or there is
+    nothing to divide."""
+    if not guaranteed or guaranteed <= 0 or budget_mib is None or givable_mib is None:
+        return None
+    total = int(budget_mib) + int(givable_mib)
+    if total <= 0:
+        return None
+    return int(guaranteed) * int(budget_mib) // total
+
+
+def pair_goal(pair_tokens, guaranteed=None, budget_mib=None, givable_mib=None) -> tuple:
+    """The pair item's per-conversation target (item 2): min(pair_tokens, guaranteed / 2, the slot
+    budget's room) - two conversations at once share the card's budget, so the guaranteed context
+    splits in two, and the slot budget's room (slot_budget_room) is the room that exists even where
+    the give path cannot run (Paul's P40).  (each, why): why names the terms; when the engine printed
+    no guaranteed-context line the plan's figure stands (the caller still clamps to the config's
+    context, as before)."""
+    caps, why = [], []
+    if guaranteed and guaranteed > 0:
+        caps.append(int(guaranteed) // 2)
+        why.append(f"the card guarantees {int(guaranteed)} cells (two at once: {int(guaranteed) // 2} each)")
+        room = slot_budget_room(guaranteed, budget_mib, givable_mib)
+        if room is not None:
+            caps.append(room)
+            why.append(f"the slot budget alone backs {room} cells")
+    if not caps:
+        return int(pair_tokens), "the engine printed no guaranteed-context line: the pair sizes to the plan's figure"
+    return min(caps), "; ".join(why)
+
+
 def _step_long_ctx(beta: str, a) -> str:
     """The long-ctx step (the plan gate-longctx, the 12-15 RCA's item D): the configured context proved on the
     host's own config - tools/qwen4/long_ctx_check.py grows one conversation in agent-style turns to
