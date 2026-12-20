@@ -352,5 +352,91 @@ class Flash(unittest.TestCase):
         self.assertTrue(np.isfinite(mo["logits"]).all())
 
 
+class MixedExpertTypes(unittest.TestCase):
+    """F2 (ref/PLAN-nemochonk.md 7F row F2): the published files' per-block expert types on the Flash
+    fixture's geometry - ggml-org's Q2_K file (up MXFP4 + down Q2_K in every MoE block), the Xylolabs
+    step-ups (IQ1_S with the first 4 MoE blocks one tier up at IQ2_XXS) and Q3_K_XL (Q3_K with the
+    first 4 bumped to MXFP4). The non-MXFP4 expert tensors are written as gguf.fake_quant_bytes: type /
+    shape / offset fixtures, not value fixtures (value parity for these formats is F5's, against ggml's
+    own rows). The loader side - describe()'s per-block map, the sidecar's per-type offsets, the MTP
+    topologies, the licence keys, the unresolved tensors - is test_loader.py's, through the CLI."""
+
+    DSA = [3, 7, 11, 15, 19, 23, 27, 32, 36, 40, 44, 48]
+    DENSE = [0, 1, 50, 51]
+    NONE = [2, 6, 10, 14, 18, 22, 26, 31, 35, 39, 43, 47]
+    # every DSA block also carries a MoE FFN: the trunk's MoE blocks are the 52 minus the 4 dense and
+    # the 12 FFN-less, plus the MTP block (37)
+    MOE = sorted((set(range(52)) - set(DENSE) - set(NONE)) | {52})
+    STEP = [3, 4, 5, 7]          # the first 4 MoE blocks, the published step-ups' blocks
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.d = pathlib.Path(cls.tmp.name)
+        tiny.write(cls.d / "flash-q2k.blk.gguf", layout="mx", names_map="blk", geo=geometry.flash(),
+                   expert_types={i: ("MXFP4", "Q2_K") for i in cls.MOE})
+        tiny.write(cls.d / "flash-stepup.blk.gguf", layout="mx", names_map="blk", geo=geometry.flash(),
+                   expert_types={i: ("IQ2_XXS", "IQ2_XXS") if i in cls.STEP else ("IQ1_S", "IQ1_S")
+                                 for i in cls.MOE})
+        tiny.write(cls.d / "flash-q3kxl.blk.gguf", layout="mx", names_map="blk", geo=geometry.flash(),
+                   expert_types={i: ("MXFP4", "MXFP4") if i in cls.STEP else ("Q3_K", "Q3_K")
+                                 for i in cls.MOE})
+        # the sidecar knob at the writer level: the metadata declares the MTP block, the tensors are out
+        tiny.write(cls.d / "flash-sidecar-meta.blk.gguf", layout="mx", names_map="blk",
+                   geo=geometry.flash(), drop_mtp=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_the_maps_round_trip_through_the_files(self):
+        self.assertEqual(len(self.MOE), 37)   # the 36 trunk MoE blocks (every DSA one included) + MTP
+        want = {
+            "flash-q2k.blk.gguf": {i: ("MXFP4", "Q2_K") for i in self.MOE},
+            "flash-stepup.blk.gguf": {i: ("IQ2_XXS", "IQ2_XXS") if i in self.STEP else ("IQ1_S", "IQ1_S")
+                                      for i in self.MOE},
+            "flash-q3kxl.blk.gguf": {i: ("MXFP4", "MXFP4") if i in self.STEP else ("Q3_K", "Q3_K")
+                                     for i in self.MOE},
+        }
+        # the tiny geometry's expert half is 64 x 96 = 6144 elements; 16 experts a tensor
+        per = {t: gguf.nbytes(t, (64, 96, 16)) for t in
+               ("MXFP4", "Q2_K", "Q3_K", "IQ1_S", "IQ2_XXS")}
+        self.assertEqual((per["MXFP4"], per["Q2_K"], per["Q3_K"], per["IQ1_S"], per["IQ2_XXS"]),
+                         (52224, 32256, 42240, 19200, 25344))
+        for fn, types in want.items():
+            r = gguf.Reader(self.d / fn)
+            for i in self.MOE:
+                up, dn = r.tensors[f"blk.{i}.ffn_up_exps.weight"], r.tensors[f"blk.{i}.ffn_down_exps.weight"]
+                self.assertEqual((up.type_name, dn.type_name), types[i], f"{fn} blk.{i}")
+                self.assertEqual(up.nbytes, per[types[i][0]], f"{fn} blk.{i} up")
+                self.assertEqual(dn.nbytes, per[types[i][1]], f"{fn} blk.{i} down")
+            # the dense tensors keep the mx layout's types (the mixing is experts only)
+            self.assertEqual(r.tensors["blk.0.attn_q.weight"].type_name, "BF16")
+            self.assertEqual(r.tensors["blk.0.ffn_up.weight"].type_name, "BF16")
+            self.assertEqual(r.tensors["blk.3.ffn_up_shexp.weight"].type_name, "BF16")
+            self.assertEqual(r.tensors["blk.52.ffn_up_exps.weight"].type_name, types[52][0])
+
+    def test_the_mixing_touches_experts_only(self):
+        """Same seed, same geometry: every non-expert tensor is byte-identical across the three files
+        (the mixed layout changes the expert tensors and nothing else)."""
+        rs = [gguf.Reader(self.d / fn) for fn in
+              ("flash-q2k.blk.gguf", "flash-stepup.blk.gguf", "flash-q3kxl.blk.gguf")]
+        base = rs[0]
+        for name, t in base.tensors.items():
+            if name.endswith(("ffn_up_exps.weight", "ffn_down_exps.weight")):
+                continue
+            for r in rs[1:]:
+                self.assertEqual(r.raw(name), base.raw(name), name)
+
+    def test_drop_mtp_keeps_the_metadata(self):
+        """The sidecar knob: nextn_predict_layers and the 53-entry arrays stay, the MTP block's tensors
+        are out (the loader's sidecar topology rides on this file shape)."""
+        r = gguf.Reader(self.d / "flash-sidecar-meta.blk.gguf")
+        self.assertEqual(r.value("nemochonk.block_count"), 53)
+        self.assertEqual(r.value("nemochonk.nextn_predict_layers"), 1)
+        self.assertFalse(any(n.startswith("blk.52.") for n in r.tensors))
+        self.assertEqual(len(r.tensors), 1375 - 27)   # the MTP block's 27 tensors are out
+
+
 if __name__ == "__main__":
     unittest.main()

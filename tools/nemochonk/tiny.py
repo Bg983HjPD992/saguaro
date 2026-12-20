@@ -76,7 +76,21 @@ def tokens(n: int = 40, seed: int = SEED + 1, vocab: int | None = None) -> list:
 
 
 def write(path, layout: str = "mx", names_map: str = "blk", geo: Geometry | None = None,
-          seed: int = SEED) -> pathlib.Path:
+          seed: int = SEED, expert_types: dict[int, tuple[str, str]] | None = None,
+          drop_mtp: bool = False, tensor_overrides: dict[str, tuple] | None = None,
+          license_kv: dict[str, str] | None = None) -> pathlib.Path:
+    """F2's fixture knobs (the published files' shapes, on the fixture's geometry):
+      expert_types: {block: (up_type, down_type)} - each MoE block's expert tensor types, written per
+        block (the Q2_K file's up-MXFP4/down-Q2_K pair, the Xylolabs step-ups, Q3_K_XL's bumped
+        blocks). A type this module has no exact encoder for (Q2_K / Q3_K / IQ1_S / IQ2_XXS ...) is
+        written as gguf.fake_quant_bytes: a type / shape / offset fixture, not a value fixture. Blocks
+        absent from the map keep MXFP4 (the mx layout's expert type).
+      drop_mtp: the metadata says the geometry (nextn_predict_layers, the MTP block in block_count) but
+        the MTP block's tensors are skipped - the sidecar topology (a separate MTP file carries them).
+      tensor_overrides: {blk name: (shape, type_name, data)} - replace a spec tensor (the NR12 test:
+        magnitudedev-style small output.weight). Keyed by blk name; the orig map renames them.
+      license_kv: {key: value} - the general.license* keys (ggml-org's headers carry them; the
+        Xylolabs / magnitudedev headers carry none)."""
     geo = geo or tiny()
     vals = _values(geo, seed)
     w = gguf.Writer()
@@ -86,16 +100,34 @@ def write(path, layout: str = "mx", names_map: str = "blk", geo: Geometry | None
     w.add("tokenizer.ggml.model", "test", "string")
     w.add("tokenizer.ggml.tokens", [f"tok_{i}" for i in range(V)], "array:string")
     w.add("tokenizer.ggml.scores", [0.0] * V, "array:f32")
+    if license_kv:
+        for k, v in license_kv.items():
+            w.add(k, v, "string")
+    mtp_block = geo.blocks[-1].index if geo.has_mtp else None
     for s in names.specs(geo):
+        if drop_mtp and mtp_block is not None and s.block == mtp_block:
+            continue
+        if tensor_overrides and s.blk in tensor_overrides:
+            continue   # written after the loop (the override's name depends on the map)
         v, mx = vals[s.blk]
         name = s.blk if names_map == "blk" else names.orig_name(geo, s)
         if layout == "f32":
             w.add_tensor(name, s.shape, "F32", gguf.encode("F32", v))
         elif s.expert:
-            w.add_tensor(name, s.shape, "MXFP4", gguf.mxfp4_from_codes(*mx))
+            t = "MXFP4"
+            if expert_types and s.block in expert_types:
+                t = expert_types[s.block][0 if s.kind == "ffn_up_exps.weight" else 1]
+            if t == "MXFP4":
+                w.add_tensor(name, s.shape, "MXFP4", gguf.mxfp4_from_codes(*mx))
+            else:
+                w.add_tensor(name, s.shape, t, gguf.fake_quant_bytes(t, s.shape, seed))
         else:
             t = "F32" if s.f32 else "BF16"
             w.add_tensor(name, s.shape, t, gguf.encode(t, v))
+    if tensor_overrides:
+        orig_of = {s.blk: names.orig_name(geo, s) for s in names.specs(geo)} if names_map == "orig" else {}
+        for bn, (shape, t, data) in tensor_overrides.items():
+            w.add_tensor(orig_of.get(bn, bn), shape, t, data)
     return w.write(path)
 
 
