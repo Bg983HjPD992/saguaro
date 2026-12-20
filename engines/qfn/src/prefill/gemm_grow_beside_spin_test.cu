@@ -28,9 +28,17 @@
 
 namespace {
 
+__device__ __forceinline__ void nap(unsigned ns) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
+    __nanosleep(ns);
+#else
+    (void) ns;
+#endif
+}
+
 __global__ void spin_until(volatile unsigned* word, unsigned want) {
     if (threadIdx.x == 0)
-        while (*word < want) __nanosleep(1000);
+        while (*word < want) nap(1000);
 }
 
 bool ok_or(cudaError_t e, const char* what) {
