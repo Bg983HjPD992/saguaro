@@ -1399,8 +1399,12 @@ int main() {
     # (include/saguaro/config/arch_rows_generated.hpp; PLAN-p6-arch-rows, P6 item 6)
     target_include_directories(maya-ds4 PRIVATE include ${_maya_gpu_include_directories} third_party/ggml
                           # (PLAN-p7-ds4-port-1 unit 1: the Ledger route - src/ds4/ds4_mem_route.hpp reads
-                          # runtime/mem's headers; models/ seats the family's files - models/ds4/)
-                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include ${CMAKE_CURRENT_SOURCE_DIR}/models)
+                          # runtime/mem's headers; src/ds4 seats the family's Model - models/ds4/; models/
+                          # seats the family's declaration - models/ds4/ds4_spec.hpp; the runtime's seats
+                          # saguaro/model/model.hpp reaches - the planner, the exec plan, the sampler's type)
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include ${CMAKE_CURRENT_SOURCE_DIR}/models
+                          ${CMAKE_CURRENT_SOURCE_DIR}/src/ds4 ${CMAKE_CURRENT_SOURCE_DIR}/runtime/exec/include
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/sample/include)
     # the commit and the release `maya-ds4 --version` and --verbose name, written at every build (cmake/build_id.cmake:
     # git's commit, a source archive's BUILD_ID file, or -DMAYA_BUILD_ID=...; the release from VERSION)
     set(MAYA_BUILD_ID "" CACHE STRING "maya-ds4 --version's build id (empty: git's commit, or the BUILD_ID file)")
@@ -1427,6 +1431,11 @@ int main() {
     target_include_directories(maya-ds4 PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_link_libraries(maya-ds4 PRIVATE maya_kernels maya_kernels_cpu maya_spec ${_maya_gpu_runtime_target}
                           ${_maya_gpu_blas_target})
+    # PLAN-p7-ds4-port-1 unit 1: the DS4 family's Model (models/ds4/ds4_runtime.cpp) and its
+    # registration (models/ds4/register.cpp) compile into the engine binary - the registrar runs at
+    # start, nothing in the engine path calls it yet (the old path stays the default until units 2-3
+    # and the card gates; the plan's "behind the existing engine path")
+    target_sources(maya-ds4 PRIVATE models/ds4/ds4_runtime.cpp models/ds4/register.cpp)
     if(MAYA_ENABLE_HIP AND MAYA_HIPBLASLT_AVAILABLE)   # (the prompt path's dense GEMMs: ds4_lt.cu)
       set_source_files_properties(src/ds4/ds4_lt.cu PROPERTIES COMPILE_DEFINITIONS MAYA_HIPBLASLT_AVAILABLE=1)
       target_link_libraries(maya-ds4 PRIVATE roc::hipblaslt)
@@ -3384,6 +3393,9 @@ endif()
 add_subdirectory(models/nemochonk)
 # Muse Glimmer: the family's GL0.1 reference fixtures and their ctest
 add_subdirectory(models/glimmer)
+# DS4 (DeepSeek-V4.1-Flash + ERNIE-5.5): the ARCH 3 family's declaration + the Ledger route's CPU tests
+# (PLAN-p7-ds4-port-1 unit 1; the runtime Model + the registration compile into maya-ds4 below)
+add_subdirectory(models/ds4)
 
 if(MAYA_BUILD_TESTS)
   # Model-level checks may be absent from source distributions.
