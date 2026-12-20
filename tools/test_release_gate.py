@@ -629,6 +629,7 @@ class DerivedConfig(unittest.TestCase):
         self.assertEqual(d["parallel"], 2)          # (unchanged: the split already counts them)
         self.assertEqual(d["configured"], 524288)
         self.assertIn("the box holds 700000 cells", d["why"])
+        self.assertEqual(d["bound"], "engine warning")   # (the engine's warning is the bound that won)
 
     def test_a_config_that_fits_is_not_derived(self):
         args = ["--max-context", "131072"]
@@ -648,18 +649,20 @@ class DerivedConfig(unittest.TestCase):
         log = tmp / "engine.log"
         log.write_text(self.WARN_RAM + self.WARN_CARD, encoding="utf-8")
         out = tmp / "out" / "longctx-derived.json"
-        self.assertEqual(RG.derive_longctx_config(cfg, log, out), str(out))
+        path, bound = RG.derive_longctx_config(cfg, log, out)
+        self.assertEqual(path, str(out))
+        self.assertEqual(bound, "engine warning")
         derived = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(derived["args"][derived["args"].index("--max-context") + 1], "350000")
         self.assertEqual(derived["args"][derived["args"].index("--session-dir") + 1], "/s")
         self.assertEqual(derived["parallel"], 2)
         self.assertEqual(derived["port"], 8080)                 # (the same file, only --max-context reduced)
-        # (no warning in the log: no derived file, None; an unreadable log too)
+        # (no warning in the log and no host reading: no derived file, (None, "none"); an unreadable log too)
         quiet = tmp / "quiet.log"
         quiet.write_text("the model loaded\n", encoding="utf-8")
-        self.assertIsNone(RG.derive_longctx_config(cfg, quiet, tmp / "out2" / "x.json"))
+        self.assertEqual(RG.derive_longctx_config(cfg, quiet, tmp / "out2" / "x.json"), (None, "none"))
         self.assertFalse((tmp / "out2").exists())
-        self.assertIsNone(RG.derive_longctx_config(cfg, tmp / "nope.log", tmp / "out3" / "x.json"))
+        self.assertEqual(RG.derive_longctx_config(cfg, tmp / "nope.log", tmp / "out3" / "x.json"), (None, "none"))
 
     def test_the_generated_step_runs_the_derived_config_and_names_both(self):
         s = steps()["long-ctx"]
@@ -671,6 +674,122 @@ class DerivedConfig(unittest.TestCase):
         self.assertIn("the gate log names both configs", s)
         self.assertLess(s.index('LONGCTX_CFG="$DERIVED"'), s.index("tools/qwen4/long_ctx_check.py"))
         self.assertLess(s.index("LONGCTX_LOG="), s.index("LONGCTXDERIVE"))
+        # (PLAN-gate-longctx-capacity item 1: the host's own reading at the step's start, after the
+        #  prod-clear stopped production, and the bound that won named in the gate log - "none" too)
+        self.assertIn("/proc/meminfo", s)
+        self.assertIn("GATE_MEMAVAIL_KB", s)
+        self.assertIn("memavail_kib=mem", s)
+        self.assertIn("the bound that won", s)
+        self.assertIn("the derivation's bound: none", s)
+        self.assertLess(s.index("GATE_MEMAVAIL_KB="), s.index("LONGCTXDERIVE"))
+
+
+class HostRamBound(unittest.TestCase):
+    """PLAN-gate-longctx-capacity item 1 (Paul's 12-20 262144 OOM, ref/paul-1-262k-oom.out): the engine's
+    load-time guarantee check reads MemAvailable at LOAD and does not count the processes that grow after
+    it - Paul's own 9B llama-server beside the engine - so the configured 262144 was called guaranteed and
+    grow-ctx OOM-killed the engine (24.7 GB anon on his 31 GB box).  The gate now reads the host itself at
+    the step's start (after production is stopped): MemAvailable less the 4 GiB margin (the engine's own
+    headroom, kv_ctx_guarantee.hpp's kCtxHeadroomBytes) against the engine's printed per-cell host K/V
+    cost (the KV streaming line's own figures), and lowers --max-context to what that backs - with the
+    bound that won named in the log (engine warning / host RAM / none)."""
+
+    # the engine's load log of the OOM run: the KV streaming line (the per-cell host K/V cost) and the
+    # guarantee's own word that 262144 fits - no warning anywhere, the case the engine's check missed
+    PAUL_LOG = ("saguaro generate: KV streaming: 8.00 GiB of pinned RAM for the K/V of every session at "
+                "--max-context 262144 (the solo session 6.00 GiB, the batch slots and the drafters 2.00 GiB); "
+                "the sessions' copies grow with their conversations, 24.00 GiB if every one were full\n"
+                "saguaro generate: the configured --max-context 262144 is guaranteed at load: the sessions' "
+                "K/V copies are pinned whole: the box holds the configured context\n")
+    # MemAvailable at the step's start, after the prod-clear stopped production, his 9B still up: 12 GiB
+    PAUL_MEMAVAIL_KIB = 12 * 1024 * 1024
+
+    def test_the_per_cell_cost_is_the_engine_s_own_figures(self):
+        # (24.00 GiB whole-context reserve over 262144 cells - the "if every one were full" figure, the one
+        #  that scales with the context - rounded up: 98304 bytes per cell)
+        self.assertEqual(RG.host_kv_per_cell(self.PAUL_LOG), 98304)
+        # (the pinned figure alone, when the copies are not elastic: 8.00 GiB over 262144 = 32768)
+        self.assertEqual(RG.host_kv_per_cell("saguaro generate: KV streaming: 8.00 GiB of pinned RAM for "
+                                             "the K/V of every session at --max-context 262144\n"), 32768)
+        self.assertIsNone(RG.host_kv_per_cell("the model loaded\n"))
+        # (last line wins, as every figure here does)
+        two = self.PAUL_LOG + ("saguaro generate: KV streaming: 4.00 GiB of pinned RAM for the K/V of every "
+                               "session at --max-context 65536\n")
+        self.assertEqual(RG.host_kv_per_cell(two), 65536)       # (4 GiB over 65536 = 65536 B/cell)
+
+    def test_paul_s_oom_config_is_derived_to_what_his_ram_backs(self):
+        d = RG.derive_overalloc(["--max-context", "262144", "--session-dir", "/s"], 1,
+                                RG.overalloc_advice(self.PAUL_LOG),
+                                memavail_kib=self.PAUL_MEMAVAIL_KIB, kv_per_cell=98304)
+        self.assertIsNotNone(d)
+        # ((12 GiB - 4 GiB margin) / 98304 B per cell = 8 GiB of room = 87381 cells)
+        self.assertEqual(d["ctx"], (self.PAUL_MEMAVAIL_KIB * 1024 - RG.LONGCTX_HOST_MARGIN_GIB * (1 << 30)) // 98304)
+        self.assertEqual(d["args"][d["args"].index("--max-context") + 1], str(d["ctx"]))
+        self.assertEqual(d["bound"], "host RAM")                # (the engine warned nothing: the host's RAM won)
+        self.assertIn("the host's RAM backs", d["why"])
+        self.assertIn("98304 bytes per cell", d["why"])
+
+    def test_the_host_bound_alone_derives_and_writes(self):
+        (ROOT / "scratch").mkdir(exist_ok=True)
+        t = tempfile.TemporaryDirectory(dir=str(ROOT / "scratch"))
+        self.addCleanup(t.cleanup)
+        tmp = Path(t.name)
+        cfg = tmp / "cfg.json"
+        cfg.write_text(json.dumps({"args": ["--max-context", "262144", "--session-dir", "/s"], "port": 8091}),
+                       encoding="utf-8")
+        log = tmp / "engine.log"
+        log.write_text(self.PAUL_LOG, encoding="utf-8")
+        out = tmp / "out" / "longctx-derived.json"
+        path, bound = RG.derive_longctx_config(cfg, log, out, memavail_kib=self.PAUL_MEMAVAIL_KIB)
+        self.assertEqual(path, str(out))
+        self.assertEqual(bound, "host RAM")
+        ctx = (self.PAUL_MEMAVAIL_KIB * 1024 - RG.LONGCTX_HOST_MARGIN_GIB * (1 << 30)) // 98304
+        derived = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(derived["args"][derived["args"].index("--max-context") + 1], str(ctx))
+
+    def test_no_host_reading_or_no_cost_leaves_the_config_alone(self):
+        # (MemAvailable unreadable, or the engine printed no KV streaming line: no host bound - the
+        #  engine's warning bound still applies, and with neither the config runs as given)
+        self.assertEqual(RG.derive_overalloc(["--max-context", "262144"], 1,
+                                             RG.overalloc_advice(self.PAUL_LOG),
+                                             memavail_kib=None, kv_per_cell=98304), None)
+        self.assertEqual(RG.derive_overalloc(["--max-context", "262144"], 1,
+                                             RG.overalloc_advice(self.PAUL_LOG),
+                                             memavail_kib=self.PAUL_MEMAVAIL_KIB, kv_per_cell=None), None)
+        # (the host's reading backs what is configured: nothing to derive)
+        roomy = (262144 * 98304 + RG.LONGCTX_HOST_MARGIN_GIB * (1 << 30)) // 1024 + 1
+        self.assertEqual(RG.derive_overalloc(["--max-context", "262144"], 1,
+                                             RG.overalloc_advice(self.PAUL_LOG),
+                                             memavail_kib=roomy, kv_per_cell=98304), None)
+        # (a room at or under the margin: no host bound - a config the RAM cannot back at all is left to
+        #  the step's own refusals, not derived to zero)
+        self.assertEqual(RG.derive_overalloc(["--max-context", "262144"], 1,
+                                             RG.overalloc_advice(self.PAUL_LOG),
+                                             memavail_kib=RG.LONGCTX_HOST_MARGIN_GIB * 1024 * 1024,
+                                             kv_per_cell=98304), None)
+
+    def test_both_bounds_name_the_winner(self):
+        # (the engine's warning bound and the host's RAM bound: the smaller one wins and is named; a tie
+        #  names both)
+        warn = DerivedConfig.WARN_RAM          # ("it holds 700000 or less for all of them together", parallel 1)
+        d = RG.derive_overalloc(["--max-context", "262144"], 1, RG.overalloc_advice(warn),
+                                memavail_kib=self.PAUL_MEMAVAIL_KIB, kv_per_cell=98304)
+        self.assertEqual(d["ctx"], 87381)      # (the host's 8 GiB of room is below the engine's 700000)
+        self.assertEqual(d["bound"], "host RAM")
+        roomy = (700001 * 98304) // 1024 + RG.LONGCTX_HOST_MARGIN_GIB * 1024 * 1024 + 1
+        d = RG.derive_overalloc(["--max-context", "2000000"], 1, RG.overalloc_advice(warn),
+                                memavail_kib=roomy, kv_per_cell=98304)
+        self.assertEqual(d["ctx"], 700000)     # (the engine's bound is the smaller: the host backs more)
+        self.assertEqual(d["bound"], "engine warning")
+        tie = 700000 * 98304                   # (the engine's total and the host's room meet at 700000 cells)
+        d = RG.derive_overalloc(["--max-context", "2000000"], 1, RG.overalloc_advice(warn),
+                                memavail_kib=tie // 1024 + RG.LONGCTX_HOST_MARGIN_GIB * 1024 * 1024,
+                                kv_per_cell=98304)
+        self.assertEqual(d["ctx"], 700000)
+        self.assertEqual(d["bound"], "engine warning + host RAM")
+
+    def test_the_margin_is_the_engine_s_own_headroom(self):
+        self.assertEqual(RG.LONGCTX_HOST_MARGIN_GIB, 4)   # (kv_ctx_guarantee.hpp's kCtxHeadroomBytes)
 
 
 class TmpLeftovers(unittest.TestCase):
