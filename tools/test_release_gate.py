@@ -863,6 +863,27 @@ class PairSizing(unittest.TestCase):
         self.assertIn("skipped, not failed", src)
 
 
+class KenRuleNamedConfig(unittest.TestCase):
+    """Ken's rule (12-17, the plan gate-longctx-capacity's item 3): an over-allocated host config is
+    gated with a smaller valid config - name it in the gate output.  The gate's step echo names both
+    configs and the bound that won (pinned in DerivedConfig / HostRamBound); here the tool's own output
+    is pinned: the config it proves - the derived VALID one when the host's config was over-allocated -
+    named in the step's first lines, the dry-run plan and the final verdict."""
+
+    def test_the_tool_names_the_config_it_proves(self):
+        src = (ROOT / "tools" / "qwen4" / "long_ctx_check.py").read_text(encoding="utf-8")
+        self.assertIn("config file: {a.config}", src)
+        self.assertIn("Ken's rule, 12-17", src)
+        self.assertIn("config: {a.config}; logs in", src)          # (the final verdict line)
+        self.assertIn('print(f"  config:      {a.config}")', src)  # (the dry-run plan)
+
+    def test_the_gate_step_echo_names_both_configs_and_the_bound(self):
+        s = steps()["long-ctx"]
+        self.assertIn("over-allocated for this box (the bound that won:", s)
+        self.assertIn("the derived config $DERIVED", s)
+        self.assertIn("runs the config $CFG as given", s)
+
+
 class TmpLeftovers(unittest.TestCase):
     """PLAN-gate-tool-fixes-1311 item 1: the 12-17 aborted rc1 gates left 63 GB (mangonel tmpfs) and 25 GB
     (mortar tmpfs) of session saves in /tmp/qwen4-*/ and /tmp/longctx-*/.  The leftover scan on a fake /tmp:

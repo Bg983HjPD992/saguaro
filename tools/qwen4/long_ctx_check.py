@@ -39,7 +39,9 @@ needle gone) or finish=length below max_tokens (the 1.3.4 bug's shape: a refusal
 tokens; release_gate's own verdicts - the parsing is the gate's, imported the way the soak step's scripts
 import it: the install is a checkout of this tree).  The Paul 12-15 lines are pinned against the parser in
 tools/test_release_gate.py: they FAIL it - a build that repeats them fails this step.  Exit 0 when every
-item passes.
+item passes.  The step's own output names the config it proved - the gate's derived VALID config when the
+host's config was over-allocated (Ken's rule, 12-17: an over-allocated host config is gated with a smaller
+valid config, named in the gate output; the gate's step echo names both).
 
 stdlib only; no GPU is touched by the tool itself beyond the server it starts (the gate's model step: the
 cards are the gate's around it).
@@ -342,11 +344,16 @@ def main() -> int:
     cfg_path = work / "qwen4-longctx.json"
     server = [a.python, str(root / "serve" / "server.py"), "--config", str(cfg_path), "--port", str(a.port),
               "--host", "127.0.0.1"]
-    print(f"work {work}\nconfig: {json.dumps(cfg)}\nserver: {' '.join(server)}")
+    print(f"work {work}\nconfig file: {a.config}   (the config proved - the gate's derived VALID one when the\n"
+          f"  host's config was over-allocated: Ken's rule, 12-17)\n"
+          f"config: {json.dumps(cfg)}\nserver: {' '.join(server)}")
     if a.dry_run:
         print("the plan (dry run - nothing sent):")
+        print(f"  config:      {a.config}")
         print(f"  items:       grow-200k (~{a.long_tokens} tokens), grow-ctx (the configured --max-context), "
-              f"restore (restart + continue each), pair (2 x ~{a.pair_tokens} at once)")
+              f"restore (restart + continue each), pair (2 x ~{a.pair_tokens} at once, each sized from what "
+              f"the config backs - min with the guaranteed context / 2 and the slot budget's room - and "
+              f"SKIPPED below {RG.LONGCTX_PAIR_FLOOR} each)")
         print(f"  growth:      agent-style turns of ~{a.turn_tokens}-token tool results, every answer appended "
               f"as answered; the needle {NEEDLE!r} planted in the first turn, checked in the last")
         print(f"  verdicts:    release_gate's own - longctx_refusal_lines / longctx_answer_verdict / "
@@ -537,7 +544,7 @@ def main() -> int:
         out_f.close()
         keeper.cleanup()
     print(f"long-ctx: {'PASS' if results and all(results) else 'FAIL'} "
-          f"({sum(1 for r in results if r)}/{len(results)}; logs in {keeper.where()})")
+          f"({sum(1 for r in results if r)}/{len(results)}; config: {a.config}; logs in {keeper.where()})")
     return 0 if results and all(results) else 1
 
 
