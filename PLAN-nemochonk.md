@@ -687,11 +687,14 @@ Flash r3: 26 x 32 MiB ranges - shard 1 and the last shard of each file - plus re
 Not verified, and left to the jobs above: the sm_61 build of any kernel (no CUDA 12 on this box); real speed on our
 cards; the CPU time of the llama.cpp reference runs (Nano and Flash). Flash-specific disclosures (full list in
 REPORT-nemochonk-flash-plan.md):
-- **Middle shards of the 7 split Flash files were not read** (the brief scopes headers to shard 1; the last shard
-  was read too, to complete the non-expert tensor set). Their expert types are assumed uniform with shard 1 / the
-  last shard - true for ggml-org (all MXFP4 / up-MXFP4+down-Q2_K) and magnitudedev; for Xylolabs the documented
-  step-ups are at the first MoE blocks (visible in shard 1), so the middle is assumed base-tier. N0.2's loader
-  test enumerates every tensor of every full file before a layout ships.
+- **Middle shards of the 10 split Flash files (split.count 3-6) were not read** (the brief scopes headers to
+  shard 1; the last shard was read too, to complete the non-expert tensor set). For ggml-org MXFP4/Q2_K and
+  Xylolabs IQ1_M/IQ2_XXS the unread middle tensors are experts only (tensor counts close), so their type tables
+  and traffic are complete; for the rest the middle also holds non-expert tensors and the 3F traffic rows are
+  marked extrapolated. Expert types of unread middle blocks are assumed uniform with shard 1 / the last shard -
+  true for ggml-org (all MXFP4 / up-MXFP4+down-Q2_K) and magnitudedev; for Xylolabs the documented step-ups are
+  at the first MoE blocks (visible in shard 1), so the middle is assumed base-tier. N0.2's loader test enumerates
+  every tensor of every full file before a layout ships.
 - magnitudedev's small BF16 `output.weight` (46.1 M elements) is unidentified (NR12/QF4); its separate 6.5 GB MTP
   file's pairing (all three of its mains embed blk.52) is unexplained by the card.
 - The Xylolabs/magnitudedev traffic figures marked "extrap." in 3F are block-role scalings of partial header reads,
