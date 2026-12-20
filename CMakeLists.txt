@@ -1397,7 +1397,10 @@ int main() {
     set_target_properties(maya-ds4 PROPERTIES OUTPUT_NAME saguaro-ds4)   # the program's name (the target keeps its old one)
     # `include`: ds4_arch_defaults.cpp reads the generated per-arch rows
     # (include/saguaro/config/arch_rows_generated.hpp; PLAN-p6-arch-rows, P6 item 6)
-    target_include_directories(maya-ds4 PRIVATE include ${_maya_gpu_include_directories} third_party/ggml)
+    target_include_directories(maya-ds4 PRIVATE include ${_maya_gpu_include_directories} third_party/ggml
+                          # (PLAN-p7-ds4-port-1 unit 1: the Ledger route - src/ds4/ds4_mem_route.hpp reads
+                          # runtime/mem's headers; models/ seats the family's files - models/ds4/)
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include ${CMAKE_CURRENT_SOURCE_DIR}/models)
     # the commit and the release `maya-ds4 --version` and --verbose name, written at every build (cmake/build_id.cmake:
     # git's commit, a source archive's BUILD_ID file, or -DMAYA_BUILD_ID=...; the release from VERSION)
     set(MAYA_BUILD_ID "" CACHE STRING "maya-ds4 --version's build id (empty: git's commit, or the BUILD_ID file)")

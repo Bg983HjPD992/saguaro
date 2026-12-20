@@ -11,6 +11,7 @@
 //   h = post * moe + comb^T h;  pre = f_pre
 // and after the last layer logits = head(rmsnorm(sum_s pre[s] h[s])).
 #include "ds4_model.hpp"
+#include "ds4_mem_route.hpp"   // (PLAN-p7-ds4-port-1 unit 1: the engine's allocations through the Ledger - MEM-1)
 #include "ds4_borrow.hpp"
 #include "ds4_elastic_group.hpp"
 #include "ds4_ep.hpp"
@@ -3200,7 +3201,11 @@ struct Model::Impl {
         if (rc_th.joinable()) rc_th.join();
         for (Dev& d : devs) {
             cudaSetDevice(d.id);
-            for (void* p : d.allocs) cudaFree(p);
+            // (the Ledger's un-record before the raw free - the route's F2 shape; untracked pointers pass through)
+            for (void* p : d.allocs) {
+                mem_route::untrack(p);
+                cudaFree(p);
+            }
             if (d.st) cudaStreamDestroy(d.st);
             if (d.ev) cudaEventDestroy(d.ev);
         }
@@ -3259,6 +3264,9 @@ struct Model::Impl {
             }
         }
         d.allocs.push_back(v);
+        // (the Ledger's record: the device bytes under the ambient owner scope - unit 1's route, MEM-1.
+        // The raw call above stays: the direct-site routing is units 2-3's, the allowlist entry names it.)
+        mem_route::track_alloc(v, mem_route::Where::device, d.id, mem_route::kNoNode, b, mem_route::ambient_tag());
         if (acct) *acct += b;
         else d.scratch += b;
         p = (T*) v;
@@ -3365,6 +3373,9 @@ struct Model::Impl {
 #endif
     }
     void hfree(void* p) {
+        // (the Ledger's un-record before the raw free - the route's F2 shape; a pointer the route never
+        // saw, a direct host allocation the direct-site routing (units 2-3) has not covered yet, passes through)
+        mem_route::untrack(p);
         size_t b = 0;
         {
             std::lock_guard<std::mutex> lk(ns_mu);
@@ -3381,12 +3392,22 @@ struct Model::Impl {
     // host-mapped memory (the same address on the host and every device), zeroed
     template <class T>
     bool hmap(T*& p, size_t n, std::string& err, int node = -1) {
-        void* v = ns_alloc(n * sizeof(T) + 64, node, true);
-        if (v == nullptr && cudaHostAlloc(&v, n * sizeof(T) + 64, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
-            err = "host-mapped memory (" + std::to_string((n * sizeof(T)) >> 20) + " MiB)";
-            return false;
+        const size_t b = n * sizeof(T) + 64;
+        void* v = ns_alloc(b, node, true);
+        size_t bytes = b;
+        if (v == nullptr) {
+            if (cudaHostAlloc(&v, b, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
+                err = "host-mapped memory (" + std::to_string((n * sizeof(T)) >> 20) + " MiB)";
+                return false;
+            }
+        } else {
+            bytes = (b + 4095) & ~(size_t) 4095;   // (ns_alloc's pages are rounded; the record carries what was mapped)
         }
-        std::memset(v, 0, n * sizeof(T) + 64);
+        std::memset(v, 0, b);
+        // (the Ledger's record: the host-mapped bytes on their NUMA node under the ambient owner scope -
+        // unit 1's route, MEM-1; hfree un-records before its raw free)
+        mem_route::track_alloc(v, mem_route::Where::host_pinned, mem_route::kNoDevice,
+                               node >= 0 ? node : mem_route::kNoNode, bytes, mem_route::ambient_tag());
         host_allocs.push_back(v);
         p = (T*) v;
         return true;
@@ -3567,11 +3588,21 @@ struct Model::Impl {
     template <class T>
     bool halloc(T*& p, size_t n, std::string& err, int node = -1) {
         rd_sync_note("a pinned allocation");
-        void* v = ns_alloc(n * sizeof(T) + 64, node, false);
-        if (v == nullptr && cudaHostAlloc(&v, n * sizeof(T) + 64, cudaHostAllocPortable) != cudaSuccess) {
-            err = "cudaHostAlloc " + std::to_string((n * sizeof(T)) >> 20) + " MiB failed";
-            return false;
+        const size_t b = n * sizeof(T) + 64;
+        void* v = ns_alloc(b, node, false);
+        size_t bytes = b;
+        if (v == nullptr) {
+            if (cudaHostAlloc(&v, b, cudaHostAllocPortable) != cudaSuccess) {
+                err = "cudaHostAlloc " + std::to_string((n * sizeof(T)) >> 20) + " MiB failed";
+                return false;
+            }
+        } else {
+            bytes = (b + 4095) & ~(size_t) 4095;   // (ns_alloc's pages are rounded; the record carries what was mapped)
         }
+        // (the Ledger's record: the pinned bytes on their NUMA node under the ambient owner scope - unit 1's
+        // route, MEM-1; hfree un-records before its raw free)
+        mem_route::track_alloc(v, mem_route::Where::host_pinned, mem_route::kNoDevice,
+                               node >= 0 ? node : mem_route::kNoNode, bytes, mem_route::ambient_tag());
         host_allocs.push_back(v);
         p = (T*) v;
         return true;
@@ -6484,6 +6515,7 @@ struct Model::Impl {
                         if (e != nullptr) cudaEventDestroy(e);
                 }
                 while (d.allocs.size() > m0[di].allocs) {
+                    mem_route::untrack(d.allocs.back());   // (the Ledger's un-record before the raw free)
                     cudaFree(d.allocs.back());
                     d.allocs.pop_back();
                 }
@@ -8849,6 +8881,8 @@ struct Model::Impl {
     }
 
     bool place_experts(std::string& err) {
+        // (the Ledger's owner scope: every allocation this phase makes is the experts' - unit 1's route, MEM-1)
+        const mem_route::Scope owner_scope(saguaro::mem::Owner::experts);
         // a mixed-precision quant (layers with experts in several layouts): every expert of those layers
         // in VRAM, in its class's arena - one GPU, no lending of the experts' room (the prompt path keeps its own)
         bool mixed = false;
@@ -12098,6 +12132,9 @@ struct Model::Impl {
         return v != nullptr && std::atoll(v) > 0 ? std::atoll(v) : 1048576;
     }
     bool el_fill(int n, std::string& err) {
+        // (the Ledger's owner scope: the elastic pool's granules are the conversations' K/V - unit 1's
+        // route, MEM-1; the claim-spanning growth is unit 2's)
+        const mem_route::Scope owner_scope(saguaro::mem::Owner::kv);
         const int64_t T = std::min<int64_t>(el_budget_tokens(), (int64_t) n * o.max_context);
         el_whole_dev.assign(devs.size(), 0.0);
         el_pool_dev.assign(devs.size(), 0.0);
