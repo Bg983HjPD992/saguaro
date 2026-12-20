@@ -1,5 +1,7 @@
 """N0.1: the NemoChonk fixture writer, both name maps, the numpy reference against the committed llama.cpp
-goldens, and the real-slice harness on the tiny model. CPU only; llama.cpp itself only where scratch/ has a build."""
+goldens, and the real-slice harness on the tiny model. F1 adds the Flash 52-block geometry's block-role
+map (the tiny fixture at Mistral 5 Flash's geometry, the roles read back from the file). CPU only;
+llama.cpp itself only where scratch/ has a build."""
 from __future__ import annotations
 
 import json
@@ -118,7 +120,7 @@ class Names(unittest.TestCase):
                           ("gdp", "moe"), ("gdp", "none")])
 
     def test_orig_names_invert(self):
-        for g in (geometry.tiny(), geometry.nano()):
+        for g in (geometry.tiny(), geometry.nano(), geometry.flash()):
             sp = names.specs(g)
             origs = [names.orig_name(g, s) for s in sp]
             self.assertEqual(len(set(origs)), len(origs))
@@ -245,6 +247,109 @@ class Tiny(unittest.TestCase):
         G = ncg.read(self.d / "slice7.ncg")
         self.assertIn("llama.mtp.logits", G)
         self.assertIn("ref.gdp_state-4", G)
+
+
+class Flash(unittest.TestCase):
+    """F1 (ref/PLAN-nemochonk.md 7F row F1, 3F's block map): the 52-block Flash geometry. The fixture is
+    the tiny model at the tiny dimensions carrying the real file's block map - the roles are read back from
+    the written file, never assumed - plus Flash's two config values Nano's files do not carry (the
+    ssm.decay_min -20 floor, the logit-space router bias). Synthetic only: no download, no real weights."""
+
+    DSA = [3, 7, 11, 15, 19, 23, 27, 32, 36, 40, 44, 48]     # every DSA block also carries a MoE FFN
+    DENSE = [0, 1, 50, 51]                                     # the dense FFN blocks (GDP mixers)
+    NONE = [2, 6, 10, 14, 18, 22, 26, 31, 35, 39, 43, 47]      # the 12 FFN-less GDP blocks
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.d = pathlib.Path(cls.tmp.name)
+        tiny.write(cls.d / "flash-mx.blk.gguf", layout="mx", names_map="blk", geo=geometry.flash())
+        tiny.write(cls.d / "flash-mx.orig.gguf", layout="mx", names_map="orig", geo=geometry.flash())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_block_role_map(self):
+        """The roles read from the written file: 52 trunk blocks + the MTP block, the plan's 3F map."""
+        g = ref.geometry_from_gguf(gguf.Reader(self.d / "flash-mx.blk.gguf"))
+        trunk = [b for b in g.blocks if not b.mtp]
+        self.assertEqual((len(g.blocks), len(trunk)), (53, 52))
+        self.assertTrue(g.blocks[-1].mtp)
+        self.assertEqual((g.blocks[-1].mixer, g.blocks[-1].ffn), ("dsa", "moe"))
+        # 3F's counts: 40 GDP + 12 DSA mixers, 36 MoE + 4 dense FFN sublayers, 12 GDP blocks without FFN
+        self.assertEqual((sum(b.mixer == "gdp" for b in trunk), sum(b.mixer == "dsa" for b in trunk),
+                          sum(b.ffn == "moe" for b in trunk), sum(b.ffn == "dense" for b in trunk),
+                          sum(b.ffn == "none" for b in trunk)), (40, 12, 36, 4, 12))
+        for i in self.DSA:
+            self.assertEqual((trunk[i].mixer, trunk[i].ffn), ("dsa", "moe"), f"blk.{i}")
+        for i in self.DENSE:
+            self.assertEqual((trunk[i].mixer, trunk[i].ffn), ("gdp", "dense"), f"blk.{i}")
+        for i in self.NONE:
+            self.assertEqual((trunk[i].mixer, trunk[i].ffn), ("gdp", "none"), f"blk.{i}")
+        rest = [i for i in range(52) if i not in self.DSA + self.DENSE + self.NONE]
+        self.assertEqual(len(rest), 24)
+        for i in rest:
+            self.assertEqual((trunk[i].mixer, trunk[i].ffn), ("gdp", "moe"), f"blk.{i}")
+        # the named slice of 7F / F-G0: blk.0 GDP+dense, blk.3 the first DSA+MoE, blk.6 GDP without FFN,
+        # blk.48 a late DSA+MoE, blk.52 the MTP block
+        self.assertEqual([(trunk[i].mixer, trunk[i].ffn) for i in (0, 3, 6, 48)],
+                         [("gdp", "dense"), ("dsa", "moe"), ("gdp", "none"), ("dsa", "moe")])
+        # 92 sublayers = the params.json hybrid_layer_pattern's length; the MTP block covers none
+        self.assertEqual([s for b in trunk for s in b.sublayers], list(range(92)))
+        self.assertEqual(g.blocks[-1].sublayers, ())
+        # the file's block list is the geometry's own: the roles round-trip
+        self.assertEqual([(b.mixer, b.ffn, b.mtp) for b in g.blocks],
+                         [(b.mixer, b.ffn, b.mtp) for b in geometry.flash().blocks])
+
+    def test_metadata_arrays(self):
+        """The file's per-block arrays and Flash's two config values, as written and as read back."""
+        r = gguf.Reader(self.d / "flash-mx.blk.gguf")
+        self.assertEqual(r.value("nemochonk.block_count"), 53)
+        self.assertEqual(r.value("nemochonk.nextn_predict_layers"), 1)
+        kv = r.value("nemochonk.attention.head_count_kv")
+        ff = r.value("nemochonk.feed_forward_length")
+        fe = r.value("nemochonk.expert_feed_forward_length")
+        self.assertEqual((len(kv), len(ff), len(fe)), (53, 53, 53))
+        self.assertEqual([i for i, v in enumerate(kv) if v], self.DSA + [52])
+        self.assertEqual([i for i, v in enumerate(ff) if v], self.DENSE)
+        moe = sorted(self.DSA + [i for i in range(52)
+                                 if i not in self.DSA + self.DENSE + self.NONE] + [52])
+        self.assertEqual([i for i, v in enumerate(fe) if v], moe)
+        self.assertEqual(len(moe), 37)
+        self.assertEqual(r.value("nemochonk.ssm.decay_min"), -20.0)
+        self.assertEqual(r.value("nemochonk.router_bias_space"), "logit")
+        # the rebuilt geometry carries both: the readers read them from the file, not from a literal
+        g = ref.geometry_from_gguf(r)
+        self.assertEqual(g.params["gdp"]["decay"]["lower_bound"], -20.0)
+        self.assertEqual(g.params["moe"]["router_bias_space"], "logit")
+
+    def test_slice_keeps_the_first_blocks(self):
+        """goldens.slice_model on the 52-block geometry: the first 7 blocks + the MTP block renumbered
+        after them, the roles intact (the harness F-G0's real-file slice rides on)."""
+        src = self.d / "flash-mx.blk.gguf"
+        out = goldens.slice_model([src], self.d / "flash-slice.gguf", n_blocks=7, with_mtp=True)
+        r = gguf.Reader(out)
+        self.assertEqual(r.value("nemochonk.block_count"), 8)
+        self.assertEqual(r.value("nemochonk.nextn_predict_layers"), 1)
+        g = ref.geometry_from_gguf(r)
+        self.assertEqual([(b.mixer, b.ffn, b.mtp) for b in g.blocks],
+                         [("gdp", "dense", False), ("gdp", "dense", False), ("gdp", "none", False),
+                          ("dsa", "moe", False), ("gdp", "moe", False), ("gdp", "moe", False),
+                          ("gdp", "none", False), ("dsa", "moe", True)])
+        self.assertIn("blk.7.nextn.eh_proj.weight", r.tensors)
+        self.assertNotIn("blk.8.attn_norm.weight", r.tensors)
+
+    def test_forward_runs_the_fixture(self):
+        """The fixture is runnable: ref.py walks all 53 blocks (GDP under the -20 decay clamp, the DSA
+        indexer, MoE under the logit-space bias, the dense FFNs, the MTP head) and the logits are finite."""
+        m = ref.Model(self.d / "flash-mx.blk.gguf")
+        toks = tiny.tokens(12)
+        o = m.forward(toks)
+        self.assertEqual(o["logits"].shape, (12, 256))
+        self.assertTrue(np.isfinite(o["logits"]).all())
+        mo = m.mtp(toks, o["result_norm"])
+        self.assertTrue(np.isfinite(mo["logits"]).all())
 
 
 if __name__ == "__main__":
