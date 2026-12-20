@@ -32,7 +32,11 @@ server.py on a spare port.  The items, in order:
               the RCA's failure lives in the restore path), the turn saves waited for before the restart (the
               serve path's write-behind)
   pair        two long conversations (>= --pair-tokens, the plan: 128K) grown and answered at once, one
-              thread each: both needles recalled, no refusal between them
+              thread each: both needles recalled, no refusal between them.  Each conversation is sized
+              from what the (derived) config backs - min(--pair-tokens, the engine's guaranteed context
+              / 2, the slot budget's room; release_gate.pair_goal, PLAN-gate-longctx-capacity item 2:
+              Paul's P40's fixed 580 MiB slot budget cannot hold 2 x 131072) - the log names the size,
+              and a pair that cannot be at least 64K each is SKIPPED with the reason, not failed
 
 Each run also prints the impossible-config check's skip line (release_gate.longctx_impossible_skip: a model
 that physically cannot run must be refused at load with numbers - the check is not wired into this step yet,
@@ -54,7 +58,10 @@ request's error body) - as does truncation (the needle gone) or finish=length be
 bug's shape: a refusal's one token read as max tokens; release_gate's own verdicts - the parsing is the
 gate's, imported the way the soak step's scripts import it: the install is a checkout of this tree).  The
 Paul 12-15 lines are pinned against the parser in tools/test_release_gate.py: they FAIL it - a build that
-repeats them fails this step.  Exit 0 when every item passes.
+repeats them fails this step.  Exit 0 when every item passes.  The step's own output names the config it
+proved - the gate's derived VALID config when the host's config was over-allocated (Ken's rule, 12-17: an
+over-allocated host config is gated with a smaller valid config, named in the gate output; the gate's step
+echo names both).
 
 stdlib only; no GPU is touched by the tool itself beyond the server it starts (the gate's model step: the
 cards are the gate's around it).
@@ -551,16 +558,23 @@ def main() -> int:
         print(f"prepared session: {a.prepared_session} ({prepared['target']} tokens, {len(prepared['hist'])} "
               f"messages, {n} session file(s) seeded into {work / 'sessions'}) - the max_context conversation "
               f"is restored from it, not grown live")
-    print(f"work {work}\nconfig: {json.dumps(cfg)}\nserver: {' '.join(server)}")
+    print(f"work {work}\nconfig file: {a.config}   (the config proved - the gate's derived VALID one when the\n"
+          f"  host's config was over-allocated: Ken's rule, 12-17)\n"
+          f"config: {json.dumps(cfg)}\nserver: {' '.join(server)}")
     if a.dry_run:
         print("the plan (dry run - nothing sent):")
+        print(f"  config:      {a.config}")
         if prepared is not None:
             print(f"  items:       grow-200k (~{a.long_tokens} tokens), ctx-file (the prepared "
                   f"{prepared['target']}-token conversation restored from the saved file), restore (restart + "
-                  f"continue grow-200k), pair (2 x ~{a.pair_tokens} at once)")
+                  f"continue grow-200k), pair (2 x ~{a.pair_tokens} at once, each sized from what the config "
+                  f"backs - min with the guaranteed context / 2 and the slot budget's room - and SKIPPED "
+                  f"below {RG.LONGCTX_PAIR_FLOOR} each)")
         else:
             print(f"  items:       grow-200k (~{a.long_tokens} tokens), grow-ctx (the configured --max-context), "
-                  f"restore (restart + continue each), pair (2 x ~{a.pair_tokens} at once)")
+                  f"restore (restart + continue each), pair (2 x ~{a.pair_tokens} at once, each sized from "
+                  f"what the config backs - min with the guaranteed context / 2 and the slot budget's room - "
+                  f"and SKIPPED below {RG.LONGCTX_PAIR_FLOOR} each)")
         print(f"  growth:      agent-style turns of ~{a.turn_tokens}-token tool results, every answer appended "
               f"as answered; the needle {NEEDLE!r} planted in the first turn, checked in the last")
         print(f"  verdicts:    release_gate's own - longctx_refusal_lines / longctx_answer_verdict / "
@@ -603,12 +617,23 @@ def main() -> int:
             print(f"NOTE the engine printed a guaranteed context of {g} (the config's --max-context is "
                   f"{cfg_ctx}): the step proves {g}")
         goal_a = min(a.long_tokens, ctx)
-        goal_pair = min(a.pair_tokens, ctx)
         if goal_a < a.long_tokens:
             print(f"NOTE the host's context is {ctx}: the 200K item is clamped to it")
-        if goal_pair < a.pair_tokens:
-            print(f"NOTE the host's context is {ctx}: the pair's conversations are clamped to it (the plan's "
-                  f"floor is {a.pair_tokens})")
+        # ---- the pair's sizing (PLAN-gate-longctx-capacity item 2 - Paul's 12-20 hand-made 196608 config
+        # refused 2 x 131072 forty times: on a P40 the expert cache is not in VMM, the slot budget is fixed
+        # (580 MiB), so a 196608 config cannot hold 2 x 131072): each conversation is sized from what the
+        # (derived) config backs - min(--pair-tokens, the guaranteed context / 2, the slot budget's room,
+        # release_gate.pair_goal) - the log names the size, and a pair that cannot be at least 64K each is
+        # SKIPPED with the reason, not failed
+        budget_mib, givable_mib = RG.slot_budget_figures(logs.text())
+        each, pair_why = RG.pair_goal(a.pair_tokens, g, budget_mib, givable_mib)
+        goal_pair = min(min(a.pair_tokens, ctx), each)
+        pair_skip = None
+        if goal_pair < RG.LONGCTX_PAIR_FLOOR:
+            pair_skip = (f"the box cannot hold two conversations of at least {RG.LONGCTX_PAIR_FLOOR} tokens "
+                         f"each ({pair_why}; each would be {goal_pair})")
+        else:
+            print(f"NOTE the pair's conversations are ~{goal_pair} tokens each ({pair_why})", flush=True)
         # ---- grow-200k: one conversation grown in agent-style turns, the needle checked, its turn save waited
         # for (the wait's window stays that conversation's alone: a deeper later conversation's saves would
         # match its count otherwise).  The max_context conversation: grown live (grow-ctx), or - with the
@@ -703,19 +728,26 @@ def main() -> int:
                     ok = True
                 results.append(ok)
                 print(f"{'PASS' if ok else 'FAIL'} restore/{name}: {why}", flush=True)
-        # ---- pair: two long conversations (>= --pair-tokens) grown and answered at once, one thread each
-        t1 = time.time()
+        # ---- pair: two long conversations (>= --pair-tokens, the plan: 128K - or what the box backs,
+        # sized above) grown and answered at once, one thread each.  A pair the box cannot hold at least
+        # 64K each of is SKIPPED with the reason, not failed (PLAN-gate-longctx-capacity item 2: Paul's
+        # P40's fixed 580 MiB slot budget cannot hold 2 x 131072 - the plan's floor decides)
+        if pair_skip is not None:
+            print(f"SKIP pair: {pair_skip} - skipped, not failed (the plan's floor: a pair below "
+                  f"{RG.LONGCTX_PAIR_FLOOR} tokens each is not a failure of the build)", flush=True)
+        else:
+            t1 = time.time()
 
-        def pair_one(tag: int) -> tuple:
-            ok, _hist, why, _expected, _mark = grow_and_check(a.port, model, tag, goal_pair, a, logs)
-            return ok, why
+            def pair_one(tag: int) -> tuple:
+                ok, _hist, why, _expected, _mark = grow_and_check(a.port, model, tag, goal_pair, a, logs)
+                return ok, why
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            pair_results = list(pool.map(pair_one, (2, 3)))
-        ok = all(r for r, _ in pair_results)
-        results.append(ok)
-        print(f"{'PASS' if ok else 'FAIL'} pair: two ~{goal_pair}-token conversations at once "
-              f"({time.time() - t1:.0f} s): " + "; ".join(why for _, why in pair_results), flush=True)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                pair_results = list(pool.map(pair_one, (2, 3)))
+            ok = all(r for r, _ in pair_results)
+            results.append(ok)
+            print(f"{'PASS' if ok else 'FAIL'} pair: two ~{goal_pair}-token conversations at once "
+                  f"({time.time() - t1:.0f} s): " + "; ".join(why for _, why in pair_results), flush=True)
         # ---- the refusals: the engine log and the server's output over the whole run (a refusal the server
         # retried and answered is still a refusal - the 12-07 rule: a refusal while a cache can yield is a bug)
         refusals = RG.longctx_refusal_lines(logs.text())
@@ -737,7 +769,7 @@ def main() -> int:
         out_f.close()
         keeper.cleanup()
     print(f"long-ctx [{family}]: {'PASS' if results and all(results) else 'FAIL'} "
-          f"({sum(1 for r in results if r)}/{len(results)}; logs in {keeper.where()})")
+          f"({sum(1 for r in results if r)}/{len(results)}; config: {a.config}; logs in {keeper.where()})")
     return 0 if results and all(results) else 1
 
 

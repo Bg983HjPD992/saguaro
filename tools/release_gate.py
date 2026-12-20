@@ -53,7 +53,10 @@ Each host, in order (each step's exit code is its verdict; a FAIL stops the host
                 prepare_long_session.py built it once per release - otherwise grown live, with a NOTE), the
                 server restarted and it restored from the engine's saved-conversation folder and continued one
                 turn (the needle recalled, the restore's own lines in the log), then two >=128K conversations
-                at once.  Any refusal (EngineOutOfVram / EngineOutOfRam, "no free memory", "could not hold"),
+                at once - sized from what the (derived) config backs, each = min(131072, the guaranteed
+                context / 2, the slot budget's room), and a pair that cannot be at least 64K each is SKIPPED
+                with the reason, not failed (PLAN-gate-longctx-capacity item 2).  Any refusal
+                (EngineOutOfVram / EngineOutOfRam, "no free memory", "could not hold"),
                 truncation (the needle gone) or finish=length below max_tokens FAILS the gate; the parsing is
                 release_gate's own (longctx_refusal_lines and the verdicts below), pinned by
                 tools/test_release_gate.py against the Paul 12-15 lines.  Each engine run also prints the
@@ -104,10 +107,16 @@ session folder's filesystem must hold the step's largest save plus the engine's 
 (SAGUARO_SESSION_KEEP_FREE_GB, 16 GB by default) - FAIL with the numbers if not, before anything loads.
 
 An over-allocated config runs the long-ctx step with a derived VALID config (PLAN-gate-tool-fixes-1311 item
-3, Ken 12-17: 2 x 512K on one P40): when the engine's load-time context check warned (read from the
-install's own engine log - the monitor step loads the model with the install's config before this step),
-the gate writes the same file with --max-context reduced to what the box backs into the gate's out dir and
-the step runs it; the gate log names both configs.
+  3, Ken 12-17: 2 x 512K on one P40; PLAN-gate-longctx-capacity item 1, Paul's 12-20 262144 OOM: the
+  engine's load-time guarantee did not count the processes that grow after it): the gate reads the
+  engine's load-time context-check warning AND the host's own RAM at the step's start (MemAvailable,
+  after production is stopped, less a 4 GiB margin, against the engine's printed per-cell host K/V
+  cost), derives a VALID config - the same file with --max-context reduced to what the box backs - into
+  the gate's out dir, and the step runs it; the gate log names both configs and the bound that won
+  (engine warning / host RAM / none).  The pair item sizes its two conversations from what the derived
+  config backs - each = min(131072, the guaranteed context / 2, the slot budget's room) - and a pair
+  that cannot be at least 64K each is SKIPPED with the reason, not failed (item 2; Paul's 196608
+  hand-made config refused 2 x 131072 forty times on the P40's fixed 580 MiB slot budget).
 
 The win host (the Windows 11 VM on mortar) has no GPU passthrough yet, so its steps are the ones that hold
 without a card - the steps the 1.3.5 Windows source builds never had a gate over (a tester's RTX 3070 found the
@@ -378,6 +387,46 @@ OVERALLOC_CARD_RE = re.compile(r"the guaranteed context is (\d+)")   # (the per-
                                                                      #  the configured %lld cells" alike)
 OVERALLOC_LOWER_RE = re.compile(r"lower --max-context to (\d+)")
 
+# The host-RAM bound of the same derivation (PLAN-gate-longctx-capacity item 1 - Paul's 12-20 262144 OOM,
+# ref/paul-1-262k-oom.out): the engine's load-time guarantee check reads MemAvailable at LOAD, and its
+# word that the configured context is guaranteed then does not count the processes that grow after it -
+# Paul's own 9B llama-server beside the engine - so grow-ctx OOM-killed the engine (24.7 GB anon on a
+# 31 GB box) at the "guaranteed" 262144.  The gate now reads the host itself at the step's start (after
+# the prod-clear stopped production): MemAvailable less a margin, against the engine's printed per-cell
+# host K/V cost, and lowers --max-context to what that backs.  The margin is the engine's own headroom
+# (kv_ctx_guarantee.hpp's kCtxHeadroomBytes: 4 GiB), and the per-cell cost is the KV streaming line's
+# own figures (generate.cpp: "KV streaming: N GiB of pinned RAM for the K/V of every session at
+# --max-context M", its "if every one were full" figure when the copies are elastic - the whole-context
+# reserve, the one that scales with the context).  Which bound won is named in the gate log.
+LONGCTX_HOST_MARGIN_GIB = 4
+KV_HOST_PIN_RE = re.compile(
+    r"KV streaming: ([\d.]+) GiB of pinned RAM for the K/V of every session at --max-context (\d+)")
+KV_HOST_FULL_RE = re.compile(r"the sessions' copies grow with their conversations, ([\d.]+) GiB if every one were full")
+
+
+def host_kv_per_cell(text: str) -> int | None:
+    """The engine's printed per-cell host K/V cost in bytes: the KV streaming line's whole-context
+    reserve ("if every one were full" when the copies are elastic, the pinned figure otherwise) over
+    its --max-context, rounded UP - the engine's own per_cell rule (the answer is never a context the
+    RAM does not hold).  Last such line wins; None when the log carries no KV streaming line."""
+    per_cell = None
+    for ln in text.splitlines():
+        m = KV_HOST_PIN_RE.search(ln)
+        if not m:
+            continue
+        try:
+            ctx = int(m.group(2))
+        except ValueError:
+            continue
+        if ctx <= 0:
+            continue
+        gib = float(m.group(1))
+        full = KV_HOST_FULL_RE.search(ln)
+        if full:
+            gib = float(full.group(1))
+        per_cell = -(-int(round(gib * (1 << 30))) // ctx)   # (ceil division: never over the RAM)
+    return per_cell
+
 
 def overalloc_advice(text: str) -> dict:
     """The engine's load-time over-allocation warning's figures: total - what the box holds for all
@@ -406,30 +455,53 @@ def _flag_value(args: list, flag: str):
     return None
 
 
-def derive_overalloc(args: list, parallel: int, advice: dict) -> dict | None:
-    """The derived VALID config's figures (plan item 3): None when there is nothing to derive (no warning,
-    no --max-context to reduce, or the configured context already fits).  --max-context reduced to what the
-    box backs per conversation: the box's whole-conversations figure split over the configured parallel,
-    capped by the card's guaranteed context and the engine's own --max-context advice (both per-conversation
-    figures, taken at the engine's word - the warning is the engine's verdict on the configured batch);
+def derive_overalloc(args: list, parallel: int, advice: dict, memavail_kib=None, kv_per_cell=None) -> dict | None:
+    """The derived VALID config's figures (plan item 3, extended by PLAN-gate-longctx-capacity item 1):
+    None when there is nothing to derive (no bound under the configured context, or no --max-context to
+    reduce).  --max-context reduced to what the box backs per conversation, from two bounds - the gate log
+    names which won ("bound"):
+      the engine's load-time warning - the box's whole-conversations figure split over the configured
+      parallel, capped by the card's guaranteed context and the engine's own --max-context advice (both
+      per-conversation figures, taken at the engine's word - the warning is the engine's verdict on the
+      configured batch);
+      the host's own RAM at the step's start (item 1 - Paul's 12-20 262144 OOM: the engine's load-time
+      check does not count the processes that grow after it) - MemAvailable less LONGCTX_HOST_MARGIN_GIB
+      against the engine's printed per-cell host K/V cost (host_kv_per_cell): the same arithmetic the
+      engine's guarantee does at load, on a fresh reading.
     parallel unchanged (the split already counts the conversations at once, and the engine's own advice
-    only lowers --max-context).  Returns (args, parallel, ctx, configured, why)."""
+    only lowers --max-context).  Returns (args, parallel, ctx, configured, why, bound)."""
     raw = _flag_value(args, "--max-context")
     try:
         configured = int(raw)
     except (TypeError, ValueError):
         return None
-    caps, why = [], []
+    caps, why, bounds = [], [], []
     if advice.get("total"):
         caps.append(max(1, int(advice["total"]) // max(1, parallel)))
         why.append(f"the box holds {advice['total']} cells for all conversations together "
                    f"(split over {max(1, parallel)} at once)")
+        bounds.append("engine warning")
     if advice.get("card"):
         caps.append(int(advice["card"]))
         why.append(f"the card guarantees {advice['card']} cells per conversation")
+        bounds.append("engine warning")
     if advice.get("lower_to"):
         caps.append(int(advice["lower_to"]))
         why.append(f"the engine advises --max-context {advice['lower_to']}")
+        bounds.append("engine warning")
+    if memavail_kib is not None and kv_per_cell:
+        try:
+            room = int(memavail_kib) * 1024 - LONGCTX_HOST_MARGIN_GIB * (1 << 30)
+        except (TypeError, ValueError):
+            room = 0
+        if room > 0:
+            ctx_host = int(room // int(kv_per_cell))
+            if ctx_host > 0:
+                caps.append(ctx_host)
+                why.append(f"the host's RAM backs {ctx_host} cells (MemAvailable {int(memavail_kib)} KiB "
+                           f"less a {LONGCTX_HOST_MARGIN_GIB} GiB margin, against the engine's "
+                           f"{int(kv_per_cell)} bytes per cell of host K/V)")
+                bounds.append("host RAM")
     if not caps:
         return None
     ctx = min(caps)
@@ -437,17 +509,22 @@ def derive_overalloc(args: list, parallel: int, advice: dict) -> dict | None:
         return None
     new_args = list(args)
     new_args[new_args.index("--max-context") + 1] = str(ctx)
+    winners = [b for b, c in zip(bounds, caps) if c == ctx]
     return {"args": new_args, "parallel": max(1, parallel), "ctx": ctx, "configured": configured,
-            "why": "; ".join(why)}
+            "why": "; ".join(why), "bound": " + ".join(dict.fromkeys(winners))}
 
 
-def derive_longctx_config(cfg_path, log_path, out_path):
-    """The long-ctx step's derived config (plan item 3): read the config and the engine log (the install's
-    own - the monitor step's load wrote its over-allocation warning into it); over-allocated: write the
-    derived VALID config - the same file with --max-context reduced to what the box backs
-    (derive_overalloc) - to out_path and return its path; else None (nothing to derive: the config is not
-    over-allocated, the log carries no warning, or it cannot be read - the step then runs the given config
-    and, if the box truly cannot hold it, the step's own refusals fail it, which is the gate's point)."""
+def derive_longctx_config(cfg_path, log_path, out_path, memavail_kib=None):
+    """The long-ctx step's derived config (plan item 3, extended by PLAN-gate-longctx-capacity item 1):
+    read the config and the engine log (the install's own - the monitor step's load wrote its
+    over-allocation warning and its KV streaming line into it); over-allocated: write the derived VALID
+    config - the same file with --max-context reduced to what the box backs (derive_overalloc, from the
+    engine's warning and/or the host's own RAM at the step's start) - to out_path.  Returns
+    (path, bound): (None, "none") when there is nothing to derive (the config is not over-allocated, the
+    log carries no warning and the host's reading backs what is configured, or it cannot be read - the
+    step then runs the given config and, if the box truly cannot hold it, the step's own refusals fail
+    it, which is the gate's point); else (str(out), the bound that won - "engine warning", "host RAM",
+    or both)."""
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     try:
         parallel = int(cfg.get("parallel") or 1)
@@ -459,14 +536,15 @@ def derive_longctx_config(cfg_path, log_path, out_path):
             text = Path(log_path).read_text(encoding="utf-8", errors="replace")
         except OSError:
             text = ""
-    d = derive_overalloc(list(cfg.get("args") or []), max(1, parallel), overalloc_advice(text))
+    d = derive_overalloc(list(cfg.get("args") or []), max(1, parallel), overalloc_advice(text),
+                         memavail_kib=memavail_kib, kv_per_cell=host_kv_per_cell(text))
     if d is None:
-        return None
+        return None, "none"
     cfg["args"] = d["args"]
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-    return str(out)
+    return str(out), d["bound"]
 
 
 # ------------------------------------------------------------------------------------------------ the steps
@@ -1588,6 +1666,65 @@ def longctx_restore_lines(text: str) -> list:
     return [ln.strip() for ln in text.splitlines() if LONGCTX_RESTORE_RE.search(ln)]
 
 
+# The pair item's sizing (PLAN-gate-longctx-capacity item 2 - Paul's 12-20 hand-made 196608 config,
+# ref/paul.out): two conversations at once share one card's slot budget - on a P40 the expert cache is
+# not in VMM (the give path is off), the budget is fixed (580 MiB there), so a 196608 config cannot
+# hold 2 x 131072 and the refusals came 40 times ("the slot budget (SAGUARO_ELASTIC_SLOTS_MIB) has no
+# room for 117603 cells in slot 0").  The pair item now sizes its two conversations from what the
+# (derived) config backs: each = min(--pair-tokens, the engine's guaranteed context / 2, the slot
+# budget's room), the log names the size, and a pair that cannot be at least 64K each is SKIPPED with
+# the reason, not failed.
+LONGCTX_PAIR_FLOOR = 65536   # the plan's floor: a pair below it is SKIPPED, not failed
+# The engine's load line (generate.cpp's paul-kv-giveway-164k): "CUDA0: the guaranteed context is N of
+# the configured M cells: the slot budget (B MiB) and the expert cache's give-way room (G MiB - ...)
+# back it; ... of the budget is free"
+SLOT_BUDGET_RE = re.compile(r"the slot budget \((\d+) MiB\) and the expert cache's give-way room \((\d+) MiB")
+
+
+def slot_budget_figures(text: str) -> tuple:
+    """The slot budget's and the expert cache's give-way room's MiB the engine's guaranteed-context line
+    prints (last line wins); (None, None) when the log carries no such line (an engine without the
+    elastic slots' line: the pair sizes to the plan's figure and the config's context, as before)."""
+    budget = givable = None
+    for m in SLOT_BUDGET_RE.finditer(text):
+        budget, givable = int(m.group(1)), int(m.group(2))
+    return budget, givable
+
+
+def slot_budget_room(guaranteed, budget_mib, givable_mib):
+    """The cells the card's slot budget alone backs - the expert cache's give-way room left out, because
+    on a card whose expert cache is not in VMM (a P40: the give path is off) it never arrives: the
+    engine's guaranteed context is (budget + give-way room) per cell, so the budget's own share of it
+    is guaranteed * budget / (budget + give-way room).  None when the figures are unknown or there is
+    nothing to divide."""
+    if not guaranteed or guaranteed <= 0 or budget_mib is None or givable_mib is None:
+        return None
+    total = int(budget_mib) + int(givable_mib)
+    if total <= 0:
+        return None
+    return int(guaranteed) * int(budget_mib) // total
+
+
+def pair_goal(pair_tokens, guaranteed=None, budget_mib=None, givable_mib=None) -> tuple:
+    """The pair item's per-conversation target (item 2): min(pair_tokens, guaranteed / 2, the slot
+    budget's room) - two conversations at once share the card's budget, so the guaranteed context
+    splits in two, and the slot budget's room (slot_budget_room) is the room that exists even where
+    the give path cannot run (Paul's P40).  (each, why): why names the terms; when the engine printed
+    no guaranteed-context line the plan's figure stands (the caller still clamps to the config's
+    context, as before)."""
+    caps, why = [], []
+    if guaranteed and guaranteed > 0:
+        caps.append(int(guaranteed) // 2)
+        why.append(f"the card guarantees {int(guaranteed)} cells (two at once: {int(guaranteed) // 2} each)")
+        room = slot_budget_room(guaranteed, budget_mib, givable_mib)
+        if room is not None:
+            caps.append(room)
+            why.append(f"the slot budget alone backs {room} cells")
+    if not caps:
+        return int(pair_tokens), "the engine printed no guaranteed-context line: the pair sizes to the plan's figure"
+    return min(caps), "; ".join(why)
+
+
 # The GM step's engines (the plan p0-gm-per-engine item 1; VER-4 / D-036: the GM gate holds for every
 # production engine from P0): the config's family (maya_quants.family_of, through tools/config_names.py's
 # engine_plan) and the name the step's output carries for it.
@@ -1628,40 +1765,63 @@ def _step_long_ctx(beta: str, a) -> str:
     - tools/qwen4/prepare_long_session.py built it once per release per host, so the gate restores it instead
     of growing it again; without it the conversation grows live, with a NOTE), restarts the server and
     continues it from the engine's saved-conversation folder (the needle recalled, the restore's own lines in
-    the log), then runs two >=128K conversations at once.  Any refusal (EngineOutOfVram / EngineOutOfRam,
+    the log), then runs two >=128K conversations at once - sized from what the (derived) config backs,
+    each = min(131072, the guaranteed context / 2, the slot budget's room), and a pair that cannot be at
+    least 64K each is SKIPPED with the reason, not failed (PLAN-gate-longctx-capacity item 2).  Any refusal
+    (EngineOutOfVram / EngineOutOfRam,
     "no free memory", "could not hold"), truncation (the needle gone) or finish=length below max_tokens fails
     the step - the parsing is release_gate's own (the tool imports it the way the soak step's scripts do: the
-    install is a checkout of this tree).  An over-allocated config (the engine's load-time context check warns -
-    plan gate-tool-fixes-1311 item 3, Ken 12-17: 2 x 512K on one P40) runs with a derived VALID config instead -
-    the same file with --max-context reduced to what the box backs, written into the gate's out dir per engine,
-    both configs named in the log."""
+    install is a checkout of this tree).  An over-allocated config runs with a derived VALID config instead
+    (plan gate-tool-fixes-1311 item 3, Ken 12-17; PLAN-gate-longctx-capacity item 1, Paul's 12-20 262144
+    OOM): the same file with --max-context reduced to what the box backs - from the engine's load-time
+    warning AND the host's own RAM at the step's start (MemAvailable less a 4 GiB margin against the
+    engine's printed per-cell host K/V cost - the load-time check does not count the processes that grow
+    after it) - written into the gate's out dir per engine, both configs and the bound that won named in
+    the log."""
     pick = _config_pick(a) if a.config else ""
     only = ' --config "$CFG"' if a.config else ""
     return f"""BETA={beta}
 cd "$BETA" || exit 1
 {pick}{_out_block(a)}PLAN=$("$BETA/.venv/bin/python" tools/config_names.py --engine-plan{only}) || exit 1
 if [ -z "$PLAN" ]; then echo "long-ctx: no production engine config in $BETA (qfn / deepseek / glm): the install is not set up for any production engine"; exit 1; fi
+# PLAN-gate-longctx-capacity item 1: the host's own reading at the step's start (the prod-clear above
+# stopped production): MemAvailable less a 4 GiB margin, against the engine's printed per-cell host K/V
+# cost - Paul's 12-20 OOM (ref/paul-1-262k-oom.out): the engine's load-time check said 262144 was
+# guaranteed because its reading did not count the processes that grew after it.
+GATE_MEMAVAIL_KB=$(awk '/^MemAvailable:/{{print $2; exit}}' /proc/meminfo 2>/dev/null)
+case "$GATE_MEMAVAIL_KB" in ''|*[!0-9]*) GATE_MEMAVAIL_KB="";; esac
 RC=0
 while IFS=$'\\t' read -r ENGINE CFG; do
   echo "long-ctx [$ENGINE]: $CFG"
-  # PLAN-gate-tool-fixes-1311 item 3 (Ken 12-17: 2 x 512K on one P40): an over-allocated config - the
-  # engine's load-time context check warns - runs the long-ctx step with a derived VALID config: the same
-  # file with --max-context reduced to what the box backs, written into the gate's out dir; the gate log
-  # names both configs.  The warning is read from the install's own engine log (the monitor step loaded the
-  # model with this config before this step); the derivation is release_gate's own (derive_longctx_config).
+  # PLAN-gate-tool-fixes-1311 item 3 (Ken 12-17: 2 x 512K on one P40) + PLAN-gate-longctx-capacity item 1
+  # (Paul's 12-20 262144 OOM, ref/paul-1-262k-oom.out): an over-allocated config runs the long-ctx step
+  # with a derived VALID config - the same file with --max-context reduced to what the box backs, written
+  # into the gate's out dir; the gate log names both configs and the bound that won.  Two bounds: the
+  # engine's load-time warning (read from the install's own engine log - the monitor step loaded the model
+  # with this config before this step) and the host's own RAM at the step's start - MemAvailable less a
+  # 4 GiB margin, against the engine's printed per-cell host K/V cost (the load-time check does not count
+  # the processes that grow after it: Paul's 9B llama-server beside the engine).  The derivation is
+  # release_gate's own (derive_longctx_config / derive_overalloc / host_kv_per_cell, pinned by
+  # tools/test_release_gate.py against Paul's two cases).
   LONGCTX_CFG="$CFG"
   LONGCTX_LOG=$(.venv/bin/python -c 'import json,sys; v=json.load(open(sys.argv[1])).get("log"); print(v if isinstance(v, str) else "")' "$CFG" 2>/dev/null)
-  DERIVED=$(.venv/bin/python - "$CFG" "$LONGCTX_LOG" "$GATE_OUT/longctx-derived-$ENGINE.json" <<'LONGCTXDERIVE'
+  DERIVED_OUT=$(.venv/bin/python - "$CFG" "$LONGCTX_LOG" "$GATE_OUT/longctx-derived-$ENGINE.json" "$GATE_MEMAVAIL_KB" <<'LONGCTXDERIVE'
 import sys
 sys.path.insert(0, "tools")
 import release_gate as RG
-p = RG.derive_longctx_config(sys.argv[1], sys.argv[2] or None, sys.argv[3])
+mem = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4].isdigit() else None
+p, bound = RG.derive_longctx_config(sys.argv[1], sys.argv[2] or None, sys.argv[3], memavail_kib=mem)
 print(p or "")
+print(bound or "none")
 LONGCTXDERIVE
 )
+  DERIVED=${{DERIVED_OUT%%$'\\n'*}}
+  BOUND=${{DERIVED_OUT##*$'\\n'}}
   if [ -n "$DERIVED" ]; then
-    echo "the config $CFG is over-allocated for this box (the engine's load-time context check warns): the long-ctx step runs the derived config $DERIVED (--max-context reduced to what the box backs; the gate log names both configs)"
+    echo "the config $CFG is over-allocated for this box (the bound that won: ${{BOUND:-none}}): the long-ctx step runs the derived config $DERIVED - the same file with --max-context reduced to what the box backs; the gate log names both configs"
     LONGCTX_CFG="$DERIVED"
+  else
+    echo "the long-ctx step runs the config $CFG as given (the derivation's bound: none - neither the engine's load-time warning nor the host's RAM at the step's start lowers --max-context)"
   fi
   SESS="$BETA/longctx-session-$ENGINE"
   if [ -d "$SESS" ]; then
