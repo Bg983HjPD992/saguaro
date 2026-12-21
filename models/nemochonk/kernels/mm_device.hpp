@@ -16,8 +16,16 @@ namespace nemochonk::kernels {
 // device build).  The arithmetic is mm_body.inc's - the one body both backends run.
 __global__ void mm_round_el_kernel(const float* x, float* y, size_t n, int bf16);
 __global__ void mm_round_q8_kernel(const float* x, float* y, size_t nblocks);
+__global__ void mm_round_q8k_kernel(const float* x, float* y, size_t nblocks);
 __global__ void mm_kernel(const char* W, int wtype, const float* x, float* y, int64_t n, int64_t out_dim,
                           int64_t in_dim, int64_t rb, int act);
+// The K-quants' two shapes (PLAN-nc-dense-kquant-gpu): the decode GEMV (rows == 1, outputs strided
+// over the whole grid) and the prefill GEMM (one block a row), both staging the Q8_K activations
+// into the shared buffer the launchers size: in_dim codes + in_dim / 256 f32 scales.
+__global__ void mm_kquant_gemv_kernel(const char* W, int wtype, int64_t rb, const float* x, float* y,
+                                      int64_t out_dim, int64_t in_dim);
+__global__ void mm_kquant_gemm_kernel(const char* W, int wtype, int64_t rb, const float* x, float* y,
+                                      int64_t out_dim, int64_t in_dim);
 __global__ void ffn_relu2_clamp_kernel(float* x, size_t n, float limit);
 
 }  // namespace nemochonk::kernels

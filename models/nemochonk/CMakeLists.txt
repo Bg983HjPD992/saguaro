@@ -132,6 +132,17 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_dense_test COMMAND nemochonk_dense_test)
   set_tests_properties(nemochonk_dense_test PROPERTIES LABELS nemochonk)
 
+  # N1.x: the mm library's K-quant path (Q4_K / Q5_K / Q6_K - the UD-Q4_K_XL file's dense tensors,
+  # PLAN-nc-dense-kquant-gpu) against the pinned ggml's own rows and the MoE library's (no fixtures; the
+  # device kernels' half of the same arithmetic is tests/device/mm_device_test.cpp)
+  if(TARGET ggml-cpu)
+    add_executable(nemochonk_mm_kquant_test tests/mm_kquant_test.cpp)
+    target_link_libraries(nemochonk_mm_kquant_test PRIVATE nemochonk_kernels nemochonk_moe ggml-cpu ggml-base
+                                                           maya_warnings)
+    add_test(NAME nemochonk_mm_kquant_test COMMAND nemochonk_mm_kquant_test)
+    set_tests_properties(nemochonk_mm_kquant_test PROPERTIES LABELS nemochonk)
+  endif()
+
   # N0.4's chunked WY prefill tests: the parity one (vs the step kernel, the f64 recurrence, the rows
   # dimension and the chunk boundaries) needs no fixtures; the gate one pins the dispatch rules alone
   # (no device); the fixture one walks the tiny goldens' GDP blocks through the chunk prefill.

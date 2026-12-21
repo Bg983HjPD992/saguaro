@@ -42,6 +42,9 @@ size_t mm_row_bytes(MmWeight w, size_t in) {
     case MmWeight::F32: return in * 4;
     case MmWeight::BF16: return in * 2;
     case MmWeight::Q8_0: return in / 32 * 34;
+    case MmWeight::Q4_K: return in / 256 * 144;
+    case MmWeight::Q5_K: return in / 256 * 176;
+    case MmWeight::Q6_K: return in / 256 * 210;
     }
     return 0;
 }
@@ -60,6 +63,13 @@ void mm_round_act(const float* x, float* y, size_t rows, size_t in, MmAct act, v
             x, y, n, 1);
         return;
     }
+    if (act == MmAct::Q8_K) {
+        if (in % 256 != 0) return;   // the contract: Q8_K needs whole blocks per row
+        if (n == 0) return;
+        mm_round_q8k_kernel<<<(unsigned) ((n / 256 + kThreads - 1) / kThreads), kThreads, 0,
+                             (cudaStream_t) stream>>>(x, y, n / 256);
+        return;
+    }
     if (in % 32 != 0) return;   // the contract: Q8_0 needs whole blocks per row
     if (n == 0) return;
     const size_t nblocks = n / 32, warps = kThreads / 32;
@@ -72,6 +82,23 @@ void mm(const void* W, MmWeight w, const float* x, float* y, size_t rows, size_t
     if (rows == 0 || out_dim == 0 || in_dim == 0) return;
     const MmAct act = mm_act_of(w);
     if (act == MmAct::Q8_0 && in_dim % 32 != 0) return;   // the contract: whole blocks per row
+    if (act == MmAct::Q8_K && in_dim % 256 != 0) return;  // the contract: whole blocks per row
+    if (act == MmAct::Q8_K) {   // the K-quants: the decode GEMV (rows == 1) or the prefill GEMM (one
+                                // block a row), the Q8_K activations staged into shared memory
+        const size_t nb = in_dim / 256;
+        const size_t shm = in_dim + nb * sizeof(float);
+        const int64_t rb = (int64_t) mm_row_bytes(w, in_dim);
+        if (rows == 1)
+            mm_kquant_gemv_kernel<<<(unsigned) ((out_dim + kThreads - 1) / kThreads), kThreads, shm,
+                                    (cudaStream_t) stream>>>((const char*) W, (int) w, rb, x, y,
+                                                             (int64_t) out_dim, (int64_t) in_dim);
+        else
+            mm_kquant_gemm_kernel<<<(unsigned) rows, kThreads, shm, (cudaStream_t) stream>>>(
+                (const char*) W, (int) w, rb, x, y, (int64_t) out_dim, (int64_t) in_dim);
+        check("mm");
+        sync("mm", stream);
+        return;
+    }
     const int64_t n = (int64_t) rows * (int64_t) out_dim;
     mm_kernel<<<(unsigned) ((n + kThreads - 1) / kThreads), kThreads, 0, (cudaStream_t) stream>>>(
         (const char*) W, (int) w, x, y, n, (int64_t) out_dim, (int64_t) in_dim,
