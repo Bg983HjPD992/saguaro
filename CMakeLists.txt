@@ -1172,6 +1172,17 @@ if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
     add_test(NAME glm_lat8_test COMMAND glm_lat8_test)
     set_tests_properties(glm_lat8_test PROPERTIES TIMEOUT 60)
   endif()
+  # the split-K decode's TC path against its warp path on the one FP16-precision ring input - the
+  # partials' contract 2ffaaaf4f fixed (the unnormalised O per split) is what this pins; both kernel
+  # bodies launch direct, every shared K/V format, lengths 1 / 2 / 17 / 2048 / 2049, rows 1 and 4,
+  # the real 32 Q : 2 KV geometry (GPU, synthetic, no model); skips with 77 where the device has no
+  # FP16 matrix cores (the warp path's half needs a card too - the manager's card batch runs it)
+  if(MAYA_BUILD_TESTS)
+    add_executable(glm_tc_decode_parity_test tests/glm_tc_decode_parity_test.cu)
+    target_link_libraries(glm_tc_decode_parity_test PRIVATE maya_artifact ${_maya_gpu_runtime_target})
+    add_test(NAME glm_tc_decode_parity_test COMMAND glm_tc_decode_parity_test)
+    set_tests_properties(glm_tc_decode_parity_test PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 LABELS glimmer)
+  endif()
   # __dp4a as the kernels see it (sm_60: kernels/dp4a.hpp's vmad fallback) against the byte-wise form (GPU, no model)
   if(MAYA_BUILD_TESTS AND MAYA_ENABLE_CUDA)
     add_executable(dp4a_sm60_test tests/dp4a_sm60_test.cu)
