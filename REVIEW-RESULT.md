@@ -1,169 +1,126 @@
-VERDICT: MERGE
+# REVIEW-RESULT-nc-f3-f4 - the GDP / DSA / MQA shapes off the config (F3 + F4)
 
-# REVIEW-RESULT nc-f2 - review of saguaro/q1-nc-f2 (git diff a7e09c9e3..HEAD)
+VERDICT: MERGE-WITH-NITS
 
-Scope: 8 files, +1062/-39 - the F2 core models/nemochonk/loader/gguf_loader.hpp (+339/-31),
-loader/describe_main.cpp (+22/-3), tests/loader_test.cpp (+174/-1), tools/nemochonk/tiny.py
-(+34/-2), tools/nemochonk/gguf.py (+15), test_fixtures.py (+86), test_loader.py (+199/-2),
-REPORT-nc-f2.md (+193). Three code commits - afedc6a4b (the loader: gguf_loader.hpp +
-describe_main.cpp + loader_test.cpp), 5ee242bb0 (the writer: tiny.py + gguf.py + test_fixtures.py,
-amended once in-run, disclosed Decision 8), 08ce63142 (the CLI tests: test_loader.py) - + the
-report (f1d1c5afe); plain messages, no attribution lines, no push (the manager's). Base a7e09c9e3
-(the F1 review) verified an ancestor of HEAD; linear history. CPU only, synthetic (no download, no
-real weights, no /opt/llm weights).
+Read-only review of `git diff 77b1eb521b2719cd1566d8db6f44f52f16bf6da9..HEAD` (3 code commits
+`13a1b6cfc` / `5d498564a` / `4b2c2e2bb` + the report `274bce0c0`; +763 / -6 over 9 files) against
+`PLAN-nc-f3-f4.md` and `REPORT-nc-f3-f4.md`. No correctness bug found. Every runnable check re-run
+first-hand, CPU only, `TMPDIR=scratch/tmp`, fresh build dirs under `scratch/review-cpu` and
+`scratch/review-cu`, logs under `scratch/review/`.
 
-## Findings
+## What the diff does, verified field by field
 
-No correctness bugs, no weakened assertions, no out-of-scope work. The diff adds the Flash geometry
-to the loader: the per-block hparam lists kept as written and emitted with the block roles, the
-expert types read per block and per half, the sidecar expert index sized per type (the Mac review's
-S9 closed), IQ1_S's 256/50 in the loader's extension table, the 3 MTP topologies, the licence keys'
-presence/absence, and magnitudedev's small BF16 output.weight identified-unresolved-warned-never-
-refused (NR12 / D-041, QF4 open). No serve/engines/src surface; serve/qfn_engine.py and engines/qfn
-untouched (the generated-file rule: nothing changed, so nothing to regenerate). No locks, no
-threads, no stdout interleaving (single-threaded; the unresolved warning goes to stderr, the JSON /
-summary to stdout). No paths outside the repo, no secrets (the diff's only /data|/opt strings are
-the report's prose naming the brief's own HIP-toolchain and venv exceptions).
+The new bridge `models/nemochonk/loader/layer_shapes.hpp` maps the loader's `Geometry` onto the kernel
+libraries' configs. I checked each read against `models/nemochonk/loader/gguf_loader.hpp`:
 
-Verified first-hand, CPU only, no GPU touched:
+- `gdp_shapes()` (layer_shapes.hpp:31) reads `gdp_qk_dim / gdp_qk_heads / gdp_v_dim / num_householder /
+  conv_kernel` - the loader fills those from `ssm.state_size / ssm.group_count / ssm.inner_size /
+  ssm.time_step_rank` (gguf_loader.hpp:237-240, 273: `gdp_v_dim = inner / gdp_v_heads`, i.e. the plan's
+  `inner_size / time_step_rank`), `ssm.conv_kernel` (gguf_loader.hpp:236) and the params.json constant
+  (gguf_loader.hpp:355, validated `== 3` at :318). Aggregate order `{d, h, v, r, conv}` matches
+  `GdpShapes` (gdp.hpp:37-41). `gdp_channels()` over it is `h*d + r*h*(d + v)` (gdp.hpp:43) - 28,160 at
+  Flash's 40 heads, 16,896 at Nano's 24, both re-derived and pinned in the tests.
+- `decay_floor()` (layer_shapes.hpp:36) returns `(g.decay_min, has && < 0)` - the loader reads
+  `ssm.decay_min` only when present (gguf_loader.hpp:265-268), Nano's files carry no key (loader_test's
+  nano block pins `!g.has_decay_min`), so Nano clips nothing and Flash clips at -20. Matches ref.py's
+  "clip only when the bound is present and negative" as documented at gdp.hpp:78-81.
+- `dsa_config()` (layer_shapes.hpp:44) reads `idx_heads / idx_dim / idx_topk / idx_norm_eps` from
+  `attention.indexer.head_count / .key_length / .top_k` and `attention.layer_norm_epsilon`
+  (gguf_loader.hpp:233-235, 270). `Config::scale()` (dsa.hpp:48) = `1/sqrt(heads*dim)`: 1/sqrt(512) at
+  Nano's 4 x 128, 1/sqrt(1024) at Flash's 8 x 128 - the plan's F4 numbers, computed not spelled.
+- `mqa_config()` (layer_shapes.hpp:50) reads `n_heads` (`attention.head_count`), `head_dim`
+  (`attention.key_length`) and `idx_topk`, with the scale from `mqa_scale(dim)` (mqa.hpp:36) - 32 query
+  heads at Flash, 16 at Nano. Aggregate field order `{heads, dim, scale, topk}` matches mqa.hpp:29-33.
 
-- The block geometries. IQ1_S (type 19, 256 elems / 50 B) joins block_geometry_ext
-  (gguf_loader.hpp:58-68) and matches the tree's own figures - moe/moe_types.hpp:25,35,38
-  (kTypeIQ1_S=19, kQK_IQ1_S=256, kBytesPerBlockIQ1_S=50), ref/fixture.hpp:142, tools' gguf.py:15,21.
-  The F2 formats the tests pin (Q2_K 256/84, Q3_K 256/110, IQ2_XXS 256/66, Q5_K 256/176, Q6_K
-  256/210, IQ4_NL 32/18, Q8_0 32/34) all match maya's block_geometry table
-  (include/maya/artifact/gguf_reader.hpp:118-209) and gguf.py's BLOCK table; MXFP4 (39, 32/17) is
-  unchanged. The extension adds only 19, which maya's table lacks (it jumps 18 -> 20), so no
-  collision.
-- The plan's 3F numbers, re-derived independently of the coder: expert 11,698,176 B = MXFP4 up+down
-  at 1536x7168 (22,020,096 el, /32 x 17); 22,020,096 params an expert; routed 405,874,409,472 =
-  36 x 512 x 22,020,096; trunk experts 215,620,780,032 = 36 x 512 x 11,698,176 (215.6 GB); the
-  Q2_K pair 5,849,088 (MXFP4 up) + 3,612,672 (Q2_K down) = 9,461,760 (5.85 + 3.61 MB); K/V
-  13 x 528 = 6,864 B a cell = 7.20 GB at 1,048,576; indexer 13 x 132 = 1,716 = 1.80 GB; GDP
-  65,945,600 = 52,428,800 state + 13,516,800 conv history (65.9 MB); decode 36 x 10 x 11,698,176.
-  The tiny-geometry figures too (expert half 6144 el: MXFP4 3264, Q2_K 2016, Q3_K 2640, IQ1_S 1200,
-  IQ2_XXS 1584; per-tensor x16 = 52224 / 32256 / 42240 / 19200 / 25344). All match the report and
-  the tests; trunk params sit within the test's 1.5 B of the card's 422.1 B.
-- S9 - the sidecar's per-type strides. build_expert_index sizes each block's up and down with its
-  own type (gguf_loader.hpp:1200-1219, stride_up / stride_down separate; the old single-stride code
-  is gone, so up_bytes != down_bytes per block and a file's blocks differ). The CLI test pins block
-  3 and block 52's records on the file's own tensor offsets - up stepping 3264 B, down 2016 B -
-  with verify passing and a tampered down_bytes refused (test_loader.py
-  FlashF2.test_q2k_pair_sidecar_index, 592 records = 37 blocks x 16).
-- Per-block hparam lists. Geometry carries kv_arr / ff_arr / fe_arr (gguf_loader.hpp:140),
-  geometry_from_meta fills them as written (:310-312), describe() emits hparams_per_block +
-  blocks.roles (:686-696). The 13 kv ones / 4 ff / 37 fe counts and the roles (gdp+dense /
-  dsa+moe / gdp / mtp) are pinned in both the C++ (flash_describe) and Python (test_q2k_pair) tests.
-- The 3 MTP topologies. load() tells embedded / sidecar / none apart (gguf_loader.hpp:1046-1094):
-  embedded carries blk.52; sidecar declares the MTP block but carries none of its tensors (loads,
-  params_mtp counts, dense_mtp 0, 36 pairs, the decode read unchanged); none declares no MTP (52
-  blocks, 36 groups, 12 kv layers). Every other missing tensor is still refused. test_topologies
-  covers all three.
-- The licence keys. Every general.license* metadata key is recorded as written
-  (gguf_loader.hpp:1011-1017); describe() emits license:{present,keys} - present for ggml-org's
-  three, absent (present false, keys empty) for Xylolabs / magnitudedev. Tested (test_q2k_pair +
-  test_license_absent).
-- NR12 / D-041. A tensor the maps know but whose shape the file does not match is recorded
-  UnresolvedTensor (name / blk / kind / type / shape), warned on stderr, dropped from the mapped
-  set, takes no part in the sizing, and the file loads - never refused (gguf_loader.hpp:1063-1090);
-  tensors:{mapped,unresolved} tallies every one. Tested (test_mag_small_output_weight: a [128,64]
-  BF16 against the [128,256] spec, head bytes 0, trunk params down by exactly 32768, rc 0, the
-  summary carrying the warning).
-- The writer's knobs default to no-op. tiny.write's expert_types / drop_mtp / tensor_overrides /
-  license_kv all default None/False (tiny.py:78-93), so the committed fixtures' bytes do not move -
-  test_fixtures.py's Tiny class (incl. test_deterministic_bytes / test_check_passes) passes
-  unchanged. The expert-type selection keys on the spec kind (tiny.py:119: ffn_up_exps.weight ->
-  index 0, else 1) and only those two kinds are expert=True (names.py:165-166), so the mixing
-  touches the routed experts only - shared experts (ffn_up/down_shexp) and every dense tensor keep
-  the mx layout's types, pinned byte-identical across the three mixed files
-  (test_the_mixing_touches_experts_only). fake_quant_bytes (gguf.py:297-307) is crc32-seeded
-  (stable across runs, not Python's per-process hash), a type/shape/offset filler of a type's exact
-  byte size - value parity for the K-quant / IQ formats is F5's, against ggml's own rows.
-- The tests are purely additive. The three test files gain new classes / functions and one main()
-  call; no existing assertion is weakened or removed (the only '-' line in the whole range is a
-  docstring reflow in test_loader.py). The C++ count 1875 = the base's 1824 + the 51 flash_describe
-  adds; the two test_fixtures skips are the pre-existing llama.cpp-dependent ones.
-- Feature-OFF preserved. describe()'s two new inputs default to null (gguf_loader.hpp:671-673); the
-  one touched existing line (types->at -> types->find + continue, :787-792) only changes the
-  missing-key path the sidecar / NR12 need - the normal path (every spec tensor present) is
-  byte-identical, and the metadata-only / nano callers pass nullptr for both, so the uniform estimate
-  is untouched. The new JSON fields are additive; the two exact-dict assertions in the existing
-  tests (s["quant"] for a uniform file, s["state"]["kv"]) are unaffected (a uniform file emits no
-  "mixed" key).
+`idx_norm_eps` feeds no sizing row (its only non-test use is the new bridge - grep confirmed), so the
+one existing-line change (the three metadata helpers gain `attention.layer_norm_epsilon = 1e-6`,
+loader_test.cpp:239 / :334 / :446) moves no existing figure: the loader's count went 1875 -> 1904,
+exactly the +29 `layer_shapes()` adds.
 
-Re-run first-hand (the plan's modules, one at a time, CPU only, TMPDIR under scratch/):
+## Checks against the brief's list
 
-- ctest nemochonk_fixtures + nemochonk_loader_test: 2/2 passed; the binary reports 1875 checks,
-  0 failures. (scratch/build-ncf2 - the coder's fresh CPU configure: Ninja, Release,
-  MAYA_ENABLE_CUDA/HIP=OFF, MAYA_BUILD_TESTS=ON; ninja confirms the two targets current, the
-  binaries newer than their sources.)
-- tools/nemochonk/test_fixtures.py: 26 OK / 2 skipped - the 2 skips are the pre-existing
-  llama.cpp-dependent ones (no llama.cpp checkout in scratch/), untouched by this diff - on the
-  venv python and the system python3.
-- tools/nemochonk/test_loader.py --describe-bin: 20 OK (the 8 FlashF2 + the 12 pre-existing) on the
-  venv python and the system python3. (Run alone without --describe-bin the CLI tests skip, so the
-  binary path was passed, as ctest does.)
-- -ffp-contract=off (nc-f1's bar): the loader-test TU standalone-compiled with
-  -ffp-contract=off -Wall -Wextra (0 warnings, rc 0) and run: 1875 checks, 0 failures. The tree's
-  global spelling rides on non-x86 hosts only (CMakeLists.txt:96-101), so the standalone check is
-  the real bar; the F2 code is metadata / integer / byte-size arithmetic, so the flag cannot move an
-  answer.
-- The HIP syntax check, the brief's exact command (python3 tools/hip_syntax_check.py --rocm
-  /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch
-  gfx1201 -j 16): rc 0 - src/ 101 of 101 + engines/qfn 82 of 82 clean for gfx1201. The diff touches
-  no GPU source (the .cu set is byte-identical to the base), which the check confirms.
-
-Notes for the manager (none is a review finding against the coder):
-
-1. The block_count convention (report Decision 1, F1's item 1). The real Flash GGUF carries
-   trunk-only nemochonk.block_count = 52; this tree counts the MTP block in (53). geometry_from_meta
-   rebuilds the block list from the per-block arrays, requires block_count entries each
-   (gguf_loader.hpp:282-283) and sets trunk = block_count - nextn_predict_layers (:284), so it reads
-   the tree's 53 convention. F2 kept it (the fixtures, the C++ real-geometry test and every reader
-   follow it) and the sidecar topology covers the real files' "declares MTP, carries none of it"
-   shape. Teaching the readers the real file's trunk-only encoding, or converting at the boundary,
-   is the manager's call, as REPORT-nc-f1 left it - and it needs the real file, which is not on this
-   box (F-G0's run on mangonel). Correctly scoped out of F2's synthetic scope.
-2. QF4 (report Decision 3). mag's small BF16 output.weight is identified (recorded, warned, loaded,
-   never refused) but its role stays open - 8192 x 5632 reads like a draft head over a
-   likely-vocab subset, but the real file is not here. The plan (NR12) keeps it open by design; the
-   identification belongs to F-G0's real-file run, where the loader enumerates every tensor of every
-   file before a layout ships.
-3. Sidecar JSON clarity (a low-severity observation, benign - no code change owed). For a sidecar
-   file describe() reports experts.groups = 37 (the geometry's MoE-group count, MTP included) while
-   the file carries 36 expert blocks and bytes_total correctly sums the 36 (verified on a written
-   sidecar fixture: 3,760,128 = 36 x 16 x 6528, while groups x per_group x bytes_per_expert =
-   3,864,576 overshoots by exactly the MTP group). groups is the model's count, not the file's;
-   N1.7 should read bytes_total / experts.blocks for a file's own sizes rather than recompute from
-   groups. The plan does not pin the field and bytes_total is right, so this is a heads-up, not a
-   defect.
-4. GPU / card work owed to the manager (the plan's own split; none owed by this GPU-free diff).
-   F-G0's llama.cpp CPU parity run on mangonel (where the real files' per-block type maps get
-   enumerated tensor by tensor and the block_count / QF4 questions land), the Flash card round (7G)
-   after Nano's G2/G3 pass, and N0.11's mortar batch. No CUDA build is owed here: the plan names
-   none, the diff is GPU-free, and the base's GPU sources were already nvcc-clean (the int-nc0
-   review's 249-file sm_75 build); the HIP syntax check above is the GPU-compile confirmation this
-   run's brief requires. No GPU test binary, engine or nvidia-smi was run.
+- **Correctness**: the field mapping above; the f32 `1/sqrt(256) = 0.0625` exactness claim re-derived
+  (and `mqa_scale(64) = 0.125`, pinned at mqa_test.cpp:384); the Flash state arithmetic re-derived
+  (13 x 528 + 13 x 132 = 8,580 B/token, x 1,048,576 = 8.997 GB, pinned at dsa_index_test.cpp:447-449);
+  the GDP state figure 40 x (40*128*64*4 + 3*28160*4) = 65,945,600 B reproduced. No bug.
+- **Feature OFF unchanged**: the diff is additive - new named constants (`kGdpNano/kGdpFlash`,
+  `kFlash`, `kAttnDimFlash/kAttnLayersFlash`, `kMqaFlash`), one new computed member (`dsa::Config::scale()`),
+  one new header, comments. `kNano` / `kMqaNano` values byte-identical; no `.cu`, `.inc`, `src/`, `serve/`,
+  `engines/`, `tools/` file touched. The single existing-line change is the metadata addition above, which
+  changes no answer (counts at base + additions exactly).
+- **Locks / threads / stdout**: none - all new code is inline value-type construction and single-threaded
+  test code; printf lines are per-check summaries on the test's own stdout, no interleaving surface.
+- **Generated file**: `serve/qfn_engine.py` untouched (no Python change at all in the diff).
+- **Tests exercise the change**: yes, with pins that would fail on a baked-in constant - mqa's
+  "16 heads give a different answer than 32" (mqa_test.cpp:437-440), dsa's "the scale did not move with
+  the config" (dsa_index_test.cpp:439), gdp's "nothing reached the -20 floor - the check would prove
+  nothing" (gdp_test.cpp:381), and loader_test's bridge-vs-named-Config equality at all four geometries
+  plus `gdp_channels(sh) == g.gdp_channels()` (the two mirrors of the formula cannot drift).
+- **No outside-repo paths or secrets in code**: includes are repo-relative; the two toolchain paths and
+  the venv python appear only in the report, as the brief's own exceptions.
 
 ## Plan conformance
 
-(binding: PLAN-nc-f2.md, which names ref/PLAN-nemochonk.md 7F row F2 + 3F/4F's N0.2 row)
-
-| # | Required item | Status |
+| # | Plan item | Status |
 |---|---|---|
-| 1 | Per-block hparam lists in the loader, kept as written and emitted with the block roles (PLAN-nc-f2.md; 7F row F2; 4F N0.2) | done - afedc6a4b: Geometry carries kv_arr/ff_arr/fe_arr (gguf_loader.hpp:140), geometry_from_meta fills them (:310-312), describe() emits hparams_per_block + blocks.roles (:686-696); pinned in loader_test flash_describe and test_loader test_q2k_pair (13 kv / 4 ff / 37 fe; the roles gdp+dense / dsa+moe / gdp / mtp) |
-| 2 | Per-block mixed expert types - the Q2_K pair, the Xylolabs step-ups, Q3_K_XL (PLAN-nc-f2.md; 7F row F2) | done - afedc6a4b: ExpertPair read per block and per half from the tensor directory (gguf_loader.hpp:593,1097-1107), describe()'s per-block map sizes each half with its own type (:730-779); 5ee242bb0: the writer's expert_types knob writes the three published maps on nc-f1's Flash fixture; all three round-trip and are pinned at hand-computed sizes (test_fixtures MixedExpertTypes; test_loader test_q2k_pair / test_step_ups / test_q3_k_xl) |
-| 3 | Close the Mac review's S9 - read t_up/t_down separately and size the sidecar offsets per type (PLAN-nc-f2.md) | done - afedc6a4b: build_expert_index uses stride_up/stride_down from each block's own types (gguf_loader.hpp:1200-1219), the single-stride code gone; test_loader test_q2k_pair_sidecar_index pins block 3 / 52's records on the file's own offsets (up 3264, down 2016), verify passing, a tampered down_bytes refused |
-| 4 | The 3 MTP topologies (7F row F2; NR13) | done - afedc6a4b: load() tells embedded / sidecar / none apart (gguf_loader.hpp:1046-1094); the sidecar loads (params_mtp counts, dense_mtp 0, 36 pairs, the decode read unchanged); test_loader test_topologies covers all three |
-| 5 | Licence-key presence (ggml-org) and absence (Xylolabs/mag) (7F row F2; plan section 2) | done - afedc6a4b: every general.license* recorded as written (gguf_loader.hpp:1011-1017), describe() emits license:{present,keys}; 5ee242bb0: the license_kv knob; test_loader test_q2k_pair (present, the three keys as written) + test_license_absent (absent) |
-| 6 | describe() Flash test vs 3F - all 3F geometry, block roles, per-block type map (7F row F2; 4F N0.2) | done - afedc6a4b: loader_test flash_describe() pins describe() against the plan's 3F at the real geometry (expert 11,698,176 B, routed 405.9 B, trunk within 1.5 B of the card's 422.1 B, K/V 7.20 GB, indexer 1.80 GB, GDP 65.9 MB, 215.6 GB of trunk experts) and the three per-block maps at those sizes; 1875 checks 0 failures, re-run first-hand |
-| 7 | Identify mag's small BF16 output.weight (7F row F2; NR12; D-041) | done - afedc6a4b: UnresolvedTensor recorded (name/blk/kind/type/shape), warned on stderr, dropped from the mapped set, no part in the sizing, never refused (gguf_loader.hpp:1063-1090); 5ee242bb0: the tensor_overrides knob; test_loader test_mag_small_output_weight (identified, warned, rc 0, head bytes 0, trunk params down by 32768). Its role stays open as QF4 - the plan keeps it open and the identification needs the real file (F-G0) |
-| 8 | Tests on nc-f1's fixtures (PLAN-nc-f2.md) | done - the MixedExpertTypes / FlashF2 tests ride geometry.flash() (nc-f1's 52-block Flash geometry at the tiny dimensions); the committed fixtures' bytes do not move (the writer's knobs default to no-op), re-verified first-hand |
-| 9 | Base saguaro/q1-nc-f1; commits on the local branch, plain messages, no attribution lines; the manager pushes (PLAN-nc-f2.md) | done - base a7e09c9e3 (the F1 review) is an ancestor of HEAD, linear history; afedc6a4b / 5ee242bb0 / 08ce63142 + the report f1d1c5afe on saguaro/q1-nc-f2; named-path adds; no Co-Authored-By / Claude-Session / Assisted-by lines in the range; no push (the manager's job, 12-20) |
+| 1 | F3: GDP shape off the config - conv channels = q+k+v widths (28,160 at Flash), 40 heads, decay clamp at `ssm.decay_min` (-20 at Flash; Nano's value unchanged) | done (`13a1b6cfc`: `gdp_shapes()` / `decay_floor()` in layer_shapes.hpp, `kGdpFlash`, `gdp_test.cpp`'s `test_flash_shape()` 11 checks; loader_test pins 28,160 = 5120+15360+7680, 40 heads, the -20 floor, and Nano's no-key path) |
+| 2 | F4: DSA off the config - indexer 8 x 128 + scale 1/sqrt(1024), MQA with 32 query heads | done (`5d498564a`: `dsa_config()` / `mqa_config()`, `Config::scale()`, `mqa_scale()`, `kFlash` / `kMqaFlash`; `dsa_index_test.cpp`'s `synth_flash()` and `mqa_test.cpp`'s `synth_flash()` pin the scales and head counts against the f64 references) |
+| 3 | Nano bit-identical (its goldens through the existing tests) | done - re-run first-hand: `nemochonk_gdp_fixture_test` 212/0 (worst 6.63e-07), `nemochonk_ref_test` 122/0, `nemochonk_gdp_chunk_fixture_test` 74/0 (7.58e-07), `nemochonk_dense_fixture_test` 195/0 (7.39e-03), plus `nemochonk_gdp_test` 39/0, `nemochonk_dsa_test` 1303/0, `nemochonk_mqa_test` 938/0, `nemochonk_loader_test` 1904/0 - every count exactly the report's, 0 failures |
+| 4 | Flash's checks on the F1 slices' goldens (CPU) | done on the CPU lane per the report's disclosure 6 - no llama.cpp goldens for the F1 slices exist in the tree (the tree's goldens are the tiny ref.py cuts; the two `test_fixtures.py` llama.cpp tests are pre-existing skips since F1, and the pinned llama.cpp is not in this worktree, so generating them is not a coder-fixable gap here); the Flash-shape checks run against the same f64 transcriptions of ref.py's `gdp()` / `dsa()` the golden-driven tests are held to, and every golden-driven test passes at its base figure. F2's review passed the identical situation |
+| 5 | Keep to the N0 kernel interfaces; a hard-coded Nano constant becomes a parameter in the smallest change, said so | done - no kernel interface, entry point or signature moved; the only Nano-hardcoded things were the named constants and the two literal scales, now named pairs / computed helpers; disclosures 1-2 say so (kernel internals byte-identical, `nc-n0-fixes`' boundary held with no escape) |
+| 6 | CUDA sm_75 build + CPU tests, no card | done - verified first-hand (see below); nothing run on a card |
+| 7 | Commits on the local branch, plain messages, no attribution | done - 3 code commits + the report, no Co-Authored-By / Claude-Session / Assisted-by trailers (grep clean); push is the manager's per the brief |
 
-Every item the binding plan requires is done on the branch. The plan-adjacent items the report
-discloses (the real file's trunk-only block_count, mag output.weight's role / QF4) are the
-manager's / F-G0's per the plan's own split and the real file's absence, not F2's.
+Nothing missing or deferred by the coder.
 
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md absent from this worktree; no
-runtime/engine/spec surface in the diff). tools/review_lint.py OK.
+## Checks I ran first-hand (this review)
+
+- Fresh CPU build `scratch/review-cpu` (Release, tests on): `nemochonk_gdp_test` 39/0,
+  `nemochonk_dsa_test` 1303/0, `nemochonk_mqa_test` 938/0, `nemochonk_loader_test` 1904/0,
+  `nemochonk_gdp_fixture_test` 212/0, `nemochonk_ref_test` 122/0,
+  `nemochonk_gdp_chunk_fixture_test` 74/0, `nemochonk_dense_fixture_test` 195/0 - all rc 0, all at the
+  report's figures. (The dsa/mqa/loader binaries need the `nemochonk_fixtures` setup step first -
+  `tools/nemochonk/goldens.py check`, rc 0 here.)
+- **CUDA sm_75 build** (the plan names it; per the run rules I ran it myself):
+  `-DCMAKE_CUDA_ARCHITECTURES=75 -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc`,
+  `scratch/review-cu` - `nemochonk_kernels` (all ten family `.cu` through nvcc 13.1) and the test / mtp /
+  moe targets: rc 0, **0 compiler warnings**. Nothing run from it.
+- **HIP syntax check** (the brief's exact command, "never defer"):
+  `python3 tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml
+  /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` - rc 0, **src/ 101 of 101, engines/qfn
+  82 of 82 clean for gfx1201** (`scratch/review/hip_syntax_check.log`), matching the report; the one new
+  device-visible code (`dsa.hpp`'s `NEMOCHONK_HD Config::scale()`) compiles under hipcc.
+- `tools/review_lint.py`: run on this file (below).
+
+## Findings by severity
+
+**Nits**
+
+1. `models/nemochonk/loader/layer_shapes.hpp` has no trailing newline at EOF (git reports "\ No newline
+   at end of file"). Cosmetic; worth fixing when the file is next touched.
+
+**Notes (none a finding against the coder; the report discloses all three)**
+
+1. `mqa::Config::scale` stays a caller-filled field (the report's open question 1) - `kMqaFlash` spells
+   `0.0625f`, but the test pins `c.scale == mqa_scale(256)` (mqa_test.cpp:383) and the loader bridge
+   computes it, so the value cannot drift. Acceptable as-is.
+2. `dsa::Config::scale()` is f32 while ref.py multiplies in f64 (open question 2) - the bars absorb it
+   and no nano figure moved; fine for now.
+3. `kAttnLayersFlash = 13` is a test-facing derived constant (open question 3 / disclosure 3) -
+   loader_test.cpp pins it against the loader's own `n_dsa() + has_mtp` at the real geometry, so it
+   cannot silently disagree.
+
+## GPU tests owed to the manager (none run here, per the run rule)
+
+- The CUDA sm_75 build's test binaries (`nemochonk_gdp_test`, `nemochonk_dsa_test`, `nemochonk_mqa_test`,
+  the fixture tests on the CUDA backend): built clean in `scratch/review-cu`, not run - they need a card.
+- N0.11's gfx1201 tuning pass over the GDP chunk / MQA-256 kernels at Flash's shapes (the report's list).
+- F-G0's real-file CPU parity run and the 7G card round, as F2 recorded.
+
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent from this worktree; the diff
+touches no runtime / engine / spec surface - headers, a new bridge header and tests only).
+
+REVIEW-RESULT.md the only file written and committed; no code edited; relative paths only (the two
+toolchain paths are the brief's own exceptions); no `cd`, no `git stash`, no `pkill -f` / `pgrep -f`;
+scratch under `./scratch/`; no sub-agents; no GPU work of any kind (the CUDA build compiles only, the
+HIP check is a syntax compile); no push.
