@@ -120,7 +120,9 @@ def variants(rel: str) -> list:
     if rel == "src/hy4/hy4_kernels.cu":   # (ling's order puts src/ling first: hy4_kernels.cu reaches ling's
         return [MIN_FORMS + inc(*HY4_INC), LING]   #  ds4_iq.cuh routing header there, hy4's own build its copy)
     if rel.startswith("src/hy4/"):
-        return [MIN_FORMS + inc(*HY4_INC)]
+        # (PLAN-p7-hy4-port-1 unit 1: maya-hy4's include dirs gained runtime/mem/include in step 3 - the Ledger
+        #  route, src/hy4/hy4_mem_route.hpp, reads runtime/mem's headers; the tool mirrors the target's seats)
+        return [MIN_FORMS + inc(*HY4_INC, "runtime/mem/include")]
     if rel.startswith("src/mm3/"):
         return [IQ_ONLY + inc("src/mm3")]
     if rel in ("src/ds4/ds4_iq.cu", "src/ds4/ds4_lt.cu"):   # saguaro-ds4's, saguaro-mm3's and saguaro-ling's builds

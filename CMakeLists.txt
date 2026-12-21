@@ -1665,7 +1665,10 @@ int main() {
       endif()
       # (src/hy4/ds4 before src/ds4: the copies' own headers first, the unchanged ones from src/ds4)
       target_include_directories(maya-hy4 PRIVATE ${_maya_gpu_include_directories} include src/hy4 src/hy4/ds4 src/ds4
-                                                  src/mm3 third_party/ggml)
+                                                    src/mm3 third_party/ggml
+                          # (PLAN-p7-hy4-port-1 unit 1: the Ledger route - src/hy4/hy4_mem_route.hpp reads
+                          # runtime/mem's headers)
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include)
       target_link_libraries(maya-hy4 PRIVATE maya_kernels_cpu ${_maya_gpu_runtime_target} ${_maya_gpu_blas_target}
                                              Threads::Threads)
       target_compile_definitions(maya-hy4 PRIVATE MAYA_DS4_IQ_ONLY DS4_IQ_MIN_FORMS)

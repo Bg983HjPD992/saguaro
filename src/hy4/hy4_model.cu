@@ -13,6 +13,7 @@
 //   x = hc_post(x, rms(that) w, post)
 // and logits = rms(hc_head(x)) w . Wout.
 #include "hy4_model.hpp"
+#include "hy4_mem_route.hpp"   // (PLAN-p7-hy4-port-1 unit 1: the engine's allocations through the Ledger - MEM-1)
 
 #include "hy4_kernels.cuh"
 #include "hy4_lane.hpp"
@@ -310,9 +311,18 @@ struct KvPinner : maya::core::Pinner {
             cudaGetLastError();
             return false;
         }
+        // (the Ledger's record: the registered granule - the streamed rows' pinned bytes under the ambient owner
+        // scope, unit 1's route, MEM-1. The raw call above stays: the direct-site routing is the row's later units,
+        // the allowlist entry names it. The arena pins a granule once (its state gate) and release() unpins it once,
+        // so the record and its un-record pair.)
+        mem_route::track_alloc(at, mem_route::Where::host_pinned, mem_route::kNoDevice, mem_route::kNoNode,
+                               (size_t) bytes, mem_route::ambient_tag());
         return true;
     }
     void unpin(void* at, uint64_t) override {
+        // (the Ledger's un-record before the raw unregister - the route's F2 shape; a pointer the route never saw,
+        // passes through)
+        mem_route::untrack(at);
         if (cudaHostUnregister(at) != cudaSuccess) cudaGetLastError();
     }
 };
@@ -718,6 +728,10 @@ struct Gpu {
             return false;
         }
         allocs.push_back(v);
+        // (the Ledger's record: the device bytes under the ambient owner scope - unit 1's route, MEM-1.
+        // The raw call above stays: the direct-site routing is the row's later units, the allowlist entry names it.
+        // The teardown loops (~Impl's two, the MTP rollback, give_way) un-record before their raw frees.)
+        mem_route::track_alloc(v, mem_route::Where::device, dev, mem_route::kNoNode, b, mem_route::ambient_tag());
         used += b;
         vbytes[t_vpart] += b;
         p = (T*) v;
@@ -810,6 +824,7 @@ struct Model::Impl {
             const int n0 = best->n_res;
             const size_t blk = std::max((size_t) 256, best->blob * (size_t) n0);
             void* old = best->experts;
+            mem_route::untrack(old);   // (the Ledger's un-record before the raw free - the route's F2 shape)
             (void) cudaFree(old);
             auto& av = gp.allocs;
             av.erase(std::remove(av.begin(), av.end(), old), av.end());   // (~Impl must not free it a second time)
@@ -1443,7 +1458,11 @@ struct Model::Impl {
         if (hm.s) {
             cudaSetDevice(hm.dev);
             cudaStreamSynchronize(hm.s);
-            for (void* p : hm.allocs) cudaFree(p);
+            // (the Ledger's un-record before the raw free - the route's F2 shape; untracked pointers pass through)
+            for (void* p : hm.allocs) {
+                mem_route::untrack(p);
+                cudaFree(p);
+            }
             if (hm.blas) cublasDestroy(hm.blas);
             cudaStreamDestroy(hm.s);
             for (cudaEvent_t e : {ev_hin, ev_mtp, ev_emb})
@@ -1478,7 +1497,11 @@ struct Model::Impl {
             if (gp.fx_ev1) cudaEventDestroy(gp.fx_ev1);
             if (gp.fx_ev2) cudaEventDestroy(gp.fx_ev2);
             if (gp.fxst) cudaStreamDestroy(gp.fxst);
-            for (void* p : gp.allocs) cudaFree(p);
+            // (the Ledger's un-record before the raw free - the route's F2 shape; untracked pointers pass through)
+            for (void* p : gp.allocs) {
+                mem_route::untrack(p);
+                cudaFree(p);
+            }
             if (gp.blas) cublasDestroy(gp.blas);
             if (gp.ev) cudaEventDestroy(gp.ev);
             if (gp.evf) cudaEventDestroy(gp.evf);
@@ -1523,7 +1546,12 @@ struct Model::Impl {
                 ar->close();
             }
         for (size_t i = 0; i < kv_host.size(); ++i)
-            if (kv_host[i] && (i >= kv_arena.size() || !kv_arena[i])) cudaFreeHost(kv_host[i]);
+            // (the eager whole-context rows' un-record before the raw free - the route's F2 shape; the elastic
+            // rows' granules were un-recorded by release()'s unpin above)
+            if (kv_host[i] && (i >= kv_arena.size() || !kv_arena[i])) {
+                mem_route::untrack(kv_host[i]);
+                cudaFreeHost(kv_host[i]);
+            }
         for (int* p : sp_host)
             if (p) cudaFreeHost(p);
         for (uint8_t* p : snap_host)
@@ -4168,6 +4196,11 @@ struct Model::Impl {
             std::sort(res.begin(), res.end());
             for (int s2 = 0; s2 < l.n_res; ++s2) l.slot_of[(size_t) res[(size_t) s2]] = s2;
             VPart vpool(l.mtp ? kVDrafter : kVPool);
+            // (the Ledger's owner scope: the experts' VRAM below is the experts' (the MTP block's: the drafter's) -
+            // unit 1's route, MEM-1. The HY4_KV_GROW case's grow_buf carries the layer's cache rows ahead of the
+            // experts' slots in one allocation; the whole allocation is tagged with this scope, the cache-first part
+            // included - the split's routing is the row's later unit's.)
+            const mem_route::Scope owner_scope(l.mtp ? saguaro::mem::Owner::drafter : saguaro::mem::Owner::experts);
             if (grow_wanted() && N == 1 && !l.mtp && l.ix && !l.dense && l.n_res < g.n_expert) {
                 // (HY4_KV_GROW: the cache's rows and the experts in one allocation - caches() takes its first part)
                 const size_t kvb = (size_t) o.max_ctx * kv_rb();
@@ -4307,6 +4340,12 @@ struct Model::Impl {
                 err = eb;
                 return false;
             }
+            if (h && !kv_arena[i])
+                // (the Ledger's record: the eager whole-context rows - the K/V host tier's pinned bytes under the
+                // ambient owner scope, unit 1's route, MEM-1; ~Impl's teardown un-records before its raw free.
+                // The elastic rows' granules are recorded by KvPinner as they are pinned, not here.)
+                mem_route::track_alloc(h, mem_route::Where::host_pinned, mem_route::kNoDevice, mem_route::kNoNode, b,
+                                       mem_route::ambient_tag());
         }
         l.hrows = h;
         return true;
@@ -4335,6 +4374,9 @@ struct Model::Impl {
                                        : el::host_store_bytes(end_pos, kv_rb(), ar.reserved_bytes());
         if (bytes == 0) return true;
         std::string aerr;
+        // (the Ledger's owner scope: the granules this grow pins are the conversation's K/V - unit 1's route,
+        // MEM-1; the claim-spanning growth is the row's later unit's)
+        const mem_route::Scope owner_scope(saguaro::mem::Owner::kv);
         if (ar.ensure(0, bytes, kv_pinner(), aerr)) return true;
         {   // the numbers (the rule: only when MUST + K/V alone does not fit may a request be refused, and then
             // with the numbers) - no cache is asked: the pinned prefix is this conversation's own rows (above)
@@ -4859,6 +4901,10 @@ struct Model::Impl {
 #endif
     bool caches(Layer& l, Gpu& gp, std::string& err) {
         VPart vpart(l.mtp ? kVDrafter : kVKv);
+        // (the Ledger's owner scope: the caches' bytes below are the K/V's (the MTP block's: the drafter's) -
+        // unit 1's route, MEM-1. The host rows' pin registration (KvPinner) and the eager fallback's cudaHostAlloc
+        // ride with this scope; the VRAM rows' elastic VMM reservations stay raw until the row's later units.)
+        const mem_route::Scope owner_scope(l.mtp ? saguaro::mem::Owner::drafter : saguaro::mem::Owner::kv);
         if (l.swa) {
             l.ring = ring;
             if (!gp.alloc(l.kv, (size_t) ring * kv_rb() / 2, err)) return false;
@@ -5747,7 +5793,11 @@ struct Model::Impl {
                     (void) cudaGetLastError();
                     // (what it did get goes back: a part of a scratch must not take the room the kernels' own
                     //  buffers are allocated from at the warm-up)
-                    for (void* p : hm.allocs) cudaFree(p);
+                    // (the Ledger's un-record before the raw free - the route's F2 shape; untracked pointers pass through)
+                    for (void* p : hm.allocs) {
+                        mem_route::untrack(p);
+                        cudaFree(p);
+                    }
                     hm.allocs.clear();
                     hm.used = 0;
                     if (hm.blas) cublasDestroy(hm.blas);
