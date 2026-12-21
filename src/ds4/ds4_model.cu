@@ -9664,8 +9664,8 @@ struct Model::Impl {
         for (int t = 0; t < 12; ++t)
             th.emplace_back([&] {
                 uint8_t *stage = nullptr, *stage2 = nullptr;
-                cudaHostAlloc((void**) &stage, maxb, cudaHostAllocPortable);
-                cudaHostAlloc((void**) &stage2, maxb, cudaHostAllocPortable);
+                mem_route::routed_cudaHostAlloc((void**) &stage, maxb, cudaHostAllocPortable);
+                mem_route::routed_cudaHostAlloc((void**) &stage2, maxb, cudaHostAllocPortable);
                 for (;;) {
                     const size_t i = next.fetch_add(1);
                     if (i >= jobs.size() || failed.load()) break;
@@ -9696,8 +9696,8 @@ struct Model::Impl {
                         std::fprintf(stderr, "saguaro ds4: experts %zu / %zu (%.1f GB, %.2f GB/s)\n", i, jobs.size(), db / 1e9,
                                      db / 1e6 / std::max(1.0, now_ms() - t0));
                 }
-                if (stage) cudaFreeHost(stage);
-                if (stage2) cudaFreeHost(stage2);
+                if (stage) mem_route::routed_cudaFreeHost(stage);
+                if (stage2) mem_route::routed_cudaFreeHost(stage2);
             });
         for (auto& t : th) t.join();
         if (failed.load()) {
@@ -10717,11 +10717,11 @@ struct Model::Impl {
         const size_t b = (size_t) (pin_room_gb() * 1073741824.0);
         if (b == 0) return true;
         void* p = nullptr;
-        if (cudaHostAlloc(&p, b, cudaHostAllocPortable) != cudaSuccess || p == nullptr) {
+        if (mem_route::routed_cudaHostAlloc(&p, b, cudaHostAllocPortable) != cudaSuccess || p == nullptr) {
             cudaGetLastError();
             return false;
         }
-        cudaFreeHost(p);
+        mem_route::routed_cudaFreeHost(p);
         return true;
     }
     bool zc_ok(const Layer& l, int e) const {   // expert e pulled in place: it has a pinned copy
@@ -10828,8 +10828,8 @@ struct Model::Impl {
             th.emplace_back([&] {
                 std::vector<uint8_t> region(maxr);
                 uint8_t *stage = nullptr, *stage2 = nullptr;
-                cudaHostAlloc((void**) &stage, maxb, cudaHostAllocPortable);
-                cudaHostAlloc((void**) &stage2, maxb, cudaHostAllocPortable);
+                mem_route::routed_cudaHostAlloc((void**) &stage, maxb, cudaHostAllocPortable);
+                mem_route::routed_cudaHostAlloc((void**) &stage2, maxb, cudaHostAllocPortable);
                 int cur_dev = -1;
                 for (;;) {
                     const size_t i = next.fetch_add(1);
@@ -10899,8 +10899,8 @@ struct Model::Impl {
                         std::fprintf(stderr, "saguaro ds4: experts %zu / %zu (%.1f GB, %.2f GB/s)\n", i, jobs.size(),
                                      db / 1e9, db / 1e6 / std::max(1.0, now_ms() - t0));
                 }
-                if (stage) cudaFreeHost(stage);
-                if (stage2) cudaFreeHost(stage2);
+                if (stage) mem_route::routed_cudaFreeHost(stage);
+                if (stage2) mem_route::routed_cudaFreeHost(stage2);
             });
         for (auto& t : th) t.join();
         if (failed.load()) {
@@ -12565,16 +12565,16 @@ struct Model::Impl {
         if (rw_scr.empty() || rw_rows < x_cap()) {
             for (size_t di = 0; di < rw_scr.size(); ++di) {
                 cudaSetDevice(devs[di].id);
-                cudaFree(rw_scr[di]);
+                mem_route::routed_cudaFree(rw_scr[di]);
             }
             rw_scr.assign(devs.size(), nullptr);
             rw_rows = x_cap();   // (a chunk's new source rows at most)
             for (size_t di = 0; di < devs.size(); ++di) {
                 cudaSetDevice(devs[di].id);
-                if (cudaMalloc((void**) &rw_scr[di], rw_rows * (ckv_rb() + ik_rb())) != cudaSuccess) {
+                if (mem_route::routed_cudaMalloc((void**) &rw_scr[di], rw_rows * (ckv_rb() + ik_rb())) != cudaSuccess) {
                     cudaGetLastError();
                     for (uint8_t*& b : rw_scr) {
-                        if (b) cudaFree(b);
+                        if (b) mem_route::routed_cudaFree(b);
                         b = nullptr;
                     }
                     rw_scr.clear();
@@ -13276,7 +13276,7 @@ struct Model::Impl {
             return p;
         }
         void* v = nullptr;
-        if (cudaMalloc(&v, need) == cudaSuccess) {
+        if (mem_route::routed_cudaMalloc(&v, need) == cudaSuccess) {
             src = kVisFree;
             return (uint8_t*) v;
         }
@@ -13296,7 +13296,7 @@ struct Model::Impl {
         } else if (src == kVisTail) {
             return borrow_end();   // (the experts under it read back into their slots)
         } else if (src == kVisFree) {
-            cudaFree(p);
+            mem_route::routed_cudaFree(p);
         }
         return true;
     }
