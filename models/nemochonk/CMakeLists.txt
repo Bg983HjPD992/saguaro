@@ -18,10 +18,13 @@ target_link_libraries(nemochonk_describe PRIVATE nemochonk_ref)
 # kernels/dsa.cpp on every build; kernels/dsa.cu (the kernels over that core) and kernels/dsa_launch.cu (the
 # one file that spells the launch syntax) join only with a backend on.  N0.6 adds the MQA library the same
 # way (kernels/mqa.hpp's core, kernels/mqa.cpp the host side, kernels/mqa.cu + kernels/mqa_launch.cu the
-# device half).
+# device half).  The mm library takes the same split (kernels/mm.cu the kernels over the shared
+# mm_body.inc, kernels/mm_launch.cu the launch syntax's one home), as the family's off-card device test
+# (tests/device) needs of the kernels it drives.
 if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
-  set(NEMOCHONK_KERNELS_GPU_SRC kernels/gdp.cu kernels/gdp_chunk.cu kernels/mm.cu kernels/hc.cu
-                                kernels/dsa.cu kernels/dsa_launch.cu kernels/mqa.cu kernels/mqa_launch.cu)
+  set(NEMOCHONK_KERNELS_GPU_SRC kernels/gdp.cu kernels/gdp_chunk.cu kernels/mm.cu kernels/mm_launch.cu
+                                kernels/hc.cu kernels/dsa.cu kernels/dsa_launch.cu kernels/mqa.cu
+                                kernels/mqa_launch.cu)
   set(NEMOCHONK_KERNELS_SRC ${NEMOCHONK_KERNELS_GPU_SRC} kernels/dsa.cpp kernels/mqa.cpp)
 else()
   set(NEMOCHONK_KERNELS_SRC kernels/gdp_cpu.cpp kernels/gdp_chunk_cpu.cpp kernels/mm_cpu.cpp kernels/hc_cpu.cpp
