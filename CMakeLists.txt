@@ -1667,11 +1667,19 @@ int main() {
       target_include_directories(maya-hy4 PRIVATE ${_maya_gpu_include_directories} include src/hy4 src/hy4/ds4 src/ds4
                                                     src/mm3 third_party/ggml
                           # (PLAN-p7-hy4-port-1 unit 1: the Ledger route - src/hy4/hy4_mem_route.hpp reads
-                          # runtime/mem's headers)
-                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include)
+                          # runtime/mem's headers; models/ seats the family's files - models/hy4/; the
+                          # runtime's seats saguaro/model/model.hpp reaches - the exec plan, the sampler's type)
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include ${CMAKE_CURRENT_SOURCE_DIR}/models
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/exec/include
+                          ${CMAKE_CURRENT_SOURCE_DIR}/runtime/sample/include)
       target_link_libraries(maya-hy4 PRIVATE maya_kernels_cpu ${_maya_gpu_runtime_target} ${_maya_gpu_blas_target}
                                              Threads::Threads)
       target_compile_definitions(maya-hy4 PRIVATE MAYA_DS4_IQ_ONLY DS4_IQ_MIN_FORMS)
+      # PLAN-p7-hy4-port-1 unit 1: the Hy4 family's Model (models/hy4/hy4_runtime.cpp) and its
+      # registration (models/hy4/register.cpp) compile into the engine binary - the registrar runs at
+      # start, nothing in the engine path calls it yet (the old path stays the default until the row's
+      # later units and the card gates; the plan's "behind the existing engine path")
+      target_sources(maya-hy4 PRIVATE models/hy4/hy4_runtime.cpp models/hy4/register.cpp)
       if(MAYA_ENABLE_HIP)   # (G12: the elastic K / V of the whole-context rows (src/hy4/hy4_elastic.hpp) grows on
                             #  hipMemAddressReserve / hipMemCreate / hipMemMap when this ROCm ships them, as
                             #  saguaro-ik2's does; where a piece is missing the engine allocates the rows whole for
@@ -3392,6 +3400,9 @@ endif()
 add_subdirectory(models/nemochonk)
 # Muse Glimmer: the family's GL0.1 reference fixtures and their ctest
 add_subdirectory(models/glimmer)
+# Hy4 (Tencent's Hy4-flash): the ARCH 3 family's declaration + the Ledger route's CPU tests
+# (PLAN-p7-hy4-port-1 unit 1; the runtime Model + the registration compile into maya-hy4 below)
+add_subdirectory(models/hy4)
 
 if(MAYA_BUILD_TESTS)
   # Model-level checks may be absent from source distributions.

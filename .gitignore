@@ -37,6 +37,8 @@ td.log
 !/models/fake/
 !/models/nemochonk/
 !/models/__init__.py
+# models/hy4 is source too (the Hy4 family's declaration + the Ledger route's tests, PLAN-p7-hy4-port-1)
+!/models/hy4/
 /packs/
 /mtp/
 /run-*.bat
