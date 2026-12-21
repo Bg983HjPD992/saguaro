@@ -1,166 +1,169 @@
 VERDICT: MERGE-WITH-NITS
 
-# REVIEW-RESULT - int-nc0 (NemoChonk N0 integration onto the 1.4 line), at 04fc5f4f7
+# REVIEW-RESULT - nc-n1-2-review (NemoChonk N1.2/N1.3/N1.4 + the G1 card fixes), at 6378bd613
 
-Read-only review of `git diff 15f9eb39635c834d45321bb74247a52a914f4502..HEAD` (five commits on the base:
-the merge fa151a0aa, the three review-nit folds 250f4e7c5 / 3467d8e9a / e3d88a66f, the report 04fc5f4f7;
-the merge carries saguaro/q1-nc-n0-11's own history, reviewed MERGE-WITH-NITS at 2ad943c59 and not
-re-litigated here) against PLAN-int-nc0.md (incl. the MANAGER NOTE 12-20), REPORT-int-nc0.md and the refs
-they name. 14 files, +479/-64: models/nemochonk/** (ten files), tools/hip_syntax_check.py, .gitignore,
-the report. Nothing under serve/, engines/, src/ or include/ moves, so serve/qfn_engine.py (generated) is
-untouched and the engine surface is untouched. All by Ken Sanislo, no attribution trailers on the five,
-no push, clean tree. Every check the plan names that is runnable here was re-run by this review first-hand
-(CPU-only: nvcc/ROCm-clang builds and -fsyntax-only, ctest); nothing that touches a GPU was run.
+Read-only review of `git diff ee9447029..6378bd613` (9 commits on the N1.1 base: 3106a912a, a21ee23f4, 630b90b0a,
+116a017f5, ee2567d47, 46f763fa9, 386aeb08c, 152a2a13c, 6378bd613) against PLAN-nc-n1-2-review.md. 28 files,
++3232/-141, all under models/nemochonk/** plus one line of runtime/exec/include/saguaro/exec/choose.hpp.
+serve/, engines/, tests/fixtures/ and the goldens tooling are untouched (the manifest and the tiny goldens are
+byte-identical to the base; the test-bar change is test code only). All nine commits are Ken Sanislo's, no
+attribution trailers. Every check the plan names that is runnable here was re-run first-hand (CPU-only: a
+Release build in scratch/review/, ctest -L nemochonk; the HIP syntax check; an nvcc 13.1 sm_75 compile of the
+family's GPU targets - built, never run). Nothing that touches a GPU was run; the card tests are listed at the
+end for the manager.
 
-## The merge and its four content conflicts
+## The test-bar change (the plan's hard look) - the near-tie explanation stands; the bar is not hiding a device bug
 
-- **models/nemochonk/CMakeLists.txt** - HEAD's union kept whole, verified by target-set comparison: every
-  add_executable/add_library the n0-11 tip (2ad943c59) declares is present at HEAD, and HEAD adds the
-  n0-2 loader, n0-8 lane, n0-9 dense, n0-10 mtp targets and nemochonk_describe the branch predates. The
-  14-test python3-absent WARNING names all fourteen fixture-dependent tests (CMakeLists:216-220).
-- **models/nemochonk/moe/moe_gpu.cu** - the two sides verified unioned, not merged by eye: the diff vs the
-  n0-7b tip (073e0ca3e) is 97 lines and equals the diff vs the base exactly, i.e. HEAD = the n0-7b file +
-  n0-11's change set and nothing else; the branch's own changes (the moe_tune.hpp include, the
-  blockDim.x-striding loops, the expert item split, the router's nw fix, the thr reads) are all present in
-  that 97. The 7b dispatch stands: launch_expert_down carries all nine type branches (MXFP4, IQ3_S, Q2_K,
-  IQ2_XXS, IQ2_XS, IQ3_XXS, IQ1_S, IQ2_S, Q8_0 fallback) under n0-11's dim3(nexp, isplit) grid, and
-  moe_gpu.cu:670's up_ok is the expanded type list. The split is contiguous and disjoint (lo/hi slice
-  offsets[e]..offsets[e+1] by gridDim.y; items are unique (t,j) pairs, so the slot writes are disjoint);
-  every barrier is block-uniform (counts[e] and lo/hi are block-uniform; an empty slice skips the loop
-  with no barrier left dangling); the router's red_v/red_i are kWarps-sized and nw = blockDim.x >> 5 is
-  <= 8 for every table block (all <= 256 = the launch bounds). Default shape {256, 1} reproduces N0.7's
-  launches exactly (256 threads = kThreads, isplit 1 = the whole-list block).
-- **models/nemochonk/tests/moe_parity_test.cpp** - both additions kept: the branch's shape_table() and the
-  base's iqxxs() (n0-7b); main() calls both (moe_parity_test.cpp:863). The test diff is pure addition
-  (+21, 0 deletions) - no assertion weakened, nothing turned from answered to refused.
-- **tools/hip_syntax_check.py** - the base's QFN machinery and two-count summary kept whole (the diff vs
-  the base is the 6-line models-arm split and nothing else); the split matches the CMake seats
-  (models/nemochonk/moe/ -> NEMOCHONK_MOE_GPU=1 = nemochonk_moe, CMakeLists:57; the rest of models/ ->
-  NEMOCHONK_BACKEND_HIP=1 = nemochonk_kernels, CMakeLists:39 - the define the HIP build sets, so
-  gdp_chunk.cu's HIP tier is the one syntax-checked). The tool's own test module passes at HEAD: 15/15.
-- **models/nemochonk/kernels/gdp_chunk.cu** - the base's int-14j include fix (cuda_fp16.h under HIP too,
-  gdp_chunk.cu:35) stands beside the branch's gdp_half split (:67-75); Ws::tm is gdp_half and the Sm75
-  allocation sizes with sizeof(gdp_half), so the host struct and the device type agree per backend.
-- **Task papers** - no tracked task papers at the repo root at HEAD (git ls-files: only REPORT-int-nc0.md,
-  the integration report itself); the merge commit's message records the git rm --cached the plan names.
-- **Feature OFF** - the three shape tables' entry 0 is the library's own launch on each kernel (gdp
-  {64, 128, 32} = N0.4's, mqa 256 = kMqaBlock, moe {256, 1} = N0.7's), and the CPU lane / host cores are
-  untouched by the diff, so the default path is the prior behaviour line for line.
+models/nemochonk/tests/model_test.cpp:98 pools the quantised arm's rows on a card build
+(`pooled = store == i8 || (kOnCard && lay != "f32")`): instead of every row at the layout's bar, >= 75 % of
+the rows must sit at the bar and top-1 >= 95 % - the treatment the serving int8 store's arm has always had
+(e8a23ef4e: 0.82 / 0.89 of the rows at the NC bar, top-1 0.975, with the int8-K/V f32-keys arm as the control
+that isolates the keys' pick flips). The commit's explanation: the card's op order moves activations ~1e-6, the
+next BF16 / Q8 activation rounding flips (~2^-9 an element), and the tiny model's near-tie index picks (margins
+to 0.0046) move whole rows. The tree supports it, and a real device bug is not what the evidence shows:
 
-## MANAGER NOTE 12-20 (binding)
+- **The near-ties are pinned in the golden's manifest**: tests/fixtures/nemochonk/manifest.json's
+  `min_index_margin` 0.004583 - the comment's "0.0046" is the manifest's own figure (tools/nemochonk/goldens.py
+  computes it at `make`). A flipped pick moves its row past any per-row bar, so the per-row bar on a card whose
+  activations move at all is a bar the model cannot meet by construction.
+- **The card's shared pipeline is exonerated by the arms that keep their per-row bars on a card build.** The
+  f32 layout's f32-store arm keeps every row at 1e-5 and meets it on the T4 (the commit's 8.6e-7; this review's
+  CPU run: worst row 9.66e-7) - GDP, the chunked scan, the router, the head and the MTP path all on the card.
+  The f32 layout's int8-K/V arm (f32 keys) keeps every row at 1.5e-2 with top-1 1.0 - the int8 K/V store and
+  mqa_i8 on the card. A real bug in either of those paths would fail its arm; the pooled arms are the ones
+  whose cause is a pick flip, not a computation.
+- **The mechanism is the one already proven on the CPU side.** On the CPU build nothing changed for the mx arm
+  (this review's run: mx/f32-store 295/295 rows <= 1e-2, mx/int8-kv 295/295 <= 1.5e-2 - the card-only pooling
+  is new), and the i8 store's pooled rows are the int8 keys' flips, which the i8-K/V control arm isolates. The
+  card's mx numbers (0.79-0.96 of the rows at the bar, top-1 0.975, G1 12-20) sit in the same band as the CPU
+  i8 arm's 0.82 / 0.89 - the signature of a few rows' picks moving wholesale, not of a distributed kernel
+  error (which would drag frac and top-1 down together).
+- **The pick kernel's real device bug was found and fixed inside this same card effort** (152a2a13c: the radix
+  state in registers, only thread 0 advancing it; on the T4 39 of 40 rows of tiny-mx's blk.2 picked wrong).
+  After the fix the card's picks equal the CPU core's - so the residual mx-arm error is not the pick kernel.
+- **A GPU-expert-kernel bug could not hide behind a 75 % bar at any scale that matters.** Every row carries
+  topk picks and expert_kernel is uniform over experts (the type dispatch is on blockIdx.x, the item split's
+  slots disjoint - N0.11's verified shape), so a bug in the expert computation that is not pick-local touches
+  nearly every row and drops frac far below 0.75. Only a small, pick-local fault could pass - and nothing in
+  the tree suggests one: the lane's rows for the same types are bit-for-bit the core's
+  (nemochonk_moe_cpu_lane_test, 3400 checks), and the split run's order is moe_forward's order (the acc sums in
+  pick order, nc_ops_cpu.cpp's moe_back against moe.hpp's moe_forward), which the fake test's bit-identity and
+  the card's f32 lane arm (all experts on the CPU lane, per-row 1e-5 met) both confirm.
 
-- "In moe_gpu.cu launch_expert_down KEEP the 7b dispatch (IQ2_XXS/XS/S, IQ1_S, IQ3_XXS) and add n0-11's
-  change on top" - done, verified above: the nine-branch dispatch stands with n0-11's grid/threads on top;
-  taking the branch's 4-type chain would have dropped the five IQ formats, and it did not.
-- "The moe_parity test must cover every format afterwards" - done: encodings() pins row_bytes for eight
-  types (moe_parity_test.cpp:166-173), q2k() is the full Q2_K parity (dense_mm / expert_up / expert_down
-  and the synthetic layer), iqxxs() walks the five IQ types (kIqTypes:612) with known-answer decodes and
-  random-row matmul parity against a naive f64 view, MXFP4 and Q8_0 ride the synthetic layers; 11601
-  checks, 0 failed (re-run direct by this review).
+**Say which:** the near-tie explanation stands - the looser bar is justified, it is not hiding a real device
+bug. Two honest gaps, recorded as nits below rather than blockers: the plan's exact experiment - force the mx
+arm's experts onto the CPU lane on a card and confirm the same pooled error - exists in the tree only as the
+manual knobs (NC_SEAMS_VRAM_EXPERTS in tests/model_seams.cpp:33, --vram-experts 0 in model/run_main.cpp:86);
+G1's measurement is cited in 6378bd613's message but not recorded in the tree. And the measured 0.79 sits 0.04
+above the 0.75 bar - the arm is close to saturated, so a regression of a few points of rows would still pass.
+The card re-run of nemochonk_model_test (and the seams tool with the lane switch) is the manager's to confirm.
 
-## The checks re-run first-hand (CPU-only; logs under scratch/review-*)
+## The plan's other checks
 
-Host load was 100-138 from other tenants throughout (the coder's run saw 40-48); everything below still
-ran to completion, nice -n 10, -j 16, cards hidden (CUDA_VISIBLE_DEVICES=), no GPU program run.
+- **Every residency / tier / placement path claimed bit-identical has a test that would fail if it were not.**
+  tests/model_place_fake_test.cpp (554 checks, 0 failed here) runs one conversation script (read, decode,
+  2-wide verify with a rejected draft, two conversations in one step, the MTP draft chain) under every placement
+  and every tier mix and compares the logits to the single-card all-VRAM reference with exact vector equality
+  (`same()`, model_place_fake_test.cpp:189): single, card 2, the 4-card mangonel plan (P2P / host bounce / P2P),
+  2 cards over the bounce, exec's plan handed to bind; the residency's all-VRAM, 8 VRAM + RAM tier, refill,
+  warm profile, give-way of both tiers through the Evictables (everything then on the file tier + the lane),
+  the file tier with the overlap off, 4 cards x 4 VRAM experts; the host tier's windows 12 / 16 / 24 against the
+  all-VRAM part, park w12 -> restore w24 and all-VRAM -> w12, and 4 cards + host tier + residency + park at
+  once. The fake's device memory is host memory underneath, so the layer walk, the stage hand-offs, the
+  per-card uploads and the parts' cards are the real code and the arithmetic the CPU backend's - which is
+  exactly what these paths move. nemochonk_place_test (67 checks) pins the pure placement (the prices add up to
+  the file's bytes, mangonel's 4 stages and links, mortar, Paul's peer-tier note, the cut's bounds, the
+  refusals); nemochonk_model_state_fake_test (64) the bind rules. On a card build the split run's own bits are
+  covered by the f32 arm's per-row 1e-5 (its experts all run on the lane) - the mx arm's residency on a card is
+  the run tool's and G1's manual check, not an automated test (nit below).
+- **Give-way ranks 5 / 7 match.** nc_experts.cpp:45,56 give rank 5 to the RAM tier and rank 7 to the VRAM
+  cache, coldest first - the compiled table's expert_ram_tier (5) and expert_vram_cache (7)
+  (include/saguaro/config/tuning_table_generated.hpp:96 ff., SPEC MEM-7 / D-002, pinned entry by entry by
+  runtime/mem/tests/giveway_order_test.cpp:47,52 and the same ranks QFN's evict_experts.cpp uses). The family
+  test pins them too (model_place_fake_test.cpp:349). Nit: the two numbers are retyped in nc_experts.cpp rather
+  than read from the table (D-002's "read, never retyped"; QFN has give_rank_of() for exactly this) - correct
+  today, and the family test would catch a table change, but the discipline exists to be followed.
+- **Index keys refused in the host tier (Ken Q7).** bind_view refuses any split or host rows on a part that is
+  not the int8 kv (nc_state.cpp:92-95, "only the int8 kv rows stream from the host"; the f32-K/V layout too),
+  the host region must be host memory and at least the split's bytes (nc_state.cpp:97-98), and a write below
+  the split is refused by name (nc_model.cpp:672-674). Tested: a key part with split 1 is refused
+  (model_place_fake_test.cpp:440-456), the state fake test's host-tier rules (model_state_fake_test.cpp:158-168).
+  Nit: the write-below-split refusal itself has no test.
+- **No allocation inside a step.** The scratch is planner-sized (nc_scratch.hpp sizes every slot from the
+  geometry and the step's bounds; one carve a stage) and raw() refuses a slot past its plan by name, never
+  grown (nc_model.cpp:118-122); a step past the plan is refused, tested (model_place_fake_test.cpp:459-472);
+  the logits read in tiles of the planned rows (nc_model.cpp's prefill_logits / mtp_entries); the hand-offs'
+  pinned slots are allocated at bind (nc_comm.hpp:58-63); the device path of a step allocates nothing. The
+  host side keeps small per-step temporaries (MoeJob's vectors, the lane's staging, embed's row buffer) - the
+  same class the baseline moe_forward already allocates per call (moe.hpp's a / slot / srt / si / ly), so the
+  split run adds no new kind. Nits: the planned M_SLOTS / M_LANE slots are used by nothing (the lane's slots
+  travel in MoeJob's host vectors); nc_scratch.hpp's header claims "the same table answers the declaration's
+  ScratchFn" but nc_spec.hpp's scratch lambda is still the old per_slot_bytes formula (harmless - stage_scratch
+  falls back to the owned buffer when a view is too small - but the claim overstates); the per-stage zero_mix /
+  ones are allocated on every stage's card while only stage 0's are read (nc_model.cpp:305-306 vs :974).
+- **The DSA radix fix (152a2a13c) is correct.** The state (s_prefix / s_mask / s_remaining) lives in shared
+  memory, thread 0 initialises it under a sync and advances it between the passes' syncs, every thread reads
+  it after the sync (dsa.cu:141-170); the early returns are block-uniform, so no sync is left dangling. The
+  device test drives the kernel one thread at a time by design (tests/device/cuda_runtime.h) and cannot see
+  per-thread register state - the commit says so, and the card is the only place this class is testable.
+  Nit: the fix adds a -Wmaybe-uninitialized warning in the host-stub build of dsa.cu (gcc cannot prove the
+  thread-0 init branch ran where __shared__ is a no-op; the nvcc device pass is clean) - a false positive
+  worth silencing.
+- **The GDP chunk tier default (6378bd613).** NcOptions::gdp_tier defaults to Fma (0); -1 takes the card's best
+  (gdp_chunk_path). On sm_75 the Wmma / Sm75 tiers miss the token-step recurrence from the second 16-token
+  chunk on (G1: blk.0 mixer_out rel 0.33 / 2.4e-3 against Fma's 1.4e-5) and stay off until their own card
+  parity - an open item, correctly deferred and documented at nc_model.hpp's gdp_tier.
+- **The run tool honours the host tier's contract.** The read runs in pieces within half the window
+  (run_main.cpp:189-190); a chunk wider than the window would fail loudly on the write below the split rather
+  than corrupt (the spill arithmetic itself is sound: the whole-window spill path runs only when
+  need >= split + 3c/2, so the host writes stay inside the reserve).
+- **3106a912a's comm_name inline** is the right fix for a header definition two TUs include (the build links
+  clean here on both the CPU and the CUDA seats).
+- The model spawns one std::thread per MoE block per step (nc_model.cpp's moe_start) and the placement's
+  lane worker groups per NUMA node (nc_place.hpp's lane_plan, tested) are not yet consumed by it - the threads
+  are unpinned. Ready for the worker pool the placement describes; not a correctness matter today.
 
-1. **CUDA sm_75 ninja** - fresh configure + engine build into scratch/review-build-cuda: rc 0, 249 files;
-   11 `warning:` lines, every one in an engines/qfn core file the merge never touched (layer.cpp, verify.cpp,
-   conversation_file.cpp, generate.cpp - pre-existing engine warnings; the per-file set differs from the
-   coder's 16 because their build carried the test targets too), zero in any merge-touched file. Then the
-   merge-relevant family targets: nemochonk_kernels / nemochonk_moe / nemochonk_mtp + the three tests the
-   merge touched, rc 0 - all ten family .cu (gdp, gdp_chunk, dsa, dsa_launch, mqa, mqa_launch, mm, hc,
-   moe_gpu, mtp) through nvcc 13.1, 0 warnings. Scope note: the other 17 test targets are merge-untouched
-   .cpp (the test diff is additive in three files only) and build + pass in the CPU build below; the
-   coder's full 750-target build stands as their record.
-2. **CPU ctest -L nemochonk** (the plan's "NemoChonk's CPU tests must pass") - fresh CPU build
-   (scratch/review-build-cpu, Ninja, -DMAYA_BUILD_TESTS=ON): 377 steps rc 0, 0 errors. ctest -L nemochonk:
-   21/21 passed, 0 failed (73.73 s*proc serial, cards hidden). The three merged modules re-run direct:
-   nemochonk_moe_parity_test 11601 checks 0 failed, nemochonk_mqa_test 913/0, nemochonk_gdp_chunk_gate_test
-   ok - the report's figures to the digit.
-3. **HIP syntax check** - the brief's exact command (python3 tools/hip_syntax_check.py --rocm
-   /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201
-   -j 16): rc 0, "src/ 101 of 101, engines/qfn 82 of 82 HIP compiles clean for gfx1201", 0 FAIL.
-4. **check_non_linux** - rc 0: "33 of 33 source(s) checked", 642 backend entry points declared / 564
-   called / all defined in every backend (CUDA, HIP, Metal), SAGUARO_GGML_DIR at the toolchain. The two
-   SKIPs are the documented pair (pool.cpp, generate.cpp), both outside every merged hunk.
-5. **check_env_ban** - rc 0: "3132 reads, all in the allowlist (2281 pairs)". The merge adds no env read.
-6. **The five gen_* --check** - all rc 0 (gen_env_switch_table, gen_kernel_registry, gen_region_map,
-   gen_settings_doc, gen_tuning_table): the generated files are in sync, and serve/qfn_engine.py is
-   untouched by the diff.
-7. **serve + tools suites** - relied on the coder's record, not re-run here (55 min at their load, hours
-   at this one; the merge touches no serve/, engines/ or src/ path, and the tools suite's one merge-relevant
-   module - tools/test_hip_syntax_check.py, for the only tools/ file the diff moves - was re-run: 15/15 OK).
-   The record: serve 2528 tests OK skipped=24, zero FAIL/ERROR; tools 3958 tests, 3871 ok, 85 skipped,
-   2 failed = the two test_rename_upstream.RealTree worktree checks, in files the merge never touched.
+## Checks run here (CPU only; the cards were left alone)
 
-No card time was taken: no GPU test binary run, the engine binary built and never executed, no nvidia-smi
-or NVML load; the nvcc / ROCm-clang activity is build and -fsyntax-only only.
+- Release build, gcc 14.2 / ninja, scratch/review/build: all nemochonk targets clean.
+- `ctest -L nemochonk`: **25/25 passed** (scratch/review/ctest.log), including nemochonk_fixtures (the tiny
+  GGUFs regenerate to the manifest's sha256 and the goldens rebuild within the bars). Check counts against the
+  commits' claims: nemochonk_model_test 977 / 0 (CPU; the card arm's pooled rows replace per-row checks, hence
+  the 937 the commit reports on the T4), nemochonk_model_place_fake_test 554 / 0, nemochonk_place_test 67 / 0,
+  nemochonk_model_state_fake_test 64 / 0, nemochonk_moe_cpu_lane_test 3400 / 0, nemochonk_dsa_device_test 31 / 0.
+- HIP syntax check (tools/hip_syntax_check.py, ROCm 7.1-syntax, gfx1201, the pinned llama.cpp): clean -
+  src/ + models/ 102 of 102, engines/qfn 82 of 82 (scratch/review/hip_syntax.log); all eleven of the family's
+  .cu files are in that set, including the three this branch changes (dsa.cu, moe_gpu.cu, nc_ops_gpu.cu).
+- CUDA compile seat (nvcc 13.1, -DCMAKE_CUDA_ARCHITECTURES=75, scratch/review/build-cuda): the family's GPU
+  targets build clean for sm_75 - built only, nothing run.
 
-## Findings, by severity
+## GPU tests owed to the manager (not run here, by design)
 
-No correctness bug found; no weakened assertion; no test turned from answered to refused; no lock, thread
-or stdout hazard (the diff adds no threading or locking - the three shape slots are write-once load-time
-statics, the report's owed I1, already routed); no path outside the repo and no secret in the code (the
-report's toolchain paths are the plan's own, arguments to its commands); commit hygiene clean (five
-commits, named paths, no attribution trailers, no push). No N findings. The three items below are
-confirmations of disclosures the coder's report already raises - they are the manager's calls, not defects
-of the merge:
+1. nemochonk_model_test on the T4 (sm_75): the branch's claim is 937 checks / 0 failed (was 821 / 260 failed
+   before the G1 fixes) - re-run to confirm the pooled arm and the two kernel fixes on the card.
+2. nemochonk_model_seams on the T4 - the bisection, and with it the plan's experiment: NC_SEAMS_VRAM_EXPERTS=0
+   (the mx arm's experts forced onto the CPU lane) against the default, to record in the tree what G1 measured
+   by hand - the same pooled error would close the test-bar question for good. NC_SEAMS_GDP_TIER for the
+   Wmma / Sm75 tiers' card parity, the open item 6378bd613 defers.
+3. nemochonk_model_run on a card with the residency and host-tier flags (--vram-experts / --ram-experts /
+   --refill / --kv-window / --max-context / --park, 386aeb08c's claim: 8 VRAM experts + refill + a 12-cell
+   window in a 1M reserve + park gives the all-VRAM run's greedy tokens) - the card-side residency / host-tier
+   paths have no automated test in the tree.
+4. The manager's CUDA compile check over the engine targets (this review compiled the family's GPU targets for
+   sm_75 only; the HIP syntax check covered the whole tree).
 
-- **I1** (report open question 1): the plan's "merge with --no-ff, in order" for the ten branches is
-  satisfied by the base - all twelve tips (nc-n0-1..10, 7b-iq2xxs, n0-11) were verified ancestors of HEAD
-  independently of the report; git creates no merge commit for an already-merged branch ("Already up to
-  date" by design), and the int-14k precedent ("satisfied by the base, no action taken") stands. The plan's
-  substance - every branch's code on the 1.4 line - is complete and verified; whether empty --no-ff commits
-  recording the order are wanted anyway is the manager's call (the report offers them on request).
-- **I2** (report open question 3): REPORT-int-nc0.md is tracked at the root, force-added past the shared
-  clone's info/exclude (the house pattern, int-14o's open question 5); test_repo_tidy re-run after the
-  fact would name it and this review's file. The rc-final untracking stays the manager's call.
-- **I3** (report open question 2, verified here): the plan's "known failures as int-14n's REPORT" names a
-  document that exists in no tree and no history (git log --all over REPORT-int-14n.md is empty; the base's
-  root carries no REPORT-int-14* file). The coder's substitute - REPORT-int-14o's record, taken on int-14n's
-  tip - is the nearest available and is disclosed; the two failures this run hit match it exactly and live
-  in files the merge never touched.
+## Nits (none blocking)
 
-## Plan conformance
-
-| # | PLAN-int-nc0.md requirement | status |
-|---|---|---|
-| 1 | Base: saguaro/q1-int-14n, its newest tip (:2) | done - the diff starts at 15f9eb3963, the local tip carrying the test_priority race fixes (the report records the remote's q1-int-14n one step behind at b782e8616) |
-| 2 | Merge with --no-ff, in order: nc-n0-1..10, 7b-iq2xxs after nc-n0-7, nc-n0-11 last (:3-4) | done - n0-11 merged --no-ff at fa151a0aa (Merge: 15f9eb396 + 2ad943c59); the other ten + 7b verified ancestors of the base (all twelve tips are ancestors of HEAD; git's "Already up to date" on them is by design - int-14k precedent; the empty-commit question is the manager's, I1) |
-| 3 | All eleven reviews passed; fold the one-liner nits, list the others owed in REPORT-int-nc0.md (:4-6) | done - all twelve branch-tip reviews read from history at MERGE / MERGE-WITH-NITS; three one-liners folded and verified present (250f4e7c5 mtp.hpp comment, 3467d8e9a moe_tune.hpp trailing newline, e3d88a66f .gitignore ref/ re-include - git check-ignore rc 1 after); the already-in-base nits verified no-action; seven owed items listed, spot-checked against the review files (n0-5 N6/I1 and n0-9 N2 match their reviews' own routing) |
-| 4 | Resolve onto 1.4's structure; NemoChonk code under its family dir per ref/PLAN-nemochonk.md and ref/DECISIONS-ken-nemochonk.md (:6-7) | done - both refs present in the tree; every changed file is models/nemochonk/** plus tools/hip_syntax_check.py, .gitignore and the report; nothing lands outside the family dir |
-| 5 | Task papers at the repo root: git rm --cached in the merge commit (:7) | done - no tracked task papers at HEAD (git ls-files); the merge commit's message records the removals |
-| 6 | CUDA sm_75 ninja (:8) | done - re-run first-hand: fresh engine build rc 0 (249 files, 0 warnings in any merge-touched file); the family libraries + the three touched tests rc 0 with all ten family .cu through nvcc 13.1 |
-| 7 | CPU ctest - NemoChonk's CPU tests must pass (:8) | done - re-run first-hand: fresh CPU build 377 steps rc 0; ctest -L nemochonk 21/21; the three merged modules direct: 11601/0, 913/0, gate ok - the report's figures to the digit |
-| 8 | HIP syntax check (:8-9) | done - re-run first-hand with the brief's exact command: rc 0, src/ 101 of 101 + engines/qfn 82 of 82 clean for gfx1201, 0 FAIL |
-| 9 | check_non_linux (:9) | done - re-run: rc 0, 33/33, 642 declared / 564 called / all defined in CUDA + HIP + Metal; the two SKIPs are the documented pair |
-| 10 | env_ban + gen_* --check (:9) | done - re-run: env ban rc 0 (3132 reads / 2281 pairs); all five gen checks rc 0 |
-| 11 | serve + tools suites, known failures as int-14n's REPORT (:9) | done (coder's record; not re-run here - see the checks section and I3) - serve 2528 OK skipped=24; tools 3871 ok / 85 skipped / 2 failed = the disclosed known set; the merge-relevant tools module (test_hip_syntax_check) re-run: 15/15 |
-| 12 | No card time (:9) | done - no GPU test binary run, the engine built and never executed, no nvidia-smi/NVML load; this review ran nothing on a GPU either |
-| 13 | Commits on the local branch (the manager pushes); plain messages, no attribution lines (:10) | done - five commits, named paths, no trailers (verified over the range), no push |
-| 14 | MANAGER NOTE: keep the 7b dispatch in launch_expert_down, add n0-11's change on top; the four conflict files resolved (NOTE 12-20) | done - verified line by line above: nine-branch dispatch + n0-11's grid/threads, CMakeLists union, both moe_parity additions, the hip_syntax_check arm split matching the CMake defines |
-| 15 | MANAGER NOTE: the moe_parity test must cover every format afterwards | done - eight-type encodings + Q2_K full + five-IQ known-answer/random-row parity + MXFP4/Q8_0 synthetic layers; 11601 checks 0 failed (re-run direct) |
-
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent from this worktree; the merge adds no
-runtime/engine/spec surface - family kernels, tests, one tool's arm split, .gitignore; the plan's own checks
-were re-run directly by this review).
-
-## GPU / card work owed to the manager
-
-Nothing in this review touched a GPU. REPORT-int-nc0.md's owed list (its nine items) stands, re-read and
-confirmed against the code at this HEAD: the N0.11 card batch (the timing sweep over the three set_shape
-toggles in one load, the per-candidate VGPR/LDS/occupancy, the real HIP build + alternate shape entries),
-the real-weight NC BAR seams, the device execution past blockDim 1 behind the device-memory harness, the
-avx2/avx512 CPU-lane tiers, the WMMA-MoE scoping call, the Q5 scoping flag, the dense K-quant scope call,
-the inherited n0-5/6/7/9 card obligations, and the toolchain-location confirmations.
-
-## Run discipline
-
-CPU only throughout: no GPU test binary run, no engine run, no nvidia-smi as a command, no NVML load. Stayed
-inside the worktree; relative paths only, the plan's own toolchain paths and the venv python
-(/opt/llm/saguaro/.venv/bin/python) as arguments to its commands, nothing read or listed outside them. Temp
-files and logs under scratch/ (scratch/review-*: the two build dirs, the configure/build/ctest/hip logs).
-No cd, no git stash, no pkill -f / pgrep -f; no sub-agents; no questions asked; named-path adds only (never
-git add -A); no Co-Authored-By / Claude-Session / Assisted-by lines; no push. REVIEW-RESULT.md the only file
-written and committed (force-added past the shared clone's info/exclude, the house pattern - I2); no code
-edited; tools/review_lint.py run on this file.
+1. nc_experts.cpp:45,56 retyped give-way ranks; read them from config::kGiveWayOrder (QFN's give_rank_of) so a
+   table change cannot diverge silently.
+2. dsa.cu's new -Wmaybe-uninitialized in the host-stub build (false positive; silence it).
+3. The plan's lane experiment (mx experts forced onto the lane on a card, same pooled error) is a manual knob
+   only; record the run in the tree (a seams output beside the commit, or a card test) - the bar's 0.79-vs-0.75
+   margin makes the record worth having.
+4. The GPU expert kernel (moe_gpu.cu's expert_kernel) has no automated core-parity test anywhere (the CPU lane
+   does); the card's pooled mx arm is its only coverage.
+5. M_SLOTS / M_LANE planned but unused; nc_spec.hpp's ScratchFn not rewired to the planner's table (the
+   nc_scratch.hpp comment claims it is); per-stage zero_mix / ones allocated on every card, read on stage 0.
+6. The write-below-split refusal (nc_model.cpp:672-674) has no test.
+7. moe_start's std::thread per block per step ignores the placement's lane worker groups (unpinned threads);
+   the worker pool the placement describes is for a follow-up.
