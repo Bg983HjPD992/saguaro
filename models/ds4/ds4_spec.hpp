@@ -199,13 +199,25 @@ inline ModelSpec describe(const Geometry& g) {
         s.state.push_back(rings);
     }
     if (g.has_drafter) {
+        // GL1's StatePart rule: a part is fixed (bytes_per_cell 0) or per cell (fixed_bytes 0), never
+        // both - the DSpark blocks have both shapes, so they declare two parts (the interface commit
+        // a2a003652's row): the blocks' own rows per position, and the blocks' rings (bounded, like
+        // the conversation's rings - on the host, CTX-3a).
         StatePart dr;
         dr.name = "drafter";
         dr.tiers = Tier::both;
         dr.bytes_per_cell = (uint64_t) std::max<int64_t>(0, g.drafter_bytes_per_cell);
-        dr.fixed_bytes = (uint64_t) std::max<int64_t>(0, g.drafter_fixed_bytes);
+        dr.fixed_bytes = 0;
         dr.layers = LayerRange{0, g.layers};
         s.state.push_back(dr);
+        StatePart drr;
+        drr.name = "drafter_rings";
+        drr.tiers = Tier::host;
+        drr.bytes_per_cell = 0;
+        drr.fixed_bytes = (uint64_t) std::max<int64_t>(0, g.drafter_fixed_bytes);
+        drr.layers = LayerRange{0, g.layers};
+        drr.numa = NumaAffinity{};   // -1: the runtime places it on the node of its device (CTX-3a)
+        s.state.push_back(drr);
     }
 
     // the scratch (ARCH 3's ScratchFn: bytes for a StepShape per device; unit 1's estimate is the

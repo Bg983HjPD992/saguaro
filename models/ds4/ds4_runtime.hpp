@@ -41,8 +41,13 @@ public:
 
     // One read chunk for one conversation: the engine's feed() on the row's conversation (bound for
     // the call). Unit 1's mapping: SeqView.conv is the engine's conversation index (the runtime's
-    // admission owns the mapping from unit 2).
-    saguaro::model::Status prefill(const saguaro::model::SeqView& row, std::span<const int32_t> chunk) override;
+    // admission owns the mapping from unit 2). The chunk's tokens land at the conversation's next
+    // positions (the engine keeps its own depth until the conv-owned K/V lands - unit 2's remainder);
+    // the last position's logits go into ctx.logits when it is set and host-writable (the engine's
+    // logits(), copied into the runtime's window); a device-resident window is refused by name until
+    // the ReadPipeline (unit 3) owns the device-side plumbing.
+    saguaro::model::Status prefill(const saguaro::model::SeqView& row, std::span<const int32_t> chunk,
+                                   saguaro::model::ReadCtx& ctx) override;
 
     // THE shared step (SCHED-1): the engine's step_multi() - one token into each of the step's rows,
     // each at its own conversation's next position. Width > 1 (verify windows) is refused until the

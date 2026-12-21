@@ -103,8 +103,9 @@ static void test_describe() {
     CHECK(s.experts[0].layers.begin == 1 && s.experts[0].layers.end == 30);
     CHECK(s.experts[0].staging_bytes == 1024u);
 
-    // the state parts (DRAFT-3: the drafter's declared with the conversation's)
-    CHECK(s.state.size() == 4);
+    // the state parts (DRAFT-3: the drafter's declared with the conversation's; GL1's StatePart rule -
+    // a part is fixed or per cell, never both - splits the DSpark blocks into their two shapes)
+    CHECK(s.state.size() == 5);
     CHECK(s.state[0].name == "kv");
     CHECK(s.state[0].tiers == Tier::vram);
     // 3 sources at ratio 2: 3 * ceil(288/2) = 3 * 144 = 432
@@ -119,7 +120,12 @@ static void test_describe() {
     CHECK(s.state[3].name == "drafter");
     CHECK(s.state[3].tiers == Tier::both);
     CHECK(s.state[3].bytes_per_cell == 64);
-    CHECK(s.state[3].fixed_bytes == 4096);
+    CHECK(s.state[3].fixed_bytes == 0);   // per cell, never both (the interface's rule)
+    CHECK(s.state[4].name == "drafter_rings");
+    CHECK(s.state[4].tiers == Tier::host);
+    CHECK(s.state[4].bytes_per_cell == 0);
+    CHECK(s.state[4].fixed_bytes == 4096);
+    CHECK(s.state[4].numa.node == -1);
 
     // the scratch (the per-slot figure times the shape's slots)
     CHECK(s.scratch != nullptr);
@@ -269,7 +275,7 @@ namespace {
 
 struct FakeModel final : public Model {
     Status bind(const BindInput&) override { return {}; }
-    Status prefill(const SeqView&, std::span<const int32_t>) override { return {}; }
+    Status prefill(const SeqView&, std::span<const int32_t>, ReadCtx&) override { return {}; }
     Status decode(const Step&, StepOut&) override { return {}; }
 };
 
