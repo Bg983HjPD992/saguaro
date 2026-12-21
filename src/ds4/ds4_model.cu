@@ -6094,13 +6094,15 @@ struct Model::Impl {
         }
         {
             void* m = nullptr;
-            if (cudaHostAlloc(&m, sizeof(Req) * kRing, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
+            if (mem_route::routed_cudaHostAlloc(&m, sizeof(Req) * kRing, cudaHostAllocMapped | cudaHostAllocPortable) !=
+                cudaSuccess) {
                 err = "host-mapped memory for the decode path's requests";
                 return false;
             }
             host_allocs.push_back(m);
             reqs = (Req*) m;
-            if (cudaHostAlloc(&m, sizeof(Resp) * kRing, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
+            if (mem_route::routed_cudaHostAlloc(&m, sizeof(Resp) * kRing, cudaHostAllocMapped | cudaHostAllocPortable) !=
+                cudaSuccess) {
                 err = "host-mapped memory for the decode path's answers";
                 return false;
             }
@@ -9428,7 +9430,7 @@ struct Model::Impl {
                     for (uint8_t x : l.cls) n += x == c;
                     const size_t step = align256(l.cblob[c]);
                     void* v = nullptr;
-                    if (cudaMalloc(&v, (size_t) n * step) != cudaSuccess) {
+                    if (mem_route::routed_cudaMalloc(&v, (size_t) n * step) != cudaSuccess) {
                         err = "cudaMalloc of layer " + std::to_string(l.il) + "'s class " + std::to_string(c) + " (" +
                               std::to_string(n) + " experts) failed";
                         return false;
@@ -9500,7 +9502,7 @@ struct Model::Impl {
                 Dev& d = devs[(size_t) x.dev];
                 cudaSetDevice(d.id);
                 void* v = nullptr;
-                if (cudaMalloc(&v, (size_t) l.n_main * unit(x)) != cudaSuccess) {
+                if (mem_route::routed_cudaMalloc(&v, (size_t) l.n_main * unit(x)) != cudaSuccess) {
                     err = "cudaMalloc of layer " + std::to_string(l.il) + "'s " + std::to_string(l.n_main) +
                           " experts on CUDA" + std::to_string(d.id) + " failed";
                     return false;
@@ -19600,7 +19602,7 @@ struct Model::Impl {
             if (ln_force.empty() &&
                 pcie::baseline_lane_off(ln_force, pcie::cal_get(ln_file, lane_scope_key((int) di) + " | lane"))) continue;
             void* v = nullptr;
-            if (cudaMalloc(&v, (size_t) D.slots * stride) != cudaSuccess) {   // (none: this GPU's CPU lane alone)
+            if (mem_route::routed_cudaMalloc(&v, (size_t) D.slots * stride) != cudaSuccess) {   // (none: this GPU's CPU lane alone)
                 cudaGetLastError();
                 continue;
             }

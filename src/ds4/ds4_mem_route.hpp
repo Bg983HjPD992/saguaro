@@ -170,21 +170,40 @@ inline void track_alloc(void* p, Where where, int dev, int node, size_t bytes, c
 // removed record's own where/dev/node/bytes/tag. Returns false when the route never saw the pointer (a
 // raw allocation the route does not cover yet - one of the engine's direct sites, or another
 // library's): a pure pass-through, nothing to un-record. Callers run this BEFORE the raw free (F2).
-inline bool untrack(void* p) {
-    if (p == nullptr) return false;
-    Record out;
+// The `out` overload hands the removed record back, so a routed free can re-record it if the raw call
+// then fails (retrack below); the plain overload is the callers that free unconditionally.
+inline bool untrack(void* p, Record* out) {
+    if (p == nullptr || out == nullptr) return false;
     bool found = false;
     {
         std::lock_guard lock(tracked_mu());
         auto it = tracked().find(p);
         if (it != tracked().end()) {
-            out = it->second;
+            *out = it->second;
             tracked().erase(it);
             found = true;
         }
     }
-    if (found) ledger().note_free(out.where, out.dev, out.node, out.bytes, out.tag);
+    if (found) ledger().note_free(out->where, out->dev, out->node, out->bytes, out->tag);
     return found;
+}
+
+inline bool untrack(void* p) {
+    Record out;
+    return untrack(p, &out);
+}
+
+// Re-record what untrack removed when the raw free then FAILED: the bytes are still live, so the map
+// entry goes back and the Ledger charges them again with the same record (QFN's route, same reason - a
+// failed free of a tracked pointer must not lose count of memory that still exists). No concurrent
+// thread can hold the address in between (the raw free failed, so the allocation stands).
+inline void retrack(void* p, const Record& r) {
+    if (p == nullptr || r.bytes == 0) return;
+    {
+        std::lock_guard lock(tracked_mu());
+        tracked()[p] = r;
+    }
+    (void) ledger().note_alloc(r.where, r.dev, r.node, r.bytes, r.tag);
 }
 
 // The tracked pointers' count (the tests' pairing check).
@@ -192,5 +211,90 @@ inline size_t tracked_count() {
     std::lock_guard lock(tracked_mu());
     return tracked().size();
 }
+
+// ---- the routed wrappers (PLAN-p7-ds4-port-2 unit 2; QFN's mem_route pattern, p2-route-allocs) ------------
+//
+// The engine's direct cudaMalloc/cudaHostAlloc/cudaMallocHost sites route through these: each wrapper
+// makes the exact raw call - flags, device and error codes untouched, observe-only, the admission does
+// not change - and records the result under the ambient owner Scope. The frees are the inverted shape:
+// they un-record BEFORE the raw call and re-record if it fails (F2), so a just-freed address can never
+// be handed to another thread's allocation under this thread's stale record. One source for the CUDA and
+// HIP builds: <cuda_runtime.h> resolves to the real CUDA header or, on HIP, to include/maya/hip_compat's
+// shim (force-included by the HIP build and the syntax check), so the raw calls below ARE cudaMalloc on
+// CUDA and hipMalloc on HIP. The device rows carry the current device (cudaGetDevice); the host kinds
+// carry kNoNode - the node is not in the ambient Tag here (QFN's route's known gap, same): the central
+// halloc/hmap record the NUMA node ns_alloc placed them on, and these direct sites do not know it.
+#if defined(__CUDACC__) || defined(MAYA_USE_HIP) || defined(__HIPCC__)
+
+#if __has_include(<cuda_runtime.h>)
+#include <cuda_runtime.h>
+#else
+#include <hip/hip_runtime.h>
+#endif
+
+inline int route_current_device() {
+    int d = kNoDevice;
+    if (cudaGetDevice(&d) != cudaSuccess) {
+        (void) cudaGetLastError();
+        d = kNoDevice;
+    }
+    return d;
+}
+
+// The tag a routed allocation gets: the ambient Scope's owner / conversation, the Scope's device or the
+// current device when the Scope named none.
+inline Tag route_tag() {
+    Tag tag = ambient_tag();
+    if (tag.dev == kNoDevice) tag.dev = route_current_device();
+    return tag;
+}
+
+template <class T>
+inline cudaError_t routed_cudaMalloc(T** p, size_t bytes) {
+    cudaError_t e = cudaMalloc(p, bytes);
+    if (e == cudaSuccess) {
+        const Tag tag = route_tag();
+        track_alloc(*p, Where::device, tag.dev, kNoNode, bytes, tag);
+    }
+    return e;
+}
+
+inline cudaError_t routed_cudaFree(void* p) {
+    Record r;
+    const bool had = untrack(p, &r);
+    cudaError_t e = cudaFree(p);
+    if (had && e != cudaSuccess) retrack(p, r);
+    return e;
+}
+
+template <class T>
+inline cudaError_t routed_cudaHostAlloc(T** p, size_t bytes, unsigned flags) {
+    cudaError_t e = cudaHostAlloc(p, bytes, flags);
+    if (e == cudaSuccess) {
+        const Tag tag = ambient_tag();
+        track_alloc(*p, Where::host_pinned, kNoDevice, kNoNode, bytes, tag);
+    }
+    return e;
+}
+
+inline cudaError_t routed_cudaFreeHost(void* p) {
+    Record r;
+    const bool had = untrack(p, &r);
+    cudaError_t e = cudaFreeHost(p);
+    if (had && e != cudaSuccess) retrack(p, r);
+    return e;
+}
+
+template <class T>
+inline cudaError_t routed_cudaMallocHost(T** p, size_t bytes) {
+    cudaError_t e = cudaMallocHost(p, bytes);
+    if (e == cudaSuccess) {
+        const Tag tag = ambient_tag();
+        track_alloc(*p, Where::host_pinned, kNoDevice, kNoNode, bytes, tag);
+    }
+    return e;
+}
+
+#endif  // the routed wrappers (GPU builds)
 
 }  // namespace maya::ds4::mem_route
