@@ -3571,6 +3571,7 @@ struct Model::Impl {
                         if (*f == old) *f = v;
             auto it = std::find(host_allocs.begin(), host_allocs.end(), old);
             if (it != host_allocs.end()) host_allocs.erase(it);
+            mem_route::untrack(old);   // (the moved AR row is a tracked hmap pointer - un-record before the raw free, F2)
             cudaFreeHost(old);
             moved += b.bytes;
         }
