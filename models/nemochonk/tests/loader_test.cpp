@@ -4,10 +4,15 @@
 // the decay floor and the logit-space bias). F2 adds the real Flash file's geometry through describe()
 // against the plan's 3F numbers (the Flash test vs 3F) and the per-block expert type maps (the Q2_K
 // pair, the Xylolabs step-ups, Q3_K_XL's bumped blocks) at those geometry's sizes, plus the F2 formats'
-// block geometries (IQ1_S included - the loader's extension table). CPU only.
+// block geometries (IQ1_S included - the loader's extension table). F3 / F4 add the layer's shapes off
+// the file's hparams (loader/layer_shapes.hpp): the GDP layer's conv channels and head count and its
+// decay floor, the indexer's heads x dim and scale, the MQA layer's query heads - at Nano's and at
+// Flash's real geometry, and against the kernels' own named Configs. CPU only.
 #include "nemochonk/loader/gguf_loader.hpp"
+#include "nemochonk/loader/layer_shapes.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -231,6 +236,7 @@ static std::map<std::string, maya::MetaValue> nano_meta() {
     m["nemochonk.attention.indexer.head_count"] = u32(4);
     m["nemochonk.attention.indexer.key_length"] = u32(128);
     m["nemochonk.attention.indexer.top_k"] = u32(2048);
+    m["nemochonk.attention.layer_norm_epsilon"] = f32v(1e-6);
     m["nemochonk.ssm.conv_kernel"] = u32(4);
     m["nemochonk.ssm.group_count"] = u32(24);
     m["nemochonk.ssm.state_size"] = u32(128);
@@ -325,6 +331,7 @@ static std::map<std::string, maya::MetaValue> flash_meta() {
     m["nemochonk.attention.indexer.head_count"] = u32(4);
     m["nemochonk.attention.indexer.key_length"] = u32(32);
     m["nemochonk.attention.indexer.top_k"] = u32(8);
+    m["nemochonk.attention.layer_norm_epsilon"] = f32v(1e-6);
     m["nemochonk.ssm.conv_kernel"] = u32(4);
     m["nemochonk.ssm.group_count"] = u32(2);
     m["nemochonk.ssm.state_size"] = u32(128);
@@ -436,6 +443,7 @@ static std::map<std::string, maya::MetaValue> flash_real_meta() {
     m["nemochonk.attention.indexer.head_count"] = u32(8);
     m["nemochonk.attention.indexer.key_length"] = u32(128);
     m["nemochonk.attention.indexer.top_k"] = u32(2048);
+    m["nemochonk.attention.layer_norm_epsilon"] = f32v(1e-6);
     m["nemochonk.ssm.conv_kernel"] = u32(4);
     m["nemochonk.ssm.group_count"] = u32(40);
     m["nemochonk.ssm.state_size"] = u32(128);
@@ -581,6 +589,112 @@ static void flash_describe() {
     CHECK(block_geometry_ext(19, be, bb) && be == 256 && bb == 50, "IQ1_S geometry %d/%d", be, bb);
 }
 
+// F3 / F4: the layer's shapes come off the file, not off a model's constants (loader/layer_shapes.hpp).
+// The same four reads at the tiny fixture's geometry, at Nano's real one (24 heads, 16,896 channels, no
+// decay floor, indexer 4 x 128 -> 1 / sqrt(512), 16 query heads) and at Flash's real one (40 heads,
+// 28,160 channels, the -20 floor, indexer 8 x 128 -> 1 / sqrt(1024), 32 query heads) - each pinned both
+// against the plan's numbers and against the kernels' own named Config, and the GDP shape against the
+// loader's own gdp_channels() so the two mirrors of the same formula cannot drift apart.
+static void layer_shapes() {
+    // ---- the tiny fixture (the files the goldens are cut from): 2 heads, 1408 channels, no floor
+    {
+        const Loaded L = load(fixture("tiny-mx.blk.gguf"), "", "", "");
+        const Geometry& g = L.geo;
+        const nemochonk::kernels::GdpShapes sh = gdp_shapes(g);
+        CHECK(sh.d == 128 && sh.h == 2 && sh.v == 64 && sh.r == 3 && sh.conv == 4,
+              "tiny gdp %ld %ld %ld %ld %ld", (long)sh.d, (long)sh.h, (long)sh.v, (long)sh.r, (long)sh.conv);
+        CHECK(gdp_channels(sh) == 1408 && gdp_channels(sh) == g.gdp_channels(),
+              "tiny channels %ld vs the loader's %ld", (long)gdp_channels(sh), (long)g.gdp_channels());
+        CHECK(!decay_floor(g).second, "tiny: a decay floor where the file carries none");
+        const nemochonk::dsa::Config dc = dsa_config(g);
+        CHECK(dc.heads == 4 && dc.dim == 32 && dc.topk == 8, "tiny indexer %d %d %d", dc.heads, dc.dim, dc.topk);
+        CHECK(std::fabs(dc.scale() - 1.0f / std::sqrt(128.0f)) < 1e-9f, "tiny indexer scale %g",
+              (double)dc.scale());
+        const nemochonk::mqa::Config mc = mqa_config(g);
+        CHECK(mc.heads == 4 && mc.dim == 64 && mc.topk == 8 && mc.scale == 0.125f, "tiny mqa %d %d %d %g",
+              mc.heads, mc.dim, mc.topk, (double)mc.scale);
+    }
+
+    // ---- Nano: 24 heads x (128 + 3 * (128 + 64)) = 16,896 channels, no decay_min key at all
+    {
+        const Geometry g = geometry_from_meta(nano_meta(), "nemochonk");
+        const nemochonk::kernels::GdpShapes sh = gdp_shapes(g);
+        CHECK(sh.d == 128 && sh.h == 24 && sh.v == 64 && sh.r == 3 && sh.conv == 4,
+              "nano gdp %ld %ld %ld %ld %ld", (long)sh.d, (long)sh.h, (long)sh.v, (long)sh.r, (long)sh.conv);
+        CHECK(sh.h == nemochonk::kernels::kGdpNano.h && sh.d == nemochonk::kernels::kGdpNano.d && sh.v == nemochonk::kernels::kGdpNano.v &&
+                  sh.r == nemochonk::kernels::kGdpNano.r && sh.conv == nemochonk::kernels::kGdpNano.conv,
+              "nano gdp is not the kernels' kGdpNano");
+        CHECK(gdp_channels(sh) == 16896 && gdp_channels(sh) == g.gdp_channels(), "nano channels %ld",
+              (long)gdp_channels(sh));
+        CHECK(!g.has_decay_min && !decay_floor(g).second && decay_floor(g).first == 0.0,
+              "nano: a decay floor where the file carries none");
+        const nemochonk::dsa::Config dc = dsa_config(g);
+        CHECK(dc.heads == nemochonk::dsa::kNano.heads && dc.dim == nemochonk::dsa::kNano.dim &&
+                  dc.topk == nemochonk::dsa::kNano.topk && dc.eps == nemochonk::dsa::kNano.eps,
+              "nano indexer is not the kernels' kNano");
+        CHECK(std::fabs(dc.scale() - 1.0f / std::sqrt(512.0f)) < 1e-9f, "nano indexer scale %g",
+              (double)dc.scale());
+        const nemochonk::mqa::Config mc = mqa_config(g);
+        CHECK(mc.heads == nemochonk::mqa::kMqaNano.heads && mc.dim == nemochonk::mqa::kMqaNano.dim &&
+                  mc.topk == nemochonk::mqa::kMqaNano.topk && mc.scale == nemochonk::mqa::kMqaNano.scale,
+              "nano mqa is not the kernels' kMqaNano");
+        CHECK(mc.scale == 0.0625f && nemochonk::mqa::mqa_scale(256) == 0.0625f, "mqa_scale(256) %g",
+              (double)nemochonk::mqa::mqa_scale(256));
+    }
+
+    // ---- Flash at its real geometry: 40 heads, 28,160 channels, the -20 floor, indexer 8 x 128, 32 heads
+    {
+        const Geometry g = geometry_from_meta(flash_real_meta(), "nemochonk");
+        const nemochonk::kernels::GdpShapes sh = gdp_shapes(g);
+        CHECK(sh.d == 128 && sh.h == 40 && sh.v == 64 && sh.r == 3 && sh.conv == 4,
+              "flash gdp %ld %ld %ld %ld %ld", (long)sh.d, (long)sh.h, (long)sh.v, (long)sh.r, (long)sh.conv);
+        CHECK(sh.h == nemochonk::kernels::kGdpFlash.h && sh.d == nemochonk::kernels::kGdpFlash.d && sh.v == nemochonk::kernels::kGdpFlash.v &&
+                  sh.r == nemochonk::kernels::kGdpFlash.r && sh.conv == nemochonk::kernels::kGdpFlash.conv,
+              "flash gdp is not the kernels' kGdpFlash");
+        // the plan's 4F / N0.3: conv channels = q + k + v widths, 40 * (128 + 3 * (128 + 64)) = 28,160
+        CHECK(gdp_channels(sh) == 28160 && gdp_channels(sh) == g.gdp_channels(), "flash channels %ld",
+              (long)gdp_channels(sh));
+        CHECK(sh.h * sh.d == 5120 && sh.r * sh.h * sh.d == 15360 && sh.r * sh.h * sh.v == 7680,
+              "flash q / k / v widths %ld %ld %ld", (long)(sh.h * sh.d), (long)(sh.r * sh.h * sh.d),
+              (long)(sh.r * sh.h * sh.v));
+        const auto fl = decay_floor(g);
+        CHECK(g.has_decay_min && fl.second && fl.first == -20.0, "flash floor %g %d", fl.first, (int)fl.second);
+        const nemochonk::dsa::Config dc = dsa_config(g);
+        CHECK(dc.heads == nemochonk::dsa::kFlash.heads && dc.dim == nemochonk::dsa::kFlash.dim &&
+                  dc.topk == nemochonk::dsa::kFlash.topk && dc.eps == nemochonk::dsa::kFlash.eps,
+              "flash indexer is not the kernels' kFlash");
+        // the plan's 4F / N0.5: 8 x 128, scale 1 / sqrt(1024) - not Nano's 1 / sqrt(512)
+        CHECK(std::fabs(dc.scale() - 1.0f / std::sqrt(1024.0f)) < 1e-9f, "flash indexer scale %g",
+              (double)dc.scale());
+        CHECK(dc.scale() != nemochonk::dsa::kNano.scale(), "the indexer's scale did not move with the config");
+        const nemochonk::mqa::Config mc = mqa_config(g);
+        CHECK(mc.heads == nemochonk::mqa::kMqaFlash.heads && mc.dim == nemochonk::mqa::kMqaFlash.dim &&
+                  mc.topk == nemochonk::mqa::kMqaFlash.topk && mc.scale == nemochonk::mqa::kMqaFlash.scale,
+              "flash mqa is not the kernels' kMqaFlash");
+        CHECK(mc.heads == 32 && mc.dim == 256 && mc.scale == 0.0625f, "flash mqa %d %d %g", mc.heads, mc.dim,
+              (double)mc.scale);
+        // the attention layers' state counts follow the file's DSA blocks (12 trunk + the MTP)
+        CHECK(g.n_dsa() + (g.has_mtp ? 1 : 0) == nemochonk::dsa::kAttnLayersFlash, "flash attention layers %d",
+              g.n_dsa() + (g.has_mtp ? 1 : 0));
+    }
+
+    // ---- Flash at the tiny fixture's dimensions (the F1 / F2 fixture): the block map is Flash's, the
+    // shapes are the fixture's - the two are read independently, and the fixture carries no 40 heads
+    {
+        const Geometry g = geometry_from_meta(flash_meta(), "nemochonk");
+        const nemochonk::kernels::GdpShapes sh = gdp_shapes(g);
+        CHECK(gdp_channels(sh) == 1408 && sh.h == 2, "flash-fixture channels %ld", (long)gdp_channels(sh));
+        const auto fl = decay_floor(g);
+        CHECK(fl.second && fl.first == -20.0, "flash-fixture floor %g %d", fl.first, (int)fl.second);
+        const nemochonk::dsa::Config dc = dsa_config(g);
+        CHECK(dc.heads == 4 && dc.dim == 32, "flash-fixture indexer %d %d", dc.heads, dc.dim);
+        const nemochonk::mqa::Config mc = mqa_config(g);
+        CHECK(mc.heads == 4 && mc.dim == 64, "flash-fixture mqa %d %d", mc.heads, mc.dim);
+    }
+    std::printf("layer shapes: nano 24 heads / 16896 ch / no floor / 4x128 / 16 heads, "
+                "flash 40 heads / 28160 ch / -20 floor / 8x128 / 32 heads\n");
+}
+
 static void refusals() {
     Geometry g = geometry_from_meta(nano_meta(), "nemochonk");
     g.num_householder = 4;
@@ -616,6 +730,7 @@ int main() {
     nano();
     flash();
     flash_describe();
+    layer_shapes();
     refusals();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
