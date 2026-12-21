@@ -11,4 +11,9 @@
 # ARCH 17.1) and vendored code (third_party/) are exempt by design, not by an entry here.  Each
 # other engine joins at its P7 port with an entry that names its phase.
 #
-# (no active entries)
+# The first non-engines/ entry is src/hy4/'s (the Hy4 port, PLAN-p7-hy4-port-1): the lint's scan
+# covers engines/ only today, so the entry is the port's record until the scan extends - extending
+# it would name the other src/ engines' phases too (the manager's call; the sibling ports' rows).
+src/hy4/	P7 Hy4 port's later units	The engine's raw allocation calls: Gpu::alloc (the device memory) and the KvPinner's granule registration (the streamed host rows) record through the Ledger already (src/hy4/hy4_mem_route.hpp; the teardown loops un-record before their raw frees); the remaining direct sites stay raw until the row's later units route them - hy4_model.cu's cudaHostAlloc/cudaHostRegister sites (the TP host staging, the MTP/DFly2 buffers, the bandwidth probe, the PP buffers, the elastic VMM pools' driver calls), hy4_vision.cu's, hy4_kernels.cu's, and the shared CPU-lane copy's (src/hy4/ds4/); the entry leaves at the row's end (the per-engine exit list)
+
+# (no other active entries)
