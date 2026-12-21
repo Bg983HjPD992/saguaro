@@ -24,7 +24,9 @@ struct Mat {
     uint32_t type = 0;         // the ggml type id
     int64_t in = 0, out = 0;
 };
-bool mat_supported(uint32_t type);   // F32 / BF16 / Q8_0 everywhere (mm.hpp); the CPU build also every moe.hpp type
+bool mat_supported(uint32_t type);   // F32 / BF16 / Q8_0 / Q4_K / Q5_K / Q6_K everywhere (mm.hpp, the K-quants
+                                     // PLAN-nc-dense-kquant-gpu); the CPU build also every other moe.hpp type
+                                     // (its matmul falls back to moe::dense_mm)
 void matmul(const Mat& m, const float* x, float* y, int64_t rows);
 
 // ---- the element ops
