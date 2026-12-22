@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,117 @@ class DryRun(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.run_main("paul", [0], ("--prompt-set", "g1"))
         self.assertIn("never GPU 0", str(cm.exception))
+
+
+def _scratch_root():
+    """Temp files stay under the worktree's git-ignored scratch/ (the run rules), never the system temp."""
+    here = Path(__file__).resolve().parent
+    scratch = here.parent.parent / "scratch"
+    scratch.mkdir(exist_ok=True)
+    return str(scratch)
+
+
+class NoStaleResume(unittest.TestCase):
+    """PLAN-g1-no-stale-resume: the 12-22 incident.  G1 resumed /opt/llm/.cache/saguaro-p3-exit/g1/runs.jsonl
+    holding arm A's five 12-19 runs - beta.10, before the PSI fix 594668d2b - so beta.16 was judged FAIL on
+    numbers that were not its own.  The batch now stamps every line with its own tree / config / build and moves
+    anything else aside.  CPU only: --dry-run reads the config and the runs.jsonl and starts nothing."""
+
+    def setUp(self):
+        self.dir = Path(_scratch_root()) / ("rp1-no-stale-%d" % os.getpid())
+        if self.dir.exists():
+            shutil.rmtree(self.dir)
+        (self.dir / "out").mkdir(parents=True)
+        self.cfg = self.dir / "c.json"
+        self.cfg.write_text(json.dumps({"gpu": [0], "exe": "/x/saguaro-qfn"}), encoding="utf-8")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def run_main(self, *extra):
+        argv = ["--dry-run", "--out", str(self.dir / "out"), "--host", "mortar", *extra]
+        old = os.environ.get("CFG")
+        os.environ["CFG"] = str(self.cfg)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = B.main(argv)
+        finally:
+            if old is None:
+                os.environ.pop("CFG", None)
+            else:
+                os.environ["CFG"] = old
+        return rc, buf.getvalue()
+
+    def stamp(self, **over):
+        st = B.BS.batch_stamp(self.cfg, {"exe": "/x/saguaro-qfn"})
+        st.update(over)
+        return st
+
+    def write_runs(self, *lines):
+        (self.dir / "out" / "runs.jsonl").write_text("".join(l + "\n" for l in lines), encoding="utf-8")
+
+    def run_line(self, arm, run, stamp):
+        return json.dumps({"arm": arm, "run": run, "stamp": stamp, "probes": []})
+
+    def test_another_trees_runs_are_not_resumed(self):
+        """beta.10's five runs sit in the folder; beta.16 must not resume around them."""
+        self.write_runs(*[self.run_line("A", i, self.stamp(tree="a" * 40)) for i in range(1, 6)])
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("fresh: all 5 recorded run(s)", out)
+        self.assertIn("to run: 25", out)          # every (arm, run) is still to do
+        self.assertEqual(len((self.dir / "out" / "runs.jsonl").read_text().splitlines()), 5)
+
+    def test_its_own_runs_are_resumed(self):
+        st = self.stamp()
+        self.write_runs(*[self.run_line("A", i, st) for i in range(1, 4)])
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("resumed 3 run(s) from this tree", out)
+        self.assertIn("runs already in runs.jsonl: 3; to run: 22", out)
+
+    def test_a_line_with_no_stamp_is_not_resumed(self):
+        """A batch that did not know its identity cannot be vouched for (the 12-19 lines' shape)."""
+        self.write_runs(json.dumps({"arm": "A", "run": 1, "probes": []}))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("fresh:", out)
+        self.assertIn("to run: 25", out)
+
+    def test_fresh_sets_every_line_aside_even_its_own(self):
+        st = self.stamp()
+        self.write_runs(self.run_line("A", 1, st), self.run_line("A", 2, st))
+        rc, out = self.run_main("--fresh")
+        self.assertEqual(rc, 0)
+        self.assertIn("fresh:", out)
+        self.assertIn("to run: 25", out)
+
+    def test_a_dry_run_moves_nothing(self):
+        self.write_runs(self.run_line("A", 1, self.stamp(tree="a" * 40)))
+        self.run_main()
+        self.assertEqual(len((self.dir / "out" / "runs.jsonl").read_text().splitlines()), 1)
+        self.assertFalse((self.dir / "out" / "stale").exists())
+
+    def test_a_run_moves_its_lines_and_folders_aside(self):
+        """Not a dry run: the stale lines and their arm<arm>-run<run> folders leave runs.jsonl for real."""
+        self.write_runs(self.run_line("A", 1, self.stamp(tree="a" * 40)),
+                        self.run_line("A", 2, self.stamp()))
+        (self.dir / "out" / "armA-run1").mkdir()
+        (self.dir / "out" / "armA-run1" / "serve.log").write_text("x", encoding="utf-8")
+        st = self.stamp()
+        info = B.BS.split_runs(self.dir / "out" / "runs.jsonl", st,
+                               run_dir=lambda ln: self.dir / "out" / ("arm%s-run%s" % (ln["arm"], ln["run"])))
+        self.assertEqual((info["kept"], info["moved"]), (1, 1))
+        self.assertEqual(len((self.dir / "out" / "runs.jsonl").read_text().splitlines()), 1)
+        self.assertFalse((self.dir / "out" / "armA-run1").exists())
+        self.assertTrue(Path(info["aside"], "armA-run1").is_dir())
+
+    def test_the_table_says_what_the_batch_did(self):
+        import p40_repeatability_report as R
+        runs = [{"arm": "A", "run": 1, "probes": [{"p": "p0", "sha": "a", "text": "OK"}]}]
+        note = "resumed 1 run(s) from this tree"
+        self.assertEqual(R.render(runs, resume=note).splitlines()[0], note)
+        self.assertEqual(R.render(runs).splitlines()[0], "arm   prompt  runs  identical  distinct  "
+                                                         "first-diff  vs-C differ  vs-C first  tokens")
 
 
 if __name__ == "__main__":

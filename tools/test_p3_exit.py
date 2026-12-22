@@ -194,6 +194,20 @@ class CardProtocol(unittest.TestCase):
             c = [x for x in P.checks_for(host, knobs(**FULL)) if x["name"] == "g1"][0]
             self.assertIn(f"tools/gate/run.py --gate G1 --host {host} ", c["script"])
 
+    def test_g1_runs_fresh_unless_resume_g1_is_asked_for(self):
+        """PLAN-g1-no-stale-resume: the 12-22 exit resumed the cache's g1/runs.jsonl holding beta.10's five
+        12-19 runs and judged beta.16 FAIL on them.  G1 now starts over by default; --resume-g1 opts in."""
+        for host in ("mangonel", "mortar", "paul", "mac"):
+            plain = [x for x in P.checks_for(host, knobs(**FULL)) if x["name"] == "g1"][0]["script"]
+            self.assertIn("--g1-fresh", plain)
+            resumed = [x for x in P.checks_for(host, knobs(resume_g1=True, **FULL))
+                       if x["name"] == "g1"][0]["script"]
+            self.assertNotIn("--g1-fresh", resumed)
+        # no other check picks the flag up: it is G1's batch that resumes runs.jsonl
+        for name in ("gs", "gm", "g4", "g4-saves", "g4-smoke"):
+            s = [x for x in P.checks_for("mortar", knobs(**FULL)) if x["name"] == name][0]["script"]
+            self.assertNotIn("--g1-fresh", s)
+
     def test_mac_is_never_wrapped_with_a_production_stop(self):
         for name in ("gm", "g1", "g3", "g4", "g4-saves", "g4-smoke"):
             c = [x for x in P.checks_for("mac", knobs(**FULL)) if x["name"] == name][0]

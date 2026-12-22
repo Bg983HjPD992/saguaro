@@ -163,7 +163,7 @@ class GateFoldTest(unittest.TestCase):
         for mod in (M0, M1, M2, M3, M4):
             mod.add_args(ap)
         text = ap.format_help()
-        for flag in ("--g0-base", "--g1-runs-jsonl", "--g2-kl-json", "--g3-baseline", "--g4-only"):
+        for flag in ("--g0-base", "--g1-runs-jsonl", "--g1-fresh", "--g2-kl-json", "--g3-baseline", "--g4-only"):
             self.assertIn(flag, text)
 
     # ---------------------------------------------------------------- G0: the eq-compare rule
