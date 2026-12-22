@@ -285,6 +285,72 @@ static void need_cut() {
             CHECK(p.stages[(size_t) i].b1 == by_need[(size_t) i] && p.stages[(size_t) i].dev == i, "stage %d", i);
 }
 
+// the need cut with the pair split (int-nc-14 re-review R2): the cut prices the pair split the way stage_need
+// books it - a paired card holds its blocks' own rows less their far rows plus its partner's far rows, each part's
+// upload rounding - so on mangonel's 4 stages a cut the split-aware search finds fits the rooms where the cut that
+// priced the blocks unsplit refuses; where the split moves no rows the two cuts agree
+static void need_cut_split() {
+    NcCosts c = nano();
+    c.pair_split = true;
+    for (NcBlockCost& b : c.blocks)
+        if (!b.mtp && b.block >= 18 && b.block <= 21) {
+            b.split_far = 80000000ull;       // (the far rows of blocks 18-21, as bind cuts them)
+            b.split_own_slack = -1000000;    // (the owner's half's rounding against the whole's)
+            b.split_far_slack = 1000000ull;  // (the partner's far upload's rounding)
+        }
+    const uint64_t room = (uint64_t) (15.3 * 1e9);
+    const std::vector<uint64_t> rooms(4, room);
+    const std::vector<uint64_t> bal(41, 0);
+    const ex::TopologyFacts t = mangonel();
+    std::vector<uint8_t> paired(4, 0);
+    paired[0] = paired[1] = paired[2] = paired[3] = 1;   // (mangonel: both pairs over P2P - pair_partner's pairs)
+    const std::vector<int> by_unsplit = cut_by_need(c, rooms, bal);
+    const std::vector<int> by_split = cut_by_need(c, rooms, bal, {}, &paired);
+    CHECK(by_split.size() == 3, "the split cut has 3 points");
+    CHECK(by_split != by_unsplit, "the split moves the cut");
+    // the cut that priced the blocks unsplit refuses: its worst stage's split-aware need is past the room
+    NcPlacement p_old;
+    NcPlaceOpts oo;
+    oo.cuts = by_unsplit;
+    oo.rooms = rooms;
+    CHECK(place(c, row_plan(NcLayout::layer_split, {0, 1, 2, 3}), t, oo, &p_old).empty() && p_old.n() == 4,
+          "place the unsplit cut");
+    double worst_old = 0;
+    for (int s = 0; s < p_old.n(); ++s) {
+        const NcStageNeed n = stage_need(p_old, c, s);
+        worst_old = std::max(worst_old, (double) (n.dense + n.experts));
+    }
+    CHECK(worst_old > (double) room, "the unsplit cut's worst stage is past the room: %.3f GB vs %.3f GB",
+          worst_old / 1e9, (double) room / 1e9);
+    // the split-aware cut fits: place()'s own route (the balance option, the pairing read from the hand-offs)
+    // finds it, and every stage books within its room
+    loader::Geometry g;
+    g.dim = 3072;
+    g.n_stream = 3;
+    g.n_experts = 512;
+    NcPlaceOpts o;
+    o.balance = bal;
+    o.rooms = rooms;
+    o.cpus_per_node = {20, 20};
+    NcPlacement p;
+    const std::string why = place(c, choose_plan(c, g, t), t, o, &p);
+    CHECK(why.empty() && p.n() == 4, "place with the balance: %s", why.c_str());
+    if (p.n() == 4) {
+        for (int i = 0; i < 3; ++i)
+            CHECK(p.stages[(size_t) i].b1 == by_split[(size_t) i] && p.stages[(size_t) i].dev == i, "stage %d", i);
+        for (int s = 0; s < 4; ++s) {
+            const NcStageNeed n = stage_need(p, c, s);
+            CHECK(n.dense + n.experts <= room, "stage %d books %.3f GB within its %.3f GB room", s,
+                  (double) (n.dense + n.experts) / 1e9, (double) room / 1e9);
+        }
+    }
+    // where the split moves no rows the two cuts agree (the split's bytes move between the pair, they add none)
+    NcCosts whole = nano();
+    whole.pair_split = true;
+    CHECK(cut_by_need(whole, rooms, bal, {}, &paired) == cut_by_need(whole, rooms, bal),
+          "no split rows: the two cuts agree");
+}
+
 // the card build's split head (NcCosts::head_split): output.weight's vocab rows on every stage, the rest of the head
 // and the logits tiles back on the last; the stages' sum is the head; the need cut sees each card's part
 static void head_split() {
@@ -428,6 +494,7 @@ int main() {
         prices();
         exec_rows();
         need_cut();
+        need_cut_split();
         head_split();
         pair_split();
         split_prices();
