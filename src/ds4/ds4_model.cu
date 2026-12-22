@@ -21695,11 +21695,11 @@ struct Model::Impl {
                         vmm::release(vflags[(size_t) m]);
 #endif
                     } else {
-                        if (a[m].recv) hipFree(a[m].recv);
-                        if (a[m].flags) hipFree(a[m].flags);
+                        if (a[m].recv) mem_route::routed_cudaFree(a[m].recv);
+                        if (a[m].flags) mem_route::routed_cudaFree(a[m].flags);
                     }
-                    if (a[m].error) hipFree(a[m].error);
-                    if (a[m].failure) hipFree(a[m].failure);
+                    if (a[m].error) mem_route::routed_cudaFree(a[m].error);
+                    if (a[m].failure) mem_route::routed_cudaFree(a[m].failure);
                     hipGetLastError();
                 }
             };
@@ -21756,14 +21756,17 @@ struct Model::Impl {
                     cudaSetDevice(d.id);
 #endif
                 } else {
-                    ok = hipExtMallocWithFlags((void**) &a[m].recv, 2 * a[m].stride * sizeof(float),
-                                               hipDeviceMallocUncached) == hipSuccess &&
-                         hipExtMallocWithFlags((void**) &a[m].flags,
-                                               2 * kPeerArBlocks * kPeerArFlagStride * sizeof(unsigned),
-                                               hipDeviceMallocUncached) == hipSuccess;
+                    // (the uncached / fine-grained shapes route too - the review's remainder: the raw call
+                    // stays, the record rides mem_route::route_record_device, the free is routed_cudaFree)
+                    const size_t recv_b = 2 * a[m].stride * sizeof(float);
+                    const size_t flags_b = 2 * kPeerArBlocks * kPeerArFlagStride * sizeof(unsigned);
+                    ok = hipExtMallocWithFlags((void**) &a[m].recv, recv_b, hipDeviceMallocUncached) == hipSuccess;
+                    if (ok) mem_route::route_record_device(a[m].recv, recv_b);
+                    ok = ok && hipExtMallocWithFlags((void**) &a[m].flags, flags_b, hipDeviceMallocUncached) == hipSuccess;
+                    if (ok) mem_route::route_record_device(a[m].flags, flags_b);
                 }
-                ok = ok && hipMalloc((void**) &a[m].error, sizeof(unsigned)) == hipSuccess &&
-                     hipMalloc((void**) &a[m].failure, sizeof(PeerArFailure)) == hipSuccess;
+                ok = ok && mem_route::routed_cudaMalloc(&a[m].error, sizeof(unsigned)) == hipSuccess &&
+                     mem_route::routed_cudaMalloc(&a[m].failure, sizeof(PeerArFailure)) == hipSuccess;
                 if (ok) ok = hipMemset(a[m].flags, 0, 2 * kPeerArBlocks * kPeerArFlagStride * sizeof(unsigned)) == hipSuccess &&
                              hipMemset(a[m].error, 0, sizeof(unsigned)) == hipSuccess &&
                              hipMemset(a[m].failure, 0, sizeof(PeerArFailure)) == hipSuccess &&
@@ -21785,7 +21788,8 @@ struct Model::Impl {
                 // Respect an explicit AR2 setting, including 0. Unset: compare its exact-F32 mode too.
                 if (saguaro_env("DS4_AR2") == nullptr) {
                     const size_t bytes = size_t(ar2_group.nm) * ar2_group.slots * kAr2Blocks * 16 * sizeof(unsigned);
-                    if (hipHostMalloc((void**) &progress, bytes, hipHostMallocMapped | hipHostMallocPortable) == hipSuccess) {
+                    if (mem_route::routed_cudaHostAlloc(&progress, bytes,
+                                                        hipHostMallocMapped | hipHostMallocPortable) == hipSuccess) {
                         std::memset(progress, 0, bytes);
                         ar2_group.pflags = progress;
                         ar2_group.ar2 = 1;
@@ -21812,7 +21816,7 @@ struct Model::Impl {
                                  ids[0], ids[1], !result.valid ? "failed validation"
                                                                : "did not finish within its budget (DS4_PEER_AR_PROBE_MS)");
                     release();
-                    if (progress) hipHostFree(progress);
+                    if (progress) mem_route::routed_cudaFreeHost(progress);
                     continue;
                 }
                 if (result.complete && result.selected == PeerTransport::ar2) {
@@ -21820,7 +21824,7 @@ struct Model::Impl {
                     host_allocs.push_back(progress);
                     progress = nullptr;
                 }
-                if (progress) hipHostFree(progress);
+                if (progress) mem_route::routed_cudaFreeHost(progress);
                 if (!result.complete || result.selected != PeerTransport::peer) { release(); continue; }
             }
             for (int m = 0; m < 2; ++m) {

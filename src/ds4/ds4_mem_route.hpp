@@ -259,6 +259,16 @@ inline cudaError_t routed_cudaMalloc(T** p, size_t bytes) {
     return e;
 }
 
+// Records a device allocation the caller made with a raw call the routed wrappers do not cover (the
+// peer all-reduce's hipExtMallocWithFlags - uncached / fine-grained VRAM, whose shape differs per
+// toolkit): the same record routed_cudaMalloc would make - the ambient Scope's owner / conversation,
+// the Scope's device or the current device. The matching free is routed_cudaFree (un-record before
+// the raw call, F2).
+inline void route_record_device(void* p, size_t bytes) {
+    const Tag tag = route_tag();
+    track_alloc(p, Where::device, tag.dev, kNoNode, bytes, tag);
+}
+
 inline cudaError_t routed_cudaFree(void* p) {
     Record r;
     const bool had = untrack(p, &r);
