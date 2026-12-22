@@ -259,10 +259,11 @@ def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None,
     rather than let the engine write into the production var dir.
 
     pin_residency (PLAN-g4-pin-residency item 1, pause.py's step): the proven pin set on top - the
-    PIN_RESIDENCY_ARGS flags set, PIN_RESIDENCY_ENV=0, and the expert profile save DROPPED (argument,
-    "expert_profile_save" and "expert_profile_save_every" keys: with the key gone, serve's
-    learned_profile_args has nothing to re-add).  Default off: the other steps ask their own questions
-    and keep the config's residency settings (the profile still moves under out_dir, as before)."""
+    PIN_RESIDENCY_ARGS flags set, PIN_RESIDENCY_ENV=0, and the expert profile save DROPPED (the
+    --expert-profile-save and --expert-profile-save-every arguments - the second orphaned without its
+    save target - and the "expert_profile_save" / "expert_profile_save_every" keys: with the key gone,
+    serve's learned_profile_args has nothing to re-add).  Default off: the other steps ask their own
+    questions and keep the config's residency settings (the profile still moves under out_dir, as before)."""
     out_dir = Path(out_dir).resolve()        # absolute: the engine runs from the INSTALL's engines/qfn, so a
                                              # relative folder landed inside the install (mortar/Paul 12-08)
     c = json.loads(json.dumps(cfg))          # a deep copy over JSON: what a config file can carry
@@ -274,6 +275,8 @@ def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None,
         for flag, value in PIN_RESIDENCY_ARGS:
             args = set_flag(args, flag, value)
         args = drop_flag(args, "--expert-profile-save")
+        args = drop_flag(args, "--expert-profile-save-every")   # (its save target is gone: an orphaned
+                                                                #  interval would be against the pin's intent)
         c.pop("expert_profile_save", None)
         c.pop("expert_profile_save_every", None)
     if "--session-dir" in args:              # QFN's saved conversations
