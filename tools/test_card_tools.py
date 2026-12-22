@@ -11,6 +11,7 @@ bash -n parses with bash 5, so the lint catches the bash-4-only syntax staticall
     /opt/llm/saguaro/.venv/bin/python tools/test_card_tools.py     (or python3; needs bash and curl)"""
 import http.server
 import json
+import os
 import re
 import subprocess
 import sys
@@ -278,6 +279,105 @@ class LayerPauseVerdict(unittest.TestCase):
         self.assertIn("NOTE: residency floor", r.stdout)
         self.assertIn("the control's answer", r.stdout)                  # both answers ...
         self.assertIn("parted at a near-tie", r.stdout)                  # ... carried in the NOTE
+
+
+def layer_pause_slot_read_block() -> str:
+    """The slot-read verification block of layer_pause.sh (the `if [ "$SLOT_READS" = 1 ]; then` branch),
+    taken from the script itself so a test runs the real checks, not a copy of them: the text up to the
+    branch's column-0 `else`, with the `fi` the `if` needs appended.  The block reads its figures through
+    engine_lines/serve_lines and reports through fail/echo, all stubbed by the harness below."""
+    text = LAYER_PAUSE_SH.read_text(encoding="utf-8")
+    i = text.index('if [ "$SLOT_READS" = 1 ]; then')
+    j = text.index("\nelse\n", i)
+    return text[i:j] + "\nfi\n"
+
+
+SLOT_READ_HARNESS = """set -u -o pipefail
+fail() { echo "FAIL: $*" >&2; exit 1; }
+engine_lines() { cat "$ENGINE_FIXTURE"; }
+serve_lines() { cat "$SERVE_FIXTURE"; }
+NTOK=59903
+CUTS=1
+MARK_EL=0
+MARK_L=0
+SLOT_READS=1
+%s
+"""
+
+
+class LayerPauseSlotReadResume(unittest.TestCase):
+    """The slot-read verification block against fabricated engine/server logs - no card, no server.
+    MANAGER NOTE 12-22: a resume served by the slot itself must reuse exactly what the stop kept, but
+    under memory pressure the engine parks the paused read (host RAM, or its session file on disk) and
+    resumes it from there ("reused from RAM" / "reused from its session file") - a valid resume as long
+    as the park's reused figure covers the read up to the cut (>= the stop position)."""
+
+    OUT = ROOT / "scratch" / "test_layer_pause_slot_read"
+
+    STOP = ("2026-12-22 00:00:00.000 saguaro batch: slot 0: its read was stopped at 57344 of 59903 "
+            "tokens (123 ms read) (keeps 57344 read: G10)")
+    SERVED_SLOT = ("2026-12-22 00:00:01.000 saguaro conv: slot 0 takes the request: continue (hint 7), "
+                   "{served} of 59903 prompt tokens served by the slot's state, tier slot")
+    ADMIT = ("2026-12-22 00:00:02.000 saguaro batch: slot 0 admitted beside the decoding slots: 59903 "
+             "prompt tokens ({reused} reused) read in 100 ms after 2 ms queued; the other slots decoded "
+             "0 rows during the read; first token 5 ms after its BGEN{src}")
+    SERVER = "[saguaro] priority: the low prompt read continued: {reused:,} of 59,903 tokens reused"
+
+    def run_block(self, engine_log, serve_log=""):
+        self.OUT.mkdir(parents=True, exist_ok=True)
+        ep = self.OUT / "engine.log"
+        sp = self.OUT / "serve.log"
+        ep.write_text(engine_log, encoding="utf-8")
+        sp.write_text(serve_log, encoding="utf-8")
+        return subprocess.run(
+            ["bash", "-c", SLOT_READ_HARNESS % layer_pause_slot_read_block()],
+            capture_output=True, text=True, timeout=60,
+            env={**os.environ, "ENGINE_FIXTURE": str(ep), "SERVE_FIXTURE": str(sp)})
+
+    def test_a_slot_resume_must_still_match_the_stop_exactly(self):
+        r = self.run_block("\n".join([self.STOP, self.SERVED_SLOT.format(served=57344),
+                                      self.ADMIT.format(reused=57344, src="")]) + "\n",
+                           self.SERVER.format(reused=57344) + "\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("reused exactly that", r.stdout)
+
+    def test_a_park_resume_from_ram_is_accepted_when_it_covers_the_cut(self):
+        # the manager's 12-22 shape: 59899 of 59903 tokens "reused from RAM", the stop at 57344
+        r = self.run_block("\n".join([self.STOP, self.SERVED_SLOT.format(served=0),
+                                      self.ADMIT.format(reused=59899, src=", reused from RAM")]) + "\n",
+                           self.SERVER.format(reused=59899) + "\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("came from the park", r.stdout)
+
+    def test_a_park_resume_from_disk_is_accepted(self):
+        r = self.run_block("\n".join([self.STOP,
+                                      self.ADMIT.format(reused=59899, src=", reused from its session file")]) + "\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("came from the park", r.stdout)
+
+    def test_a_park_resume_that_does_not_cover_the_cut_fails(self):
+        r = self.run_block("\n".join([self.STOP, self.SERVED_SLOT.format(served=0),
+                                      self.ADMIT.format(reused=4096, src=", reused from RAM")]) + "\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no park resume (RAM / session file) reused at least that", r.stderr)
+
+    def test_a_slot_resume_that_differs_with_no_park_line_fails(self):
+        # the old check stands: a slot-served resume that is not the keep, with no park resume behind it,
+        # is a read twice or lost - not a park
+        r = self.run_block("\n".join([self.STOP, self.SERVED_SLOT.format(served=45056),
+                                      self.ADMIT.format(reused=45056, src="")]) + "\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the stop kept 57344", r.stderr)
+
+    def test_a_stop_without_any_resume_fails(self):
+        r = self.run_block(self.STOP + "\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no park resume (RAM / session file) reused at least that", r.stderr)
+
+    def test_no_stop_line_at_all_fails(self):
+        r = self.run_block("saguaro generate: nothing here\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("its read was stopped at X of 59903", r.stderr)
 
 
 def first_bash4_violation(text: str):

@@ -45,7 +45,10 @@
 # read's position, so a second cut has nothing to wait on), the engine's own chunk ("prompt chunk auto: N") for the
 # cut window, and the engine's own figures for the keep: "its read was stopped at X of N tokens (keeps X read: G10)"
 # and the resumed request's "X of N prompt tokens served by the slot's state" / "N prompt tokens (X reused)" - the
-# legs of the old-school reader ("prompt N tokens = R reused + K read") are not printed there.
+# legs of the old-school reader ("prompt N tokens = R reused + K read") are not printed there.  A resume the slot
+# served must reuse exactly what the stop kept; under memory pressure the engine parks the paused read (host RAM,
+# or its session file on disk) and resumes it from there (MANAGER NOTE 12-22: "reused from RAM" / "reused from its
+# session file") - a park resume is accepted as long as its reused figure covers the read up to the cut.
 # PASS: every cut resumed with M > 0, at least one cut landed between layers, the TTFT of a cut's normal
 # request was within FIRST_TOKEN_S, the reads summed to the prompt, and phase L's answer equals phase C's
 # (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  On a mismatch the
@@ -342,20 +345,51 @@ if [ "$SLOT_READS" = 1 ]; then
     SERVED=()
     _n=0
     while IFS= read -r _line || [ -n "$_line" ]; do SERVED[$_n]="$_line"; _n=$((_n + 1)); done < <(engine_lines "$MARK_EL" | grep -oE "takes the request: continue \(hint [0-9]+\), [0-9]+ of $NTOK prompt tokens served" | awk '{print $7}')
-    ADM=$(engine_lines "$MARK_EL" | grep -oE "admitted beside the decoding slots: $NTOK prompt tokens \([0-9]+ reused\)" \
+    # MANAGER NOTE 12-22: under memory pressure the engine parks the paused read (to host RAM, or to its
+    # session file on disk) and resumes it from there - the admission's line then says "reused from RAM" /
+    # "reused from its session file", with the restored conversation's tokens as its reused figure.  A park
+    # resume is valid as long as that figure covers the read up to the cut (>= the stop); the slot's own
+    # exact-match check stands for a resume the slot served itself.
+    PARK=()
+    _n=0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        PARK[$_n]=$(printf '%s\n' "$_line" | grep -oE "\([0-9]+ reused\)" | head -1 | tr -dc '0-9')
+        _n=$((_n + 1))
+    done < <(engine_lines "$MARK_EL" | grep -E "admitted beside the decoding slots: $NTOK prompt tokens \([0-9]+ reused\) .*reused from (RAM|its session file)")
+    ADM=$(engine_lines "$MARK_EL" | grep -oE "admitted beside the decoding slots: $NTOK prompt tokens \(([0-9]+) reused\)" \
         | tail -1 | grep -oE "\([0-9]+" | tr -d '(')
-    echo "   engine: read stopped at ${STOPS[*]:-none}; resumes served ${SERVED[*]:-none}; the answering read reused ${ADM:-none}"
+    echo "   engine: read stopped at ${STOPS[*]:-none}; resumes served ${SERVED[*]:-none}; from the park reused ${PARK[*]:-none}; the answering read reused ${ADM:-none}"
     serve_lines "$MARK_L" | grep -oE "prompt read continued: [0-9,]+ of [0-9,]+ tokens reused" | sed 's/^/   server: /'
     [ "${#STOPS[@]}" -ge "$CUTS" ] || fail "the engine said no 'its read was stopped at X of $NTOK' line per cut (${STOPS[*]:-none})"
-    [ "${#SERVED[@]}" -ge "${#STOPS[@]}" ] || fail "a stopped read had no resume served by its slot (${SERVED[*]:-none})"
+    PARK_USED=0
     for k in "${!STOPS[@]}"; do
         [ "${STOPS[$k]}" -gt 0 ] || fail "a stopped read kept nothing (${STOPS[*]})"
-        [ "${SERVED[$k]}" = "${STOPS[$k]}" ] || fail "resume $((k + 1)) was served ${SERVED[$k]} tokens by its slot, the stop kept ${STOPS[$k]}: something was read twice or lost"
+        if [ "${SERVED[$k]:-}" = "${STOPS[$k]}" ]; then
+            continue          # the slot served the resume: it reused exactly what the stop kept
+        fi
+        covered=0
+        if [ "${#PARK[@]}" -gt 0 ]; then
+            for p in "${PARK[@]}"; do
+                [ "$p" -ge "${STOPS[$k]}" ] && covered=1 && break
+            done
+        fi
+        [ "$covered" = 1 ] || fail "resume $((k + 1)) was served ${SERVED[$k]:-nothing} tokens by its slot, the stop kept ${STOPS[$k]}, and no park resume (RAM / session file) reused at least that: something was read twice or lost"
+        PARK_USED=1
+        echo "   resume $((k + 1)) came from the park (host RAM / session file): its reused figure covers the read up to the cut"
     done
     # (bash 3.2 has no negative array subscripts: the last stop is the length-minus-one index)
-    [ "${ADM:-0}" = "${STOPS[$((${#STOPS[@]}-1))]}" ] || fail "the answering read reused ${ADM:-none}, the last stop kept ${STOPS[$((${#STOPS[@]}-1))]}"
+    LAST_STOP=${STOPS[$((${#STOPS[@]}-1))]}
+    if [ "${ADM:-0}" != "$LAST_STOP" ]; then
+        # a park resume's figure is the restored conversation's tokens: it covers the read up to the cut (>= the stop)
+        [ "$PARK_USED" = 1 ] && [ "${ADM:-0}" -ge "$LAST_STOP" ] \
+            || fail "the answering read reused ${ADM:-none}, the last stop kept ${LAST_STOP}"
+    fi
     SUM_K=$NTOK; LAST_N=$NTOK
-    echo "   every stop kept what it read and its resume reused exactly that"
+    if [ "$PARK_USED" = 1 ]; then
+        echo "   every stop kept what it read; its resume reused it from the slot or from the park (RAM / session file)"
+    else
+        echo "   every stop kept what it read and its resume reused exactly that"
+    fi
 else
 REUSED=()
 _n=0
