@@ -17,7 +17,10 @@ the measurement and adds the log lines the mechanism relies on, from the test co
 PASS (one line, with the evidence): the low request finished, its answer is identical to the uncut control's
 (temperature 0), the normal request that cut it answered, the pause line for the mode is in the log, and in
 read mode the resume line is too.  The engine must say `pause` on its READY for the cut to land at all - a
-missing pause line is the FAIL, named as such.  Nothing is benchmarked; the server it starts is a test copy
+missing pause line is the FAIL, named as such.  The test copy pins expert residency (PLAN-g4-pin-residency
+item 1: cardrun.test_config's pin_residency - --adapt-every 0 --pcie-frac 0 --prefill 2048,
+SAGUARO_ELASTIC_SLOTS_GIVE=0, no --expert-profile-save), so on a card that does not hold every expert the
+two answers are comparable at all.  Nothing is benchmarked; the server it starts is a test copy
 (tools/card_tests/cardrun.py) and it is stopped by port owner on the way out.
 """
 from __future__ import annotations
@@ -98,7 +101,7 @@ def main(argv: list) -> int:
         return 2
     srv = None
     try:
-        cfg_path, tc, exe = cardrun.write_test_config(Path(a.config), out, a.port)
+        cfg_path, tc, exe = cardrun.write_test_config(Path(a.config), out, a.port, pin_residency=True)
         print(f"pause: config {a.config} -> {cfg_path} on :{a.port}, exe {exe}, out {out}", flush=True)
         srv = cardrun.CardServer(cfg_path, a.port, out)
         res = {"mode": a.mode, "low_tokens": 0, "low_tokens_while_normal_ran": None, "normal_answer": None,
