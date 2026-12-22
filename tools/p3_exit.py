@@ -42,7 +42,15 @@ Every check is BUILT from what exists, called and never copied:
                  step_overhead CI check - the per-step mean needs the engine's step count, which /metrics does
                  not carry), and saguaro_quiet_wait_seconds / saguaro_return_after_give_total are recorded when
                  the build reports them (this tree folds the engine's INFO facts into /metrics' engine section
-                 verbatim - serve/metrics.py).
+                 verbatim - serve/metrics.py).  ARENA (PLAN-p3-exit-arena-na, D-061): the engine emits those
+                 three ONLY with the host K/V arena on (`pregrow_wired = host_arena_on()`, generate.cpp's
+                 serve setup), and the arena is OFF by default in 1.4.0 - so on a default install the check is
+                 NOT-APPLICABLE with the reason "the host K/V arena is off (1.4.0 default, D-061)" and does not
+                 stop the checks after it; the arena's state comes off the install's own report first (the
+                 serve setup's `INFO kv_host_arena=0|1`, folded into /metrics' engine section), then the step
+                 facts' presence (they exist only when it is on), then the config's two arms of host_arena_on
+                 (env SAGUARO_KV_HOST_ARENA=1 / settings.memory_mode dedicated); with no signal at all the
+                 hard rule stands.  Arena-on keeps today's hard rule.
   g4            the feature gate - tools/gate/run.py --gate G4 (the behaviour steps, each with its rule tag;
                 mortar-pressure rides on mortar).  ARCH 15.1's G4 row's pictures and drafting are the two steps
                 below (the release gate's own tools); 1M smoke is gm's max_context conversation; exit-within-
@@ -107,8 +115,10 @@ too, so the quiet / moving / disagreeing-engine-gap verdicts are pinned without 
     python tools/p3_exit.py mortar --dry-run                        # the plan, nothing run
     python tools/p3_exit.py --table                                 # the recorded per-host table
 
-Exit code: 0 every check PASSed, 1 a check FAILed, 2 nothing ran or the host's verdict is INCOMPLETE (a
-REFUSED / NOT-RUN check without any FAIL - the exit is not proven until every check passes).
+Exit code: 0 every check PASSed or is N/A (an engine that makes a check inapplicable - the arena-off
+g3-metrics), 1 a check FAILed (the FAIL stops only the checks that depend on it - gs alone is depended on, so
+one run records every check that could run), 2 nothing ran or the host's verdict is INCOMPLETE (a REFUSED /
+NOT-RUN check without any FAIL - the exit is not proven until every check passes).
 """
 from __future__ import annotations
 
@@ -135,6 +145,25 @@ HOSTS = ("mangonel", "mortar", "paul", "mac")
 OUT_DEFAULT = "scratch/p3-exit"
 MEASURED_MARK = "===P3-MEASURED==="     # the results' JSON rides after this line (the gate's result file /
                                         # the /metrics body), so the parser reads it off combined output
+ARENA_MARK = "===P3-ARENA==="           # the g3-metrics check's own line: the arena's state as JSON (the
+                                        # engine's report and the install config's switch) rides after it
+# The host K/V arena's state (PLAN-p3-exit-arena-na, D-061): the engine emits the three step facts below ONLY
+# with the arena on (engines/qfn/src/program/generate.cpp's serve setup: `pregrow_wired = host_arena_on()`,
+# and every INFO fact is inside `if (pregrow_wired)`), and the arena is OFF by default in 1.4.0.  So on a
+# default install g3-metrics has nothing to read and is NOT-APPLICABLE, never a FAIL - the reason is the
+# plan's words.  The signals, strongest first (arena_off):
+#   1. the engine's own report - the serve setup prints `INFO kv_host_arena=0|1` (generate.cpp, next to
+#      pregrow_wired), which the server folds into /metrics' engine section verbatim (serve/server.py's
+#      _VlenLines): engine.kv_host_arena;
+#   2. the step facts' PRESENCE - they are emitted only when the arena is on, so their being there proves it
+#      whatever any other signal says;
+#   3. the install's config - the two arms of engines/qfn/src/core/layer.cpp's host_arena_on():
+#      env.SAGUARO_KV_HOST_ARENA == "1", or settings.memory_mode == "dedicated" (both read by the check's
+#      script off $CFG, the same config the server started the engine from);
+#   4. nothing to read -> the hard rule stands (a FAIL), never a silent N/A.
+ARENA_KEY = "kv_host_arena"
+ARENA_SWITCH = "SAGUARO_KV_HOST_ARENA"
+ARENA_NA = "the host K/V arena is off (1.4.0 default, D-061)"
 PAUL_GPU1_MIB = 1024                    # Paul's box: GPU 1 above this is "not idle" (release_gate's own bar)
 # The /metrics reads (PERF-9 / ARCH 2.4: "the engine reports saguaro_step_host_seconds per step class"; the
 # server spreads the engine's INFO facts into /metrics' engine section verbatim - serve/metrics.py).  The first
@@ -231,6 +260,33 @@ def _gate_script(host: str, a, gate: str, extra: str, wrap: str) -> str:
             + "exit $rc\n")
 
 
+def _arena_probe() -> str:
+    """The g3-metrics check's arena facts, off the install's config ($CFG - the very config the server starts
+    the engine from, and the one its own api_key is read from below): the two arms of engines/qfn/src/core/
+    layer.cpp's host_arena_on() the config can carry - `env.SAGUARO_KV_HOST_ARENA` and
+    `settings.memory_mode == "dedicated"`.  Printed as one JSON line after ARENA_MARK; a config that cannot
+    be read says so ("error") and is NEVER read as "off" (arena_off's rule 4: no signal, the hard rule
+    stands).  The engine's own report (INFO kv_host_arena=, generate.cpp's serve setup) is stronger and rides
+    the /metrics body itself - this is the fallback for a build that does not say it yet."""
+    py = ("import json, sys\n"
+          "try:\n"
+          "    cfg = json.load(open(sys.argv[1]))\n"
+          "except Exception as e:\n"
+          "    print(json.dumps({\"error\": \"the config could not be read: \" + str(e)[:160]}))\n"
+          "    raise SystemExit(0)\n"
+          "if not isinstance(cfg, dict):\n"
+          "    print(json.dumps({\"error\": \"the config is not a JSON object\"}))\n"
+          "    raise SystemExit(0)\n"
+          "env = cfg.get(\"env\") or {}\n"
+          "settings = cfg.get(\"settings\") or {}\n"
+          "print(json.dumps({\"config\": sys.argv[1], \"env\": str(env.get(\"" + ARENA_SWITCH + "\", \"\")),\n"
+          "                   \"memory_mode\": str(settings.get(\"memory_mode\") or \"\")}))\n")
+    return ('# the arena\'s state the install\'s config carries (host_arena_on\'s two arms) - the fallback for\n'
+            + '# a build whose engine does not report it (INFO kv_host_arena=, generate.cpp\'s serve setup)\n'
+            + f'echo "{ARENA_MARK}"\n'
+            + '"$BETA/.venv/bin/python" -c ' + shlex.quote(py) + ' "$CFG" 2>/dev/null\n')
+
+
 def _metrics_script(host: str, a) -> str:
     """The g3-metrics check: the BETA's own /metrics body after the marker - never production's (12-19/20: the
     check read the config's port, 8080, which is production's on the card boxes, and measured the production
@@ -239,7 +295,9 @@ def _metrics_script(host: str, a) -> str:
     serve/server.py, its config, its own process group - release_gate's _server_up pattern - and stopped again
     only when the check started it, _server_down).  The config's own api_key is sent as x-api-key and never
     printed (the soak step's key handling).  --metrics-url names another server's URL: no config pick, no
-    start, no key.  The verdict is metrics_verdict's, off the body this script prints."""
+    start, no key.  The verdict is metrics_verdict's, off the body this script prints - and, before it, the
+    arena's state (ARENA_MARK's JSON: the install's config's two arms of host_arena_on, the engine's own
+    report coming off the body) so an arena-off install's missing step facts read NOT-APPLICABLE, not FAIL."""
     beta = shlex.quote(a.beta)
     if a.metrics_url:
         return (f"BETA={beta}\ncd \"$BETA\" || exit 1\n"
@@ -254,6 +312,7 @@ def _metrics_script(host: str, a) -> str:
             + _wrap(host, a, "full")
             + f"PORT={int(a.port)}\n"
             + 'URL="http://127.0.0.1:$PORT/metrics"\n'
+            + _arena_probe()
             + "# the beta's own server on the kit's own port (never production's): used when it answers,\n"
             + "# started when it does not - and stopped again only when the check started it\n"
             + "started=''\n"
@@ -535,8 +594,9 @@ def checks_for(host: str, a) -> list:
     recorded NOT-RUN - never passed silently (the g3 COVERAGE rule's shape)."""
     checks = []
 
-    def add(name, *, timing=False, wrap="none", script=None, notrun=None):
-        checks.append({"name": name, "timing": timing, "wrap": wrap, "script": script, "notrun": notrun})
+    def add(name, *, timing=False, wrap="none", script=None, notrun=None, depends=()):
+        checks.append({"name": name, "timing": timing, "wrap": wrap, "script": script, "notrun": notrun,
+                       "depends": tuple(depends)})
 
     add("gs", wrap="claim",
         script=_gate_script(host, a, "GS", "", "claim"))
@@ -582,6 +642,19 @@ def checks_for(host: str, a) -> list:
                             f"DESIGN-metal-unify 4; the reference is saguaro/q1-mac-arena-fill, not merged "
                             f"code) has no tool in this tree; fix: --mac-scenario <the script on the Mac, run "
                             f"as `bash <script> {name}>"))
+    # WHAT DEPENDS ON WHAT (PLAN-p3-exit-arena-na: a FAIL in one check must not stop the independent checks
+    # after it).  The whole graph, one edge:
+    #   gs -> everything else.  GS is the stamp gate (a clean build of THIS tree, the card claim, the clock
+    #        lock): every check below measures the same install's build and engine, so when the tree is not
+    #        clean or not of this tree, every number under it is void - they are recorded NOT-RUN.
+    #   no other edge.  gm, g1, g3, g3-metrics, g4, g4-saves, g4-smoke, step-overhead, mu1-reconcile and
+    #        arena-regrow are independent of one another: a speed FAIL (g3) says nothing about the behaviour
+    #        steps (g4*), a missing /metrics fact nothing about the card's ctest seat (step-overhead), and a
+    #        Mac scenario's verdict nothing about the Linux gates.  Each reports its own FAIL and the run goes
+    #        on, so ONE run of the exit records every check that could run (the plan's ask).
+    for c in checks:
+        if c["name"] != "gs":
+            c["depends"] = ("gs",)
     if getattr(a, "only", None):
         want = {x.strip() for x in a.only.split(",") if x.strip()}
         checks = [c for c in checks if c["name"] in want]
@@ -653,6 +726,65 @@ def collect_facts(host: str, ssh, a) -> dict:
 
 
 # --------------------------------------------------------------------------- the /metrics verdict (the g3-metrics check)
+def parse_arena(out) -> dict:
+    """The arena facts off a check's combined output: the JSON after ARENA_MARK (the config's two arms of
+    host_arena_on), {} when the check printed none (the --metrics-url path, or a probe that could not run).
+    Pure; parse_measured's shape."""
+    text = out or ""
+    if ARENA_MARK not in text:
+        return {}
+    tail = text.split(ARENA_MARK, 1)[1].strip()
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(tail)
+    except ValueError:
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def arena_off(body, arena=None) -> tuple:
+    """Is this engine running WITHOUT the host K/V arena (1.4.0's default, D-061)?  -> (off, why), pure.  The
+    signals, strongest first (the constants' comment above names each with its source):
+      1. the engine's own report - /metrics' engine section's kv_host_arena (generate.cpp's serve setup prints
+         `INFO kv_host_arena=0|1` beside pregrow_wired, and the server folds it in verbatim): 0 -> off, 1 -> on;
+      2. the step facts' PRESENCE - saguaro_grow_stall_total / saguaro_step_host_seconds_* are emitted only
+         inside `if (pregrow_wired)`, so their being in the body proves the arena is ON whatever else says;
+      3. the install's config - both arms of host_arena_on() false (no SAGUARO_KV_HOST_ARENA=1 and no
+         dedicated memory mode): off, with the config named in the why;
+      4. nothing to read (no report, no facts, no usable config) -> (False, ""): today's hard rule stands, so
+         a check can never turn into a silent N/A for want of a signal.
+    A body that is not a metrics answer at all is (False, "") too - metrics_verdict says so, better."""
+    engine = body.get("engine") if isinstance(body, dict) else None
+    if not isinstance(engine, dict):
+        return False, ""
+    said = engine.get(ARENA_KEY)
+    if isinstance(said, bool):
+        said = None
+    if said is not None:
+        try:
+            on = int(said) == 1
+        except (TypeError, ValueError):
+            on = None
+        if on is False:
+            return True, (f"the engine reports {ARENA_KEY}=0 on its own /metrics (the serve setup's INFO line, "
+                          f"engines/qfn/src/program/generate.cpp, beside pregrow_wired)")
+        if on is True:
+            return False, ""
+    if any(k in engine for k in METRIC_REQUIRED):
+        return False, ""        # (the facts exist only with the arena on: whatever said otherwise, it is on)
+    a = arena if isinstance(arena, dict) else {}
+    if a.get("error") or not a.get("config"):
+        return False, ""
+    env = str(a.get("env") or "")
+    if env[:1] == "1":                                          # (host_arena_on: v[0] == '1', nothing else counts)
+        return False, ""
+    if str(a.get("memory_mode") or "") == "dedicated":
+        return False, ""
+    return True, (f"the install's config ({a.get('config')}) carries no {ARENA_SWITCH}=1 and no dedicated "
+                  f"memory mode - engines/qfn/src/core/layer.cpp's host_arena_on(), off by default; the engine "
+                  f"reports no {ARENA_KEY} either (a build older than this signal), so the config is the "
+                  f"signal")
+
+
 def metrics_verdict(body) -> tuple:
     """The pure pass rule on the parsed /metrics body: -> (ok, detail, measured).  The P3 exit's hard rule is
     saguaro_grow_stall_total == 0 in G3 (PERF-9: growth is backed ahead of need, off the step); the step host
@@ -713,12 +845,14 @@ def mark_disturbed(row: dict, measured) -> dict:
 
 
 def host_verdict(results: list) -> str:
-    """The host's verdict over its checks' rows: FAIL when any check FAILed; PASS when EVERY check PASSed;
-    INCOMPLETE otherwise (a REFUSED / NOT-RUN check without any FAIL - the exit is not proven until every
-    check passes, and a check the tools cannot produce is not a pass)."""
+    """The host's verdict over its checks' rows: FAIL when any check FAILed; PASS when every check either
+    PASSed or is NOT-APPLICABLE (a check the host's own build makes inapplicable - an arena-off engine's
+    g3-metrics, PLAN-p3-exit-arena-na: it was decided, with its reason, not skipped); INCOMPLETE otherwise (a
+    REFUSED / NOT-RUN check without any FAIL - the exit is not proven until every check passes, and a check the
+    tools cannot produce is not a pass)."""
     if any(r.get("verdict") == "FAIL" for r in results):
         return "FAIL"
-    if results and all(r.get("verdict") == "PASS" for r in results):
+    if results and all(r.get("verdict") in ("PASS", "N/A") for r in results):
         return "PASS"
     return "INCOMPLETE"
 
@@ -765,18 +899,20 @@ def table_text(docs: list) -> str:
 def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
     """The host's run: every check in order over ssh; a timing check's guard first (a refusal is recorded
     REFUSED with the reason and the check is not started - the run continues with the checks that do not need
-    the cards' quiet); a FAIL stops the host's run (release_gate's rule - the rest are recorded NOT-RUN);
-    Paul's box's agents are held with /tmp/paul.hold on mangonel around each of its model checks (PAUL_HOLD's
-    pattern).  Returns (exit code, the results doc)."""
+    the cards' quiet); a FAIL stops ONLY the checks that depend on it (checks_for's graph: everything depends
+    on gs alone, so a gs FAIL - a tree that is not clean or not of this build - voids every number below, and
+    nothing else does - PLAN-p3-exit-arena-na); a g3-metrics row on an engine with the host K/V arena off is
+    N/A with its reason and never stops the run; Paul's box's agents are held with /tmp/paul.hold on mangonel
+    around each of its model checks (PAUL_HOLD's pattern).  Returns (exit code, the results doc)."""
     ssh = ssh or RG.ssh_run
     results = []
     checks = checks_for(host, a)
-    stopped = None
+    failed = None
     for c in checks:
         name = c["name"]
-        if stopped is not None:
+        if failed is not None and failed in c.get("depends", ()):
             results.append({"name": name, "verdict": "NOT-RUN",
-                            "detail": f"the run stopped at {stopped} - not reached"})
+                            "detail": f"{failed} FAILed and this check depends on it - not reached"})
             continue
         if c.get("notrun"):
             results.append({"name": name, "verdict": "NOT-RUN", "detail": c["notrun"]})
@@ -799,12 +935,31 @@ def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
                 ssh(hold[0], f"rm -f {hold[1]}")
         measured = parse_measured(out)
         metrics_detail = None
+        arena = {}
+        not_applicable = False
         if rc == 0 and name == "g3-metrics":
-            # the check's verdict is the pure rule on the body (a 200 curl is not a pass when the stall
-            # counter says otherwise - the plan's "saguaro_grow_stall_total 0 in G3")
-            ok, metrics_detail, measured = metrics_verdict(measured)
-            rc = 0 if ok else 1
-        if rc == 0:
+            arena = parse_arena(out)
+            off, why = arena_off(measured, arena)
+            if off:
+                # the engine runs WITHOUT the host K/V arena (1.4.0's default, D-061): the three step facts
+                # the check requires are emitted only inside the engine's `if (pregrow_wired)` (generate.cpp's
+                # serve setup), so on such an engine there is nothing to require - the check is NOT-APPLICABLE
+                # with the reason, and the run goes on (PLAN-p3-exit-arena-na)
+                not_applicable = True
+                rc = 0
+                metrics_detail = f"{ARENA_NA} - {why}"
+            else:
+                # the check's verdict is the pure rule on the body (a 200 curl is not a pass when the stall
+                # counter says otherwise - the plan's "saguaro_grow_stall_total 0 in G3")
+                ok, metrics_detail, measured = metrics_verdict(measured)
+                rc = 0 if ok else 1
+        if not_applicable:
+            row = {"name": name, "verdict": "N/A", "detail": metrics_detail, "arena": arena}
+            if measured is not None:
+                row["measured"] = measured
+            results.append(row)
+            print(f"N/A {name} ({host}): {metrics_detail}", flush=True)
+        elif rc == 0:
             row = {"name": name, "verdict": "PASS", "detail": "the check passed"}
             if name == "g3-metrics":
                 row["detail"] = metrics_detail
@@ -823,7 +978,7 @@ def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
                 row["measured"] = measured
             results.append(mark_disturbed(row, measured))
             print(f"FAIL {name} ({host}, exit {rc}):\n{tail}", flush=True)
-            stopped = name
+            failed = name
     doc = write_results(results_path(out_dir, host), host, a, results)
     return (0 if doc["verdict"] == "PASS" else 1 if doc["verdict"] == "FAIL" else 2), doc
 
