@@ -15979,7 +15979,7 @@ struct Model::Impl {
         std::vector<void*> bufs;
         auto take = [&](auto*& p, size_t n) {
             void* v = nullptr;
-            const bool ok = cudaMalloc(&v, n) == cudaSuccess;
+            const bool ok = mem_route::routed_cudaMalloc(&v, n) == cudaSuccess;
             if (ok) bufs.push_back(v);
             p = (std::remove_reference_t<decltype(p)>) v;
             return ok;
@@ -15990,7 +15990,7 @@ struct Model::Impl {
                   take(dout, (size_t) D * 4) && take(dsg, (size_t) FF * 4) && take(dsu, (size_t) FF * 4) &&
                   take(dsh, (size_t) FF * 4) && take(dsho, (size_t) D * 4) && take(dw, (size_t) kPicks * 4) &&
                   take(dp, (size_t) kPicks * 8);
-        if (ok && cudaMallocHost((void**) &back, (size_t) 2 * D * 4) != cudaSuccess) {
+        if (ok && mem_route::routed_cudaMallocHost((void**) &back, (size_t) 2 * D * 4) != cudaSuccess) {
             back = nullptr;
             ok = false;
         }
@@ -16035,8 +16035,8 @@ struct Model::Impl {
             shared.assign(back + D, back + 2 * D);
         } else
             (void) cudaGetLastError();
-        for (void* v : bufs) cudaFree(v);
-        if (back != nullptr) cudaFreeHost(back);
+        for (void* v : bufs) mem_route::routed_cudaFree(v);   // (the take lambda's routed buffers - un-record before the raw free, F2)
+        if (back != nullptr) mem_route::routed_cudaFreeHost(back);
         if (ev != nullptr) cudaEventDestroy(ev);
         delete in;
         if (!ok && err.empty())
@@ -16075,9 +16075,9 @@ struct Model::Impl {
         cudaEvent_t ev = nullptr;
         if (cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) ev = nullptr;
         bool ok = ev != nullptr;
-        if (ok && cudaMallocHost((void**) &stage, part_b + blob) != cudaSuccess) stage = nullptr, ok = false;
-        if (ok && cudaMallocHost((void**) &back, dev_bytes) != cudaSuccess) back = nullptr, ok = false;
-        if (ok && cudaMalloc((void**) &dv, dev_bytes + down_b) != cudaSuccess) dv = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMallocHost((void**) &stage, part_b + blob) != cudaSuccess) stage = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMallocHost((void**) &back, dev_bytes) != cudaSuccess) back = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMalloc((void**) &dv, dev_bytes + down_b) != cudaSuccess) dv = nullptr, ok = false;
         const uint8_t *ps[3] = {}, *ws[3] = {};
         if (ok) {
             size_t o = 0;
@@ -16124,9 +16124,9 @@ struct Model::Impl {
                              (back[2 * u + 3 * kGuard + i] != 0xA5);
         } else
             (void) cudaGetLastError();
-        if (dv != nullptr) cudaFree(dv);
-        if (back != nullptr) cudaFreeHost(back);
-        if (stage != nullptr) cudaFreeHost(stage);
+        if (dv != nullptr) mem_route::routed_cudaFree(dv);
+        if (back != nullptr) mem_route::routed_cudaFreeHost(back);
+        if (stage != nullptr) mem_route::routed_cudaFreeHost(stage);
         if (ev != nullptr) cudaEventDestroy(ev);
         if (!ok) return fail("a CUDA error");
         std::string fmt;
@@ -16169,9 +16169,9 @@ struct Model::Impl {
         cudaEvent_t ev = nullptr;
         if (cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) ev = nullptr;
         bool ok = ev != nullptr;
-        if (ok && cudaMallocHost((void**) &stage, l.blob) != cudaSuccess) stage = nullptr, ok = false;
-        if (ok && cudaMallocHost((void**) &back, dev_bytes) != cudaSuccess) back = nullptr, ok = false;
-        if (ok && cudaMalloc((void**) &dv, dev_bytes) != cudaSuccess) dv = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMallocHost((void**) &stage, l.blob) != cudaSuccess) stage = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMallocHost((void**) &back, dev_bytes) != cudaSuccess) back = nullptr, ok = false;
+        if (ok && mem_route::routed_cudaMalloc((void**) &dv, dev_bytes) != cudaSuccess) dv = nullptr, ok = false;
         const bool read = ok && stage_streamed(l, m, e, stage);
         bool submitted = false;   // (anything on the stream: its end waited for before any free)
         std::string cerr;
@@ -16204,9 +16204,9 @@ struct Model::Impl {
             for (size_t i = 0; i < kGuard; ++i) bad_guard += (back[i] != 0xA5) + (back[kGuard + u + i] != 0xA5);
         } else
             (void) cudaGetLastError();
-        if (dv != nullptr) cudaFree(dv);
-        if (back != nullptr) cudaFreeHost(back);
-        if (stage != nullptr) cudaFreeHost(stage);
+        if (dv != nullptr) mem_route::routed_cudaFree(dv);
+        if (back != nullptr) mem_route::routed_cudaFreeHost(back);
+        if (stage != nullptr) mem_route::routed_cudaFreeHost(stage);
         if (ev != nullptr) cudaEventDestroy(ev);
         if (!read && ok) return fail("not staged");
         if (!ok) return fail(cerr.empty() ? "a CUDA error" : cerr);
