@@ -11,9 +11,11 @@
 #include "nemochonk/kernels/mm.hpp"
 
 #include "mm_body.inc"
+#include "nemochonk/kernels/mm_il_table.hpp"
 
 #include <cuda_runtime.h>
 
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +36,34 @@ void sync(const char* what, void* stream) {
         const cudaError_t e = cudaDeviceSynchronize();
         if (e != cudaSuccess) throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
     }
+}
+
+// The card's table key for mm_il_table.hpp's lookup (QFN's il_cc, engines/qfn/src/kernels/cuda/native_mmvq.cu:3451-3468):
+// the compute capability major * 10 + minor on CUDA (the T4's 75, the P40's 61); the 9070 XT's gfx1201 on HIP
+// (the gcn name's family - gdp_chunk.hpp's gdp_chunk_path_of_hip's matching - the plan's gfx1201 table's key).
+// 0 - the old fixed dispatch - on any card without a table (and a cardless query's answer).  Cached per device
+// ordinal, unlocked as QFN's il_cc is: the query is idempotent and the race benign.
+int il_cc() {
+    static int cc[16] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) {
+        cudaGetLastError();
+        return 0;
+    }
+    if (cc[dev] == 0) {
+        cudaDeviceProp p{};
+        if (cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
+            cudaGetLastError();
+            return 0;
+        }
+#if defined(__HIPCC__)
+        cc[dev] = std::strncmp(p.gcnArchName, "gfx1201", 7) == 0 ? 1201 : 0;
+#else
+        cc[dev] = p.major * 10 + p.minor;
+#endif
+        cudaGetLastError();
+    }
+    return cc[dev];
 }
 
 __global__ void mm_round_el_kernel(const float* x, float* y, size_t n, int bf16) {
@@ -212,7 +242,9 @@ __global__ void __launch_bounds__(kQO) mm_q8_tiled_kernel(const uint8_t* W, cons
 }
 
 // the decode GEMV (QFN's MMVQ shape): a warp an output row, 4 lanes a 32-block, dp4a on the activations' Q8_0
-// codes, f32 sums (the G2 KL gate, not bit-exactness, is this path's bar)
+// codes, f32 sums (the G2 KL gate, not bit-exactness, is this path's bar).  The rows a warp is the card's
+// table's (kernels/mm_il_table.hpp, PLAN-nc-speed-mmvq): 1 / 4 / 8 by the row count unless the card's cell
+// names another - every cell bitwise this kernel's output (the geometry changes how many rows share a warp)
 constexpr int kGvRows = 8, kGvWarps = 4;
 template <int R>
 __global__ void __launch_bounds__(32 * kGvWarps) mm_q8_gemv_kernel(const uint8_t* W, const int8_t* codes,
@@ -417,9 +449,15 @@ void mm(const void* W, MmWeight w, const float* x, float* y, size_t rows, size_t
             if (rows <= (size_t) kGvRows && (rb & 1) == 0 && ((uintptr_t) W & 1) == 0) {
                 const unsigned g = (unsigned) ((out_dim + kGvWarps - 1) / kGvWarps);
                 const uint8_t* Wb = (const uint8_t*) W;
-                if (rows == 1)
+                // the card's table (kernels/mm_il_table.hpp, QFN's native_mmvq_il's decline shape,
+                // native_mmvq.cu:3530-3535): the rows a warp the table names for this shape win; 0 - no
+                // table, the switch off, or a cell that does not cover the rows - the old per-row-count
+                // choice (mm.cu's 1 / 4 / 8).  Every cell is bitwise this kernel's output whatever it says
+                const int r = il_table::gemv_rows(il_cc(), il_table::kTypeQ8_0, (int) rows, (int) out_dim);
+                const int rr = r != 0 ? r : (rows == 1 ? 1 : rows <= 4 ? 4 : kGvRows);
+                if (rr == 1)
                     mm_q8_gemv_kernel<1><<<g, 32 * kGvWarps, 0, cs>>>(Wb, q->c, q->d, y, 1, (int) out_dim, (int) in_dim, rb);
-                else if (rows <= 4)
+                else if (rr == 4)
                     mm_q8_gemv_kernel<4><<<g, 32 * kGvWarps, 0, cs>>>(Wb, q->c, q->d, y, (int) rows, (int) out_dim,
                                                                     (int) in_dim, rb);
                 else
@@ -470,6 +508,7 @@ bool mm_q8_multi(const MmSeg* segs, int n, const float* x, size_t rows, size_t i
     MmMultiArgs a{};
     a.n = n;
     int blocks = 0;
+    int out_max = 0;
     for (int i = 0; i < n; ++i) {
         if (((uintptr_t) segs[i].W & 1) || segs[i].out_dim == 0) return false;
         a.W[i] = (const uint8_t*) segs[i].W;
@@ -478,6 +517,7 @@ bool mm_q8_multi(const MmSeg* segs, int n, const float* x, size_t rows, size_t i
         a.ldy[i] = (int) (segs[i].ldy ? segs[i].ldy : segs[i].out_dim);
         a.b0[i] = blocks;
         blocks += (int) ((segs[i].out_dim + kGvWarps - 1) / kGvWarps);
+        out_max = a.out[i] > out_max ? a.out[i] : out_max;
     }
     a.b0[n] = blocks;
     Q8Scratch* q = q8_scratch(rows * in_dim);
@@ -486,13 +526,17 @@ bool mm_q8_multi(const MmSeg* segs, int n, const float* x, size_t rows, size_t i
     const int64_t rb = (int64_t) mm_row_bytes(MmWeight::Q8_0, in_dim);
     cudaStream_t cs = (cudaStream_t) stream;
     mm_q8_codes_kernel<<<(unsigned) ((nblocks + 7) / 8), 256, 0, cs>>>(x, q->c, q->d, nblocks);
-    if (rows == 1)
+    // the card's table (kernels/mm_il_table.hpp, as mm's GEMV branch): one launch, one geometry - the group's
+    // cell is the widest segment's n_out class; 0 the old per-row-count choice
+    const int r = il_table::gemv_rows(il_cc(), il_table::kTypeQ8_0, (int) rows, out_max);
+    const int rr = r != 0 ? r : (rows == 1 ? 1 : rows <= 4 ? 4 : kGvRows);
+    if (rr == 1)
         mm_q8_multi_kernel<1><<<(unsigned) blocks, 32 * kGvWarps, 0, cs>>>(a, q->c, q->d, 1, (int) in_dim, rb);
-    else if (rows <= 4)
+    else if (rr == 4)
         mm_q8_multi_kernel<4><<<(unsigned) blocks, 32 * kGvWarps, 0, cs>>>(a, q->c, q->d, (int) rows, (int) in_dim, rb);
     else
         mm_q8_multi_kernel<kGvRows><<<(unsigned) blocks, 32 * kGvWarps, 0, cs>>>(a, q->c, q->d, (int) rows,
-                                                                               (int) in_dim, rb);
+                                                                                (int) in_dim, rb);
     check("mm_q8_multi");
     sync("mm_q8_multi", stream);
     return true;
