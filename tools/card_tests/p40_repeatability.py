@@ -75,6 +75,15 @@ Rough wall time: a run is the model load plus the 5 reads and answers - about 8 
 runs is roughly 3.5 h; --only and --runs scope it.  A run that fails stops the batch (its server is
 stopped, its logs stay under the out folder, the table prints what ran); re-running resumes around the
 (arm, run) pairs already in runs.jsonl.
+
+A resume only resumes ITS OWN runs (PLAN-g1-no-stale-resume).  Every runs.jsonl line carries the batch that
+wrote it under "stamp" - the tree it ran from, the config's sha256 and the engine build's stamp record
+(tools/card_tests/batch_stamp.py) - and on resume the lines of ANOTHER tree, config or build, together with
+their arm<arm>-run<run> folders, are moved under <out>/stale/<time>/ and never reused; a line with no stamp
+at all is set aside too, because a batch that did not know its identity cannot be vouched for.  The batch then
+says what it did - "resumed N runs from this tree (...)" or "fresh: ..." - and --fresh moves every recorded run
+aside whatever its stamp.  This is the 12-22 incident's fix: G1 resumed arm A's five 12-19 runs (beta.10, before
+the PSI fix 594668d2b) into beta.16's table and judged beta.16 FAIL on numbers that were not its own.
 """
 from __future__ import annotations
 
@@ -92,6 +101,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import batch_stamp as BS             # noqa: E402  (the batch's own identity: tools/card_tests/batch_stamp.py)
 import cardrun                       # noqa: E402
 import p40_gpu_state as gs           # noqa: E402
 import p40_repeatability_report as rp  # noqa: E402
@@ -351,9 +361,11 @@ def cards_wait(cfg: dict, python: str, gpu_idx: int) -> None:
 
 
 def run_one(arm: str, run_i: int, cfg_base: dict, args, gpu_idx: int, gpu_name: str, ps: list,
-            token_cache: dict) -> dict:
+            token_cache: dict, stamp: dict) -> dict:
     """One (arm, run): a fresh server, the 5 prompts in order, the card's state around them, one runs.jsonl
-    line.  The server is stopped and the run's session folder removed whatever happens."""
+    line.  The server is stopped and the run's session folder removed whatever happens.  `stamp` is the batch's
+    identity (tools/card_tests/batch_stamp.py), recorded on the line so a later resume can tell whose run this
+    is - the 12-22 incident's fix."""
     run_dir = Path(args.out) / f"arm{arm}-run{run_i}"
     run_dir.mkdir(parents=True, exist_ok=True)
     exe = cardrun.test_exe(cfg_base)
@@ -414,6 +426,7 @@ def run_one(arm: str, run_i: int, cfg_base: dict, args, gpu_idx: int, gpu_name: 
         _CURRENT = None
         shutil.rmtree(run_dir / "sessions", ignore_errors=True)
     line = {"arm": arm, "run": run_i, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "stamp": dict(stamp or {}),
             "gpu": f"{gpu_idx}:{gpu_name or '?'}", "exe": Path(str(cfg.get("exe", ""))).name,
             "changes": changes, "gpu_state": {"before": state_before, "during": state_during, "after": state_after},
             "probes": results, "skipped": skipped, "serve_log": str(run_dir / "serve.log"), "engine_log": str(run_dir / "engine.log")}
@@ -458,6 +471,9 @@ def main(argv=None) -> int:
                     help="the python that runs serve.server (default $PYTHON or this one)")
     ap.add_argument("--dry-run", action="store_true", help="the plan only: no card, no server, nothing started")
     ap.add_argument("--report-only", action="store_true", help="the table from a finished or lost run's runs.jsonl")
+    ap.add_argument("--fresh", action="store_true",
+                    help="start over: every recorded run in --out (whatever its stamp) is moved under "
+                         "<out>/stale/<time>/ with its run folder and none is reused (PLAN-g1-no-stale-resume)")
     args = ap.parse_args(argv)
     args.host = str(args.host or "paul").lower()
     if args.swap_url is None:
@@ -500,11 +516,22 @@ def main(argv=None) -> int:
             print(f"unknown arm {a!r} (the plan's arms are A-E)", file=sys.stderr)
             return 2
 
-    done = set()
+    # the batch's own identity, and the resume rule (PLAN-g1-no-stale-resume): a run recorded by another tree,
+    # another config or another engine build - or by a batch that stamped nothing - is moved aside with its run
+    # folder and never reused.  --dry-run classifies and prints, moves nothing.
+    stamp = BS.batch_stamp(cfg_path, cfg, exe=cardrun.test_exe(cfg) or str(cfg.get("exe") or ""))
     runs_path = out / "runs.jsonl"
+    split_info = BS.split_runs(runs_path, stamp, fresh=args.fresh, apply=not args.dry_run,
+                               run_dir=lambda ln: out / ("arm%s-run%s" % (ln.get("arm"), ln.get("run"))))
+    resume_note = BS.resume_note(split_info, stamp)
+    print(resume_note)
+    for why in split_info["reasons"]:
+        print(f"   set aside: {why}")
+    done = set()
     if runs_path.is_file():
         for r in rp.load_runs(runs_path):
-            done.add((str(r.get("arm")), r.get("run")))
+            if not BS.why_stale(r, stamp, fresh=args.fresh):
+                done.add((str(r.get("arm")), r.get("run")))
 
     print(f"rp1 repeatability batch: {len(arms)} arms x {args.runs} runs x {len(ps)} prompts, "
           f"max_tokens {args.maxt}, port {args.port}, host {args.host}, "
@@ -539,14 +566,14 @@ def main(argv=None) -> int:
         for a, i in todo:
             busy_check(args.swap_url, args.idle_ok)
             print(f"== arm {a} run {i}")
-            run_one(a, i, cfg, args, args.gpu, gpu_name, ps, token_cache)
+            run_one(a, i, cfg, args, args.gpu, gpu_name, ps, token_cache, stamp)
     except SystemExit:
         print()
         if runs_path.is_file():
             print(rp.render(rp.load_runs(runs_path)))   # what ran is still the table the plan asks for
         raise
     print()
-    print(rp.render(rp.load_runs(runs_path)))
+    print(rp.render(rp.load_runs(runs_path), resume=resume_note))
     print(f"\nthe run folder holds {folder_bytes(out)} bytes (the session folders went with their runs; the "
           f"logs, the test configs and runs.jsonl stay)")
     return 0

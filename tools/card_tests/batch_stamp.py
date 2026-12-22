@@ -200,18 +200,20 @@ def split_runs(path, stamp: dict, *, fresh: bool = False, apply: bool = True, ru
 
 def resume_note(info: dict, stamp: dict | None = None) -> str:
     """The line the report prints: "resumed N runs from this tree (...)" or "fresh: ..." - what the batch did
-    with what it found, in one sentence."""
+    with what it found, in one sentence.  A --dry-run classified but moved nothing, and says so."""
     who = stamp_text(stamp) if stamp else ""
     total, kept, moved = info.get("total", 0), info.get("kept", 0), info.get("moved", 0)
+    aside = info.get("aside")
+    where = ("moved aside to %s" % aside) if aside else "would be moved aside (a dry run moves nothing)"
     if not total:
         return "fresh: the batch's runs.jsonl holds no runs yet (%s)" % who
     if kept and not moved:
         return "resumed %d run(s) from this tree (%s)" % (kept, who)
     if kept and moved:
-        return ("resumed %d run(s) from this tree; %d from another tree, config or build moved aside to %s (%s)"
-                % (kept, moved, info.get("aside"), who))
-    return ("fresh: all %d recorded run(s) are from another tree, config or build and were moved aside to %s (%s)"
-            % (moved, info.get("aside"), who))
+        return ("resumed %d run(s) from this tree; %d from another tree, config or build %s (%s)"
+                % (kept, moved, where, who))
+    return ("fresh: all %d recorded run(s) are from another tree, config or build and %s (%s)"
+            % (moved, where, who))
 
 
 # ------------------------------------------------------------------------------------------------ the CLI
@@ -227,6 +229,26 @@ def _stamp_cmd(a) -> int:
     return 0
 
 
+def _run_dir_factory(runs: Path, fmt: str):
+    """run_dir(line) for the CLI's --run-dir template ("arm{arm}-run{run}", a folder under the runs.jsonl's):
+    a line's own fields fill it, a field the line has not is empty, and a folder that is not there is skipped."""
+    if not fmt:
+        return None
+
+    def run_dir(line):
+        try:
+            name = fmt.format_map(_Default(dict(line or {})))
+        except (KeyError, IndexError, ValueError):
+            return None
+        return runs.parent / name if name else None
+    return run_dir
+
+
+class _Default(dict):
+    def __missing__(self, key):
+        return ""
+
+
 def _split_cmd(a) -> int:
     cfg = {}
     if a.config:
@@ -235,7 +257,8 @@ def _split_cmd(a) -> int:
         except (OSError, ValueError):
             cfg = {}
     stamp = batch_stamp(a.config, cfg, exe=a.exe, root=a.root)
-    info = split_runs(a.runs, stamp, fresh=a.fresh, apply=not a.dry)
+    info = split_runs(a.runs, stamp, fresh=a.fresh, apply=not a.dry,
+                      run_dir=_run_dir_factory(Path(a.runs), a.run_dir))
     info["stamp"] = stamp
     info["note"] = resume_note(info, stamp)
     print(json.dumps(info, indent=1))
@@ -256,6 +279,10 @@ def main(argv=None) -> int:
     sp.add_argument("--exe", default=None, help="the engine binary the batch will run (default: the config's)")
     sp.add_argument("--root", default=None, help="the tree the batch runs from (default: this checkout)")
     sp.add_argument("--fresh", action="store_true", help="move every recorded run aside, reuse none")
+    sp.add_argument("--run-dir", default="", metavar="FMT",
+                    help="a stale line's run folder under the runs.jsonl's, as a template of the line's own "
+                         "fields (\"arm{arm}-run{run}\"): it is moved into the aside folder with the line "
+                         "(default: no folder - the caller that knows the batch's layout passes one)")
     sp.add_argument("--dry", action="store_true", help="classify and print, move nothing")
     sp.set_defaults(func=_split_cmd)
     a = ap.parse_args(argv)
