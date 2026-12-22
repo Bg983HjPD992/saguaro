@@ -178,6 +178,15 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_gdp_chunk_gate_test COMMAND nemochonk_gdp_chunk_gate_test)
   set_tests_properties(nemochonk_gdp_chunk_gate_test PROPERTIES LABELS nemochonk)
 
+  # PLAN-nc-speed-mmvq: the GEMV rows-a-warp tables off card - the map per card key (sm_75 / sm_61 /
+  # gfx1201) and the dispatch's rules: the tables, the one switch (NEMOCHONK_MMVQ_IL), the env rows
+  # (NEMOCHONK_MMVQ_IL_ROWS), the tune hook and the rows-cover guard; no card, no GPU (the tables are the
+  # pure header the launchers read)
+  add_executable(nemochonk_mm_il_table_test tests/mm_il_table_test.cpp)
+  target_link_libraries(nemochonk_mm_il_table_test PRIVATE nemochonk_kernels)
+  add_test(NAME nemochonk_mm_il_table_test COMMAND nemochonk_mm_il_table_test)
+  set_tests_properties(nemochonk_mm_il_table_test PROPERTIES LABELS nemochonk)
+
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
     # the tiny GGUFs (sha256-checked) + the goldens = committed llama.cpp seams + ref.py, in the build dir
@@ -357,6 +366,17 @@ if(MAYA_BUILD_TESTS)
     target_link_libraries(nemochonk_ep_merge_device_test PRIVATE nemochonk_model maya_warnings)
     add_test(NAME nemochonk_ep_merge_device_test COMMAND nemochonk_ep_merge_device_test)
     set_tests_properties(nemochonk_ep_merge_device_test PROPERTIES LABELS nemochonk-device)
+    # PLAN-nc-speed-mmvq: the GEMV rows-a-warp geometries on a card - every R / RPW the tables and the tune
+    # hook can name runs bit for bit the card's default run's output (the dense Q8_0 GEMVs' mm / mm_q8_multi,
+    # the experts' per-row and rows kernels over moe's own plan), the tables' "only speed" rule
+    # (docs/MMVQ_IL_TABLE.md:6-8) on the card's own bits.  It needs a card: label nemochonk-device, the
+    # manager runs it (a CPU-only build never registers it)
+    add_executable(nemochonk_mm_gemv_parity_device_test tests/mm_gemv_parity_device_test.cpp)
+    target_include_directories(nemochonk_mm_gemv_parity_device_test PRIVATE ${_maya_gpu_include_directories})
+    target_link_libraries(nemochonk_mm_gemv_parity_device_test PRIVATE nemochonk_model ${_maya_gpu_runtime_target}
+                                                                      maya_warnings)
+    add_test(NAME nemochonk_mm_gemv_parity_device_test COMMAND nemochonk_mm_gemv_parity_device_test)
+    set_tests_properties(nemochonk_mm_gemv_parity_device_test PROPERTIES LABELS nemochonk-device)
   endif()
   # N0.5: the device kernels' bodies on the CPU (their own subdirectory: it compiles kernels/dsa.cu as C++)
   add_subdirectory(tests/device)
