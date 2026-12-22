@@ -11,6 +11,13 @@
 // across consecutive sums, the refusals (an over-wide sum, an odd dtype, a dead ring), the one-card
 // group, and the stall: a member that never pushes is refused with a logged line and no hang, and a
 // fresh group with the member in it then sums fine.
+//
+// PLAN-gl-speed-tp's two rows ride here too: the family's stage hand-off (glm_handoff.hpp - the
+// async push's point-to-point half: the two phases, the peer copy / chunked bounce shapes, the fused
+// payload in one transfer per destination, the refusals) and the booking of the two 4-card layouts'
+// per-step transfer shapes on mangonel's 2+2 facts (TP4's collectives cross the sockets over the
+// bounce; TP2 x 2's never leave their pairs - the only bounce is the hand-off).
+#include "glimmer/kernels/glm_handoff.hpp"
 #include "glimmer/kernels/glm_tp.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 
@@ -440,6 +447,171 @@ int main() {
         g3.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 64);
         CHECK(g3.comms[0]->push_reduce(nullptr, g3.bufs[0].data(), 16, ex::DType::Float32));
         CHECK(!g3.comms[0]->push_reduce(nullptr, g3.bufs[0].data(), 16, ex::DType::Float32));
+    }
+
+    // ---- glm_handoff.hpp: the family's stage hand-off (PLAN-gl-speed-tp's async pushes): the Comm's
+    // two phases over a point-to-point pair - one peer copy within a socket pair, the chunked bounce
+    // across it, the fused payload in ONE transfer per destination, the refusals (PLAT-5) ----
+    {
+        FakeDevice dev;
+        dev.p2p[{0, 1}] = true;
+        std::vector<float> src(16), dst(16, 0.0f);
+        for (int i = 0; i < 16; ++i) src[i] = (float) i;
+        GlmHandoffConfig c;
+        c.kind = ex::CommKind::Peer;
+        c.src = 0;
+        c.dst = 1;
+        c.devices = &dev;
+        GlmHandoff h(c);
+        CHECK(h.valid() && h.kind() == ex::CommKind::Peer);
+        CHECK(h.push(nullptr, dst.data(), src.data(), 64));
+        CHECK(!h.push(nullptr, dst.data(), src.data(), 64));   // one outstanding per hand-off
+        CHECK(h.complete(nullptr));
+        CHECK(!h.complete(nullptr));                           // nothing pending now
+        CHECK(h.moved() == 64);
+        CHECK(dev.copies.size() == 1);
+        CHECK(dev.copies[0].kind == ex::CopyKind::DeviceToDevice);
+        CHECK(dev.copies[0].bytes == 64 && dev.copies[0].dst_dev == 1 && dev.copies[0].src_dev == 0);
+        CHECK(dev.syncs >= 1);
+        CHECK(dst == src);   // the fake's copies MOVE the bytes
+        // 0 bytes: the push queues nothing, the complete succeeds (the Comm's zero-byte case)
+        CHECK(h.push(nullptr, dst.data(), src.data(), 0));
+        CHECK(h.complete(nullptr));
+        CHECK(dev.copies.size() == 1);
+        // the bounce shape: the payload chunked through the pinned ring, both legs per chunk
+        FakeDevice dev2;
+        GlmHandoffConfig c2;
+        c2.kind = ex::CommKind::HostBounce;
+        c2.src = 0;
+        c2.dst = 1;
+        c2.devices = &dev2;
+        c2.bounce_chunk_bytes = 16;
+        GlmHandoff h2(c2);
+        CHECK(h2.valid() && h2.kind() == ex::CommKind::HostBounce);
+        std::vector<float> s2(10, 3.0f), d2(10, 0.0f);   // 40 bytes over 16-byte chunks
+        CHECK(h2.push(nullptr, d2.data(), s2.data(), 40));
+        CHECK(h2.complete(nullptr));
+        CHECK(h2.moved() == 40);
+        CHECK(dev2.copies.size() == 6);   // 3 chunks (16 + 16 + 8) x 2 legs
+        size_t i = 0;
+        const size_t lens[3] = {16, 16, 8};
+        for (int ch = 0; ch < 3; ++ch) {
+            CHECK(dev2.copies[i].kind == ex::CopyKind::DeviceToHost && dev2.copies[i].bytes == lens[ch]);
+            CHECK(dev2.copies[i + 1].kind == ex::CopyKind::HostToDevice && dev2.copies[i + 1].bytes == lens[ch]);
+            i += 2;
+        }
+        CHECK(d2 == s2);
+        // the per-pair fallback: a Peer kind without P2P rides the bounce (GlmTpComm's one sentence)
+        FakeDevice dev3;   // no p2p recorded
+        GlmHandoffConfig c3 = c;
+        c3.devices = &dev3;
+        GlmHandoff h3(c3);
+        CHECK(h3.valid() && h3.kind() == ex::CommKind::HostBounce);
+        // the refusals: no device layer, a card to itself, a ring that will not pin
+        GlmHandoffConfig bad;
+        CHECK(!GlmHandoff(bad).valid());
+        GlmHandoffConfig same = c;
+        same.dst = 0;
+        CHECK(!GlmHandoff(same).valid());
+        FakeDevice dev4;
+        dev4.fail_pin = true;
+        GlmHandoffConfig c4;
+        c4.kind = ex::CommKind::HostBounce;
+        c4.src = 0;
+        c4.dst = 1;
+        c4.devices = &dev4;
+        GlmHandoff h4(c4);
+        CHECK(!h4.valid());
+        CHECK(!h4.push(nullptr, dst.data(), src.data(), 16));
+        CHECK(!h4.complete(nullptr));
+        CHECK(dev4.unpins == 0);   // the dead ring left nothing pinned
+    }
+
+    // ---- PLAN-gl-speed-tp's booking: the two 4-card layouts' per-step transfer shapes on mangonel's
+    // 2+2 facts (P2P within 0-1 / 2-3 only).  TP4: one group of four over the mixed links - every
+    // within-pair leg a peer copy, every cross-socket push the chunked bounce (GR11: the collectives
+    // cross the sockets); TP2 x 2: two TP2 groups inside the pairs - no collective ever leaves its
+    // pair, and the only bounce in a step is the stage hand-off: one fused transfer per destination
+    // (a token crosses the socket once). ----
+    {
+        const size_t SUM = 128;   // the sum's bytes (the test's slot figures)
+        // TP4, mangonel's measured 2+2 links (the mixed-group section's shape), one all-reduce
+        Group g4;
+        std::vector<std::vector<ex::CommKind>> links(4);
+        for (int m = 0; m < 4; ++m) {
+            links[m].assign(4, ex::CommKind::HostBounce);
+            for (int j = 0; j < 4; ++j)
+                if (j != m) links[m][j] = (m / 2) == (j / 2) ? ex::CommKind::Peer : ex::CommKind::HostBounce;
+        }
+        g4.build(4, links, 512, 2, 32);
+        for (int m = 0; m < 4; ++m)
+            for (size_t k = 0; k < 32; ++k) g4.bufs[m][k] = 1.0f + (float) k;
+        CHECK(g4.run_all(ex::DType::Float32, SUM));
+        size_t d2d = 0, legs = 0;
+        bool cross_peer = false;
+        for (const auto& cp : g4.dev.copies) {
+            if (cp.kind == ex::CopyKind::DeviceToDevice) {
+                ++d2d;
+                if (((int) cp.dst_dev / 2) != ((int) cp.src_dev / 2)) cross_peer = true;
+            } else {
+                ++legs;
+            }
+        }
+        CHECK(d2d == 4);     // the four within-pair peer copies (one a member)
+        CHECK(!cross_peer);  // no peer copy crosses a socket
+        CHECK(legs == 64);   // 4 members x 2 cross-socket peers x 4 chunks (128 / 32) x 2 legs
+        // TP2 x 2: two TP2 groups inside the pairs - the collectives never leave the pair
+        for (int grp = 0; grp < 2; ++grp) {
+            Group g2;
+            g2.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 512, 2, 32);
+            for (int m = 0; m < 2; ++m)
+                for (size_t k = 0; k < 32; ++k) g2.bufs[m][k] = 2.0f + (float) k;
+            CHECK(g2.run_all(ex::DType::Float32, SUM));
+            CHECK(g2.dev.copies.size() == 2);   // one peer copy a member, no bounce
+            for (const auto& cp : g2.dev.copies) {
+                CHECK(cp.kind == ex::CopyKind::DeviceToDevice);
+                CHECK(((int) cp.dst_dev / 2) == ((int) cp.src_dev / 2));
+            }
+        }
+        // the hand-off across the sockets (mangonel's boundary): the fused payload - x then cur, one
+        // transfer per destination - chunked through the pinned ring
+        const size_t PAY = 128;
+        FakeDevice hdev;
+        std::vector<char> hand(PAY), rx(PAY, 0);
+        for (size_t k = 0; k < PAY; ++k) hand[k] = (char) (k + 1);
+        GlmHandoffConfig hc;
+        hc.kind = ex::CommKind::HostBounce;
+        hc.src = 1;
+        hc.dst = 2;
+        hc.devices = &hdev;
+        hc.bounce_chunk_bytes = 32;
+        GlmHandoff hbc(hc);
+        CHECK(hbc.valid() && hbc.kind() == ex::CommKind::HostBounce);
+        CHECK(hbc.push(nullptr, rx.data(), hand.data(), PAY));   // ONE push: the whole payload
+        CHECK(hbc.complete(nullptr));
+        CHECK(hbc.moved() == PAY);
+        CHECK(hdev.copies.size() == 8);   // 4 chunks x 2 legs - one transfer per destination
+        CHECK(std::memcmp(rx.data(), hand.data(), PAY) == 0);
+        // within a pair (the layer split inside a pair, or a single-pair box's boundary): one copy
+        FakeDevice hdev2;
+        hdev2.p2p[{1, 2}] = true;
+        GlmHandoffConfig hc2;
+        hc2.kind = ex::CommKind::Peer;
+        hc2.src = 1;
+        hc2.dst = 2;
+        hc2.devices = &hdev2;
+        GlmHandoff hpeer(hc2);
+        std::vector<char> rx2(PAY, 0);
+        CHECK(hpeer.push(nullptr, rx2.data(), hand.data(), PAY));
+        CHECK(hpeer.complete(nullptr));
+        CHECK(hdev2.copies.size() == 1 && hdev2.copies[0].bytes == PAY);   // one copy, the whole payload
+        CHECK(std::memcmp(rx2.data(), hand.data(), PAY) == 0);
+        // the plan's figures, booked from the shapes above (52 layers, 2 sums a layer, the step's width
+        // 1..16 at n_embd 6,656): TP4 pushes 104 x 4 x 2 cross-socket pairs of slots a step, every one
+        // the bounce; TP2 x 2 keeps all 104 collectives inside the pairs (2 peer copies a collective)
+        // and the hand-off takes 2 destinations x one fused transfer - a token crosses the socket once.
+        std::printf("booking: TP4 - 104 collectives/step, 832 cross-socket push pairs a step, every one "
+                    "the bounce; TP2 x 2 - 104 within-pair collectives + 2 fused hand-off transfers\n");
     }
 
     if (g_fail == 0) {

@@ -35,8 +35,10 @@
 // library owns the protocol, the slots, the sums and the refusal, not the driver's fences.
 //
 // The verbs the group carries: all_reduce only.  all_gather / send / recv answer false (not this
-// Comm's - the point-to-point stage hand-off stays the runtime's per-pair make_comm, and the head's
-// vocab all-gather (GL0.5) rides the same slots when that job lands).
+// Comm's - the point-to-point stage hand-off is the family's GlmHandoff, glm_handoff.hpp: the
+// two phases this header names, one peer copy or the chunked bounce per pair, between two
+// different buffers; and the head's vocab all-gather (GL0.5) rides the same slots when that job
+// lands).
 #pragma once
 
 #include "glimmer/kernels/glm_tp.hpp"
