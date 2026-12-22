@@ -122,6 +122,76 @@ class Hosts(unittest.TestCase):
                          "Mac M2 Max (Metal) mortar win11 VM (Windows source build)")
 
 
+class HostAlias(unittest.TestCase):
+    """The here-check (the plan gate-host-alias): a gate started ON a box runs its steps locally when the box's
+    hostname differs from the tools' name (Paul's box is hostname "paulish", the tools call it "paul" - the
+    12-22 gate ssh'd to a name that does not resolve there).  The host table's aliases are the one source;
+    no ssh and no GPU is touched: socket.gethostname and subprocess.run are faked."""
+
+    def _fake_hostname(self, name):
+        import socket
+        orig = socket.gethostname
+        socket.gethostname = lambda: name
+        self.addCleanup(setattr, socket, "gethostname", orig)
+
+    def test_every_host_carries_its_own_name_as_an_alias(self):
+        for host, info in RG.HOSTS.items():
+            self.assertIn(host, info["aliases"], host)
+
+    def test_pauls_box_answers_to_paulish(self):
+        self.assertIn("paulish", RG.HOSTS["paul"]["aliases"])
+
+    def test_a_box_is_here_under_its_tools_name(self):
+        self._fake_hostname("paul")
+        self.assertTrue(RG.host_is_here("paul"))
+
+    def test_a_box_is_here_under_an_alias_and_no_host_is_here_by_accident(self):
+        self._fake_hostname("paulish")
+        self.assertTrue(RG.host_is_here("paul"))
+        self.assertFalse(RG.host_is_here("mangonel"))
+        self.assertFalse(RG.host_is_here("mortar"))
+
+    def test_the_domain_part_is_not_the_hostname(self):
+        self._fake_hostname("paulish.example.com")
+        self.assertTrue(RG.host_is_here("paul"))
+
+    def test_a_case_difference_still_matches(self):
+        self._fake_hostname("PAULISH")
+        self.assertTrue(RG.host_is_here("paul"))
+
+    def _fake_run(self, calls):
+        """RG.subprocess.run faked: the command and the script it was given recorded, a clean exit returned."""
+        import subprocess
+
+        class Done:
+            returncode, stdout, stderr = 0, "", ""
+
+        def fake(cmd, **kw):
+            calls.append((list(cmd), kw.get("input")))
+            return Done()
+
+        orig = RG.subprocess.run
+        RG.subprocess.run = fake
+        self.addCleanup(setattr, RG.subprocess, "run", orig)
+
+    def test_ssh_run_runs_a_local_host_without_ssh(self):
+        self._fake_hostname("paulish")
+        calls = []
+        self._fake_run(calls)
+        rc, out = RG.ssh_run("paul", "echo hi\n")
+        self.assertEqual((rc, out), (0, ""))
+        self.assertEqual(calls, [(RG.remote_shell("paul"), "echo hi\n")])   # (as the run_as user, no ssh)
+        self.assertNotIn("ssh", calls[0][0])
+
+    def test_ssh_run_still_sshes_to_another_host(self):
+        self._fake_hostname("paulish")
+        calls = []
+        self._fake_run(calls)
+        RG.ssh_run("mortar", "echo hi\n")
+        self.assertEqual(calls[0][0][:4], ["ssh", "-o", "ConnectTimeout=10", "mortar"])
+        self.assertEqual(calls[0][0][4:], RG.remote_shell("mortar"))
+
+
 class StepOrder(unittest.TestCase):
     def test_the_default_steps_in_order(self):
         # (an rc tag gets the soak step by default - the plan gate-soak-betas: every RC that looks ready to go
