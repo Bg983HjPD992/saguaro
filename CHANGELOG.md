@@ -205,6 +205,8 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
 The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answers. Test releases for the gates
 on every host, not release candidates.
 
+**1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
+
 **Fixed since beta.15**
 - Saved conversations are a cache again: a save another model, config or build wrote is removed at the next start
   (beta.15 kept such saves aside in `foreign/`); a Mac save from before the position fix is removed the same way.
