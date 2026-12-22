@@ -805,8 +805,10 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME ds4_take_fmt_test COMMAND ds4_take_fmt_test)
   # saguaro-ds4's elastic pool's HIP port arithmetic: the 2 MiB allocation step a grow asks the driver for (hy4's
   # G15) and the whole-backed-prefix grant range (hy4's G16), against the shapes grow / release / tail take /
-  # tail take-back produce (src/ds4/ds4_elastic_hip.hpp; no GPU, no CUDA - as the line above)
+  # tail take-back produce (src/ds4/ds4_elastic_hip.hpp forwards runtime/mem's saguaro/mem/vmm_step.hpp -
+  # MANAGER RULING 12-21 Q3 moved the two helpers beside the Backend VMM family; no GPU, no CUDA - as the line above)
   add_executable(ds4_elastic_test tests/ds4_elastic_test.cpp)
+  target_include_directories(ds4_elastic_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mem/include)
   target_link_libraries(ds4_elastic_test PRIVATE maya_warnings)
   add_test(NAME ds4_elastic_test COMMAND ds4_elastic_test)
   # the pipelined decode's round decisions (SAGUARO_DS4_PIPE, bl41; upstream 1c39385e1): the two-group scheduler's
