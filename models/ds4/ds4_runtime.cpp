@@ -81,6 +81,12 @@ saguaro::model::Status Ds4Model::prefill(const saguaro::model::SeqView& row, std
         std::vector<float> logits;
         if (!p_->engine->logits(logits))
             return saguaro::model::Status::fail("ds4: the engine's last-position logits could not be read back");
+        // The window must be able to hold the copy: a non-null rows pointer with at least one row of at
+        // least one cell (cell_at(0, 0) dereferences rows; a malformed window would null-dereference).
+        // Latent today - the family is registered but never called and the window is runtime-owned - but
+        // unit 3's ReadPipeline drives this path, so the guard lands before it does.
+        if (ctx.logits->rows == nullptr || ctx.logits->n_rows < 1 || ctx.logits->width < 1)
+            return saguaro::model::Status::fail("ds4: the logits window has no rows to write the last position's logits into");
         const int64_t vocab = ctx.logits->vocab;
         if (vocab <= 0 || logits.size() < (size_t) vocab)
             return saguaro::model::Status::fail("ds4: the engine's logits do not match the window's vocabulary");
