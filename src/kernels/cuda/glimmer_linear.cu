@@ -25,8 +25,12 @@
 
 #include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback (the plan keeps sm_60 on q8_1, but the
                                    // source still compiles for it; sm_61+ and HIP take nothing from it)
+#include "maya/kernels/glm_mmvq.hpp"     // the decode route's decision + the rows-a-warp tables (step 1)
+#include "maya/kernels/native_mmvq.hpp"  // the family the decode GEMVs route to (native_mmvq / IL)
 
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -270,6 +274,78 @@ __global__ void silu_mul_kernel(const float* gate, const float* up, float* act, 
 /// rows, glimmer_linear.hpp's note.
 int64_t row_chunk(int64_t rows) { return rows <= 16 ? rows : 8; }
 
+// ---- the MMVQ route (PLAN-gl-speed-mmvq.md step 1): the decode GEMVs' bandwidth-bound path.  The
+// decision is glm_mmvq.hpp's pure function (the CPU test pins it: models/glimmer/tests/
+// glm_mmvq_route_test.cpp); this is the backend's wiring - the switch, the card's compute capability,
+// the interleaved copy's scratch - and the launches the route's answer names.  The call shape is QFN's
+// (engines/qfn/src/core/verify.cpp:1812-1825's mm lambda and :1783-1803's quant_in: quantize once, then
+// native_mmvq, or native_q8_1_interleave + native_mmvq_il where the table says the interleaved kernel
+// takes the shape; the one-column shape is engines/qfn/src/core/layer.cpp:211-213).  The head
+// (models/glimmer/kernels/head.cu) keeps its own kernel - its epilogue and the vocab shard are
+// family-local - and gemv (the f32-activation entry) is not routed: native_mmvq reads no element type,
+// which is the route's whole fallback list (glm_mmvq.hpp).
+
+// SAGUARO_GLM_MMVQ: the one switch (registered in serve/env_switches.py by tools/gen_env_switch_table.py):
+// =0 keeps the per-row kernel for every decode GEMV (the card A/B's old-kernel arm); unset or any other
+// value routes.
+bool mmvq_switch() {
+    static const bool on = [] {
+        const char* v = std::getenv("SAGUARO_GLM_MMVQ");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+
+// This device's compute capability for the tables (major * 10 + minor), per device ordinal; 0 off CUDA -
+// the HIP build has no IL kernel (native_mmvq.cu's HIP stubs, QFN's own rule), so a HIP card's route
+// answer is native_mmvq's multi-column kernels (the 9070 XT's answer, glm_mmvq.hpp's gfx1201 note).
+int device_cc() {
+#if defined(__HIPCC__)
+    return 0;
+#else
+    static int cc[16] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) return 0;
+    if (cc[dev] == 0) {
+        int maj = 0, mnr = 0;
+        if (cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&mnr, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess) {
+            cudaGetLastError();
+            return 0;
+        }
+        cc[dev] = maj * 10 + mnr;
+    }
+    return cc[dev];
+#endif
+}
+
+// The interleaved copy's device scratch, per device (the Q8_1 blocks stay the caller's - only the copy
+// is ours; QFN's callers own theirs, engines/qfn/src/core/verify.cpp:1144).  Grown on demand, never
+// shrunk; a growth leaves the old buffer to the runtime (the decode walk device-syncs every entry on a
+// null stream, so the old buffer is idle by the next call, and the sizes settle after the first layer's
+// widest shape - at most a couple of growths per device, a few hundred KB).
+uint8_t* il_scratch(std::size_t bytes) {
+    static uint8_t* buf[16] = {};
+    static std::size_t have[16] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) return nullptr;
+    if (have[dev] < bytes) {
+        void* p = nullptr;
+        if (cudaMalloc(&p, bytes) != cudaSuccess) {
+            cudaGetLastError();
+            return nullptr;
+        }
+        buf[dev] = (uint8_t*) p;
+        have[dev] = bytes;
+    }
+    return buf[dev];
+}
+
+// The stream a routed call enqueues on: the caller's, or the legacy one when the caller passed null
+// (native_mmvq's contract: an explicit non-null stream, native_mmvq.hpp:11 - src/core/glm_model.cu:484
+// passes cudaStreamLegacy the same way).  The entry's own sync() still device-syncs a null-stream call.
+void* routed_stream(void* stream) { return stream != nullptr ? stream : (void*) cudaStreamLegacy; }
+
 }  // namespace
 
 void quantize_q8_1(const float* x, void* xq, int64_t n_in, int64_t rows, void* stream) {
@@ -303,6 +379,34 @@ void gemv_q(int type, const void* w, const void* xq, float* y, int64_t n_in, int
             void* stream) {
     require(type, n_in);
     if (rows <= 0) return;
+    // The MMVQ route (glm_mmvq.hpp): the decode window's bandwidth-bound path.  native_mmvq's own shape
+    // check wants int n_in / n_out, so a shape that does not fit stays on the per-row kernel rather than
+    // truncating; the route's window (1..4 rows), the type's block and the switch are glm_mmvq::route's.
+    if (n_in <= (int64_t) std::numeric_limits<int>::max() &&
+        n_out <= (int64_t) std::numeric_limits<int>::max()) {
+        const glm_mmvq::Route route =
+            glm_mmvq::route(mmvq_switch(), device_cc(), type, rows, n_in, n_out);
+        if (route != glm_mmvq::kOldKernel) {
+            void* const s = routed_stream(stream);
+            if (route == glm_mmvq::kMmvqIl) {
+                // QFN's interleaved shape (verify.cpp:1812-1825): the copy of the rows' q8_1 blocks, then
+                // the rows-a-warp kernel over it.  No scratch (allocation failed): the family's plain
+                // kernel - the same route's family, just without the interleaved copy.
+                uint8_t* const xil = il_scratch(native_q8_1_il_bytes((int) n_in, (int) rows));
+                if (xil != nullptr) {
+                    native_q8_1_interleave(xq, xil, (int) n_in, (int) rows, s);
+                    native_mmvq_il(type, w, xq, xil, y, (int) n_in, (int) n_out, (int) rows, s);
+                    check("maya::kernels::gemv_q");
+                    sync("maya::kernels::gemv_q", stream);
+                    return;
+                }
+            }
+            native_mmvq(type, w, xq, y, (int) n_in, (int) n_out, (int) rows, s);
+            check("maya::kernels::gemv_q");
+            sync("maya::kernels::gemv_q", stream);
+            return;
+        }
+    }
     const int64_t wr = (int64_t) weight_bytes(type, n_in, 1);
     const int64_t xr = (int64_t) q8_1_row_bytes(n_in);
     for (int64_t r0 = 0; r0 < rows; r0 += row_chunk(rows)) {
@@ -319,7 +423,9 @@ void gemv_q(int type, const void* w, const void* xq, float* y, int64_t n_in, int
 
 // The fusion is the composition, as on the CPU backend: the activation quantised once, all four reading
 // that one buffer.  (The bitwise fused-vs-unfused check in models/glimmer's tests/linear_test.cpp holds
-// here too, the entries being the same launches in the same order.)
+// here too, the entries being the same launches in the same order.)  The four gemv_q calls are the routed
+// entry (step 1), so a quantised qkv_gate runs the family's kernels - but qkv_gate IS those four calls,
+// so the composition still equals it bit for bit, and the route's answer is each projection's own.
 void qkv_gate(int type, const void* wq, const void* w_gate, const void* wk, const void* wv,
               const float* x, void* xq, float* y_q, float* y_gate, float* y_k, float* y_v, int64_t n_in,
               int64_t n_q, int64_t n_gate, int64_t n_k, int64_t n_v, int64_t rows, void* stream) {
