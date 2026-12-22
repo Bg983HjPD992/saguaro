@@ -768,7 +768,9 @@ def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
     the cards' quiet); a FAIL stops the host's run (release_gate's rule - the rest are recorded NOT-RUN);
     Paul's box's agents are held with /tmp/paul.hold on mangonel around each of its model checks (PAUL_HOLD's
     pattern).  Returns (exit code, the results doc)."""
-    ssh = ssh or RG.ssh_run
+    ssh = ssh or RG.ssh_run          # (the same runner: its here-check, RG.host_is_here, reads the host table's
+                                     #  aliases - a P3 exit started ON a box whose hostname differs from the
+                                     #  tools' name, "paulish" for "paul", runs its checks locally)
     results = []
     checks = checks_for(host, a)
     stopped = None
