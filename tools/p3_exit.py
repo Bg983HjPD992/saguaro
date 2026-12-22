@@ -164,6 +164,22 @@ ARENA_MARK = "===P3-ARENA==="           # the g3-metrics check's own line: the a
 ARENA_KEY = "kv_host_arena"
 ARENA_SWITCH = "SAGUARO_KV_HOST_ARENA"
 ARENA_NA = "the host K/V arena is off (1.4.0 default, D-061)"
+# The probe's own source (the g3-metrics check's script runs it on the install's python against $CFG): the
+# config's two arms of host_arena_on(), or an "error" - a config that cannot be read is NO signal, never an
+# "off" (arena_off's rule 4), so a false reading can never become a false N/A.
+ARENA_PROBE_PY = ("import json, sys\n"
+                  "try:\n"
+                  "    cfg = json.load(open(sys.argv[1]))\n"
+                  "except Exception as e:\n"
+                  "    print(json.dumps({\"error\": \"the config could not be read: \" + str(e)[:160]}))\n"
+                  "    raise SystemExit(0)\n"
+                  "if not isinstance(cfg, dict):\n"
+                  "    print(json.dumps({\"error\": \"the config is not a JSON object\"}))\n"
+                  "    raise SystemExit(0)\n"
+                  "env = cfg.get(\"env\") or {}\n"
+                  "settings = cfg.get(\"settings\") or {}\n"
+                  "print(json.dumps({\"config\": sys.argv[1], \"env\": str(env.get(\"" + ARENA_SWITCH + "\", \"\")),\n"
+                  "                   \"memory_mode\": str(settings.get(\"memory_mode\") or \"\")}))\n")
 PAUL_GPU1_MIB = 1024                    # Paul's box: GPU 1 above this is "not idle" (release_gate's own bar)
 # The /metrics reads (PERF-9 / ARCH 2.4: "the engine reports saguaro_step_host_seconds per step class"; the
 # server spreads the engine's INFO facts into /metrics' engine section verbatim - serve/metrics.py).  The first
@@ -268,23 +284,10 @@ def _arena_probe() -> str:
     be read says so ("error") and is NEVER read as "off" (arena_off's rule 4: no signal, the hard rule
     stands).  The engine's own report (INFO kv_host_arena=, generate.cpp's serve setup) is stronger and rides
     the /metrics body itself - this is the fallback for a build that does not say it yet."""
-    py = ("import json, sys\n"
-          "try:\n"
-          "    cfg = json.load(open(sys.argv[1]))\n"
-          "except Exception as e:\n"
-          "    print(json.dumps({\"error\": \"the config could not be read: \" + str(e)[:160]}))\n"
-          "    raise SystemExit(0)\n"
-          "if not isinstance(cfg, dict):\n"
-          "    print(json.dumps({\"error\": \"the config is not a JSON object\"}))\n"
-          "    raise SystemExit(0)\n"
-          "env = cfg.get(\"env\") or {}\n"
-          "settings = cfg.get(\"settings\") or {}\n"
-          "print(json.dumps({\"config\": sys.argv[1], \"env\": str(env.get(\"" + ARENA_SWITCH + "\", \"\")),\n"
-          "                   \"memory_mode\": str(settings.get(\"memory_mode\") or \"\")}))\n")
     return ('# the arena\'s state the install\'s config carries (host_arena_on\'s two arms) - the fallback for\n'
             + '# a build whose engine does not report it (INFO kv_host_arena=, generate.cpp\'s serve setup)\n'
             + f'echo "{ARENA_MARK}"\n'
-            + '"$BETA/.venv/bin/python" -c ' + shlex.quote(py) + ' "$CFG" 2>/dev/null\n')
+            + '"$BETA/.venv/bin/python" -c ' + shlex.quote(ARENA_PROBE_PY) + ' "$CFG" 2>/dev/null\n')
 
 
 def _metrics_script(host: str, a) -> str:
