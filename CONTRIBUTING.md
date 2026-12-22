@@ -21,8 +21,11 @@ the end of its log (the `.log` next to your `saguaro-*.json`).
   branch takes bug-fix PRs only.
 - **Measure before and after** on your hardware, same harness, and put the numbers in the description. If the
   output changes (it can: which expert runs on the CPU or the GPU changes the last bits), say so.
-- **New settings** are `SAGUARO_*` environment variables, off or at today's behaviour by default unless measured
-  better, with a row in [docs/SETTINGS.md](docs/SETTINGS.md).
+- **New settings** are a key in [config/settings.toml](config/settings.toml) - never a `SAGUARO_*` environment
+  variable: since 1.4 a new env read fails `tools/check_env_ban.py`, and every seeded entry says `env = false`.
+  An entry carries a type, a default, `choices` for a string, `env = false`, a rule and a doc - `sm61_dense_mmq`
+  is a model entry; [docs/SETTINGS-1.4.md](docs/SETTINGS-1.4.md) is the guide. Off or at today's behaviour by
+  default unless measured better.
 - **Tests with the change**, and comments only where the code is not plain.
 - **AMD (HIP) is a first-class platform:** keep NVIDIA's code path unchanged; a change that breaks the AMD build
   is a regression. A new CUDA runtime or cuBLAS call needs its mapping in the HIP compatibility headers -
