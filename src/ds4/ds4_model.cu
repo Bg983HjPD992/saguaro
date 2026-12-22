@@ -19629,6 +19629,7 @@ struct Model::Impl {
         cudaSetDevice(d.id);
         auto it = std::find(d.allocs.begin(), d.allocs.end(), (void*) D.vram);
         if (it != d.allocs.end()) d.allocs.erase(it);
+        mem_route::untrack(D.vram);   // (the CPU lane's VRAM is a routed_cudaMalloc pointer - un-record before the raw free, F2; the erase above keeps the central teardown loops from seeing it)
         cudaFree(D.vram);
         D.vram = nullptr;
     }
