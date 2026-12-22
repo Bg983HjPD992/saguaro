@@ -18363,6 +18363,13 @@ vs.d_skip_usage = gs.d_skip_usage;
         // serve loop stays the only poster and the only drainer (MemWorker's rule): the drain runs at the same
         // boundary the posts do.
         const bool pregrow_wired = strata::core::host_arena_on();
+        // (p3-exit-arena-na: the switch the step's three facts below are gated on, said ONCE at serve setup -
+        //  the server folds an engine's INFO facts into /metrics' engine section verbatim (serve/server.py's
+        //  _VlenLines, serve/qfn_engine.py's pump), so tools/p3_exit.py's g3-metrics check reads the arena's
+        //  state off the install's own /metrics instead of guessing at it from the config: kv_host_arena=0 is
+        //  1.4.0's default (D-061), and off, saguaro_grow_stall_total / saguaro_step_host_seconds_* are never
+        //  emitted at all - the check reads those three as NOT-APPLICABLE, not as a missing report.)
+        strata::platform::protocol_printf("INFO kv_host_arena=%d\n", pregrow_wired ? 1 : 0);
         saguaro::mem::StepHostClock pregrow_clock;
         // (int-14e: the gate attaches to p3-grow-path's live glue, grow_glue above - the branch's own inert
         //  claim book / broker / glue, written before that wiring landed, is not built twice.)

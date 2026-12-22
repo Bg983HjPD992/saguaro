@@ -24,8 +24,15 @@ What is pinned, per the plan's asks:
     Paul's box; a met rule passes;
   * the /metrics verdict: saguaro_grow_stall_total 0 is the hard rule; the step host seconds are required to
     be reported and recorded; the two counters this tree does not emit yet are notes, not fails;
-  * the host verdict: PASS only when EVERY check passed; a FAIL stops the run (the rest NOT-RUN); a REFUSED /
-    NOT-RUN check without any FAIL is INCOMPLETE;
+  * the arena (PLAN-p3-exit-arena-na, D-061): an engine running WITHOUT the host K/V arena - 1.4.0's default -
+    emits none of the three step facts, so g3-metrics is N/A with the plan's reason and the run goes on.  The
+    four signals are pinned strongest-first (the engine's own /metrics report, the step facts' presence, the
+    install config's two arms of host_arena_on, and "nothing to read" keeping today's hard rule), the config
+    probe's own source is run against a fake config (a missing or malformed file is an error, never an
+    "off"), and the whole check runs against a fake endpoint serving an arena-off body;
+  * the host verdict: PASS only when every check PASSed or is N/A; a FAIL stops only the checks that depend
+    on it (the graph: gs -> everything, no other edge, so a g1 FAIL leaves g3 / g4 / step-overhead running);
+    a REFUSED / NOT-RUN check without any FAIL is INCOMPLETE;
   * run_host's own logic with a fake ssh: the results file per host with the measured numbers, Paul's hold
     touched and removed around its model checks, the g3-metrics verdict applied to the body (a 200 curl is
     not a pass when the stall counter says otherwise);
@@ -161,6 +168,16 @@ class CheckTable(unittest.TestCase):
         # mu1-reconcile runs the tool's own scenario even when --mac-scenario is named (the method is the tool's)
         c = [x for x in P.checks_for("mac", knobs(**FULL)) if x["name"] == "mu1-reconcile"][0]
         self.assertNotIn("p3-scenarios.sh", c["script"])
+
+    def test_the_dependency_graph_is_gs_and_nothing_else(self):
+        """PLAN-p3-exit-arena-na: a FAIL must not stop the independent checks.  The graph is one edge - gs ->
+        every other check (a tree that is not clean or not of this build voids every number under it) - and no
+        other: gm, g1, g3, g3-metrics, g4, g4-saves, g4-smoke, step-overhead and the Mac's scenarios depend on
+        nothing but gs."""
+        for host in P.HOSTS:
+            for c in P.checks_for(host, knobs(**FULL)):
+                want = () if c["name"] == "gs" else ("gs",)
+                self.assertEqual(c["depends"], want, f"{host}/{c['name']}")
 
     def test_every_script_is_valid_bash(self):
         if not HAS_BASH:
@@ -494,6 +511,114 @@ class MetricsVerdict(unittest.TestCase):
             self.assertFalse(ok, body)
 
 
+class ArenaNotApplicable(unittest.TestCase):
+    """PLAN-p3-exit-arena-na / D-061: the host K/V arena is OFF by default in 1.4.0 and the engine emits the
+    three step facts only with it on, so g3-metrics is NOT-APPLICABLE on a default install.  arena_off()'s
+    four signals, strongest first, and the config probe the check's script prints."""
+
+    @staticmethod
+    def body(**engine):
+        return {"engine": dict(engine), "live": {}}
+
+    def test_the_engine_says_so_on_its_own_metrics(self):
+        """Signal 1: the serve setup's INFO kv_host_arena= (generate.cpp, beside pregrow_wired), folded into
+        /metrics' engine section - the strongest signal, and it wins over any other."""
+        off, why = P.arena_off(self.body(**{P.ARENA_KEY: 0}), {"config": "/c.json", "env": "1",
+                                                                "memory_mode": "dedicated"})
+        self.assertTrue(off)
+        self.assertIn(P.ARENA_KEY + "=0", why)
+        off, _ = P.arena_off(self.body(**{P.ARENA_KEY: 1}))
+        self.assertFalse(off)
+        # an engine that reports the arena ON but emits none of the facts is NOT excused: the hard rule stands
+        off, _ = P.arena_off(self.body(**{P.ARENA_KEY: 1}), {"config": "/c.json", "env": "",
+                                                              "memory_mode": ""})
+        self.assertFalse(off)
+
+    def test_a_report_that_is_not_a_zero_or_a_one_is_no_signal(self):
+        for said in ("yes", None, True, {}, [0]):
+            # with nothing else to read: no signal at all, the hard rule stands
+            self.assertFalse(P.arena_off(self.body(**{P.ARENA_KEY: said}), {})[0], said)
+            # and with a config whose two arms are both false, the config decides - the report said nothing
+            self.assertTrue(P.arena_off(self.body(**{P.ARENA_KEY: said}),
+                                        {"config": "/c.json", "env": "", "memory_mode": ""})[0], said)
+
+    def test_the_facts_themselves_prove_the_arena_is_on(self):
+        """Signal 2: saguaro_grow_stall_total / the step host seconds exist only inside the engine's
+        `if (pregrow_wired)` - their presence says the arena is on whatever the config says."""
+        off, _ = P.arena_off(self.body(saguaro_grow_stall_total=0),
+                             {"config": "/c.json", "env": "", "memory_mode": ""})
+        self.assertFalse(off)
+        off, _ = P.arena_off(self.body(saguaro_step_host_seconds_decode=0.001))
+        self.assertFalse(off)
+
+    def test_the_configs_two_arms_of_host_arena_on(self):
+        """Signal 3: the install's config - host_arena_on() is SAGUARO_KV_HOST_ARENA=1 or the dedicated memory
+        mode; both false is the arena off, and the config is named in the reason."""
+        off, why = P.arena_off(self.body(), {"config": "/opt/llm/saguaro-beta/saguaro-q.json",
+                                             "env": "", "memory_mode": "shared"})
+        self.assertTrue(off)
+        self.assertIn("/opt/llm/saguaro-beta/saguaro-q.json", why)
+        self.assertIn(P.ARENA_SWITCH, why)
+        self.assertFalse(P.arena_off(self.body(), {"config": "/c.json", "env": "1", "memory_mode": ""})[0])
+        self.assertFalse(P.arena_off(self.body(), {"config": "/c.json", "env": "",
+                                                   "memory_mode": "dedicated"})[0])
+        self.assertFalse(P.arena_off(self.body(), {"config": "/c.json", "env": 1, "memory_mode": ""})[0])
+        # a value that only LOOKS like the switch is not it (host_arena_on: v[0] == '1', nothing else)
+        self.assertTrue(P.arena_off(self.body(), {"config": "/c.json", "env": "true", "memory_mode": ""})[0])
+        self.assertTrue(P.arena_off(self.body(), {"config": "/c.json", "env": "0", "memory_mode": ""})[0])
+
+    def test_no_signal_at_all_keeps_the_hard_rule(self):
+        """Signal 4: nothing to read - no report, no facts, no usable config (the --metrics-url path, a config
+        that could not be read, no probe output): today's FAIL, never a silent N/A."""
+        for arena in (None, {}, {"error": "the config could not be read: nope"},
+                      {"error": "the config is not a JSON object"}, {"env": "", "memory_mode": ""}):
+            off, why = P.arena_off(self.body(), arena)
+            self.assertFalse(off, arena)
+            self.assertEqual(why, "")
+        for body in (None, "not json", [], {"live": {}}):
+            self.assertFalse(P.arena_off(body, {"config": "/c.json", "env": ""})[0], body)
+
+    def test_parse_arena_reads_the_probes_line(self):
+        facts = {"config": "/c.json", "env": "", "memory_mode": ""}
+        out = P.parse_arena(f"noise\n{P.ARENA_MARK}\n" + json.dumps(facts) + "\nmore noise")
+        self.assertEqual(out, facts)
+        self.assertEqual(P.parse_arena("no marker"), {})                 # the --metrics-url path prints none
+        self.assertEqual(P.parse_arena(f"{P.ARENA_MARK}\nnot json"), {})  # a probe that said nothing usable
+        self.assertEqual(P.parse_arena(f"{P.ARENA_MARK}\n[1, 2]"), {})   # not an object
+        self.assertEqual(P.parse_arena(None), {})
+
+    def test_the_probe_reads_the_configs_arms_and_never_says_off_for_a_missing_file(self):
+        """The script's own probe: the config's env and settings.memory_mode, and an "error" (never an
+        "off") when the config cannot be read - a false signal must not become a false N/A."""
+        script = P._arena_probe()
+        self.assertIn(P.ARENA_MARK, script)
+        self.assertIn(P.ARENA_SWITCH, script)
+        self.assertIn("settings", script)
+        with tempfile.TemporaryDirectory(dir=str(ROOT / "scratch")) as tmp:
+            cfg = Path(tmp) / "c.json"
+            cfg.write_text(json.dumps({"env": {P.ARENA_SWITCH: "1"},
+                                       "settings": {"memory_mode": "dedicated"}}), encoding="utf-8")
+            p = subprocess.run([sys.executable, "-c", P.ARENA_PROBE_PY, str(cfg)], text=True,
+                               capture_output=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            got = json.loads(p.stdout)
+            self.assertEqual(got["env"], "1")
+            self.assertEqual(got["memory_mode"], "dedicated")
+            self.assertEqual(got["config"], str(cfg))
+            p = subprocess.run([sys.executable, "-c", P.ARENA_PROBE_PY, str(Path(tmp) / "gone.json")],
+                               text=True, capture_output=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("error", json.loads(p.stdout))
+            self.assertNotIn("env", json.loads(p.stdout))
+            # a config that is not an object is an error too, never an "off"
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("[1, 2]", encoding="utf-8")
+            p = subprocess.run([sys.executable, "-c", P.ARENA_PROBE_PY, str(bad)], text=True,
+                               capture_output=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("error", json.loads(p.stdout))
+
+
 class Mu1Quiet(unittest.TestCase):
     """The MU-1 quiet-point sampler (tools/mu1_quiet.py) on fake metrics/footprint feeds: quiet, moving,
     disagreeing engine gap.  No server, no card, no ssh - the kit's own rule - every feed a value the test
@@ -690,6 +815,15 @@ class VerdictsAndRecord(unittest.TestCase):
         self.assertEqual(P.host_verdict([{"verdict": "REFUSED"}]), "INCOMPLETE")
         self.assertEqual(P.host_verdict([]), "INCOMPLETE")
 
+    def test_an_n_a_check_is_decided_not_skipped(self):
+        """PLAN-p3-exit-arena-na: a check the host's own build makes inapplicable (the arena-off g3-metrics)
+        is decided WITH its reason, so it does not hold the host's verdict at INCOMPLETE the way a REFUSED /
+        NOT-RUN check does - but a FAIL anywhere still wins."""
+        self.assertEqual(P.host_verdict([{"verdict": "PASS"}, {"verdict": "N/A"}]), "PASS")
+        self.assertEqual(P.host_verdict([{"verdict": "N/A"}]), "PASS")
+        self.assertEqual(P.host_verdict([{"verdict": "N/A"}, {"verdict": "FAIL"}]), "FAIL")
+        self.assertEqual(P.host_verdict([{"verdict": "N/A"}, {"verdict": "REFUSED"}]), "INCOMPLETE")
+
     def test_parse_measured(self):
         doc = {"gate": "G3", "verdict": "PASS"}
         out = P.parse_measured(f"x\n{P.MEASURED_MARK}\n" + json.dumps(doc))
@@ -718,7 +852,7 @@ class RunHost(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def ssh_factory(self, stall=0, fail_at=None, g3_hold=False):
+    def ssh_factory(self, stall=0, fail_at=None, g3_hold=False, metrics_body=None, arena_facts=None):
         calls = []
 
         def ssh(host, script):
@@ -743,10 +877,13 @@ class RunHost(unittest.TestCase):
                                                  "events": [{"t": 1.0, "action": "unload[watch]", "ok": True}]}
                 return 0, "compare lines\n" + P.MEASURED_MARK + "\n" + json.dumps(measured)
             if "curl" in script:
-                body = {"engine": {"saguaro_grow_stall_total": stall,
-                                   "saguaro_step_host_seconds_decode": 0.001,
-                                   "saguaro_step_host_seconds_prefill": 0.02}}
-                return 0, json.dumps(body) + "\n" + P.MEASURED_MARK + "\n" + json.dumps(body)
+                body = metrics_body if metrics_body is not None else {
+                    "engine": {"saguaro_grow_stall_total": stall,
+                               "saguaro_step_host_seconds_decode": 0.001,
+                               "saguaro_step_host_seconds_prefill": 0.02}}
+                # the g3-metrics script prints the arena's facts (ARENA_MARK) before the body
+                head = (P.ARENA_MARK + "\n" + json.dumps(arena_facts) + "\n") if arena_facts is not None else ""
+                return 0, head + json.dumps(body) + "\n" + P.MEASURED_MARK + "\n" + json.dumps(body)
             return 0, "the check passed"
 
         return ssh, calls
@@ -766,15 +903,77 @@ class RunHost(unittest.TestCase):
         met = [r for r in recorded["checks"] if r["name"] == "g3-metrics"][0]
         self.assertEqual(met["measured"]["saguaro_grow_stall_total"], 0)
 
-    def test_a_fail_stops_the_run_and_the_rest_are_not_run(self):
-        ssh, _ = self.ssh_factory(fail_at="--gate G1")
+    def test_a_fail_stops_only_the_checks_that_depend_on_it(self):
+        """PLAN-p3-exit-arena-na: a FAIL in one check must not stop the independent checks after it.  g1's FAIL
+        stops nothing but a gs (the graph: gs -> everything, no other edge), so g3, g3-metrics, g4 and
+        step-overhead all still RUN and report their own verdicts."""
+        ssh, calls = self.ssh_factory(fail_at="--gate G1")
         rc, doc = P.run_host("mangonel", knobs(**FULL), self.out, ssh=ssh)
         self.assertEqual(rc, 1)
         self.assertEqual(doc["verdict"], "FAIL")
         by = {r["name"]: r["verdict"] for r in doc["checks"]}
         self.assertEqual(by["g1"], "FAIL")
-        self.assertEqual(by["g3"], "NOT-RUN")
-        self.assertEqual(by["step-overhead"], "NOT-RUN")
+        for name in ("g3", "g3-metrics", "g4", "g4-saves", "g4-smoke", "step-overhead"):
+            self.assertEqual(by[name], "PASS", f"{name} did not run after an unrelated FAIL")
+        self.assertNotIn("NOT-RUN", list(by.values()))
+        self.assertTrue(all("--gate G4" in s for _h, s in calls if "--gate G4" in s))
+
+    def test_a_gs_fail_voids_every_number_below_it(self):
+        """The one real edge: GS proves the tree is clean and of this build, so every check under it is
+        recorded NOT-RUN naming it - their numbers could not be trusted."""
+        ssh, calls = self.ssh_factory(fail_at="--gate GS")
+        rc, doc = P.run_host("mangonel", knobs(**FULL), self.out, ssh=ssh)
+        by = {r["name"]: r["verdict"] for r in doc["checks"]}
+        self.assertEqual(by["gs"], "FAIL")
+        self.assertTrue(all(v == "NOT-RUN" for k, v in by.items() if k != "gs"), by)
+        rest = [r for r in doc["checks"] if r["name"] != "gs"]
+        self.assertTrue(all("gs FAILed" in r["detail"] for r in rest))
+        # nothing after gs ran at all: no check script was sent but gs's own
+        self.assertEqual(len([1 for h, s in calls if "--gate G" in s]), 1)
+        self.assertEqual(rc, 1)
+
+    def test_an_arena_off_engine_makes_g3_metrics_not_applicable(self):
+        """PLAN-p3-exit-arena-na / D-061: the engine runs without the host K/V arena (1.4.0's default), so it
+        emits none of the three step facts - the row is N/A with the plan's reason, the host's verdict still
+        PASSes, and the checks after it still run."""
+        body = {"engine": {}, "live": {}}          # (an older engine: no kv_host_arena report of its own)
+        ssh, _ = self.ssh_factory(metrics_body=body,
+                                  arena_facts={"config": "/opt/llm/saguaro-beta/saguaro-q.json",
+                                               "env": "", "memory_mode": "shared"})
+        rc, doc = P.run_host("mangonel", knobs(**FULL), self.out, ssh=ssh)
+        by = {r["name"]: r for r in doc["checks"]}
+        self.assertEqual(by["g3-metrics"]["verdict"], "N/A")
+        self.assertIn(P.ARENA_NA, by["g3-metrics"]["detail"])
+        self.assertIn("D-061", by["g3-metrics"]["detail"])
+        self.assertIn(P.ARENA_SWITCH, by["g3-metrics"]["detail"])   # ... and the reason names its signal
+        self.assertEqual(by["g3-metrics"]["arena"]["config"], "/opt/llm/saguaro-beta/saguaro-q.json")
+        self.assertEqual(rc, 0)
+        self.assertEqual(doc["verdict"], "PASS")
+        self.assertEqual(by["g4"]["verdict"], "PASS")          # ... and the run went on
+        self.assertEqual(by["step-overhead"]["verdict"], "PASS")
+
+    def test_the_engine_s_own_report_of_an_off_arena_is_enough(self):
+        """Signal 1: /metrics' engine.kv_host_arena=0 (the serve setup's INFO line) says it on the engine's
+        own word - no config read needed (this is also the --metrics-url path's only signal)."""
+        body = {"engine": {"kv_host_arena": 0}, "live": {}}
+        ssh, _ = self.ssh_factory(metrics_body=body)          # no ARENA_MARK: no config facts at all
+        rc, doc = P.run_host("mangonel", knobs(only="g3-metrics"), self.out, ssh=ssh)
+        met = doc["checks"][0]
+        self.assertEqual(met["verdict"], "N/A")
+        self.assertIn(P.ARENA_KEY + "=0", met["detail"])
+        self.assertEqual(rc, 0)
+
+    def test_an_arena_off_engine_with_no_signal_at_all_still_fails(self):
+        """Signal 4: an older engine reports no kv_host_arena, emits no facts, and the check read no config
+        (--metrics-url): nothing says the arena is off, so today's hard rule stands - a missing report is a
+        FAIL, never a silent N/A."""
+        ssh, _ = self.ssh_factory(metrics_body={"engine": {}, "live": {}})
+        a = knobs(only="g3-metrics", metrics_url="http://127.0.0.1:9/metrics")
+        rc, doc = P.run_host("mangonel", a, self.out, ssh=ssh)
+        met = doc["checks"][0]
+        self.assertEqual(met["verdict"], "FAIL")
+        self.assertIn("did not report saguaro_grow_stall_total", met["detail"])
+        self.assertEqual(rc, 1)
 
     def test_a_refused_timing_check_does_not_start_and_the_run_continues(self):
         ssh, calls = self.ssh_factory()
@@ -1030,6 +1229,38 @@ class MetricsEndpoint(unittest.TestCase):
         self.assertEqual(met["measured"]["saguaro_grow_stall_total"], 0)
         self.assertEqual(rc, 0)
         self.assertFalse(self.port_answers(), "the server the check started outlived it")
+
+    def test_an_arena_off_install_reads_not_applicable_end_to_end(self):
+        """PLAN-p3-exit-arena-na: the whole check against a fake endpoint that serves what an arena-off
+        engine's /metrics carries - no step facts at all - with the install's config carrying neither arm of
+        host_arena_on().  The row is N/A with the reason and the exit is 0."""
+        self.serve({"engine": {"kv_host_arena": 0, "max_context": 8192}, "live": {}})
+        rc, doc = P.run_host("mac", self.knobs_for(), self.root, ssh=self.local_ssh)
+        met = [r for r in doc["checks"] if r["name"] == "g3-metrics"][0]
+        self.assertEqual(met["verdict"], "N/A", met.get("detail"))
+        self.assertIn(P.ARENA_NA, met["detail"])
+        self.assertEqual(met["measured"]["engine"]["kv_host_arena"], 0)
+        self.assertEqual(rc, 0)
+
+    def test_the_check_reads_the_configs_arms_when_the_engine_says_nothing(self):
+        """An older engine reports no kv_host_arena: the check's own probe off the install's config decides -
+        here a config that turns the arena on (env SAGUARO_KV_HOST_ARENA=1), so the hard rule stands and the
+        missing facts FAIL the check as they do today."""
+        cfg = self.beta / "saguaro-test.json"
+        cfg.write_text(json.dumps({"port": 8080, "exe": "build-hip/saguaro-qfn",
+                                   "env": {P.ARENA_SWITCH: "1"}}), encoding="utf-8")
+        self.serve({"engine": {"max_context": 8192}, "live": {}})
+        rc, doc = P.run_host("mac", self.knobs_for(), self.root, ssh=self.local_ssh)
+        met = [r for r in doc["checks"] if r["name"] == "g3-metrics"][0]
+        self.assertEqual(met["verdict"], "FAIL")
+        self.assertIn("did not report saguaro_grow_stall_total", met["detail"])
+        self.assertEqual(rc, 1)
+        cfg.write_text(json.dumps({"port": 8080, "exe": "build-hip/saguaro-qfn"}), encoding="utf-8")
+        rc, doc = P.run_host("mac", self.knobs_for(), self.root, ssh=self.local_ssh)
+        met = [r for r in doc["checks"] if r["name"] == "g3-metrics"][0]
+        self.assertEqual(met["verdict"], "N/A")            # (the same body, the same check, no switch: N/A)
+        self.assertIn(P.ARENA_SWITCH, met["detail"])
+        self.assertEqual(rc, 0)
 
     def test_metrics_url_still_points_elsewhere(self):
         # --metrics-url: the check reads that URL and nothing else - no start, no config pick, no card log
