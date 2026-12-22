@@ -1067,6 +1067,30 @@ class RunHost(unittest.TestCase):
         self.assertEqual(by["mu1-reconcile"]["measured"]["points"][0]["name"], "at-load")
         self.assertEqual(by["arena-regrow"]["verdict"], "PASS")
 
+    def test_the_default_runner_is_the_release_gate_ssh_run(self):
+        """The P3 exit's checks run through release_gate's ssh_run (run_host's default) - the same runner, so
+        its here-check (RG.host_is_here, over the host table's aliases: paul <-> paulish) applies to this tool
+        too: a P3 exit started ON a box whose hostname differs from the tools' name runs its checks locally
+        instead of ssh'ing to a name the box does not resolve (the plan gate-host-alias).  Pinned without any
+        ssh: RG.ssh_run is faked with this class's own ssh factory."""
+        seen = []
+        ssh, _ = self.ssh_factory()
+
+        def fake(host, script):
+            seen.append(host)
+            return ssh(host, script)
+
+        orig = RG.ssh_run
+        RG.ssh_run = fake
+        self.addCleanup(setattr, RG, "ssh_run", orig)
+        rc, doc = P.run_host("paul", knobs(**FULL), self.out)      # (no ssh= given: the default is taken)
+        self.assertEqual(rc, 0)
+        self.assertEqual(doc["verdict"], "PASS")
+        # every call went to Paul's box - or to mangonel for the agents' hold (PAUL_HOLD), never to any other host
+        self.assertTrue(seen)
+        self.assertTrue(all(h in ("paul", "mangonel") for h in seen))
+        self.assertIn("paul", seen)
+
 
 class MetricsEndpoint(unittest.TestCase):
     """The g3-metrics check against a FAKE metrics endpoint (the plan: "test with a fake metrics endpoint"):

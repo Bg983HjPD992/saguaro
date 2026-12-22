@@ -203,18 +203,27 @@ def tag_kind(ref: str) -> str:
 
 # the four test hosts (docs/RELEASE-CHECKS.md): desc = what it is, note = the release notes' check line's words,
 # said = how the table and the refusal lines name it.  The ssh alias is the host's name (the owner's ~/.ssh/config).
+# aliases = the names the box answers to beyond the tools' own name: its hostname (ssh_run's here-check reads
+# these - a gate started ON a box whose hostname differs from the tools' name, Paul's "paulish" for "paul", runs
+# its steps locally instead of ssh'ing to a name the box does not resolve - 12-22) and any other ssh alias its
+# owner's ~/.ssh/config carries.  The tools' name is always among them.
 HOSTS = {
     "mangonel": {"desc": "4x Tesla T4, CUDA 13, AVX1, llama-swap",
-                 "note": "mangonel 4x T4 (CUDA 13)", "said": "mangonel"},
+                 "note": "mangonel 4x T4 (CUDA 13)", "said": "mangonel",
+                 "aliases": ("mangonel",)},
     "mortar": {"desc": "RX 9070 XT (HIP)",
-               "note": "mortar RX 9070 XT (HIP)", "said": "mortar"},
+               "note": "mortar RX 9070 XT (HIP)", "said": "mortar",
+               "aliases": ("mortar",)},
     "paul": {"desc": "Tesla P40 (sm_61, CUDA 12 - the toolkit that broke 1.2.14's build)",
              "note": "Paul's Tesla P40 (CUDA 12)", "said": "Paul's box",
-             "run_as": "llm"},   # (the installs there belong to the service user: the steps run as it)
+             "run_as": "llm",   # (the installs there belong to the service user: the steps run as it)
+             "aliases": ("paul", "paulish")},   # (the box's hostname is "paulish"; the tools call it "paul")
     "mac": {"desc": "Apple Silicon (Metal)",
-            "note": "Mac M2 Max (Metal)", "said": "the Mac"},
+            "note": "Mac M2 Max (Metal)", "said": "the Mac",
+            "aliases": ("mac",)},
     "win": {"desc": "Windows 11 VM on mortar (no GPU passthrough yet): the Windows source builds' host",
-            "note": "mortar win11 VM (Windows source build)", "said": "the Windows VM"},
+            "note": "mortar win11 VM (Windows source build)", "said": "the Windows VM",
+            "aliases": ("win",)},
 }
 
 # The steps that load the model (the plan gate-prod-stop): around them the gate claims the cards, stops
@@ -2507,6 +2516,19 @@ def release_plan(ref: str, latest: dict) -> tuple:
 
 
 # ------------------------------------------------------------------------------------------------ the run
+def host_is_here(host: str) -> bool:
+    """Whether `host` is this box: its short hostname (socket.gethostname's first dot-part) equals the host's
+    tools' name or one of the host table's aliases for it (HOSTS' "aliases" - paul's box is hostname "paulish",
+    the tools call it "paul").  The gate on its own host runs its steps locally; ssh'ing to a name the box does
+    not resolve would fail (12-22: a gate started ON paulish ssh'd to "paul", worked around by hand with a
+    ~/.ssh/config alias).  One source for the here-check, used by ssh_run - and by tools/p3_exit.py, whose runs
+    go through the same runner (its ssh defaults to this module's ssh_run)."""
+    import socket
+    short = socket.gethostname().split(".")[0].lower()
+    names = HOSTS.get(host, {}).get("aliases") or (host,)
+    return short in {n.lower() for n in names}
+
+
 def remote_shell(host: str) -> list:
     """The host's shell for a step: `bash -s`, or as the host's run_as user (`sudo -n -u USER -H bash -s`) where the
     installs belong to a service user (Paul's box: llm - as the login user the build's configure is refused).  The
@@ -2519,10 +2541,10 @@ def remote_shell(host: str) -> list:
 
 
 def ssh_run(host: str, script: str) -> tuple:
-    """One step over ssh: the script on stdin, the host's shell (remote_shell).  The only function that touches ssh -
-    the tests never call it.  Returns (exit code, output); ssh's own errors come back as 255."""
-    import socket
-    here = host == socket.gethostname().split(".")[0]   # (the gate on its own host: no ssh to itself)
+    """One step over ssh: the script on stdin, the host's shell (remote_shell) - run locally when the step's host
+    IS this box (host_is_here: the tools' name or one of its aliases, Paul's "paul" for hostname "paulish").
+    The only function that touches ssh.  Returns (exit code, output); ssh's own errors come back as 255."""
+    here = host_is_here(host)   # (the gate on its own host: no ssh to itself)
     p = subprocess.run((remote_shell(host) if here else ["ssh", "-o", "ConnectTimeout=10", host, *remote_shell(host)]),
                        input=script, text=True, capture_output=True)
     return p.returncode, (p.stdout or "") + (p.stderr or "")

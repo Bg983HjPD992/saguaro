@@ -907,7 +907,9 @@ def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
     nothing else does - PLAN-p3-exit-arena-na); a g3-metrics row on an engine with the host K/V arena off is
     N/A with its reason and never stops the run; Paul's box's agents are held with /tmp/paul.hold on mangonel
     around each of its model checks (PAUL_HOLD's pattern).  Returns (exit code, the results doc)."""
-    ssh = ssh or RG.ssh_run
+    ssh = ssh or RG.ssh_run          # (the same runner: its here-check, RG.host_is_here, reads the host table's
+                                     #  aliases - a P3 exit started ON a box whose hostname differs from the
+                                     #  tools' name, "paulish" for "paul", runs its checks locally)
     results = []
     checks = checks_for(host, a)
     failed = None
