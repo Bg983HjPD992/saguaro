@@ -12,6 +12,7 @@
 // IQ3_S / iq block dots are ggml-cpu's generic vec_dot rows.
 #include "nemochonk/moe/moe_gpu.cuh"
 #include "nemochonk/moe/moe_tune.hpp"
+#include "nemochonk/kernels/mm_il_table.hpp"
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA
@@ -24,6 +25,7 @@
 #include <cuda_fp16.h>
 
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -929,10 +931,41 @@ QuantScratch* quant_rows(const float* x, size_t rows, size_t in, cudaStream_t s)
     return q;
 }
 
+// The card's table key for kernels/mm_il_table.hpp's lookup (QFN's il_cc, engines/qfn/src/kernels/cuda/
+// native_mmvq.cu:3451-3468, as kernels/mm.cu's): the compute capability major * 10 + minor on CUDA (the T4's
+// 75, the P40's 61); the 9070 XT's gfx1201 on HIP (the gcn name's family - gdp_chunk.hpp's
+// gdp_chunk_path_of_hip's matching - the plan's gfx1201 table's key).  0 - the old fixed dispatch - on any
+// card without a table (and a cardless query's answer).  Cached per device ordinal, unlocked as QFN's il_cc
+// is: the query is idempotent and the race benign.
+int il_cc() {
+    static int cc[16] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) {
+        cudaGetLastError();
+        return 0;
+    }
+    if (cc[dev] == 0) {
+        cudaDeviceProp p{};
+        if (cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
+            cudaGetLastError();
+            return 0;
+        }
+#if defined(__HIPCC__)
+        cc[dev] = std::strncmp(p.gcnArchName, "gfx1201", 7) == 0 ? 1201 : 0;
+#else
+        cc[dev] = p.major * 10 + p.minor;
+#endif
+        cudaGetLastError();
+    }
+    return cc[dev];
+}
+
 // ---- the decode GEMVs (QFN's MMVQ shape, engines/qfn's mmvq / ggml mmvq.cu): a warp an output row, 4 lanes a
 // 32-block (8 values each), dp4a on the Q8_0 activation codes, f32 sums reduced by shuffles.  Item mode
 // (experts): blockIdx.y is the pick i = t k + j, its expert read from the device ids (no host round trip),
 // its rows from the residency's table (null: the lane's pick, skipped - its slot came from moe_put_slots).
+// The rows a warp are the card's table's (kernels/mm_il_table.hpp, PLAN-nc-speed-mmvq): launch_gemv asks it,
+// and every cell is bitwise these kernels' output whatever it says (docs/MMVQ_IL_TABLE.md:6-8's rule).
 constexpr int kGvRows = 8;   // the most token rows the dense GEMV takes (a decode step's rows x width)
 constexpr int kGvWarps = 4;
 
@@ -1103,7 +1136,9 @@ void launch_mx_rows(int epi, const GemvArgs& a, unsigned items, cudaStream_t s) 
     else if (epi == 1) gemv_mx_rows_kernel<1, RPW><<<g, 32 * kGvWarps, 0, s>>>(a);
     else gemv_mx_rows_kernel<2, RPW><<<g, 32 * kGvWarps, 0, s>>>(a);
 }
-int g_gv_stage = -1;   // NEMOCHONK_GV_STAGE (0: the per-row kernel; the bench sets it)
+int g_gv_stage = -1;   // NEMOCHONK_GV_STAGE (0: the per-row kernel; the bench sets it).  The old stage rule:
+                       // it governs the decline path (the table's 0 cell) only - a table cell that names
+                       // rows wins over it (kernels/mm_il_table.hpp, PLAN-nc-speed-mmvq)
 template <uint32_t WT>
 bool launch_stage(int epi, const GemvArgs& a, unsigned items, cudaStream_t s) {
     if (g_gv_stage < 0) {
@@ -1126,6 +1161,33 @@ void launch_gemv_r(int epi, const GemvArgs& a, dim3 g, cudaStream_t s) {
 }
 template <uint32_t WT>
 void launch_gemv(int epi, const GemvArgs& a, unsigned items, cudaStream_t s) {
+    // The card's table (kernels/mm_il_table.hpp, PLAN-nc-speed-mmvq; QFN's native_mmvq_il's call shape,
+    // native_mmvq.cu:3530-3567): the rows a warp the table names win.  The experts run one activation row
+    // an item, so their lookup's row count is 1 and their cell is the output rows a warp (gemv_mx_rows_
+    // kernel's RPW: 2 / 4, or 1 the per-row kernel); the dense Q8_0's is the token count and its cell the
+    // activation rows (gemv_kernel's R: 1 / 4 / 8, guarded to cover them - mm_il_table.hpp's rows_valid).
+    // 0 - no table, NEMOCHONK_MMVQ_IL=0, or a cell no kernel of the type takes - the old dispatch below runs
+    // bit for bit (QFN's decline-to-native_mmvq shape, native_mmvq.cu:3532-3535).  Every cell is bitwise
+    // these kernels' output whatever it says (docs/MMVQ_IL_TABLE.md:6-8's rule).
+    constexpr int tt = WT == kTypeMXFP4 ? kernels::il_table::kTypeMXFP4
+                      : WT == kTypeQ8_0 ? kernels::il_table::kTypeQ8_0
+                                        : 0;   // the other experts' types have no table: gemv_rows declines
+    const int r = kernels::il_table::gemv_rows(il_cc(), tt, a.mode != 0 ? 1 : (int) a.T, a.out);
+    if (WT == kTypeMXFP4 && (r == 2 || r == 4)) {   // the MXFP4 experts' rows kernel (a Q8_0 cell of 4 is
+                                                     // gemv_kernel's R, not the rows kernel's RPW)
+        if (a.mode != 0 && a.w_row % 4 == 0 && a.w_e % 4 == 0 && (a.tab || ((uintptr_t) a.w % 4) == 0)) {
+            if (r == 2) launch_mx_rows<2>(epi, a, items, s);
+            else launch_mx_rows<4>(epi, a, items, s);
+            return;
+        }
+        // the matrix's bytes unaligned: the per-row kernel - the stage kernel's own fall-through (:1148-1150)
+    } else if (r != 0) {
+        const dim3 g((unsigned) ((a.out + kGvWarps - 1) / kGvWarps), items);
+        if (r == 1) launch_gemv_r<WT, 1>(epi, a, g, s);
+        else if (r == 4) launch_gemv_r<WT, 4>(epi, a, g, s);
+        else launch_gemv_r<WT, kGvRows>(epi, a, g, s);   // 8: the dense Q8_0's rows (the experts' mode is 1)
+        return;
+    }
     if (launch_stage<WT>(epi, a, items, s)) return;
     const dim3 g((unsigned) ((a.out + kGvWarps - 1) / kGvWarps), items);
     if (a.mode != 0 || a.T <= 1) launch_gemv_r<WT, 1>(epi, a, g, s);
