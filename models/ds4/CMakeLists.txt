@@ -25,4 +25,19 @@ if(MAYA_BUILD_TESTS)
                            ${PROJECT_SOURCE_DIR}/runtime/mem/include ${PROJECT_SOURCE_DIR}/include)
   target_link_libraries(ds4_mem_route_test PRIVATE maya_warnings)
   add_test(NAME ds4_mem_route_test COMMAND ds4_mem_route_test)
+
+  # the `ds4-describe` CLI (PLAN-p7-ds4-port-2 unit 2; MANAGER RULING 12-21 Q2): the DS4 ModelSpec's pure
+  # describe()/to_json() over a pack's ds4.txt, CPU-only - ARCH 3's `saguaro-<family> --describe <pack>`
+  # until the engine binary carries the flag. The engine needs a GPU toolkit to build, so the CLI lands
+  # here first (the mem-plan precedent: runtime/mem/src/plan_main.cpp). The same include seats ds4_spec_test
+  # carries (the declaration reaches the runtime's seats through saguaro/model/model.hpp); no GPU, no engine.
+  add_executable(ds4_describe describe_main.cpp)
+  target_include_directories(ds4_describe PRIVATE ${PROJECT_SOURCE_DIR}/models
+                           ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/runtime/mem/include
+                           ${PROJECT_SOURCE_DIR}/runtime/exec/include ${PROJECT_SOURCE_DIR}/runtime/sample/include)
+  target_link_libraries(ds4_describe PRIVATE maya_warnings)
+  # the CLI's own end-to-end check: a synthetic pack's ds4.txt -> the ModelSpec JSON (the same fixture the
+  # declaration's test writes), asserting the JSON's family / answer_reserve / KV rows and the exit code.
+  add_test(NAME ds4_describe_test COMMAND ds4_describe --describe ${PROJECT_SOURCE_DIR}/models/ds4/tests/fixture)
+  set_tests_properties(ds4_describe_test PROPERTIES PASS_REGULAR_EXPRESSION "\"family\": \"ds4\"")
 endif()
