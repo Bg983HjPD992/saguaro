@@ -16449,14 +16449,14 @@ struct Model::Impl {
             float* in = nullptr;
             uint8_t *out = nullptr, *back = nullptr;
             cudaEvent_t ev = nullptr;
-            if (cudaMalloc((void**) &in, n_in * 4) != cudaSuccess ||
-                cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
-                cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
+            if (mem_route::routed_cudaMalloc((void**) &in, n_in * 4) != cudaSuccess ||
+                mem_route::routed_cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
+                mem_route::routed_cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
                 cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) {
                 (void) cudaGetLastError();
-                if (in != nullptr) cudaFree(in);
-                if (out != nullptr) cudaFree(out);
-                if (back != nullptr) cudaFreeHost(back);
+                if (in != nullptr) mem_route::routed_cudaFree(in);
+                if (out != nullptr) mem_route::routed_cudaFree(out);
+                if (back != nullptr) mem_route::routed_cudaFreeHost(back);
                 if (ev != nullptr) cudaEventDestroy(ev);
                 return fail_at("its buffers");
             }
@@ -16608,9 +16608,9 @@ struct Model::Impl {
                         for (size_t o = at[kRegions - 1] + rb[kRegions - 1]; o < set_bytes && bad.empty(); ++o)
                             if (A[o] != 0xA5) bad = where("the last guard", o);
                     }
-            cudaFree(in);   // (every run ended cleanly)
-            cudaFree(out);
-            cudaFreeHost(back);
+            mem_route::routed_cudaFree(in);   // (every run ended cleanly)
+            mem_route::routed_cudaFree(out);
+            mem_route::routed_cudaFreeHost(back);
             cudaEventDestroy(ev);
             if (!bad.empty()) return fail_at(bad);
             std::string kinds;
@@ -16652,14 +16652,14 @@ struct Model::Impl {
         float* in = nullptr;
         uint8_t *out = nullptr, *back = nullptr;
         cudaEvent_t ev = nullptr;
-        if (cudaMalloc((void**) &in, std::max<size_t>(1, hin.size()) * 4) != cudaSuccess ||
-            cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
-            cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
+        if (mem_route::routed_cudaMalloc((void**) &in, std::max<size_t>(1, hin.size()) * 4) != cudaSuccess ||
+            mem_route::routed_cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
+            mem_route::routed_cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
             cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) {
             (void) cudaGetLastError();
-            if (in != nullptr) cudaFree(in);
-            if (out != nullptr) cudaFree(out);
-            if (back != nullptr) cudaFreeHost(back);
+            if (in != nullptr) mem_route::routed_cudaFree(in);
+            if (out != nullptr) mem_route::routed_cudaFree(out);
+            if (back != nullptr) mem_route::routed_cudaFreeHost(back);
             if (ev != nullptr) cudaEventDestroy(ev);
             why = what + ": its buffers";
             return false;
@@ -16693,9 +16693,9 @@ struct Model::Impl {
             for (size_t o = prev; o < set_bytes && why.empty(); ++o)
                 if (A[o] != 0xA5) why = what + ": the last guard byte " + std::to_string(o);
         }
-        cudaFree(in);   // (the run ended cleanly)
-        cudaFree(out);
-        cudaFreeHost(back);
+        mem_route::routed_cudaFree(in);   // (the run ended cleanly)
+        mem_route::routed_cudaFree(out);
+        mem_route::routed_cudaFreeHost(back);
         cudaEventDestroy(ev);
         return recorded && why.empty();
     }
@@ -16885,10 +16885,10 @@ struct Model::Impl {
                 for (float& v : hin) v = rnd();
                 float *src = nullptr, *dst = nullptr, *back = nullptr;
                 cudaEvent_t ea = nullptr, eb = nullptr;
-                bool ok = cudaSetDevice(a.id) == cudaSuccess && cudaMalloc((void**) &src, r0 + r1) == cudaSuccess &&
+                bool ok = cudaSetDevice(a.id) == cudaSuccess && mem_route::routed_cudaMalloc((void**) &src, r0 + r1) == cudaSuccess &&
                           cudaEventCreateWithFlags(&ea, cudaEventDisableTiming) == cudaSuccess &&
-                          cudaSetDevice(b.id) == cudaSuccess && cudaMalloc((void**) &dst, r0 + r1) == cudaSuccess &&
-                          cudaMallocHost((void**) &back, r0 + r1) == cudaSuccess &&
+                          cudaSetDevice(b.id) == cudaSuccess && mem_route::routed_cudaMalloc((void**) &dst, r0 + r1) == cudaSuccess &&
+                          mem_route::routed_cudaMallocHost((void**) &back, r0 + r1) == cudaSuccess &&
                           cudaEventCreateWithFlags(&eb, cudaEventDisableTiming) == cudaSuccess;
                 const unsigned sq = ++d_xseq;
                 bool recorded = false;
@@ -16934,11 +16934,11 @@ struct Model::Impl {
                 } else if (std::memcmp(back, hin.data(), r0 + r1) != 0)
                     why = "the rows differ";
                 cudaSetDevice(a.id);
-                if (src != nullptr) cudaFree(src);
+                if (src != nullptr) mem_route::routed_cudaFree(src);
                 if (ea != nullptr) cudaEventDestroy(ea);
                 cudaSetDevice(b.id);
-                if (dst != nullptr) cudaFree(dst);
-                if (back != nullptr) cudaFreeHost(back);
+                if (dst != nullptr) mem_route::routed_cudaFree(dst);
+                if (back != nullptr) mem_route::routed_cudaFreeHost(back);
                 if (eb != nullptr) cudaEventDestroy(eb);
                 if (!why.empty()) {
                     err = "DS4_DECODE_TRIM check: the drafter's hand-off CUDA" + std::to_string(a.id) + " -> CUDA" +
@@ -17008,11 +17008,12 @@ struct Model::Impl {
                 for (size_t i = 0; i < nw; ++i) fw[i] = bf16_to_f32(hw[i]);
                 for (auto& v : hx) v = rnd();
                 float *dw = nullptr, *dx = nullptr, *dy = nullptr;
-                if (cudaMalloc((void**) &dw, nw * 4) != cudaSuccess || cudaMalloc((void**) &dx, hx.size() * 4) != cudaSuccess ||
-                    cudaMalloc((void**) &dy, 2 * y16.size() * 4) != cudaSuccess) {
+                if (mem_route::routed_cudaMalloc((void**) &dw, nw * 4) != cudaSuccess ||
+                    mem_route::routed_cudaMalloc((void**) &dx, hx.size() * 4) != cudaSuccess ||
+                    mem_route::routed_cudaMalloc((void**) &dy, 2 * y16.size() * 4) != cudaSuccess) {
                     (void) cudaGetLastError();
-                    if (dw) cudaFree(dw);
-                    if (dx) cudaFree(dx);
+                    if (dw) mem_route::routed_cudaFree(dw);
+                    if (dx) mem_route::routed_cudaFree(dx);
                     return fail_at("its buffers");
                 }
                 CK(cudaMemcpy(dw, fw.data(), nw * 4, cudaMemcpyHostToDevice));
@@ -17078,9 +17079,9 @@ struct Model::Impl {
                                     why = "the pair kernel (" + std::to_string(T) + " rows) against the single one";
                                 }
                     }
-                cudaFree(dw);
-                cudaFree(dx);
-                cudaFree(dy);
+                mem_route::routed_cudaFree(dw);
+                mem_route::routed_cudaFree(dx);
+                mem_route::routed_cudaFree(dy);
                 if (!ok) return fail_at(why);
                 prev = &l;
                 ++layers;
@@ -17145,14 +17146,14 @@ struct Model::Impl {
             float* in = nullptr;
             uint8_t *out = nullptr, *back = nullptr;
             cudaEvent_t ev = nullptr;
-            if (cudaMalloc((void**) &in, n_in * 4) != cudaSuccess ||
-                cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
-                cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
+            if (mem_route::routed_cudaMalloc((void**) &in, n_in * 4) != cudaSuccess ||
+                mem_route::routed_cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
+                mem_route::routed_cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess ||
                 cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) {
                 (void) cudaGetLastError();
-                if (in != nullptr) cudaFree(in);
-                if (out != nullptr) cudaFree(out);
-                if (back != nullptr) cudaFreeHost(back);
+                if (in != nullptr) mem_route::routed_cudaFree(in);
+                if (out != nullptr) mem_route::routed_cudaFree(out);
+                if (back != nullptr) mem_route::routed_cudaFreeHost(back);
                 if (ev != nullptr) cudaEventDestroy(ev);
                 return fail_at("its buffers");
             }
@@ -17340,9 +17341,9 @@ struct Model::Impl {
                     },
                     c.logits == 0 ? (size_t) n : 1024, c.logits == 0 ? (size_t) an : 1024, l.k_exp);
             }
-            cudaFree(in);   // (every run ended cleanly)
-            cudaFree(out);
-            cudaFreeHost(back);
+            mem_route::routed_cudaFree(in);   // (every run ended cleanly)
+            mem_route::routed_cudaFree(out);
+            mem_route::routed_cudaFreeHost(back);
             cudaEventDestroy(ev);
             if (!bad.empty()) return fail_at(bad);
             std::string ids;
@@ -23887,7 +23888,7 @@ struct Model::Impl {
             return false;
         }
         void* st_p = nullptr;
-        c.lm_pinned = cudaHostAlloc(&st_p, state_b, cudaHostAllocPortable) == cudaSuccess;
+        c.lm_pinned = mem_route::routed_cudaHostAlloc(&st_p, state_b, cudaHostAllocPortable) == cudaSuccess;
         if (!c.lm_pinned) {
             cudaGetLastError();
             st_p = os::anon_alloc(state_b, -1, 1);
@@ -23900,7 +23901,7 @@ struct Model::Impl {
         }
         c.lc = (uint8_t*) os::anon_alloc(lc_bytes, -1, 1);
         if (c.lc == nullptr) {
-            if (c.lm_pinned) cudaFreeHost(st_p);
+            if (c.lm_pinned) mem_route::routed_cudaFreeHost(st_p);
             else os::anon_free(st_p, state_b);
             std::snprintf(msg, sizeof msg, "SAGUARO_DS4_READ_GROUP=%s off: host RAM would not hold the read's layer "
                                           "cache (%.1f GB)", sw, (double) lc_bytes / 1e9);
@@ -23941,7 +23942,7 @@ struct Model::Impl {
             cudaStreamSynchronize(c.cs);          // copies done, every read the run issued done - a failed run's too)
             for (size_t i = c.base; i < c.n_read; ++i)
                 while (fit(c, i).left.load(std::memory_order_acquire) != 0) c.io->wait_any(500);
-            if (c.lm_pinned) cudaFreeHost(c.lm_state);
+            if (c.lm_pinned) mem_route::routed_cudaFreeHost(c.lm_state);
             else os::anon_free(c.lm_state, c.lm_state_bytes);
             os::anon_free(c.lc, c.lc_bytes);
             c.lm_state = c.lc = nullptr;
@@ -24439,7 +24440,7 @@ struct Model::Impl {
         const int nt = (int) std::min<size_t>(jobs.size(), 8);
         while ((int) rf_stage.size() < nt) {   // (pinned staging, kept for the next run)
             uint8_t* p = nullptr;
-            if (cudaHostAlloc((void**) &p, rf_bytes, cudaHostAllocPortable) != cudaSuccess) break;
+            if (mem_route::routed_cudaHostAlloc((void**) &p, rf_bytes, cudaHostAllocPortable) != cudaSuccess) break;
             host_allocs.push_back(p);
             rf_stage.push_back(p);
         }
@@ -24449,7 +24450,7 @@ struct Model::Impl {
         for (const Job& j : jobs) tp = tp || L[(size_t) j.layer].nm > 1;
         while (tp && rf_half.size() < rf_stage.size()) {
             uint8_t* p = nullptr;
-            if (cudaHostAlloc((void**) &p, rf_bytes, cudaHostAllocPortable) != cudaSuccess) break;
+            if (mem_route::routed_cudaHostAlloc((void**) &p, rf_bytes, cudaHostAllocPortable) != cudaSuccess) break;
             host_allocs.push_back(p);
             rf_half.push_back(p);
         }
