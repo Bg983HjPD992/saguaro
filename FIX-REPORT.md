@@ -108,13 +108,14 @@ through a `Backend` (and linking `backend_cuda.cpp` into `maya-ds4`) is the comp
 (its runtime correctness is gated by the manager's card, the review's exit gates
 GS/G2/G3/GM); the rewiring is ~35 call sites across two branches whose error semantics must
 be translated (`CUresult`/`hipError_t` → `BackendError`) with no CPU coverage to catch a
-mistranslation; and it requires linking `backend_cuda.cpp` into `maya-ds4` with a HIP
-branch that this CUDA-only tree cannot compile-check (the plan's HIP syntax check globs
-`.cu` only, and `backend_cuda.cpp` is a `.cpp` — the force-included `hip_compat` shim gives
-it `hip_runtime.h`'s declarations as the pool's `.cu` does, but the authoritative check is
-the manager's real HIP build). Landing the family + implementation (`1c1a5decc`) is the
-additive, verifiable core ruling Q3 names; the pool rewiring is the cleanup that follows
-it, and it is the piece whose runtime the card gates.
+mistranslation; and it requires linking `backend_cuda.cpp` into `maya-ds4`. The HIP
+branch's compile-check gap (the plan's HIP syntax check globs `.cu` only, and
+`backend_cuda.cpp` is a `.cpp`) is closed — the branch was compile-checked by hand against
+ROCm 7.1's headers through the project's own `hip_compat` shim, with the real build's
+defines and `-Wall -Wextra`, rc 0 (the verification section below); what remains the
+manager's is the real HIP build's own compile + link. Landing the family + implementation
+(`1c1a5decc`) is the additive, verifiable core ruling Q3 names; the pool rewiring is the
+cleanup that follows it, and it is the piece whose runtime the card gates.
 
 ## 3. `--describe` — LANDED
 
@@ -191,16 +192,26 @@ Not a coder action.
 - HIP syntax check (the plan's exact command): rc 0 — `src/ 101 of 101, engines/qfn 82 of
   82 HIP compiles clean for gfx1201` (`scratch/vmm-hip.log`, `scratch/fix2-hip.log`). This
   pass's edits call the already-HIP-verified routed wrappers + move the pure G15/G16 helpers
-  and the `hipMem*` shapes into `mem/`; the `.cu`-compiled HIP path is unchanged in kind,
-  and `backend_cuda.cpp`'s HIP branch is a `.cpp` the check does not glob (section 2).
+  and the `hipMem*` shapes into `mem/`; the `.cu`-compiled HIP path is unchanged in kind.
+- `backend_cuda.cpp`'s HIP branch compile-checked by hand, closing the gap the plan's check
+  leaves (it globs `.cu` only, and the file is a `.cpp`): g++ 14.2, `-std=c++20
+  -fsyntax-only -Wall -Wextra`, `-DMAYA_USE_HIP=1 -DMAYA_HAS_WMMA=1`,
+  `-DMAYA_HIP_ARCHS="gfx1201"`, `-D__HIP_PLATFORM_AMD__=1 -D__HIP_ROCclr__=1`, the
+  `hip_compat` shim dir first on the include path and `-include
+  .../hip_compat/cuda_runtime.h` (as `cmake/hip_backend.cmake`'s `maya_hip_runtime`
+  carries it for CXX and HIP alike), ROCm 7.1's headers — rc 0. The only 12 warnings are `-Wunused-result` on the `hipGetLastError();`
+  statements — the same pre-existing house pattern `src/ds4/ds4_elastic.hpp:382` et al.
+  carry (the shapes moved verbatim per ruling Q3; `MAYA_WERROR` is OFF by default)
+  (`scratch/fix2-hip-check-backend_cuda.log`).
 
 ## GPU / card work left to the manager
 
 Not done here, per the run rules (no GPU) and ruling 12-21: the GPU-linked tests, the
 engine's first run, the row's exit gates (GS/G2/G3/GM, decode-during-a-32K-read),
 `check_non_linux` phase 1 on the qfn-metal CI, the raw-alloc allowlist entry's departure
-(§6), a real HIP build's compile-check of `backend_cuda.cpp`'s HIP branch (§2), and the
-elastic pool's VMM path runtime once the pool is rewired (§2).
+(§6), a real HIP build's compile + link of `backend_cuda.cpp`'s HIP branch (§2 — the
+branch's syntax is hand-checked, rc 0; the driver's own build and the link step remain),
+and the elastic pool's VMM path runtime once the pool is rewired (§2).
 
 ## Disclosures
 
