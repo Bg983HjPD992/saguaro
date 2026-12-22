@@ -178,6 +178,15 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_gdp_chunk_gate_test COMMAND nemochonk_gdp_chunk_gate_test)
   set_tests_properties(nemochonk_gdp_chunk_gate_test PROPERTIES LABELS nemochonk)
 
+  # PLAN-nc-speed-mmvq: the GEMV rows-a-warp tables off card - the map per card key (sm_75 / sm_61 /
+  # gfx1201) and the dispatch's rules: the tables, the one switch (NEMOCHONK_MMVQ_IL), the env rows
+  # (NEMOCHONK_MMVQ_IL_ROWS), the tune hook and the rows-cover guard; no card, no GPU (the tables are the
+  # pure header the launchers read)
+  add_executable(nemochonk_mm_il_table_test tests/mm_il_table_test.cpp)
+  target_link_libraries(nemochonk_mm_il_table_test PRIVATE nemochonk_kernels)
+  add_test(NAME nemochonk_mm_il_table_test COMMAND nemochonk_mm_il_table_test)
+  set_tests_properties(nemochonk_mm_il_table_test PROPERTIES LABELS nemochonk)
+
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
     # the tiny GGUFs (sha256-checked) + the goldens = committed llama.cpp seams + ref.py, in the build dir
