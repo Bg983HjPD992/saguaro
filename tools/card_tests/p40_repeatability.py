@@ -519,7 +519,7 @@ def main(argv=None) -> int:
     # the batch's own identity, and the resume rule (PLAN-g1-no-stale-resume): a run recorded by another tree,
     # another config or another engine build - or by a batch that stamped nothing - is moved aside with its run
     # folder and never reused.  --dry-run classifies and prints, moves nothing.
-    stamp = BS.batch_stamp(cfg_path, cfg, exe=cardrun.test_exe(cfg) or str(cfg.get("exe") or ""))
+    stamp = BS.batch_stamp(cfg_path, cfg)
     runs_path = out / "runs.jsonl"
     split_info = BS.split_runs(runs_path, stamp, fresh=args.fresh, apply=not args.dry_run,
                                run_dir=lambda ln: out / ("arm%s-run%s" % (ln.get("arm"), ln.get("run"))))

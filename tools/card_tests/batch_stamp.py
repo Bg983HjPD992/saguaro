@@ -73,13 +73,28 @@ def config_sha(cfg_path) -> str:
         return ""
 
 
+def resolve_exe(cfg: dict) -> str:
+    """The engine binary a batch with this config will run: SAGUARO_TEST_EXE's build when it names one
+    (cardrun.test_exe's rule - a full path, or a build folder the config's exe basename is looked up in), else
+    the config's own.  A tree without cardrun falls back to the config's: the stamp then names the install's
+    engine, which is the one a resume would have to match anyway."""
+    try:
+        import cardrun
+        got = cardrun.test_exe(cfg or {})
+        if got:
+            return str(got)
+    except Exception:
+        pass
+    return str((cfg or {}).get("exe") or "")
+
+
 def build_id(cfg: dict, exe: str | None = None) -> str:
     """The engine build's stamp record for `exe` (the config's, or the one named - a SAGUARO_TEST_EXE build),
     first 12 hex characters: the number <build>/<target>.stamp carries and the engine prints at its first load
     line (tools/build_stamp.stamp_record_for).  "" when there is no record or the program is not one this
     version stamps: UNKNOWN - which matches UNKNOWN, so a batch whose engine carries no stamp record still
     resumes on tree + config, while a recorded build never resumes onto an unknown one."""
-    exe = str(exe or (cfg or {}).get("exe") or "")
+    exe = str(exe or resolve_exe(cfg or {}))
     if not exe:
         return ""
     try:

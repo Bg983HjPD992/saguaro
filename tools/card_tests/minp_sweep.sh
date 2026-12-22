@@ -39,7 +39,10 @@
 # 2-at-once run - a fresh server per run on the spare port, its own engine log and its own sessions folder, which
 # goes the moment that run's server stops (the 12-02 lesson: sessions folders stay only under the run's folder, and
 # even those are removed here; the logs, the test configs and runs.jsonl stay).  A run already in runs.jsonl is
-# skipped, so an interrupted sweep resumes (FRESH=1 starts over); --report-only reads whatever is there.
+# skipped, so an interrupted sweep resumes (FRESH=1 starts over); --report-only reads whatever is there.  A resume
+# only resumes THIS sweep's runs (PLAN-g1-no-stale-resume): every line carries the tree, the config and the engine
+# build that recorded it, and the lines of another tree, config or build - or any line under FRESH=1 - are moved
+# under <out>/stale/<time>/ before the first run and never reused.
 #
 # What is measured.  Each answer's own `timings` from the server: predicted_per_second (the engine's decode clock -
 # generated tokens over decode ms, the same figure the engine's summary line prints), draft_n_accepted / draft_n
@@ -82,6 +85,7 @@ EFFORT=${EFFORT:-low}                          # the request's reasoning_effort 
 REQ_TIMEOUT=${REQ_TIMEOUT:-3600}               # one answer's budget: a slow box's 900 tokens plus its reads
 READY_S=${READY_S:-1800}                       # the model-load budget per run
 FRESH=${FRESH:-0}
+STAMP_JSON=                                 # this sweep's identity (tree / config / engine build), stamped_batch()'s
 PARALLEL=${PARALLEL:-}                         # set: the test configs' "parallel" (the engine's --batch)
 CFG_SRC=${CFG:-}
 DRY=0
@@ -156,11 +160,16 @@ print("parallel: %s   the config's own --spec-min-p: %s   --spec: %s" % (
 PY
 }
 
-already_ran() {   # already_ran <arm> <round> <phase>: is this run already in runs.jsonl?  (the line is PARSED, not
-    [ -s "$RUNS" ] || return 1                 # grepped: matching with spaces would silently stop resuming the day)
-    "$PYTHON" - "$RUNS" "$1" "$2" "$3" <<'PY' 2>/dev/null || return 1
-import json, sys
-for line in open(sys.argv[1], encoding="utf-8"):
+already_ran() {   # already_ran <arm> <round> <phase>: is this run already in runs.jsonl AND of THIS sweep's
+    [ -s "$RUNS" ] || return 1                 # tree / config / engine build?  (the line is PARSED, not grepped:
+    "$PYTHON" - "$RUNS" "$1" "$2" "$3" "${STAMP_JSON:-}" <<'PY' 2>/dev/null || return 1   # matching with spaces
+import json, sys                               # would silently stop resuming the day)
+runs_path, arm, rnd, phase, stamp_json = sys.argv[1:6]
+try:
+    stamp = json.loads(stamp_json) if stamp_json.strip() else None
+except ValueError:
+    stamp = None
+for line in open(runs_path, encoding="utf-8"):
     line = line.strip()
     if not line:
         continue
@@ -168,8 +177,13 @@ for line in open(sys.argv[1], encoding="utf-8"):
         r = json.loads(line)
     except Exception:
         continue
-    if r.get("arm") == sys.argv[2] and str(r.get("round")) == sys.argv[3] and r.get("phase") == sys.argv[4]:
-        sys.exit(0)
+    if r.get("arm") == arm and str(r.get("round")) == rnd and r.get("phase") == phase:
+        if stamp is None:                       # no identity to compare: the old rule (a NOTE said so at start)
+            sys.exit(0)
+        got = r.get("stamp") if isinstance(r.get("stamp"), dict) else {}
+        if all(str(got.get(k) or "") == str(stamp.get(k) or "") for k in ("tree", "config", "build")):
+            sys.exit(0)                         # this sweep's own run: kept
+        sys.exit(1)                             # another tree's / config's / build's: run it again
 sys.exit(1)
 PY
 }
@@ -274,7 +288,28 @@ printf 'rough wall: about %d min (%s runs x the load + the answers; ROUNDS= / AN
 [ "$DRY" = 1 ] && exit 0
 
 mkdir -p "$DIR/cfg" || fail "cannot write $DIR"
-[ "$FRESH" = 1 ] && rm -f "$RUNS"
+stamped_batch() {   # PLAN-g1-no-stale-resume: this sweep's own identity, and the rule that keeps a resume from
+                    # resuming somebody else's runs.  Every runs.jsonl line carries it (measure() stamps the
+                    # line), and before the first run the lines of ANOTHER tree, config or engine build - or
+                    # every line under FRESH=1 - are moved under $DIR/stale/<time>/ and never reused, so a sweep
+                    # never reports another build's numbers as its own.  A tree without
+                    # tools/card_tests/batch_stamp.py leaves the sweep unstamped and says so.
+    STAMP_JSON=$("$PYTHON" tools/card_tests/batch_stamp.py stamp --config "$CFG_SRC" 2>/dev/null) || STAMP_JSON=
+    if [ -z "$STAMP_JSON" ]; then
+        echo "NOTE: tools/card_tests/batch_stamp.py did not run - this sweep cannot stamp its runs, so a resume"
+        echo "      cannot tell whose runs they are.  FRESH=1 to start over."
+        return 0
+    fi
+    local args=(--runs "$RUNS" --config "$CFG_SRC")
+    [ "$FRESH" = 1 ] && args+=(--fresh)
+    local out
+    out=$("$PYTHON" tools/card_tests/batch_stamp.py split "${args[@]}" 2>/dev/null) || {
+        echo "NOTE: $RUNS could not be split by identity - it is left as it is; FRESH=1 to start over"
+        return 0; }
+    printf '%s\n' "$out" | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["note"])' \
+        || printf '%s\n' "$out"
+}
+stamped_batch
 
 port_pids() {   # whatever still holds the port (a previous run's server outlived its launcher)
     ss -ltnp 2>/dev/null | grep ":$PORT " | grep -oE "pid=[0-9]+" | cut -d= -f2
@@ -402,9 +437,14 @@ harness() {   # harness <phase> <users> <arm> <round>: the sq4 harness - one use
               # `timings` is the figure: predicted_per_second (the engine's decode clock), draft_n_accepted /
               # draft_n (the MTP drafts), usage.completion_tokens.  One runs.jsonl line per run; a run where no
               # answer reported a decode figure fails (nothing was measured).
-    "$PYTHON" - "$PORT" "$1" "$2" "$3" "$4" "$ANSWERS" "$MAXTOK" "$EFFORT" "$REQ_TIMEOUT" "$RUNS" <<'PY' || return 1
+    "$PYTHON" - "$PORT" "$1" "$2" "$3" "$4" "$ANSWERS" "$MAXTOK" "$EFFORT" "$REQ_TIMEOUT" "$RUNS" \
+              "${STAMP_JSON:-}" <<'PY' || return 1
 import json, statistics, sys, threading, time, urllib.request
-port, phase, users_n, arm, rnd, answers, maxtok, effort, timeout, runs_path = sys.argv[1:11]
+port, phase, users_n, arm, rnd, answers, maxtok, effort, timeout, runs_path, stamp_json = sys.argv[1:12]
+try:
+    stamp = json.loads(stamp_json) if stamp_json.strip() else {}
+except ValueError:
+    stamp = {}
 users_n, answers, maxtok, timeout = int(users_n), int(answers), int(maxtok), float(timeout)
 MODEL = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=60))["data"][0]["id"]
 PROMPTS = [
@@ -479,7 +519,7 @@ dec = [r["dec"] for r in flat if r["dec"]]
 if not dec:
     sys.exit("no answer in this run reported a decode figure (timings.predicted_per_second): the server did not "
              "give the engine's own clock, so nothing was measured")
-line = {"arm": arm, "round": int(rnd), "phase": phase, "users": users_n,
+line = {"arm": arm, "round": int(rnd), "phase": phase, "users": users_n, "stamp": stamp,
         "dec": [r["dec"] for r in flat], "gen": [r["gen"] for r in flat],
         "acc": [r["acc"] for r in flat], "off": [r["off"] for r in flat],
         "wall_s": round(wall, 1), "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -495,7 +535,7 @@ PY
 run_one() {   # run_one <arm> <round> <phase>: the copied config, the server, the gate, the harness, the folder back
     local arm=$1 rnd=$2 phase=$3
     if already_ran "$arm" "$rnd" "$phase"; then
-        echo "-- $arm round $rnd $phase: already in runs.jsonl, kept (FRESH=1 to redo)"
+        echo "-- $arm round $rnd $phase: already in runs.jsonl from this tree/config/build, kept (FRESH=1 to redo)"
         return 0
     fi
     local cf="$DIR/cfg/$arm-r$rnd-$phase.json" slog="$DIR/serve-$arm-r$rnd-$phase.log"
