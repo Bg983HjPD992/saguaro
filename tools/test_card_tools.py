@@ -10,8 +10,10 @@ bash -n parses with bash 5, so the lint catches the bash-4-only syntax staticall
 
     /opt/llm/saguaro/.venv/bin/python tools/test_card_tools.py     (or python3; needs bash and curl)"""
 import http.server
+import json
 import re
 import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -156,6 +158,71 @@ class LayerPauseBash32(unittest.TestCase):
                 line = text[:m.start()].count("\n") + 1
                 self.fail(f"{LAYER_PAUSE_SH.name}:{line}: {why} (matched {m.group(0)!r}) - the Mac's bash 3.2 "
                           "cannot run it")
+
+
+def layer_pause_config_writer():
+    """The config-writing python layer_pause.sh pipes to `python -` (its "could not write the test
+    config" heredoc), taken from the script itself so a test runs the real writer, not a copy of it."""
+    text = LAYER_PAUSE_SH.read_text(encoding="utf-8")
+    head = "<<'PY' || fail \"could not write the test config\""
+    i = text.index(head) + len(head)
+    j = text.index("\nPY\n", i)
+    return text[i:j]
+
+
+class LayerPauseConfigWriter(unittest.TestCase):
+    """The test copy layer_pause.sh writes (PLAN-g4-pin-residency): residency pinned - the adaptive
+    tier / PCIe / elastic give-way off, a fixed prompt chunk - so the cut and the control answer
+    byte-comparably on a card that does not hold every expert (ref/REPORT.md's mortar diagnosis), and
+    the expert profile kept under the run's --out folder: item 1's pin, item 2's "no write into the
+    install under test"."""
+
+    OUT = ROOT / "scratch" / "test_layer_pause_writer"
+
+    def write(self, cfg):
+        self.OUT.mkdir(parents=True, exist_ok=True)
+        cfgp = self.OUT / "cfg.json"
+        cfgp.write_text(json.dumps(cfg), encoding="utf-8")
+        subprocess.run([sys.executable, "-c", layer_pause_config_writer(), str(cfgp),
+                        str(self.OUT / "tc.json"), str(self.OUT / "sessions"),
+                        str(self.OUT / "engine.log"), str(self.OUT)], check=True)
+        return json.loads((self.OUT / "tc.json").read_text(encoding="utf-8"))
+
+    def test_the_copy_pins_residency(self):
+        tc = self.write({"exe": "build-hip/qfn/saguaro-qfn",
+                         "args": ["--prefill", "auto", "--batch", "2"],
+                         "env": {"SAGUARO_ELASTIC_SLOTS_GIVE": "1"}})
+        a = tc["args"]
+        self.assertEqual((a[a.index("--adapt-every") + 1], a[a.index("--pcie-frac") + 1],
+                          a[a.index("--prefill") + 1]), ("0", "0", "2048"))
+        self.assertEqual(tc["env"]["SAGUARO_ELASTIC_SLOTS_GIVE"], "0")
+        self.assertEqual(a[a.index("--batch") + 1], "2")        # the batch path stays (NOT --repeatable)
+
+    def test_a_bare_flag_gets_its_value_and_a_missing_one_is_appended(self):
+        tc = self.write({"exe": "saguaro-qfn", "args": ["--prefill"]})
+        a = tc["args"]
+        self.assertEqual(a[a.index("--prefill") + 1], "2048")
+        self.assertEqual(a[a.index("--adapt-every") + 1], "0")
+        self.assertEqual(a[a.index("--pcie-frac") + 1], "0")
+
+    def test_the_expert_profile_stays_under_out_not_in_the_install(self):
+        tc = self.write({"exe": "saguaro-qfn",
+                         "args": ["--expert-profile", "var/m/expert-profile.bin",
+                                  "--expert-profile-save", "/opt/llm/saguaro/var/m/expert-profile.bin"],
+                         "expert_profile_save": "/opt/llm/saguaro/var/m/expert-profile.bin",
+                         "env": {"SAGUARO_METAL_EXPERT_PROFILE_SAVE": "/opt/llm/saguaro/var/m/x.bin"}})
+        a = tc["args"]
+        self.assertEqual(a[a.index("--expert-profile-save") + 1], str(self.OUT / "expert-profile.bin"))
+        self.assertEqual(tc["expert_profile_save"], str(self.OUT / "expert-profile.bin"))
+        self.assertEqual(tc["env"]["SAGUARO_METAL_EXPERT_PROFILE_SAVE"], str(self.OUT / "x.bin"))
+        self.assertEqual(a[a.index("--expert-profile") + 1], "var/m/expert-profile.bin")   # the load: read-only
+
+    def test_the_copy_keeps_its_other_surgeries(self):
+        tc = self.write({"exe": "saguaro-qfn", "api_key": "secret", "log": "logs/live.log",
+                         "args": ["--session-dir", "var/live/sessions"]})
+        self.assertNotIn("api_key", tc)
+        self.assertEqual(tc["log"], str(self.OUT / "engine.log"))
+        self.assertEqual(tc["args"][tc["args"].index("--session-dir") + 1], str(self.OUT / "sessions"))
 
 
 def first_bash4_violation(text: str):

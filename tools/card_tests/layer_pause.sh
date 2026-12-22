@@ -10,7 +10,13 @@
 # What it does: a test copy of the card model config on port 8092 with its OWN session dir, its OWN engine
 # log and the api_key dropped (the readiness poll and the requests send none) - everything it writes lands
 # under its --out folder (default scratch/layer-pause) and nothing of the live box's config, log or
-# sessions is touched (its config is only read).  SAGUARO_LAYER_PAUSE=1 and SAGUARO_PRIORITY_IDLE_S=0
+# sessions is touched (its config is only read).  The test copy also PINS expert residency
+# (PLAN-g4-pin-residency item 1: --adapt-every 0 --pcie-frac 0 --prefill 2048,
+# SAGUARO_ELASTIC_SLOTS_GIVE=0 - on a card that does not hold every expert the adaptive tier / PCIe /
+# elastic give-way move residency between requests and part greedy answers at near-ties, ref/REPORT.md),
+# and keeps the config's expert profile under the --out folder (item 2: today --expert-profile-save
+# writes the beta install's var/.../expert-profile.bin, a write into the install under test).
+# SAGUARO_LAYER_PAUSE=1 and SAGUARO_PRIORITY_IDLE_S=0
 # (P125j's defaults) are exported for the server it starts.  Then:
 #   phase L: a fresh TOKENS-token prompt (60K by default; sized with the server's own tokenizer, POST
 #            /api/tokens - the ~4 chars a token guess alone was ~20 % short: 48,061 for 60,000) asked at "low"
@@ -105,21 +111,50 @@ fail() { echo "FAIL: $*" >&2
 
 rm -rf "$DIR"; mkdir -p "$DIR" "$DIR/sessions"
 
-# ---- the test copy of the config: same engine, its own session dir, log and no key ---------------------------
+# ---- the test copy of the config: same engine, its own session dir, log, no key, residency pinned -------------
 CFG_T="$DIR/layer-pause.json"
-"$PYTHON" - "$CFG" "$CFG_T" "$DIR/sessions" "$ELOG" <<'PY' || fail "could not write the test config"
-import json, sys
+"$PYTHON" - "$CFG" "$CFG_T" "$DIR/sessions" "$ELOG" "$DIR" <<'PY' || fail "could not write the test config"
+import json, os, sys
 cfg = json.load(open(sys.argv[1]))
 args = list(cfg.get("args") or [])
 if "--session-dir" in args:
     args[args.index("--session-dir") + 1] = sys.argv[3]
 else:
     args += ["--session-dir", sys.argv[3]]
+# PLAN-g4-pin-residency item 1: pin expert residency in this step's test copy - the adaptive tier off,
+# no PCIe read share, a fixed prompt chunk, the slot give off (ref/REPORT.md: on a card that does not
+# hold every expert these move residency between requests and part greedy answers at near-ties).  The
+# batch path stays: --repeatable would pin the one-slot path, which is not what this step tests.
+for flag, value in (("--adapt-every", "0"), ("--pcie-frac", "0"), ("--prefill", "2048")):
+    if flag in args:
+        i = args.index(flag)
+        if i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
+            args[i + 1] = value
+        else:
+            args.insert(i + 1, value)          # a bare flag gets its value (the --kv-streaming lesson)
+    else:
+        args += [flag, value]
+# item 2: the expert profile stays in this run's --out folder, as cardrun.test_config does for pause.py
+# (today --expert-profile-save writes the beta install's var/.../expert-profile.bin: a write into the
+# install under test).  The --expert-profile load is read-only and stays where the config puts it.
+def under_out(value):
+    name = os.path.basename(str(value))
+    return os.path.join(sys.argv[5], name if name else "expert-profile.bin")
+for i, a in enumerate(args):
+    if a == "--expert-profile-save" and i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
+        args[i + 1] = under_out(args[i + 1])
 cfg["args"] = args
+env = dict(cfg.get("env") or {})
+env["SAGUARO_ELASTIC_SLOTS_GIVE"] = "0"        # the slot give off (the setup's GENERIC_ENV writes it as "1")
+if isinstance(cfg.get("expert_profile_save"), str) and cfg["expert_profile_save"].strip():
+    cfg["expert_profile_save"] = under_out(cfg["expert_profile_save"])
+if env.get("SAGUARO_METAL_EXPERT_PROFILE_SAVE"):
+    env["SAGUARO_METAL_EXPERT_PROFILE_SAVE"] = under_out(env["SAGUARO_METAL_EXPERT_PROFILE_SAVE"])
+cfg["env"] = env
 cfg.pop("api_key", None)   # (a test copy: no key, the readiness poll and the requests send none)
 cfg["log"] = sys.argv[4]   # the engine's stderr lands in the out folder, not in the install's own log
-if __import__("os").environ.get("SAGUARO_TEST_EXE"):   # a build from tools/qfn/build.sh, to test a candidate engine
-    cfg["exe"] = __import__("os").environ["SAGUARO_TEST_EXE"]
+if os.environ.get("SAGUARO_TEST_EXE"):   # a build from tools/qfn/build.sh, to test a candidate engine
+    cfg["exe"] = os.environ["SAGUARO_TEST_EXE"]
 json.dump(cfg, open(sys.argv[2], "w"), indent=1)
 PY
 
