@@ -1,150 +1,187 @@
 VERDICT: FIX-FIRST
 
-# REVIEW-RESULT.md - p7-ds4-port-2 (DS4 unit 2 of 3 onto the 1.4 runtime) - local agent review (re-review after the fix pass)
+# REVIEW-RESULT.md - p7-ds4-port-2 (DS4 unit 2 of 3 onto the 1.4 runtime) - local agent review (third review, after fix pass 2)
 
-Read-only review of `git diff 214cf38ce..HEAD` (14 commits: unit 2's five - `a454b097b` the N1 fold, `7b96ba0e9` the
-GL1 interface adoption, `55317d033` + `35fbaf6ff` the routed wrappers + the first twelve direct sites, `fca5aa474`
-the report; the prior review `443f5c685` with its BLOCKED.md; `0b149074c` removing BLOCKED.md after the manager's
-ruling 12-21; the fix pass - `94fbc12bb` N1, `b9cd5d423` N2, `8f41f5174` N3, `9fb520b8e` O1 + the early direct
-sites, `1c3269501` the TP-check trio, `00e7b97d9` the HC msn check, `90bf0e07f` the FIX-REPORT; 11 files
-+1074/-289) against PLAN-p7-ds4-port-2.md (with MANAGER RULING 12-21), REPORT-p7-ds4-port-2.md and FIX-REPORT.md.
-Every load-bearing claim re-verified at the source and every plan-named check re-run first-hand at the current HEAD
-(90bf0e07f), CPU-only, nothing taken on either report's word. No GPU test binary, no engine, no `nvidia-smi` run
-(the cards serve other work); the GPU list is at the bottom.
+Read-only review of `git diff 214cf38ce..HEAD` (23 commits: unit 2's five, the prior reviews `443f5c685` +
+`8907bb26c` with their BLOCKED.md / its removal `0b149074c`, fix pass 1 `94fbc12bb`/`b9cd5d423`/`8f41f5174`/
+`9fb520b8e`/`1c3269501`/`00e7b97d9`/`90bf0e07f`, fix pass 2 `ee66d1bee`/`16f9ac40b`/`a86b94a59`/`102d7055b`/
+`15d62de70`/`1c1a5decc`/`4361b87a8`/`5838bf787`/`2a223fae8`; 20 files +1888/-392) against
+PLAN-p7-ds4-port-2.md (with MANAGER RULING 12-21), REPORT-p7-ds4-port-2.md and FIX-REPORT.md. Every load-bearing
+claim re-verified at the source and every plan-named check re-run first-hand at the current HEAD (`2a223fae8`),
+CPU-only, nothing taken on either report's word. No GPU test binary, no engine, no `nvidia-smi` run (the cards
+serve other work); the GPU list is at the bottom.
 
 ## Why FIX-FIRST (the headline)
 
-All four of the prior review's findings are fixed and verified (N1 `94fbc12bb`, N2 `b9cd5d423`, N3 `8f41f5174`,
-O1 folded into `9fb520b8e`), and the fix pass's new code - the O1 loop's untrack, the early direct sites, the
-TP-check trio, the HC msn check, the prefill guard, the four new route-test cases - is sound (verified site by
-site below; no new code finding beyond NIT-1's report-accuracy note). But the plan's required items are still
-missing or deferred, so under the brief's binding rule (and tools/review_lint.py's VER-6 check) the verdict is
-FIX-FIRST:
+Fix pass 2 landed real, verified work: the allocation routing is now COMPLETE (the census below, grep-verified),
+`--describe` is landed and tested (ruling Q2), the VMM family + CudaBackend's implementation + the pure G15/G16
+helpers are landed and exercised on CPU (ruling Q3's additive core), and the prior review's NIT-1 is closed. The
+code of the pass is sound (verified site by site below; one NIT, no other finding). But three of the plan's
+required items are still missing or deferred, so under the brief's binding rule (and tools/review_lint.py's
+VER-6) the verdict is FIX-FIRST:
 
-- The allocation routing is still partial. ~24 raw cudaMalloc/cudaHostAlloc/cudaMallocHost call lines remain in
-  src/ds4/ds4_model.cu - 16442-16444 (hc_fuse_check), 16645-16647 (trim_run), 16878-16881, 17001-17002,
-  17138-17140 (the sibling clusters), 17644-17894 (the helper GPU pool), 23880 (lm_state), 24432/24442 (rf) -
-  locations grep-verified, matching FIX-REPORT's remainder list - plus the 5 HIP-spelling peer all-reduce sites
-  (21747-21776). The helper pool among them is one the manager's ruling Q1 explicitly directs to route ("route
-  helper_open / DS4_HELPER allocations too"). FIX-REPORT defers the rest as "context-bounded" - a deferral, and
-  the brief: a required item missing or deferred is FIX-FIRST "whatever the reason given".
-- The VMM-into-mem/ move is not landed. Ruling Q3: "this port does the VMM-into-mem move ... the DS4 port is who
-  moves them there now", the Backend change additive. FIX-REPORT defers it as "beyond a fix pass's budget" - a
-  deferral.
-- --describe is not landed. Ruling Q2: "yes - land --describe now as the small CPU-only CLI over the tested
-  describe()/to_json()". FIX-REPORT defers it as needing "a new CPU-only CLI target" - not a blocker (the
-  mem-plan CLI at runtime/mem/src/plan_main.cpp is the in-tree pattern; the functions it wraps are tested); a
-  deferral.
-- The named overheads at load are not landed. The ruling assigns them to this fix pass ("Do the rest of the
-  review's FIX-FIRST remainder (the ~35 direct sites, the named overheads at load, the conversation-owned K/V) in
-  this fix pass"). The OverheadMeter exists and is tested; the wiring is engine surgery the ruling directs.
-- The conversation-owned K/V is not landed. The ruling assigns it to this fix pass; FIX-REPORT's reason ("its
-  gates need a card, so it is card work reserved to the manager") conflates the implementation with the gates -
-  the ruling reserves only the exit gates (GS/G2/G3/GM, decode-during-a-32K-read) and the allowlist departure as
-  card work.
-- The raw-alloc allowlist entry's departure is the one remainder row that is NOT a coder omission: ruling 12-21
-  reserves it ("the manager's, not the coder's"), and it can leave only once the routing completes anyway.
+- **The elastic pool's rewiring onto the VMM family (ruling Q3's "the DS4 port is who moves them there now") is
+  not landed.** The family and CudaBackend's implementation live in mem/ (`1c1a5decc`), but the pool
+  (`src/ds4/ds4_elastic.hpp`, constructed Backend-less at src/ds4/ds4_model.cu:2087) still carries its own local
+  copies of the shapes and calls those - so today there are two implementations, the very thing DESIGN-p7-ds4
+  piece 1 ("not a second implementation") and ruling Q3 forbid. FIX-REPORT §2 defers the rewiring as hinging on
+  "one engine surgery: replacing the rejecting observer with a real Backend ... That decision is the manager's".
+  **That ground does not hold, verified at the source** (see the next bullet's shape): the pool can hold its own
+  `Backend*` - `make_cuda_backend()` is a declared factory (runtime/mem/include/saguaro/mem/backend.hpp:94),
+  already compiled into gpu_fake_unified_test / unified_drain_test against the real file - and threading it into
+  the pool's init touches nothing of the Ledger's. Linking backend_cuda.cpp into maya-ds4 is a CMake change within
+  the coder's reach. No manager decision sits between the coder and this item.
+- **The named overheads at load (ruling: "in this fix pass") are not landed.** FIX-REPORT §4 / commit 2a223fae8
+  give the same ground: the OverheadMeter "must be constructed against a real Backend (the DS4 engine's Ledger
+  currently uses the route's rejecting observer_backend(), which answers no mem_get_info)". **That ground does not
+  hold either:** `OverheadMeter` takes its Backend as an independent constructor parameter
+  (runtime/mem/include/saguaro/mem/load_overheads.hpp:83) - the engine constructs `make_cuda_backend()` for the
+  meter and the Ledger's observer is never consulted; `Ledger::note_overhead` is pure recording, it touches no
+  backend (runtime/mem/include/saguaro/mem/ledger.hpp:115). The tree's own design says so: QFN's route carries the
+  rejecting ObserverBackend as the P2 placeholder and names `make_cuda_backend()` as the designated takeover
+  (engines/qfn/include/strata/core/mem_route.hpp:123-126). Seating begin/end at the named load points is the
+  engine surgery MEM-3 specifies; it is within the coder's reach.
+- **The conversation-owned K/V (ruling: "in this fix pass") is not landed.** FIX-REPORT §5 now states plainly
+  that "the implementation is within the coder's reach" but defers it as "a large, GPU-runtime-heavy unit that did
+  not fit this pass's budget" - a budget deferral of a required item, which the brief makes FIX-FIRST "whatever
+  the reason given". (The prior review struck the same item's earlier "its gates need a card" reason; the gates
+  are the manager's card work per ruling 12-21, the implementation is not.)
 
-None of these grounds is one the coder cannot fix: the ruling answered every scope question (Q1-Q3), the
-remaining routing is the "mechanical, observe-only" swap shape FIX-REPORT itself describes, and the CLI, the
-overheads and the conv K/V are specified and unblocked - so no BLOCKED.md is written this round (the prior
-round's BLOCKED.md was correct then; the ruling dissolved it, and the deferrals that replaced it are the coder's
-to close).
+**No BLOCKED.md this round, and the reason is the point of this review:** every FIX-FIRST ground above is one the
+coder CAN fix. The "manager decision" ground the coder gave for two of the three was checked at the source and
+does not hold (the two bullets above cite the seats); the third is the coder's own admission. So the next pass has
+no unblocked excuse left for deferring them - and the manager, reading this, sees that the deferrals are budget/
+size judgments the ruling 12-21 has already overruled once ("Do the rest of the review's FIX-FIRST remainder ...
+in this fix pass"). If the manager's intent is instead that unit 2's U2 remainder is too large for one more pass,
+that is a scope call only the manager can make - but it is not a call the coder may make by deferring, and it is
+not one the tree's files gate.
 
-## The prior review's findings, verified fixed at the source
+## The prior reviews' findings, verified fixed at the source
 
-- **N1 (LOW) - FIXED (`94fbc12bb`)**: `lane_free` (src/ds4/ds4_model.cu:19632) now runs
-  `mem_route::untrack(D.vram)` before the `cudaFree` - the routed CPU-lane pointer (`routed_cudaMalloc` at 19602,
-  pushed to `d.allocs`) is un-recorded before the raw free even though the erase at 19630-19631 keeps the central
-  teardown loops (~Impl 3205-3208, rollback 6520-6523) from seeing it. One line, correct, the F2 shape.
-- **N2 (NIT) - FIXED (`b9cd5d423`)**: ds4_mem_route_test gains four cases - `untrack(p, &out)` hands the removed
-  record back whole (where/dev/node/bytes/tag); `retrack` restores the map entry and the Ledger's count and the
-  restored record untracks exactly like the original; an un-found `untrack` leaves the out pointer alone (sentinel
-  checked); a 0-byte record is a `retrack` no-op (matching `track_alloc`'s 0-byte skip at ds4_mem_route.hpp:161).
-  The binary is verified built from the current source ("ninja: no work to do" against it) and Passes with the
-  cards hidden - the F2 pairing's pure-host half is now tested, the report's coverage claim made good.
-- **N3 (NIT) - FIXED (`8f41f5174`)**: prefill's logits copy (models/ds4/ds4_runtime.cpp) now guards
-  `ctx.logits->rows != nullptr` / `n_rows >= 1` / `width >= 1` before the memcpy - a malformed window fails by
-  name instead of null-dereferencing at `cell_at(0, 0)`.
-- **O1 - FIXED (folded into `9fb520b8e`)**: the lane-timing workspace free loop (20479-20483) un-records each
-  dalloc'd buffer before the raw `cudaFree`. The `untrack` is unconditional (outside the `d.allocs.erase`'s if) -
-  correct: `untrack` passes untracked pointers through, and the buffers are dalloc-recorded (3269).
+- **N1 (fix pass 1, `94fbc12bb`)**: lane_free un-records the routed CPU-lane VRAM before the raw cudaFree -
+  unchanged since, re-verified.
+- **N2 (`b9cd5d423`)**: ds4_mem_route_test's four untrack(out)/retrack cases - unchanged, Pass (#236 below).
+- **N3 (`8f41f5174`)**: prefill guards the logits window's rows/n_rows/width - unchanged, re-verified.
+- **O1 (folded into `9fb520b8e`)**: the lane-timing workspace free loop un-tracks - unchanged, re-verified.
+- **NIT-1 (fix pass 2, `ee66d1bee`) - FIXED and verified**: the lend shadow's ns_alloc success path now records
+  via `mem_route::track_alloc` (src/ds4/ds4_model.cu:1575-1584). Checked at the source: the recorded bytes are
+  `(tail_bytes + 4095) & ~4095` - exactly ns_alloc's own rounding (its first line rounds the same way) - on the
+  device's node from `ns_node(d)` (which ns_alloc itself requires non-negative on success), under the ambient tag,
+  the halloc shape. The shadow is never freed (grep-verified), so "recorded and kept" is right and there is no
+  free to pair. This was the only direct ns_alloc caller outside halloc/hmap (prior review's grep; unchanged).
+
+## What fix pass 2 changed (verified at the source)
+
+- **The routing is complete - the census, grep-verified first-hand.** The only raw allocation *calls* left in
+  src/ds4/ds4_model.cu are the three central allocators - dalloc (cudaMalloc, 3246), hmap (cudaHostAlloc
+  Mapped|Portable, 3409), halloc (cudaHostAlloc Portable, 3606) - which record via track_alloc themselves, raw by
+  design per the prior review's own note. Every other cudaMalloc/cudaHostAlloc/cudaMallocHost mention in the file
+  is a string literal, a comment, or a continuation line of a routed call (the one candidate, 17678, is the
+  flags line of the helper's routed_cudaHostAlloc at 17676-17678). The routed wrappers now number 46
+  routed_cudaMalloc + 16 routed_cudaHostAlloc + 10 routed_cudaMallocHost call sites.
+- The remaining clusters route correctly, each alloc paired with its free un-recorded before the raw call (F2),
+  every partial-failure path covered (`16f9ac40b`/`a86b94a59`/`102d7055b`, hunk-by-hunk re-read): hc_fuse_check /
+  trim_run / the drafter hand-off (src on a, dst on b - each device row records under its own current device via
+  route_tag) / router_check / route_fuse_check; lm_state (routed pin + routed free at both the lc-failure and
+  lm_end sites, the anon_alloc fallback untouched); rf_stage/rf_half (host_allocs, whose hfree un-records); the
+  helper GPU per ruling Q1 (helper_open's dev lambda scratch + the mapped flags + the DS4_HELPER_SHARED pool
+  reservation, helper_select's pool + per-layer table + pinned mirror, hr_open's stage; helper_close's
+  helper_allocs loop now routed_cudaFree - every helper_allocs entry is device memory, verified: the pinned
+  mirrors ride host_allocs, not helper_allocs; the kept-memory paths - helper_keep, a still-copying fill - keep
+  their records as the bytes stay live, right); the peer all-reduce's five HIP-spelling sites (the
+  `std::array<PeerAr, 2> a{}` is value-initialized, so release()'s nullptr-guarded routed frees are safe on every
+  partial-failure combination; the two hipExtMallocWithFlags keep the raw call with the record riding the new
+  `mem_route::route_record_device` (src/ds4/ds4_mem_route.hpp:267) and the frees routed; the AR2 probe's progress
+  rides routed_cudaHostAlloc with both its free sites routed, and its ar2-selection path still rides host_allocs).
+  The VMM branch (SAGUARO_DS4_PEER_VMM) is untouched - its buffers ride vmm::alloc/release, not the route, as
+  FIX-REPORT says.
+- The VMM family (`1c1a5decc`) is additive as ruling Q3 requires: every default in runtime/mem/.../backend.hpp
+  refuses with BackendError::unsupported and writes the out-params (supported false, gran 0), so a backend
+  without the family compiles and behaves exactly as before; gpu_fake_unified_test runs the REAL
+  backend_cuda.cpp's CudaBackend over the fake's driver surface (reserve/create/map/set_access/unmap/release/
+  addr_free) plus a BareBackend's additive refusals - Pass in ctest (#176 below, 93 checks). The G15/G16 helpers
+  moved verbatim into runtime/mem/.../vmm_step.hpp with ds4_elastic_hip.hpp forwarding them into
+  maya::ds4::elastic, so the pool's callers and ds4_elastic_test are unchanged - verified (the test Pins both on
+  CPU and Passes).
+- `--describe` (`15d62de70`): describe_main.cpp is the thin CLI ruling Q2 directs - verified by hand first-hand:
+  the fixture pack prints the ModelSpec JSON (family ds4, answer_reserve 32768, the caps/rows), exit 0; a missing
+  pack dir and an unknown argument both exit 2; --help exits 0. ds4_describe_test (#237) Passes; the ctest
+  registration pins the JSON's family row.
+- No nested non-reentrant lock acquire: track_alloc/untrack/retrack's lock_guards are scoped and release
+  tracked_mu before the Ledger call (src/ds4/ds4_mem_route.hpp:160-207); route_record_device goes through
+  track_alloc's shape; the VMM family's statics are function-local init + atomics, no engine lock; CudaBackend's
+  pinned_mu_ is scoped. No new threads, no new stdout lines in engine paths (the describe CLI's stdout is its own
+  process), no new env reads (check_env_ban 3126 unchanged - fix pass 2 added none).
+- include/saguaro/model/model.hpp is still byte-identical to a2a003652 (`git diff a2a003652 HEAD --
+  include/saguaro/model/model.hpp` empty - re-verified; the plan's "do not change it" honoured).
+- serve/qfn_engine.py, engines/ and src/ds4/ds4_main.cpp untouched (`git diff` empty - the old engine path stays
+  the default; the family is registered but never called); no generated file in the diff; no secrets and no
+  outside-repo paths in the code (grep-verified; the only absolute paths are the plan's own toolchain check
+  commands, quoted in the reports - the house pattern the prior reviews accepted).
+- No test weakened: ds4_spec_test's part-count change (5 with a drafter, 3 without) is the GL1 interface's own
+  fixed-or-per-cell rule applied (the prior review verified it as item 3's adaptation), not a softened assertion;
+  ds4_mem_route_test and gpu_fake_unified_test gained cases.
 
 ## New findings
 
-### NIT-1 (report accuracy + pre-existing ledger gap): the lend shadow's ns_alloc path does NOT record, contra FIX-REPORT's claim
+### NIT-A (comment accuracy, backend_cuda.cpp): the HIP branch's vmm_op_reserve does NOT pass a non-zero alignment through
 
-FIX-REPORT section 3a says of the lend shadow's fallback (src/ds4/ds4_model.cu:1576) that "the ns_alloc path
-already records via hmap". Inaccurate for this site: `ns_alloc` (3343-3371) records nothing on the Ledger - the
-recording lives in its central callers hmap (track_alloc at 3409) and halloc (3605), which call it and then record.
-`lend_shadow_pin` (1567-1580) calls `ns_alloc` directly (1574) and returns on success, so a shadow pinned through
-ns_alloc - the DS4_NUMA_STAGE path, up to `tail_bytes` per lending device, potentially GBs of pinned host memory -
-never reaches the Ledger, while the fallback (now routed, correct) does. Pre-existing (this diff changed only the
-fallback call), observe-only, on an opt-in path, and the shadow is never freed - so it is a ledger gap, not a leak:
-no record is lost, the bytes are simply invisible. Same treatment as O1: fold a `track_alloc` for the ns_alloc path
-(with the node, as halloc does) when the remaining routing completes. The fallback's routing itself is verified
-correct. It is the only direct `ns_alloc` caller outside halloc/hmap (grep-verified), so the gap is confined to
-this one site.
+runtime/mem/src/backend_cuda.cpp:321's comment says "(the pool asks alignment 0 - the proven shape; a non-zero
+alignment is passed through)" but the HIP branch discards it: vmm_op_reserve (317-327) does `(void) alignment;`
+and hip_reserve (270-279) always calls hipMemAddressReserve with alignment 0. The CUDA branch (114-124) does pass
+alignment through. Behaviour today is unaffected (the pool asks 0, and 0 is the proven shape on both APIs), but
+the comment describes the CUDA branch's contract on a line that sits in the HIP branch's function - a future
+caller passing a non-zero alignment on HIP would get 0 silently, against the comment's promise. One-line fix:
+either pass the alignment to hipMemAddressReserve or correct the comment. NIT, not a behaviour finding.
 
-No other finding: the fix pass's new routing sites were each checked alloc-and-free, including every partial-failure
-combination (p2p_place's `v` is nullptr-initialized at 3517 and the success push to `d.allocs` is un-recorded by the
-central teardown; link_h2d's h/v are nullptr-initialized and every short-circuit combination frees what it
-allocated via the routed wrappers; tp_check/tp_flow_member/tp_copy_member/hc_msn_check's failed allocs set their
-pointers to nullptr and the frees are nullptr-guarded and routed; the busy experts' fat_w/fat_x/fat_gu are never
-freed anywhere - grep-verified - so "live for the run, recorded and kept" is accurate and the ledger stays
-consistent).
+### Observation (not a finding): the shim's Coherent flag on routed mapped host allocations
 
-## What the fix pass changed (verified at the source)
-
-- The early direct sites (`9fb520b8e`): the lend shadow's fallback (1576 - see NIT-1), p2p_place's non-VMM AR
-  buffer (3552), the read-help hold placeholders (4819) + read_help_release's `routed_cudaFree` (1661 - the sole
-  free path, verified), the link_h2d probe (6564, frees 6578-6579), the busy experts' fat_w/fat_x/fat_gu
-  (6990-6992). Each routed alloc's free un-records before the raw call (F2); the raw calls, flags and error codes
-  are untouched.
-- The TP-check trio (`1c3269501`): tp_check's take lambda + back + the bufs free loop; tp_flow_member's and
-  tp_copy_member's stage/back/dv + their frees - every alloc paired, every free routed.
-- The HC msn check (`00e7b97d9`): in/out/cnt + back routed; the alloc-failure cleanup frees in/out/cnt via
-  `routed_cudaFree` (a failed `routed_cudaMallocHost` of back tracks nothing, so nothing to un-record); the
-  end-of-run frees all routed.
-- The O1 loop + the N1 one-liner above.
-- No nested non-reentrant lock acquire: `track_alloc`/`untrack`/`retrack` release `tracked_mu` before the Ledger
-  call (the lock_guard is scoped - ds4_mem_route.hpp:160-207); the routed frees un-track (releasing `tracked_mu`)
-  before the raw call and re-acquire only in `retrack` on failure. No new threads, no new stdout lines, no new env
-  reads (check_env_ban 3126 unchanged).
-- The GL1 interface is still byte-identical to `a2a003652` (`git diff a2a003652 HEAD --
-  include/saguaro/model/model.hpp` empty - the plan's "do not change it" honoured).
-- serve/qfn_engine.py, engines/ and src/ds4/ds4_main.cpp untouched (`git diff` empty - the old engine path stays
-  the default; the family is registered but never called); no generated file in the diff; no secrets and no
-  outside-repo paths in the code (the only absolute paths are the plan's own toolchain check commands, quoted in
-  the reports - the house pattern the prior reviews accepted).
+On the gfx906 / wave64 HIP builds, the force-included shim turns every Mapped host allocation coherent
+(include/maya/hip_compat/cuda_runtime.h:106-129: strata_host_alloc / the wave64 cudaHostAlloc add
+hipHostMallocCoherent when Mapped is set), so the AR2 probe's progress buffer - originally a raw hipHostMalloc
+with Mapped|Portable - now carries Coherent on those platforms through routed_cudaHostAlloc. This is the route's
+existing, documented policy ("every mapped allocation is made coherent here" - the shim's own comment) that every
+routed mapped host allocation in this diff (the decode rings, the helper flags, the lend shadow's fallback) and
+the prior reviews already accepted; it is flag-preserving on the wave32/gfx1201 build the HIP check compiles for.
+Recorded so the next reader does not mistake it for a new behaviour change of this pass. FIX-REPORT's "flags pass
+through untouched" (102d7055b) is accurate on the wave32 build and imprecise on the coherent ones - the same
+imprecision the prior review passed for the decode rings, so not raised as a finding.
 
 ## The plan's checks, re-run first-hand at the current HEAD (all CPU-only, under nice; logs under scratch/)
 
-- **CUDA sm_75 build**: the full default graph builds rc 0 (nvcc 13.1; 783 work units across
-  scratch/review2-build.log + review2-build2.log - the build dir was missing the rest of the default graph's
-  targets; now built). The diff compiles into maya-ds4 + the two DS4 CPU tests only (model.hpp's include closure is
-  models/ds4/ - grep-verified); all rc 0, 0 errors.
-- **CPU ctest** (cards hidden `CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=`, serial, classification regenerated -
-  523 tests = 149 GPU + 374 CPU): 366/374 Passed. The 5 failures, none the port's: `mm3_lane_test` (the known
-  unconditional -mavx2 SIGILL), `ggml_tq_overlay` (the known CMake script-mode error), `ple_reader_selftest` (the
-  known load flake), and - new this run, both environmental - `window_guard_test` and `pool_tasks_test`: pure-CPU
-  qfn timing tests the diff does not touch (window_guard_test links strata_engine/strata_kernels/strata_core only;
-  0 GPU libs in its ldd; engines/ is untouched by the diff), run on a box at load average 146 on 40 cores -
-  window_guard_test's process got 0.29 s of user time in 1.96 s real, and its `windows > 100` assertion is a 1500 ms
-  wall-clock throughput check; pool_tasks_test hit ctest's timeout under the same load. The prior review passed
-  window_guard_test in 1.77 s on a lighter box. `ds4_spec_test` and `ds4_mem_route_test` Pass individually; both
-  binaries verified built from the current source ("ninja: no work to do").
-- **HIP syntax check** (the plan's exact command, re-run first-hand): rc 0 - "src/ 101 of 101, engines/qfn 82 of
-  82 HIP compiles clean for gfx1201" (scratch/review2-hip.log). The fix pass's new routed calls compile clean for
-  HIP through the hip_compat shim.
-- **check_non_linux** (FULL, `--ggml-dir`, re-run first-hand): rc 0 - 33/33 sources checked, the two documented
-  Mac-SDK SKIPs (pool.cpp, generate.cpp - the qfn-metal CI job compiles them with the real SDK); phase 2: 642 entry
-  points declared / 564 called / all defined in CUDA + HIP + Metal (scratch/review2-non_linux2.log).
-- **check_env_ban**: rc 0 - 3126 reads, all in the allowlist (2275 pairs) (scratch/review2-env_ban.log).
-- **The five gen_\* --check**: all rc 0 (scratch/review2-gen_*.log). No generated file is in the diff.
-- **The raw-alloc lint**: rc 0 (silent on success); its test: rc 0, OK (scratch/review2-raw_alloc.log,
-  review2-raw_alloc_test.log). The `src/ds4/` allowlist entry is unchanged (it leaves only when the routing
-  completes - the manager's, per ruling 12-21).
+- **CUDA sm_75 build**: the full default graph is up to date and builds rc 0 (nvcc 13.1; 785 units - the
+  incremental run rebuilt the CMake cascade and relinked; every binary verified newer than the last source
+  change; 0 errors in scratch/review3-build.log). The diff compiles into maya-ds4/saguaro-ds4, the two DS4 CPU
+  tests, ds4_describe, ds4_elastic_test, gpu_fake_unified_test and unified_drain_test; all built.
+- **CPU ctest** (cards hidden `CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=`, serial, classification regenerated at
+  this HEAD: 524 tests = 149 GPU + 375 CPU - the new ds4_describe_test is CPU): **373/375 Passed**
+  (scratch/review3-ctest.log). The 2 failures are the known environmental set, both untouched by the diff and
+  both failed identically in the prior review: `mm3_lane_test` (the known unconditional -mavx2 SIGILL) and
+  `ggml_tq_overlay` (the known CMake script-mode error, "CONFIGURE_DEPENDS is invalid for script ... mode").
+  The DS4 tests all Pass: ds4_elastic_test (#49), gpu_fake_unified_test (#176, 93 checks), unified_drain_test
+  (#185), ds4_spec_test (#235), ds4_mem_route_test (#236), ds4_describe_test (#237). The prior review's two
+  load-flaked timing tests Passed this run on a lighter box: window_guard_test 1.64 s, pool_tasks_test 934.66 s
+  (its 1800 s timeout never approached); ple_reader_selftest Passed (102 s).
+- **HIP syntax check** (the plan's exact command, re-run first-hand): **rc 0** - "src/ 101 of 101, engines/qfn 82
+  of 82 HIP compiles clean for gfx1201" (scratch/review3-hip.log). The routed calls and the moved shapes compile
+  clean for HIP through the hip_compat shim.
+- **backend_cuda.cpp's HIP branch compile-check** (the plan's check globs .cu only and the file is a .cpp, so I
+  re-ran the coder's hand-check first-hand, the way cmake/hip_backend.cmake's maya_hip_runtime carries it):
+  g++ -std=c++20 -fsyntax-only -Wall -Wextra with MAYA_USE_HIP=1, MAYA_HAS_WMMA=1, MAYA_HIP_ARCHS="gfx1201",
+  the platform defines, the shim dir first and the shim force-included, ROCm 7.1's headers - **rc 0**, and the
+  12 warnings are exactly the claimed -Wunused-result on the hipGetLastError(); statements (the pre-existing
+  house pattern src/ds4/ds4_elastic.hpp carries; MAYA_WERROR is OFF by default)
+  (scratch/review3-hip-check-backend_cuda.log). What remains the manager's is the real HIP build's own compile +
+  link (listed below).
+- **check_non_linux** (FULL, --ggml-dir, re-run first-hand): **rc 0** - 33/33 sources checked, the two documented
+  Mac-SDK SKIPs (pool.cpp, generate.cpp - the qfn-metal CI job compiles them with the real SDK); phase 2: 642
+  entry points declared / 564 called / all defined in CUDA + HIP + Metal (scratch/review3-non_linux.log).
+- **check_env_ban**: rc 0 - 3126 reads, all in the allowlist (2275 pairs), unchanged (scratch/review3-env_ban.log).
+- **The five gen_\* --check**: all rc 0 (scratch/review3-gen_*.log). No generated file is in the diff.
+- **The raw-alloc lint**: rc 0 (silent on success; scratch/review3-raw_alloc.log); its test: rc 0, 8/8 OK
+  (scratch/review3-raw_alloc_test.log). The `src/ds4/` allowlist entry is unchanged (tools/lint/raw_alloc_allow.txt
+  diff empty) - its departure is manager-owned per ruling 12-21, and with the routing now complete it is ready to
+  retire (listed below).
 
 ## Plan conformance
 
@@ -155,58 +192,70 @@ missing:
 |---|---|---|
 | 1 | Fold the unit-1 review's N1 (`p2p_place()` un-records the moved AR buffer) first, as its own commit | done (`a454b097b`) |
 | 2 | Read ref/REPORT-p7-ds4-port-1.md's "Unit 2" section as this job's scope | done (REPORT cites it; the scope is enumerated) |
-| 3 | Adopt the GL1 model.hpp interface (`a2a003652`) verbatim; adapt DS4 to it; do not change it without naming the change | done (`7b96ba0e9`; byte-identical to `a2a003652`, re-verified; DS4 adapted - prefill's ReadCtx + the drafter's two StateParts) |
-| 4 | Every DS4 allocation through mem/'s route - the ~48 direct cudaMalloc/cudaHostAlloc sites; ruling Q1: route helper_open/DS4_HELPER too | missing (partial - the fix pass added the early sites, the TP-check trio and the HC msn check on unit 2's twelve; ~24 raw call lines + the 5 HIP-spelling peer all-reduce sites remain raw, including the helper pool Q1 directs to route; locations grep-verified) |
-| 5 | The VMM shapes of ds4_elastic.hpp into mem/'s backend (the Backend interface gains a VMM family, additive; ruling Q3: this port does it now) | missing (not landed; deferred as "beyond a fix pass's budget" - a deferral) |
-| 6 | The raw-alloc allowlist entry LEAVES at this unit's exit | manager-owned (ruling 12-21: "the manager's, not the coder's"; card work) - not a coder omission; it leaves when item 4 completes |
-| 7 | The planner-sized bind with --describe/--plan; ruling Q2: land --describe now as the small CPU-only CLI | missing (--describe not landed; deferred; the full planner-sized bind is owed per the ruling, listed as owed not a blocker) |
-| 8 | The named overheads at load (MEM-3), in this fix pass per the ruling | missing (the OverheadMeter exists and is tested; unwired) |
-| 9 | The conversation-owned K/V (the design's U2), in this fix pass per the ruling | missing (not landed; FIX-REPORT's "card work" reason conflates the implementation with the gates the ruling reserves) |
+| 3 | Adopt the GL1 model.hpp interface (`a2a003652`) verbatim; adapt DS4 to it; do not change it without naming the change | done (`7b96ba0e9`; byte-identical re-verified; DS4 adapted - prefill's ReadCtx + the drafter's two StateParts) |
+| 4 | Every DS4 allocation through mem/'s route - the ~48 direct sites; ruling Q1: route helper_open/DS4_HELPER too (ERNIE_RX stays off-ledger) | done (the census above, grep-verified: only the 3 central allocators raw, by design; the helper pool routed per Q1; the peer AR's 5 HIP-spelling sites routed; NIT-1 closed `ee66d1bee`; ds4_ernie_rx.cu untouched) |
+| 5 | The VMM shapes of ds4_elastic.hpp into mem/'s backend (ruling Q3: additive; "the DS4 port is who moves them there now") | missing - partial: the family + CudaBackend's implementation + the pure G15/G16 helpers + the fake's seat are done (`1c1a5decc`, tested on CPU); the pool's rewiring onto them (the pool calls the family through a Backend; its local copies leave) is not landed, and the "manager decision" ground given does not hold (verified above: make_cuda_backend() at backend.hpp:94, the pool can hold its own Backend*, the Ledger's observer is not in the path) |
+| 6 | The raw-alloc allowlist entry LEAVES at this unit's exit | manager-owned (ruling 12-21: "the manager's, not the coder's"; card work) - not a coder omission; with item 4 now complete it is ready to retire |
+| 7 | The planner-sized bind with --describe/--plan; ruling Q2: land --describe now as the small CPU-only CLI | done per the ruling (`15d62de70`: the CLI + ds4_describe_test #237, verified by hand and under ctest); the full planner-sized bind is owed per the ruling's own words ("waits for the pack reader + the machine-facts probe ... list it as owed, not a blocker") |
+| 8 | The named overheads at load (MEM-3), in this fix pass per the ruling | missing (the OverheadMeter is landed + tested but unwired; the "rejecting observer" ground does not hold - the meter takes an independent Backend& at load_overheads.hpp:83 and note_overhead is pure recording at ledger.hpp:115) |
+| 9 | The conversation-owned K/V (the design's U2), in this fix pass per the ruling | missing (not landed; FIX-REPORT §5 admits the implementation is within the coder's reach and defers it on budget - the brief: a deferred required item is FIX-FIRST whatever the reason) |
 | 10 | The old engine path stays the default | done (ds4_main.cpp/serve/engines untouched - verified; the family is registered but never called) |
-| 11 | The plan's checks (CUDA sm_75 + CPU ctest, HIP syntax, check_non_linux, env_ban + gen_*, raw-alloc lint + its test; no card time) | done (re-run first-hand here, all green; the 5 ctest failures the environmental set, triaged above) |
-| 12 | Commits per piece on the local branch, plain messages, no attribution lines | done (14 commits in range, plain, no Co-Authored-By/Claude-Session/Assisted-by trailers - grep-verified; the manager pushes) |
-| 13 | Off-ramp: if the unit is bigger than one job, stop at a clean commit AFTER the allocation routing + bind and write the remainder in REPORT | not met - the routing is partial and the bind is absent, so the off-ramp's named point is not reached; the fix pass defers the remainder with reasons, which the brief makes FIX-FIRST whatever the reason |
+| 11 | The plan's checks (CUDA sm_75 + CPU ctest, HIP syntax, check_non_linux, env_ban + gen_*, raw-alloc lint + its test; no card time) | done (all re-run first-hand here, all green; the 2 ctest failures the environmental set, triaged above) |
+| 12 | Commits per piece on the local branch, plain messages, no attribution lines | done (23 commits in range, plain, no Co-Authored-By/Claude-Session/Assisted-by trailers - grep-verified on the trailers; the manager pushes) |
+| 13 | Off-ramp: if the unit is bigger than one job, stop at a clean commit AFTER the allocation routing + bind and write the remainder in REPORT | not met as a sanction - the routing is complete and --describe is landed, but the ruling's last paragraph (12-21) separately directs "the named overheads at load, the conversation-owned K/V ... in this fix pass", and those two are not landed; the brief's binding rule (a missing or deferred required item is FIX-FIRST whatever the reason) decides it. Whether unit 2's U2 remainder may be split further is a scope call the manager can make - but it is not one the coder may make by deferring, and no tree file gates it |
 
-Rows 4, 5, 7, 8 and 9 are missing - hence FIX-FIRST. Row 6 is reserved to the manager by the ruling. The remainder
-is documented in FIX-REPORT with what each needs and where; the locations are re-verified above.
+Rows 5 (partial), 8 and 9 are missing - hence FIX-FIRST. Row 6 is reserved to the manager by the ruling. The
+remainder is documented in FIX-REPORT with what each needs; the "manager decision" grounds attached to rows 5 and
+8 were checked at the source this round and do not hold (the seats are cited above) - so no BLOCKED.md is written:
+every ground is within the coder's reach.
 
 ## GPU / card work left to the manager (none run here, per the run rule)
 
-- The 149 GPU-linked ctest tests (my ldd classification, regenerated: scratch/gpu-tests.txt; 523 total = 149 GPU +
-  374 CPU).
+- The 149 GPU-linked ctest tests (my ldd classification regenerated at this HEAD: scratch/gpu-tests.txt; 524
+  total = 149 GPU + 375 CPU).
 - The engine's first run (the family is registered but never called; the old path is the default).
-- `ds4_index_score_tc` on a card (unit 1's fix made it compile).
+- `ds4_index_score_tc` on a card (unit 1's fix made it compile; `DS4_INDEX_TC=1`, `DS4_INDEX_TC_SM75=2`).
 - The clean stamped-build re-measure of both DS4 PERF-3 rows before the first A/B (PERF-8).
 - The row's gates: GS (stamp/clean), G2 (KL), G3 (the DS4 1214 + xs2 row - decode 1/2/4 per chat, 8K/32K reads,
-  TTFT under load), GM (VER-4), decode during a 32K read, G4 where behaviour moves - all reserved to the manager by
-  ruling 12-21.
+  TTFT under load), GM (VER-4), decode during a 32K read, G4 where behaviour moves - all reserved to the manager
+  by ruling 12-21.
+- The raw-alloc allowlist entry's departure (ruling 12-21; ready now that the routing is complete).
+- The real HIP build's own compile + link of backend_cuda.cpp's HIP branch (its syntax is hand-checked rc 0 here,
+  with the exact flags; the driver's build and the link step remain).
 - check_non_linux phase 1's two SKIPs (pool.cpp, generate.cpp) on the qfn-metal CI job (the real Mac SDK).
-- The raw-alloc allowlist entry's departure (ruling 12-21).
+- The elastic pool's VMM path runtime once the pool is rewired (item 5's remainder is GPU-only; its runtime
+  correctness is card-gated like the rest of the unit).
 
 Rules checked: MEM-1 (the route / the raw-alloc allowlist; tools/lint/raw_alloc_allow.txt,
-runtime/mem/.../ledger.hpp), MEM-3 (the named overheads; runtime/mem/.../load_overheads.hpp), CTX-3a (the drafter's
-rings on the host; models/ds4/ds4_spec.hpp), DRAFT-3 (the drafter's parts declared with the conversation's;
-models/ds4/tests/ds4_spec_test.cpp), D-001 (answer_reserve), VER-6 (the review conformance rule;
-tools/review_lint.py). plans/arch-next/SPEC-saguaro.md is absent from this worktree (as in both prior reviews); the
-rule ids are verified against the tree's own seats. No rule's behaviour is changed by the diff - the routing is
-observe-only, the new path is registered but never called, the old path is the default.
+runtime/mem/.../ledger.hpp, runtime/mem/src/backend_cuda.cpp's header note), MEM-3 (the named overheads;
+runtime/mem/.../load_overheads.hpp), CTX-3a (the drafter's rings on the host; models/ds4/ds4_spec.hpp), DRAFT-3
+(the drafter's parts declared with the conversation's; models/ds4/tests/ds4_spec_test.cpp), D-001 (answer_reserve),
+VER-6 (the review conformance rule; tools/review_lint.py). plans/arch-next/SPEC-saguaro.md is absent from this
+worktree (as in all three prior reviews; verified again this round); the rule ids are verified against the tree's
+own seats. No rule's behaviour is changed by the diff - the routing is observe-only, the new path is registered but
+never called, the old path is the default, the VMM family is additive (every default refuses).
 
 ## Disclosures
 
-- This is a re-review after the fix pass: the prior review (`443f5c685`) was FIX-FIRST + BLOCKED.md; the manager's
-  ruling 12-21 answered its Q1-Q3; the coder removed BLOCKED.md (`0b149074c`) and ran the fix pass. This review
-  re-verified everything at the current HEAD, re-ran every plan-named check first-hand, and takes nothing on either
+- This is the third review of the branch: `443f5c685` (FIX-FIRST + BLOCKED.md), `8907bb26c` (FIX-FIRST after the
+  manager's ruling 12-21 dissolved that BLOCKED.md and fix pass 1), and this one after fix pass 2. Everything was
+  re-verified at the current HEAD and every plan-named check re-run first-hand; nothing is taken on either
   report's word.
-- No BLOCKED.md is written: every FIX-FIRST ground this round is within the coder's reach (the ruling answered the
-  scope questions; the remainder is mechanical or specified) - none is a manager action, a missing tool or file, or
-  a scope decision.
+- No BLOCKED.md is written: the FIX-FIRST grounds are all within the coder's reach - the "manager decision" ground
+  for two of them was checked at the source and does not hold (the seats are cited in the headline), and the third
+  is the coder's own admission (FIX-REPORT §5). The manager is told the analysis in this file so the next pass
+  cannot re-defer on the same ground.
 - REVIEW-RESULT.md is the only file written and committed this round (named-path `git add -f` past the shared
-  exclude, the house pattern); no code edited; no GPU/engine/`nvidia-smi`; relative paths for every shell command;
-  no `cd`/`cd ..`, no `git stash`, no `pkill -f`/`pgrep -f`; `scratch/` for the logs; no sub-agents; no questions
+  exclude, the house pattern); no code edited; no GPU/engine/`nvidia-smi`; relative paths for every shell command
+  (the toolchain paths are the plan's own check commands and the hand-check's, both named in the reports); no
+  `cd`/`cd ..`, no `git stash`, no `pkill -f`/`pgrep -f`; `scratch/` for the logs; no sub-agents; no questions
   asked; no Co-Authored-By/Claude-Session/Assisted-by lines; no `git add -A`; no push; tools/review_lint.py OK.
 - The Write tool's `filePath` parameter requires an absolute path; the one file written is inside this worktree
-  (/data/llm/saguaro-q1-p7-ds4-port-2/REVIEW-RESULT.md) - every shell command used relative paths (the toolchain
-  paths are the plan's own check commands).
-- The box was at load average 90-146 (40 cores) during this review's test runs - the environmental basis for the
-  window_guard_test/pool_tasks_test triage is recorded above with the numbers (0.29 s user / 1.96 s real for
-  window_guard_test; 0 GPU libs in its ldd; engines/ untouched by the diff).
+  (/data/llm/saguaro-q1-p7-ds4-port-2/REVIEW-RESULT.md).
+- The box was at load average 30-70 (40 cores) during this review's runs - lighter than the prior review's 90-146;
+  the two timing tests that flaked there passed here, and the 2 ctest failures are the known environmental set
+  (their failure modes are quoted above, both independent of load and of this diff).
+- The CUDA build was verified as an up-to-date full default-graph build (the coder's build dir was current against
+  HEAD; the incremental re-run relinked the CMake cascade, rc 0, 0 errors, every binary newer than the last source
+  change) rather than a from-scratch recompile - the diff's compile coverage is maya-ds4 + the six test targets
+  listed, all built and green here.
