@@ -206,6 +206,25 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME glimmer_linear_test COMMAND glimmer_linear_test)
   set_tests_properties(glimmer_linear_test PROPERTIES LABELS glimmer)
 
+  # PLAN-gl-speed-mmvq step 2's two parity tests.  The route test is the decision's pure half (the decode GEMV
+  # route onto native_mmvq / IL: include/maya/kernels/glm_mmvq.hpp's route / rows_for / mmvq_type_covered), so
+  # it needs no device and runs in every build under the glimmer label.  The device test is the kernels' half -
+  # the IL output is bitwise native_mmvq's - which only a card can show: it is built on a GPU build, labelled
+  # glimmer-device (never the CPU ctest's glimmer label), and run on the manager's cards (T4 / P40), not here.
+  add_executable(glm_mmvq_route_test tests/glm_mmvq_route_test.cpp)
+  target_link_libraries(glm_mmvq_route_test PRIVATE maya_artifact)
+  add_test(NAME glm_mmvq_route_test COMMAND glm_mmvq_route_test)
+  set_tests_properties(glm_mmvq_route_test PROPERTIES LABELS glimmer)
+
+  if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
+    add_executable(glm_mmvq_device_test tests/glm_mmvq_device_test.cpp)
+    target_include_directories(glm_mmvq_device_test PRIVATE ${_maya_gpu_include_directories})
+    target_link_libraries(glm_mmvq_device_test PRIVATE maya_kernels ${_maya_gpu_runtime_target})
+    add_test(NAME glm_mmvq_device_test COMMAND glm_mmvq_device_test)
+    # returns 77 to skip where there is no card (the manager runs it on a T4 / P40)
+    set_tests_properties(glm_mmvq_device_test PROPERTIES LABELS glimmer-device SKIP_RETURN_CODE 77 TIMEOUT 300)
+  endif()
+
   # GL0.5's kernel tests: the synthetic ones (incl. the runtime's sampler over the head's window) need
   # no fixtures; the golden-parity one reads the tiny goldens
   add_executable(glimmer_head_test tests/head_test.cpp)
