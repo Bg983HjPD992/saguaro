@@ -20,8 +20,10 @@ read mode the resume line is too.  The engine must say `pause` on its READY for 
 missing pause line is the FAIL, named as such.  The test copy pins expert residency (PLAN-g4-pin-residency
 item 1: cardrun.test_config's pin_residency - --adapt-every 0 --pcie-frac 0 --prefill 2048,
 SAGUARO_ELASTIC_SLOTS_GIVE=0, no --expert-profile-save), so on a card that does not hold every expert the
-two answers are comparable at all.  Nothing is benchmarked; the server it starts is a test copy
-(tools/card_tests/cardrun.py) and it is stopped by port owner on the way out.
+two answers are comparable at all; and when they still differ the control is re-run once (item 3): control
+!= control is the box's residency floor - a NOTE with both answers, never the pause's FAIL.  Nothing is
+benchmarked; the server it starts is a test copy (tools/card_tests/cardrun.py) and it is stopped by port
+owner on the way out.
 """
 from __future__ import annotations
 
@@ -62,14 +64,24 @@ def pause_evidence(serve_log: str, mode: str) -> dict:
 
 
 def pause_verdict(res: dict) -> tuple:
-    """(ok, the one-line evidence) from the measurement and the log evidence."""
+    """(ok, the one-line evidence) from the measurement and the log evidence.  A cut-vs-control mismatch
+    whose control re-run also differs (residency_floor: PLAN-g4-pin-residency item 3) is a NOTE - this
+    box's answers are not reproducible to the byte here, so the mismatch is the residency floor, not the
+    pause - and still passes; without the re-run's proof it stays the FAIL."""
     ev = res["evidence"]
     bad = []
+    note = ""
     if not res["low_answered"]:
         bad.append("the low request did not answer")
     if not res["same_as_control"]:
-        bad.append(f"the cut answer differs from the control (low tail {res['low_tail'][-40:]!r}, "
-                   f"control tail {res['control_tail'][-40:]!r})")
+        if res.get("residency_floor"):
+            note = (f"NOTE: residency floor - the control's own two runs differ (control tail "
+                    f"{res['control_tail'][-40:]!r}, control re-run tail {res['control2_tail'][-40:]!r}; "
+                    f"the cut's tail {res['low_tail'][-40:]!r}), so the mismatch is the box's answer "
+                    "floor, not the pause")
+        else:
+            bad.append(f"the cut answer differs from the control (low tail {res['low_tail'][-40:]!r}, "
+                       f"control tail {res['control_tail'][-40:]!r})")
     if res["normal_answer"] is None:
         err = res.get("normal_error")
         bad.append("the normal request that cut it did not answer" + (f" ({err})" if err else ""))
@@ -82,7 +94,9 @@ def pause_verdict(res: dict) -> tuple:
             f"while the normal ran ({res['normal_s']} s, answered {res['normal_answer']!r}); "
             f"pause: {ev['pause_line'] or 'none'}; resume: {ev['continue_line'] or 'none'}; "
             f"same as control: {res['same_as_control']}")
-    return (not bad, line if not bad else "; ".join(bad) + " | " + line)
+    if bad:
+        return (False, "; ".join(bad) + " | " + line)
+    return (True, (note + " | " if note else "") + line)
 
 
 def main(argv: list) -> int:
@@ -106,7 +120,8 @@ def main(argv: list) -> int:
         srv = cardrun.CardServer(cfg_path, a.port, out)
         res = {"mode": a.mode, "low_tokens": 0, "low_tokens_while_normal_ran": None, "normal_answer": None,
                "normal_s": 0.0, "same_as_control": False, "low_answered": False, "normal_error": None,
-               "low_tail": "", "control_tail": "", "evidence": {}}
+               "low_tail": "", "control_tail": "", "control2_tail": "", "residency_floor": False,
+               "evidence": {}}
         srv.start()
         srv.wait_ready()
         model = cardrun.model_id(a.port)
@@ -157,6 +172,14 @@ def main(argv: list) -> int:
                                         lambda n, t: None)
         res["control_tail"] = control[-60:]
         res["same_as_control"] = bool(low_text) and low_text == control
+        if not res["same_as_control"] and low_text:
+            # PLAN-g4-pin-residency item 3: a mismatch re-runs the control once - control != control is
+            # the box's residency floor (ref/REPORT.md's mortar diagnosis: residency drifting between
+            # requests parts greedy answers at near-ties, control vs control too), not the pause's FAIL
+            control2 = cardrun.stream_tokens(a.port, dict(base, temperature=0, max_tokens=a.max_tokens),
+                                             lambda n, t: None)
+            res["control2_tail"] = control2[-60:]
+            res["residency_floor"] = control2 != control
         res["evidence"] = pause_evidence(srv.read_serve_log(), a.mode)
     except Exception as e:
         return cardrun.verdict(False, f"{type(e).__name__}: {e}")

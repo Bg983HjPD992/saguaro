@@ -48,7 +48,9 @@
 # legs of the old-school reader ("prompt N tokens = R reused + K read") are not printed there.
 # PASS: every cut resumed with M > 0, at least one cut landed between layers, the TTFT of a cut's normal
 # request was within FIRST_TOKEN_S, the reads summed to the prompt, and phase L's answer equals phase C's
-# (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  No benchmarks, nothing
+# (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  On a mismatch the
+# control is re-run once (PLAN-g4-pin-residency item 3): control != control is the box's residency floor -
+# a NOTE with both answers, exit 0, not the pause's FAIL.  No benchmarks, nothing
 # destructive.  It waits until the port is free before starting, and on exit kills whatever still holds the
 # port (the server's child engine can outlive the launcher).  Needs: curl + a python (the install's .venv).
 set -u -o pipefail
@@ -381,24 +383,31 @@ fi
 # (an uninterrupted read's answer is the check: temperature 0, so the tokens must come out identical. The
 # same server with its caches would just reuse the conversation - so: stop it, empty its session dir, start
 # again.  Nothing else on the box is touched.)
+fresh_engine() {   # stop the server, empty its session dir and its engine log: the next start is fresh
+    kill "$(server_pid)" 2>/dev/null
+    for _ in $(seq 1 60); do [ -z "$(port_pids)" ] && break; sleep 1; done
+    for p in $(port_pids); do kill "$p" 2>/dev/null; done
+    sleep 2
+    rm -rf "$DIR/sessions"; mkdir -p "$DIR/sessions"
+    : > "$DIR/engine.log"                 # this control's engine lines on their own
+}
+ask_control() {   # $1: the tag (C, or C2 for the residency-floor probe's re-run); the answer in resp_$1.json
+    MARK_C=$(bytes_now "$SERVE_LOG")
+    start_server
+    echo "server pid $(server_pid) again (loading ...)"
+    wait_ready "$(server_pid)"
+    ask "$DIR/prompt_L.txt" "$1" || fail "the control request failed (see $DIR/resp_$1.json)"
+    grep -qE 'finish' "$DIR/resp_$1.json" 2>/dev/null || fail "the control did not answer"
+    [ "$(count "$MARK_C" 'prompt read paused')" -eq 0 ] || fail "the control was cut too (a request leaked from L?)"
+}
 echo "== phase C: the control - the same prompt, no interruption, fresh engine =="
-kill "$(server_pid)" 2>/dev/null
-for _ in $(seq 1 60); do [ -z "$(port_pids)" ] && break; sleep 1; done
-for p in $(port_pids); do kill "$p" 2>/dev/null; done
-sleep 2
-rm -rf "$DIR/sessions"; mkdir -p "$DIR/sessions"
-: > "$DIR/engine.log"                 # the control's engine lines on their own
-MARK_C=$(bytes_now "$SERVE_LOG")
-start_server
-echo "server pid $(server_pid) again (loading ...)"
-wait_ready "$(server_pid)"
-ask "$DIR/prompt_L.txt" C || fail "the control request failed (see $DIR/resp_C.json)"
-grep -qE 'finish' "$DIR/resp_C.json" 2>/dev/null || fail "the control did not answer"
-[ "$(count "$MARK_C" 'prompt read paused')" -eq 0 ] || fail "the control was cut too (a request leaked from L?)"
+fresh_engine
+ask_control C
 
 # ---- the verdict ---------------------------------------------------------------------------------------------
-cleanup
-"$PYTHON" - "$DIR/resp_L.json" "$DIR/resp_C.json" <<'PY' || fail "the interrupted read did not answer like the uninterrupted one"
+# (PLAN-g4-pin-residency item 3: on a mismatch the control is re-run once - control != control is the
+# box's residency floor, a NOTE with both answers, not the pause's FAIL.)
+"$PYTHON" - "$DIR/resp_L.json" "$DIR/resp_C.json" <<'PY'
 import json, sys
 def ans(f):   # the reasoning too: a thinking model's 64 tokens are all reasoning (content null on both sides)
     m = json.load(open(f, encoding="utf-8"))["choices"][0]["message"]
@@ -406,9 +415,40 @@ def ans(f):   # the reasoning too: a thinking model's 64 tokens are all reasonin
 a, b = ans(sys.argv[1]), ans(sys.argv[2])
 if a == b:
     print(f"answers identical ({len(a)} chars)")
-else:
-    i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
-    sys.exit(f"answers differ at char {i}:\n  cut:  {a[:i+40]!r}\n  plain: {b[:i+40]!r}")
+    sys.exit(0)
+i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+print(f"answers differ at char {i}:")
+print(f"  cut:  {a[:i+40]!r}")
+print(f"  plain: {b[:i+40]!r}")
+sys.exit(3)
 PY
-echo "PASS: P125j - the cut read paused between layers (first token of the normal request in ${TTFT_WORST}s," \
-     "resumes with M > 0, ${SUM_K} read against a ${LAST_N}-token prompt, answer matches the uninterrupted read)"
+cmp_rc=$?
+if [ "$cmp_rc" = 0 ]; then
+    cleanup
+    echo "PASS: P125j - the cut read paused between layers (first token of the normal request in ${TTFT_WORST}s," \
+         "resumes with M > 0, ${SUM_K} read against a ${LAST_N}-token prompt, answer matches the uninterrupted read)"
+    exit 0
+fi
+[ "$cmp_rc" = 3 ] || fail "the verdict comparison could not run (see $SERVE_LOG)"
+echo "== the cut answer differs from the control: re-running the control once (the residency-floor probe) =="
+fresh_engine
+ask_control C2
+"$PYTHON" - "$DIR/resp_C.json" "$DIR/resp_C2.json" <<'PY'
+import json, sys
+def ans(f):   # the control's two runs: the same prompt, temperature 0, a fresh engine each
+    m = json.load(open(f, encoding="utf-8"))["choices"][0]["message"]
+    return (m.get("reasoning_content") or "") + "\x00" + (m.get("content") or "")
+a, b = ans(sys.argv[1]), ans(sys.argv[2])
+if a == b:
+    sys.exit(4)          # the control reproduces itself: the cut's difference is real, not the floor
+i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+print("NOTE: residency floor - the control's own two runs differ (first at char "
+      f"{i}), so the cut's difference from the control is this box's answer floor, not the pause:")
+print(f"  control1: {a!r}")
+print(f"  control2: {b!r}")
+sys.exit(0)
+PY
+floor_rc=$?
+cleanup
+[ "$floor_rc" = 0 ] || fail "the cut answer differs from the control and the control reproduced (control == control2): the residency-floor probe found no floor - the answers above differ for real"
+exit 0

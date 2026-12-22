@@ -370,6 +370,21 @@ class PauseParsing(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("differs", line)
 
+    def test_a_residency_floor_mismatch_is_a_note_not_a_fail(self):
+        # PLAN-g4-pin-residency item 3: the mismatch's control re-run also differs -> the box's answers
+        # are not reproducible to the byte here, so the mismatch is the residency floor, not the pause:
+        # a NOTE carrying both control answers, and still ok (the gate's rc 0)
+        ev = pause.pause_evidence(self.SERVE_ANSWER, "answer")
+        res = {"mode": "answer", "low_tokens": 160, "low_tokens_while_normal_ran": 0, "normal_answer": "51",
+               "normal_s": 1.2, "same_as_control": False, "low_answered": True, "low_tail": "apple",
+               "control_tail": "apricot", "control2_tail": "apricot!", "residency_floor": True,
+               "evidence": ev}
+        ok, line = pause.pause_verdict(res)
+        self.assertTrue(ok, line)
+        self.assertIn("NOTE: residency floor", line)
+        self.assertIn("apricot", line)                       # both control answers ...
+        self.assertIn("apricot!", line)                      # ... carried in the NOTE
+
     def test_a_clean_run_passes(self):
         ev = pause.pause_evidence(self.SERVE_READ, "read")
         res = {"mode": "read", "low_tokens": 64, "low_tokens_while_normal_ran": 0, "normal_answer": "51",

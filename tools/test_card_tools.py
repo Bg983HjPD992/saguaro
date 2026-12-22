@@ -225,6 +225,61 @@ class LayerPauseConfigWriter(unittest.TestCase):
         self.assertEqual(tc["args"][tc["args"].index("--session-dir") + 1], str(self.OUT / "sessions"))
 
 
+def layer_pause_heredoc(marker: str) -> str:
+    """The python body of one of layer_pause.sh's `"$PYTHON" - ... <<'PY'` heredocs, found by a unique
+    fragment of its invocation line - the test runs the script's real comparator, not a copy of it."""
+    text = LAYER_PAUSE_SH.read_text(encoding="utf-8")
+    i = text.index(marker)
+    i = text.index("\n", i) + 1              # the body starts on the invocation line's next line
+    j = text.index("\nPY\n", i)
+    return text[i:j]
+
+
+CMP_L_C = '"$DIR/resp_L.json" "$DIR/resp_C.json" <<'
+CMP_C_C2 = '"$DIR/resp_C.json" "$DIR/resp_C2.json" <<'
+
+
+class LayerPauseVerdict(unittest.TestCase):
+    """The verdict block's two comparators (PLAN-g4-pin-residency item 3), on fabricated response files
+    - no card, no server: L vs C answers (equal -> 0, differ -> 3) and the residency-floor probe's
+    C vs C2 (the control reproduces -> 4, the control's own runs differ -> a NOTE with both answers, 0)."""
+
+    OUT = ROOT / "scratch" / "test_layer_pause_verdict"
+
+    def resp(self, path, text):
+        self.OUT.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"choices": [{"message": {"reasoning_content": text, "content": None}}]}),
+                        encoding="utf-8")
+        return path
+
+    def run_body(self, marker, *files):
+        return subprocess.run([sys.executable, "-c", layer_pause_heredoc(marker),
+                               *map(str, files)], capture_output=True, text=True, timeout=60)
+
+    def test_equal_answers_pass_and_a_difference_exits_3(self):
+        a = self.resp(self.OUT / "L.json", "the same answer")
+        b = self.resp(self.OUT / "C.json", "the same answer")
+        r = self.run_body(CMP_L_C, a, b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("answers identical", r.stdout)
+        c = self.resp(self.OUT / "C2.json", "a different answer")
+        r = self.run_body(CMP_L_C, a, c)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("answers differ at char", r.stdout)
+
+    def test_a_reproducing_control_fails_and_a_floor_is_a_note(self):
+        c1 = self.resp(self.OUT / "C.json", "the control's answer")
+        c2 = self.resp(self.OUT / "C2.json", "the control's answer")     # the control reproduces
+        r = self.run_body(CMP_C_C2, c1, c2)
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        c3 = self.resp(self.OUT / "C2.json", "the control's answer, parted at a near-tie")
+        r = self.run_body(CMP_C_C2, c1, c3)                              # control != control
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("NOTE: residency floor", r.stdout)
+        self.assertIn("the control's answer", r.stdout)                  # both answers ...
+        self.assertIn("parted at a near-tie", r.stdout)                  # ... carried in the NOTE
+
+
 def first_bash4_violation(text: str):
     """The first (reason, matched text, line number) BASH4_ONLY flags in `text`, or None - the lint's own probe
     the self-check below runs known-bad and known-good snippets through, so a broken pattern cannot pass
