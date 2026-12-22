@@ -17652,7 +17652,7 @@ struct Model::Impl {
              (pk.gguf ? gg::prepare(helper_st) : x3::prepare(helper_st));
         auto dev = [&](size_t b) -> void* {
             void* p = nullptr;
-            if (!ok || cudaMalloc(&p, align256(b)) != cudaSuccess) {
+            if (!ok || mem_route::routed_cudaMalloc(&p, align256(b)) != cudaSuccess) {
                 ok = false;
                 return nullptr;
             }
@@ -17674,8 +17674,8 @@ struct Model::Impl {
         helper_n_groups = (int*) dev(4);
         void* m = nullptr;
         if (ok && !helper_fail("flags") &&
-            cudaHostAlloc(&m, 4096 + (size_t) kRing * kWin * D * 4, cudaHostAllocMapped | cudaHostAllocPortable) ==
-                cudaSuccess) {
+            mem_route::routed_cudaHostAlloc(&m, 4096 + (size_t) kRing * kWin * D * 4,
+                                            cudaHostAllocMapped | cudaHostAllocPortable) == cudaSuccess) {
             host_allocs.push_back(m);
             std::memset(m, 0, 4096);
             helper_flags = (unsigned*) m;
@@ -17696,7 +17696,8 @@ struct Model::Impl {
             // Allocate the full requested budget before layer/expert placement. Every later mem_info sees it,
             // including the drafter's independent pool; no optimistic free0 reservation can be counted twice.
             cudaSetDevice(helper_id);
-            const bool allocated = !helper_fail("pool") && cudaMalloc((void**) &helper_pool, helper_cap) == cudaSuccess;
+            const bool allocated =
+                !helper_fail("pool") && mem_route::routed_cudaMalloc((void**) &helper_pool, helper_cap) == cudaSuccess;
             cudaSetDevice(cur);
             if (!allocated) { err = "DS4_HELPER_SHARED: cannot reserve its requested expert pool"; return false; }
             helper_allocs.push_back(helper_pool);
@@ -17764,7 +17765,7 @@ struct Model::Impl {
         cudaGetDevice(&cur);
         bool ok = cudaSetDevice(helper_id) == cudaSuccess;
         if (ok && helper_used > 0 && helper_pool == nullptr) {   // shared pool was reserved before placement
-            ok = !helper_fail("pool") && cudaMalloc((void**) &helper_pool, helper_used) == cudaSuccess;
+            ok = !helper_fail("pool") && mem_route::routed_cudaMalloc((void**) &helper_pool, helper_used) == cudaSuccess;
             if (ok) helper_allocs.push_back(helper_pool);
         }
         if (ok && hr_bytes > 0) {   // (the recent slots: after the profile's, each layer's hr_want blobs in a row)
@@ -17793,14 +17794,14 @@ struct Model::Impl {
             std::vector<unsigned long long> t((size_t) l.n_exp, 0ull);
             for (int e = 0; e < l.n_exp; ++e) t[(size_t) e] = (unsigned long long) l.helper[(size_t) e];
             void* p = nullptr;
-            ok = cudaMalloc(&p, align256(t.size() * 8)) == cudaSuccess;
+            ok = mem_route::routed_cudaMalloc(&p, align256(t.size() * 8)) == cudaSuccess;
             if (!ok) break;
             helper_allocs.push_back(p);
             ok = cudaMemcpy(p, t.data(), t.size() * 8, cudaMemcpyHostToDevice) == cudaSuccess;
             l.helper_tab = (unsigned long long*) p;
             if (ok && l.hr_n > 0) {   // (its pinned mirror: the table the next 'tables' job copies, recent slots too)
                 void* m = nullptr;
-                ok = cudaHostAlloc(&m, t.size() * 8, cudaHostAllocPortable) == cudaSuccess;
+                ok = mem_route::routed_cudaHostAlloc(&m, t.size() * 8, cudaHostAllocPortable) == cudaSuccess;
                 if (!ok) break;
                 host_allocs.push_back(m);
                 std::memcpy(m, t.data(), t.size() * 8);
@@ -17902,7 +17903,7 @@ struct Model::Impl {
                   cudaStreamCreateWithFlags(&hr_st, cudaStreamNonBlocking) == cudaSuccess &&
                   cudaEventCreateWithFlags(&hr_fill_ev, cudaEventDisableTiming) == cudaSuccess &&
                   cudaEventCreateWithFlags(&hr_tab_ev, cudaEventDisableTiming) == cudaSuccess &&
-                  cudaHostAlloc(&m, maxb, cudaHostAllocPortable) == cudaSuccess;
+                  mem_route::routed_cudaHostAlloc(&m, maxb, cudaHostAllocPortable) == cudaSuccess;
         cudaSetDevice(cur);
         if (!ok) {
             err = "DS4_HELPER_RECENT: its stream, events or " + std::to_string(maxb >> 20) +
@@ -18500,7 +18501,7 @@ struct Model::Impl {
             return;
         }
         if (helper_keep) return;   // (kept already: a recent slot's fill still copying into it - DS4_HELPER_RECENT)
-        for (void* p : helper_allocs) cudaFree(p);
+        for (void* p : helper_allocs) mem_route::routed_cudaFree(p);   // (the helper's device memory: un-record before the raw free, F2)
         helper_allocs.clear();
         cudaStreamDestroy(helper_st);
         helper_st = nullptr;
