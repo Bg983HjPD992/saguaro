@@ -16291,13 +16291,13 @@ struct Model::Impl {
             float* in = nullptr;
             uint8_t *out = nullptr, *back = nullptr;
             unsigned* cnt = nullptr;
-            if (cudaMalloc((void**) &in, n_in * 4) != cudaSuccess || cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
-                cudaMalloc((void**) &cnt, (size_t) T * 4) != cudaSuccess ||
-                cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess) {
+            if (mem_route::routed_cudaMalloc((void**) &in, n_in * 4) != cudaSuccess || mem_route::routed_cudaMalloc((void**) &out, 2 * set_bytes) != cudaSuccess ||
+                mem_route::routed_cudaMalloc((void**) &cnt, (size_t) T * 4) != cudaSuccess ||
+                mem_route::routed_cudaMallocHost((void**) &back, 2 * set_bytes) != cudaSuccess) {
                 (void) cudaGetLastError();
-                if (in != nullptr) cudaFree(in);
-                if (out != nullptr) cudaFree(out);
-                if (cnt != nullptr) cudaFree(cnt);
+                if (in != nullptr) mem_route::routed_cudaFree(in);
+                if (out != nullptr) mem_route::routed_cudaFree(out);
+                if (cnt != nullptr) mem_route::routed_cudaFree(cnt);
                 return fail_at("its buffers");
             }
             std::vector<float> hin(n_in);
@@ -16372,10 +16372,10 @@ struct Model::Impl {
                               std::to_string(at) + ")";
                     }
                 }
-            cudaFree(in);
-            cudaFree(out);
-            cudaFree(cnt);
-            cudaFreeHost(back);
+            mem_route::routed_cudaFree(in);
+            mem_route::routed_cudaFree(out);
+            mem_route::routed_cudaFree(cnt);
+            mem_route::routed_cudaFreeHost(back);
             if (!bad.empty()) return fail_at(bad);
             std::fprintf(stderr, "saguaro ds4: CUDA%d HC msn check%s: %d runs (layers %d %d; attention and FFN; random / edges / "
                                  "large): the mixes, pre, post, comb, the pre copy, x%s the two launches' bit for bit "
