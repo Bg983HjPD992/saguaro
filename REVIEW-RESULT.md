@@ -1,166 +1,193 @@
-VERDICT: MERGE-WITH-NITS
+VERDICT: FIX-FIRST
 
-# REVIEW-RESULT - int-nc0 (NemoChonk N0 integration onto the 1.4 line), at 04fc5f4f7
+# REVIEW-RESULT - nc-dense-kquant-gpu (NemoChonk: dense K-quant matmuls on the card), at a00eb7ee9
 
-Read-only review of `git diff 15f9eb39635c834d45321bb74247a52a914f4502..HEAD` (five commits on the base:
-the merge fa151a0aa, the three review-nit folds 250f4e7c5 / 3467d8e9a / e3d88a66f, the report 04fc5f4f7;
-the merge carries saguaro/q1-nc-n0-11's own history, reviewed MERGE-WITH-NITS at 2ad943c59 and not
-re-litigated here) against PLAN-int-nc0.md (incl. the MANAGER NOTE 12-20), REPORT-int-nc0.md and the refs
-they name. 14 files, +479/-64: models/nemochonk/** (ten files), tools/hip_syntax_check.py, .gitignore,
-the report. Nothing under serve/, engines/, src/ or include/ moves, so serve/qfn_engine.py (generated) is
-untouched and the engine surface is untouched. All by Ken Sanislo, no attribution trailers on the five,
-no push, clean tree. Every check the plan names that is runnable here was re-run by this review first-hand
-(CPU-only: nvcc/ROCm-clang builds and -fsyntax-only, ctest); nothing that touches a GPU was run.
+Read-only review of `git diff ee9447029a128f6f9f5acbea49f060f9ca440049..HEAD` (the base `saguaro/q1-nc-n1-1-model`
+plus three content commits and the report: `c6da2b3ec` the mm kernels / launchers split, `9f3b69188` the K-quant
+library + the two tests, `a7f1c0eb9` the `nc_ops_gpu` dense dispatch, `a00eb7ee9` the report) against
+PLAN-nc-dense-kquant-gpu.md and REPORT-nc-dense-kquant-gpu.md. 14 files, +1003/-122, all under
+models/nemochonk/** plus the report. Nothing under serve/, engines/, src/ or include/ moves, so serve/qfn_engine.py
+(generated) is untouched and the engine surface is untouched. No card time was taken by me or, per the report, by
+the coder. Every check the plan names that is runnable here was re-run by this review first-hand (CPU-only: nvcc
+build, ROCm-clang -fsyntax-only, ctest); nothing that touches a GPU was run.
 
-## The merge and its four content conflicts
+The verdict rests on one ground - the plan's "port the QFN engine's K-quant kernels ... rather than writing new
+ones" clause, which the plan's own bit-exactness bar makes unsatisfiable and which the coder routed to the manager
+(report open question 1). It is a scope decision the coder cannot fix alone, so ./BLOCKED.md is written alongside
+this file. Everything else the plan requires is done and verified; the branch is otherwise merge-ready, and the
+coder's work is high quality - the deviation is disclosed with evidence, not buried. The manager resolves this in
+one call: confirm the reading (the branch then merges) or reopen the port (which then collides with the plan's own
+test, exposing the plan's inconsistency).
 
-- **models/nemochonk/CMakeLists.txt** - HEAD's union kept whole, verified by target-set comparison: every
-  add_executable/add_library the n0-11 tip (2ad943c59) declares is present at HEAD, and HEAD adds the
-  n0-2 loader, n0-8 lane, n0-9 dense, n0-10 mtp targets and nemochonk_describe the branch predates. The
-  14-test python3-absent WARNING names all fourteen fixture-dependent tests (CMakeLists:216-220).
-- **models/nemochonk/moe/moe_gpu.cu** - the two sides verified unioned, not merged by eye: the diff vs the
-  n0-7b tip (073e0ca3e) is 97 lines and equals the diff vs the base exactly, i.e. HEAD = the n0-7b file +
-  n0-11's change set and nothing else; the branch's own changes (the moe_tune.hpp include, the
-  blockDim.x-striding loops, the expert item split, the router's nw fix, the thr reads) are all present in
-  that 97. The 7b dispatch stands: launch_expert_down carries all nine type branches (MXFP4, IQ3_S, Q2_K,
-  IQ2_XXS, IQ2_XS, IQ3_XXS, IQ1_S, IQ2_S, Q8_0 fallback) under n0-11's dim3(nexp, isplit) grid, and
-  moe_gpu.cu:670's up_ok is the expanded type list. The split is contiguous and disjoint (lo/hi slice
-  offsets[e]..offsets[e+1] by gridDim.y; items are unique (t,j) pairs, so the slot writes are disjoint);
-  every barrier is block-uniform (counts[e] and lo/hi are block-uniform; an empty slice skips the loop
-  with no barrier left dangling); the router's red_v/red_i are kWarps-sized and nw = blockDim.x >> 5 is
-  <= 8 for every table block (all <= 256 = the launch bounds). Default shape {256, 1} reproduces N0.7's
-  launches exactly (256 threads = kThreads, isplit 1 = the whole-list block).
-- **models/nemochonk/tests/moe_parity_test.cpp** - both additions kept: the branch's shape_table() and the
-  base's iqxxs() (n0-7b); main() calls both (moe_parity_test.cpp:863). The test diff is pure addition
-  (+21, 0 deletions) - no assertion weakened, nothing turned from answered to refused.
-- **tools/hip_syntax_check.py** - the base's QFN machinery and two-count summary kept whole (the diff vs
-  the base is the 6-line models-arm split and nothing else); the split matches the CMake seats
-  (models/nemochonk/moe/ -> NEMOCHONK_MOE_GPU=1 = nemochonk_moe, CMakeLists:57; the rest of models/ ->
-  NEMOCHONK_BACKEND_HIP=1 = nemochonk_kernels, CMakeLists:39 - the define the HIP build sets, so
-  gdp_chunk.cu's HIP tier is the one syntax-checked). The tool's own test module passes at HEAD: 15/15.
-- **models/nemochonk/kernels/gdp_chunk.cu** - the base's int-14j include fix (cuda_fp16.h under HIP too,
-  gdp_chunk.cu:35) stands beside the branch's gdp_half split (:67-75); Ws::tm is gdp_half and the Sm75
-  allocation sizes with sizeof(gdp_half), so the host struct and the device type agree per backend.
-- **Task papers** - no tracked task papers at the repo root at HEAD (git ls-files: only REPORT-int-nc0.md,
-  the integration report itself); the merge commit's message records the git rm --cached the plan names.
-- **Feature OFF** - the three shape tables' entry 0 is the library's own launch on each kernel (gdp
-  {64, 128, 32} = N0.4's, mqa 256 = kMqaBlock, moe {256, 1} = N0.7's), and the CPU lane / host cores are
-  untouched by the diff, so the default path is the prior behaviour line for line.
+## The FIX-FIRST ground - the plan's QFN-port clause vs the plan's bit-exact bar
 
-## MANAGER NOTE 12-20 (binding)
+PLAN-nc-dense-kquant-gpu.md:4 requires: "Add device GEMV (decode) + GEMM (prefill) for Q4_K/Q5_K/Q6_K dense rows -
+port the existing QFN engine's K-quant kernels (engines/qfn, the MMQ/MMVQ paths; sm_75 dp4a / int8 tensor cores,
+sm_61 dp4a, HIP) rather than writing new ones". The coder did not port QFN's kernels; the new device kernels
+(models/nemochonk/kernels/mm.cu:68 `mm_kquant_gemv_kernel`, :83 `mm_kquant_gemm_kernel`, :48
+`mm_round_q8k_kernel`; the arithmetic in models/nemochonk/kernels/mm_body.inc:144 `mm_kquant_row_dot`) carry no
+dp4a / MMA and run ggml's scalar int8/float arithmetic instead.
 
-- "In moe_gpu.cu launch_expert_down KEEP the 7b dispatch (IQ2_XXS/XS/S, IQ1_S, IQ3_XXS) and add n0-11's
-  change on top" - done, verified above: the nine-branch dispatch stands with n0-11's grid/threads on top;
-  taking the branch's 4-type chain would have dropped the five IQ formats, and it did not.
-- "The moe_parity test must cover every format afterwards" - done: encodings() pins row_bytes for eight
-  types (moe_parity_test.cpp:166-173), q2k() is the full Q2_K parity (dense_mm / expert_up / expert_down
-  and the synthetic layer), iqxxs() walks the five IQ types (kIqTypes:612) with known-answer decodes and
-  random-row matmul parity against a naive f64 view, MXFP4 and Q8_0 ride the synthetic layers; 11601
-  checks, 0 failed (re-run direct by this review).
+The plan's two demands cannot both be met, and the coder showed why (report "The reading"), which I verified:
 
-## The checks re-run first-hand (CPU-only; logs under scratch/review-*)
+- QFN's K-quant paths are Q8_1-based, not Q8_K-based, and their own header documents them as NOT bit-exact:
+  engines/qfn/include/strata/kernels/dp4a_mmq.hpp:12-13 ("EXACTNESS. A new int8 product is not bit-identical to the
+  FP16 path (different quantization, different summation) and not to llama.cpp's MMQ either"). The K-quant library
+  loader engines/qfn/src/prefill/mmq_kq_lib.cu loads llama.cpp's own MMQ kernels, whose vec_dot "sums mma fragments
+  in its own order" (dp4a_mmq.hpp:13). Neither can produce ggml-cpu's generic Q8_K rows bit-for-bit.
+- The plan's test bar (PLAN-nc-dense-kquant-gpu.md:6) is "bit-exact vs ggml-cpu generic rows". A literal port of
+  QFN's Q8_1 / MMQ paths would fail the plan's own test.
+- The plan itself names the alternative source: "the expert-side K-quant rows in moe_gpu.cu (041fc1620) are the
+  same block formats". The coder transcribed the MoE library's `kquant_row_dot` / `q8_K_quant` (models/nemochonk/
+  moe/moe.hpp:689, :155) - which `moe_ggml_test` pins bit-exact against ggml-cpu - into mm_body.inc op for op. I
+  diffed both transcriptions against moe.hpp line for line: `mm_kquant_row_dot` (mm_body.inc:144) and
+  `nc_q8_K_block` (mm_body.inc:68) are identical to moe.hpp's `kquant_row_dot` / `q8_K_quant` (same int lanes, same
+  f32 order, same Q6_K -32 offset, same Q4_K/Q5_K fifth-bit and min-term handling). The delivered path is therefore
+  bit-exact with ggml-cpu's generic rows and with the expert path on the same weights, which the test confirms
+  (below).
 
-Host load was 100-138 from other tenants throughout (the coder's run saw 40-48); everything below still
-ran to completion, nice -n 10, -j 16, cards hidden (CUDA_VISIBLE_DEVICES=), no GPU program run.
-
-1. **CUDA sm_75 ninja** - fresh configure + engine build into scratch/review-build-cuda: rc 0, 249 files;
-   11 `warning:` lines, every one in an engines/qfn core file the merge never touched (layer.cpp, verify.cpp,
-   conversation_file.cpp, generate.cpp - pre-existing engine warnings; the per-file set differs from the
-   coder's 16 because their build carried the test targets too), zero in any merge-touched file. Then the
-   merge-relevant family targets: nemochonk_kernels / nemochonk_moe / nemochonk_mtp + the three tests the
-   merge touched, rc 0 - all ten family .cu (gdp, gdp_chunk, dsa, dsa_launch, mqa, mqa_launch, mm, hc,
-   moe_gpu, mtp) through nvcc 13.1, 0 warnings. Scope note: the other 17 test targets are merge-untouched
-   .cpp (the test diff is additive in three files only) and build + pass in the CPU build below; the
-   coder's full 750-target build stands as their record.
-2. **CPU ctest -L nemochonk** (the plan's "NemoChonk's CPU tests must pass") - fresh CPU build
-   (scratch/review-build-cpu, Ninja, -DMAYA_BUILD_TESTS=ON): 377 steps rc 0, 0 errors. ctest -L nemochonk:
-   21/21 passed, 0 failed (73.73 s*proc serial, cards hidden). The three merged modules re-run direct:
-   nemochonk_moe_parity_test 11601 checks 0 failed, nemochonk_mqa_test 913/0, nemochonk_gdp_chunk_gate_test
-   ok - the report's figures to the digit.
-3. **HIP syntax check** - the brief's exact command (python3 tools/hip_syntax_check.py --rocm
-   /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201
-   -j 16): rc 0, "src/ 101 of 101, engines/qfn 82 of 82 HIP compiles clean for gfx1201", 0 FAIL.
-4. **check_non_linux** - rc 0: "33 of 33 source(s) checked", 642 backend entry points declared / 564
-   called / all defined in every backend (CUDA, HIP, Metal), SAGUARO_GGML_DIR at the toolchain. The two
-   SKIPs are the documented pair (pool.cpp, generate.cpp), both outside every merged hunk.
-5. **check_env_ban** - rc 0: "3132 reads, all in the allowlist (2281 pairs)". The merge adds no env read.
-6. **The five gen_* --check** - all rc 0 (gen_env_switch_table, gen_kernel_registry, gen_region_map,
-   gen_settings_doc, gen_tuning_table): the generated files are in sync, and serve/qfn_engine.py is
-   untouched by the diff.
-7. **serve + tools suites** - relied on the coder's record, not re-run here (55 min at their load, hours
-   at this one; the merge touches no serve/, engines/ or src/ path, and the tools suite's one merge-relevant
-   module - tools/test_hip_syntax_check.py, for the only tools/ file the diff moves - was re-run: 15/15 OK).
-   The record: serve 2528 tests OK skipped=24, zero FAIL/ERROR; tools 3958 tests, 3871 ok, 85 skipped,
-   2 failed = the two test_rename_upstream.RealTree worktree checks, in files the merge never touched.
-
-No card time was taken: no GPU test binary run, the engine binary built and never executed, no nvidia-smi
-or NVML load; the nvcc / ROCm-clang activity is build and -fsyntax-only only.
+So the coder resolved a self-contradictory plan by keeping the test bar and the feature's goal, took QFN's
+structure (the GEMV / GEMM shapes, the shared staging, the kernels / launchers split), and disclosed the reading as
+report open question 1 ("The manager confirms the reading or reopens the port"). Under REVIEW-BRIEF's binding rule
+("Any required item missing or 'deferred' by the coder is FIX-FIRST ... whatever the reason given"), the unmet
+"rather than writing new ones" clause is FIX-FIRST; and because the ground is a scope decision only the manager can
+make, ./BLOCKED.md names it. This is not a criticism of the coder's judgement - the resolution is the only one that
+satisfies the plan's test - but a reviewer may not pass a skipped plan item, so the decision is surfaced.
 
 ## Findings, by severity
 
-No correctness bug found; no weakened assertion; no test turned from answered to refused; no lock, thread
-or stdout hazard (the diff adds no threading or locking - the three shape slots are write-once load-time
-statics, the report's owed I1, already routed); no path outside the repo and no secret in the code (the
-report's toolchain paths are the plan's own, arguments to its commands); commit hygiene clean (five
-commits, named paths, no attribution trailers, no push). No N findings. The three items below are
-confirmations of disclosures the coder's report already raises - they are the manager's calls, not defects
-of the merge:
+No correctness bug found. The K-quant arithmetic, the Q8_K quantizer, the shared-memory staging and the launch
+shapes are sound (details under "Verified" below); no weakened assertion, no test turned from answered to refused
+(the diff adds two new test files and touches no existing assertion); no lock, thread or stdout hazard (the diff
+adds no threading or locking); no path outside the repo and no secret in the code (the report's three toolchain
+paths are the plan's own, arguments to its commands); commit hygiene clean (three content commits, named paths, no
+attribution trailers, no push). The items below are the FIX-FIRST ground (above) and confirmations / observations
+the coder's report already raises - they are the manager's calls or notes for the card job, not defects:
 
-- **I1** (report open question 1): the plan's "merge with --no-ff, in order" for the ten branches is
-  satisfied by the base - all twelve tips (nc-n0-1..10, 7b-iq2xxs, n0-11) were verified ancestors of HEAD
-  independently of the report; git creates no merge commit for an already-merged branch ("Already up to
-  date" by design), and the int-14k precedent ("satisfied by the base, no action taken") stands. The plan's
-  substance - every branch's code on the 1.4 line - is complete and verified; whether empty --no-ff commits
-  recording the order are wanted anyway is the manager's call (the report offers them on request).
-- **I2** (report open question 3): REPORT-int-nc0.md is tracked at the root, force-added past the shared
-  clone's info/exclude (the house pattern, int-14o's open question 5); test_repo_tidy re-run after the
-  fact would name it and this review's file. The rc-final untracking stays the manager's call.
-- **I3** (report open question 2, verified here): the plan's "known failures as int-14n's REPORT" names a
-  document that exists in no tree and no history (git log --all over REPORT-int-14n.md is empty; the base's
-  root carries no REPORT-int-14* file). The coder's substitute - REPORT-int-14o's record, taken on int-14n's
-  tip - is the nearest available and is disclosed; the two failures this run hit match it exactly and live
-  in files the merge never touched.
+- **F1 (FIX-FIRST, above)** the plan's QFN-port clause is not met as worded; a scope decision (BLOCKED.md).
+- **O1 (observation, for the card / tuning pass)** the K-quant launchers size the dynamic shared memory at
+  `in_dim + in_dim / 256 * 4` bytes (models/nemochonk/kernels/mm_launch.cu:89) and never call
+  `cudaFuncSetAttribute(cudaFuncAttributeMaxDynamicSharedMemorySize)`. An `in_dim` past the default per-block
+  dynamic shared-memory cap (48 KB on sm_75, i.e. `in_dim` above roughly 48,000) would fail at launch. UD-Q4_K_XL's
+  dense dims are far below this, and the coder already lists the shared staging's byte count as owed card-parity
+  work (report owed item 1); the bound is noted so the card job exercises it explicitly.
+- **O2 (confirmation)** the Q8_K idempotence claim is scoped to None / BF16 / Q8_0 (models/nemochonk/kernels/mm.hpp,
+  the `mm_round_act` doc), correctly: Q8_K's f32 scale leaves double-rounding unpinned, and nothing pre-rounds with
+  Q8_K (the K-quant matmul quantises its input internally). The report's owed item 4 (pin the double-rounding
+  behaviour before any fused pre-round caller) is the right follow-up.
+- **O3 (confirmation)** the silent `in_dim % 256` contract - `mm()` / `mm_round_act()` no-op on a partial row rather
+  than refusing at bind - matches the family's existing Q8_0 `% 32` behaviour (mm_launch.cu:84-85, mm_cpu.cpp). The
+  report routes a bind-time refusal as open question 2; the manager's call, consistent with the family.
+- **O4 (confirmation, mechanism)** the plan's "device path vs host on gpu::fake" is delivered through the family's
+  off-card `tests/device` pattern (tests/device/mm_device_test.cpp), not through gpu::fake itself. gpu::fake
+  (src/gpu/fake) is a memory fake that does not execute CUDA kernels, so it cannot run kernel arithmetic; `tests/
+  device` - compiling kernels/mm.cu as C++ against tests/device/cuda_runtime.h and driving the kernels one thread at
+  a time against the CPU backend - is the family's established off-card kernel-test mechanism (dsa N0.5, mqa N0.6)
+  and the only one that runs the kernels. The substance (device kernels vs host, bit for bit, off-card) is met; the
+  report discloses the CPU-backend-carried-into-the-target detail (report "other calls" item 4). Not a missing
+  item.
+- **O5 (confirmation)** the Q8_0 rounding kernel's `__shfl_xor_sync` gains an identity macro in the tests/device
+  stub (tests/device/cuda_runtime.h:36) so mm.cu compiles as C++ in the new device-test target; the stub runs only
+  the one-thread-a-block shape, where the identity is correct, and the new K-quant kernels take no shuffle at all
+  (their staging is one thread a 256-block by design). The dsa / mqa device tests are unaffected (the macro is
+  additive).
+
+## Verified first-hand (the plan's runnable checks; logs under scratch/review-*)
+
+Host was loaded by other tenants throughout; everything below ran to completion, -j 16, cards hidden
+(CUDA_VISIBLE_DEVICES= / HIP_VISIBLE_DEVICES= / ROCR_VISIBLE_DEVICES=), no GPU program run.
+
+1. **CPU build + the plan's test modules** - fresh configure + build into scratch/review-build-cpu (Release,
+   Ninja, -DMAYA_BUILD_TESTS=ON, ggml at /data/llm/toolchains/llama.cpp-3cf03257): rc 0, 0 warnings. The three
+   modules the plan's tests name, run direct, cards hidden:
+   - `nemochonk_mm_kquant_test` **101 checks, 0 failed** - `mm()` bit-exact (memcmp) vs ggml-cpu's generic
+     `ggml_vec_dot_q{4,5,6}_K_q8_K_generic` rows and vs the MoE library's `dense_mm` on ggml-quantized weights,
+     Q4_K / Q5_K / Q6_K x in {512, 768, 3072} x 3 trials (a negative-max row, a tiny-scale row, the zero block),
+     the Q8_K round trip vs `moe::round_q8_K`, the no-op contracts, `mm_row_bytes` vs `ggml_row_size`, the
+     `ffn_dense` K-quant composition. This is the plan's "bit-exact vs ggml-cpu generic rows" test, and it really
+     exercises the change (it calls `mm()` with the new K-quant weights and compares bit for bit).
+   - `nemochonk_mm_device_test` **28 checks, 0 failed** - the GEMV / GEMM / Q8_K-round kernels one thread at a time
+     vs the CPU backend bit for bit, in {512, 768, 3072}, the zero block included. This is the plan's "device path
+     vs host" test (O4's mechanism), and it drives the three new kernels against the real CPU backend source.
+   - `nemochonk_dense_test` **345 checks, 0 failed** (worst rel 4.95e-08) - the pre-existing mm family unregressed.
+2. **CUDA sm_75** - fresh configure + build into scratch/review-build-cuda
+   (-DMAYA_ENABLE_CUDA=ON, -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc, -DCMAKE_CUDA_ARCHITECTURES=75),
+   nvcc 13.1 V13.1.115: every NemoChonk target the diff touches - the five libraries and all 25 test / tool
+   binaries, including the two new ones - rc 0, **0 `warning:` lines**. All 12 CUDA objects built, including the
+   three the diff moves (kernels/mm.cu, kernels/mm_launch.cu, model/nc_ops_gpu.cu). (The scoped build covers every
+   target the diff touches; the report's note that the full-repo build was replaced under load stands as their
+   record - the untouched components are other trees' business.)
+3. **HIP syntax check** - the brief's exact command (python3 tools/hip_syntax_check.py --rocm
+   /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16):
+   rc 0, "src/ 103 of 103, engines/qfn 82 of 82 HIP compiles clean for gfx1201", 0 FAIL (the tool's file list
+   covers the src/ + models/ trees, so the family's .cu files are in the sweep). The three diff-touched .cu files
+   re-run by name: 3 of 3 clean for gfx1201.
+
+No card time was taken: no GPU test binary run, no engine run, no nvidia-smi or NVML load; the nvcc / ROCm-clang
+activity is build and -fsyntax-only only.
+
+## Verified by reading (the brief's other checks)
+
+- **Behaviour with the feature OFF is unchanged.** The F32 / BF16 / Q8_0 paths are byte-identical: commit
+  `c6da2b3ec` is a pure move - I diffed the five API definitions (`mm_row_bytes`, `mm_round_act`, `mm`,
+  `ffn_relu2_clamp`, `ffn_dense`) and `check` / `sync` from the base kernels/mm.cu against the new
+  kernels/mm_launch.cu and all seven are identical, and the four kernels that left the anonymous namespace
+  (`mm_round_el_kernel`, `mm_round_q8_kernel`, `mm_kernel`, `ffn_relu2_clamp_kernel`) are identical between the
+  base and `c6da2b3ec`'s kernels/mm.cu. The new `MmWeight` / `MmAct` arms are appended (F32 / BF16 / Q8_0 keep
+  their values), `mm_act_of` is unchanged for the old types, and the Q8_K branches in `mm()` / `mm_round_act()`
+  return before the old paths, so a non-K-quant call runs the prior line for line.
+- **The dispatch opens exactly at the plan's refusal site.** `nc_model.cpp:189`'s `mat` lambda gates on
+  `ops::mat_supported`; on a GPU build that is `nc_ops_gpu.cu:83` (`mm_type`), which `a7f1c0eb9` extends with
+  Q4_K / Q5_K / Q6_K (ggml type ids 12 / 13 / 14, matching moe_types.hpp:23-25 and pinned by the test), so
+  UD-Q4_K_XL's dense tensors now pass and upload at `moe::row_bytes`' K-quant sizes. The CPU side is untouched:
+  `nc_ops_cpu.cpp:24`'s `mm_type` still maps only F32 / BF16 / Q8_0, `mat_supported` falls back to
+  `moe::type_supported`, and `matmul` routes the K-quants to `moe::dense_mm` - which `mm_kquant_test` pins
+  bit-identical to `k::mm`'s new exact-int path, so the two backends agree. `hc_read_norm`'s production callers all
+  pass `MmAct::None` (nc_model.cpp:684-720), so the new Q8_K activation never reaches the head-concat read.
+- **The generated file is untouched.** serve/qfn_engine.py is not in the diff; no source+generator path moves.
+- **The tests really exercise the change** (above, items 1). No existing test was edited or weakened; the diff adds
+  tests/mm_kquant_test.cpp and tests/device/mm_device_test.cpp, adds the two CMake targets
+  (models/nemochonk/CMakeLists.txt:135-143, tests/device/CMakeLists.txt:27-36) and the stub's shuffle macro.
+- **No paths outside the repo, no secrets** in any changed file.
 
 ## Plan conformance
 
-| # | PLAN-int-nc0.md requirement | status |
+| # | PLAN-nc-dense-kquant-gpu.md requirement | status |
 |---|---|---|
-| 1 | Base: saguaro/q1-int-14n, its newest tip (:2) | done - the diff starts at 15f9eb3963, the local tip carrying the test_priority race fixes (the report records the remote's q1-int-14n one step behind at b782e8616) |
-| 2 | Merge with --no-ff, in order: nc-n0-1..10, 7b-iq2xxs after nc-n0-7, nc-n0-11 last (:3-4) | done - n0-11 merged --no-ff at fa151a0aa (Merge: 15f9eb396 + 2ad943c59); the other ten + 7b verified ancestors of the base (all twelve tips are ancestors of HEAD; git's "Already up to date" on them is by design - int-14k precedent; the empty-commit question is the manager's, I1) |
-| 3 | All eleven reviews passed; fold the one-liner nits, list the others owed in REPORT-int-nc0.md (:4-6) | done - all twelve branch-tip reviews read from history at MERGE / MERGE-WITH-NITS; three one-liners folded and verified present (250f4e7c5 mtp.hpp comment, 3467d8e9a moe_tune.hpp trailing newline, e3d88a66f .gitignore ref/ re-include - git check-ignore rc 1 after); the already-in-base nits verified no-action; seven owed items listed, spot-checked against the review files (n0-5 N6/I1 and n0-9 N2 match their reviews' own routing) |
-| 4 | Resolve onto 1.4's structure; NemoChonk code under its family dir per ref/PLAN-nemochonk.md and ref/DECISIONS-ken-nemochonk.md (:6-7) | done - both refs present in the tree; every changed file is models/nemochonk/** plus tools/hip_syntax_check.py, .gitignore and the report; nothing lands outside the family dir |
-| 5 | Task papers at the repo root: git rm --cached in the merge commit (:7) | done - no tracked task papers at HEAD (git ls-files); the merge commit's message records the removals |
-| 6 | CUDA sm_75 ninja (:8) | done - re-run first-hand: fresh engine build rc 0 (249 files, 0 warnings in any merge-touched file); the family libraries + the three touched tests rc 0 with all ten family .cu through nvcc 13.1 |
-| 7 | CPU ctest - NemoChonk's CPU tests must pass (:8) | done - re-run first-hand: fresh CPU build 377 steps rc 0; ctest -L nemochonk 21/21; the three merged modules direct: 11601/0, 913/0, gate ok - the report's figures to the digit |
-| 8 | HIP syntax check (:8-9) | done - re-run first-hand with the brief's exact command: rc 0, src/ 101 of 101 + engines/qfn 82 of 82 clean for gfx1201, 0 FAIL |
-| 9 | check_non_linux (:9) | done - re-run: rc 0, 33/33, 642 declared / 564 called / all defined in CUDA + HIP + Metal; the two SKIPs are the documented pair |
-| 10 | env_ban + gen_* --check (:9) | done - re-run: env ban rc 0 (3132 reads / 2281 pairs); all five gen checks rc 0 |
-| 11 | serve + tools suites, known failures as int-14n's REPORT (:9) | done (coder's record; not re-run here - see the checks section and I3) - serve 2528 OK skipped=24; tools 3871 ok / 85 skipped / 2 failed = the disclosed known set; the merge-relevant tools module (test_hip_syntax_check) re-run: 15/15 |
-| 12 | No card time (:9) | done - no GPU test binary run, the engine built and never executed, no nvidia-smi/NVML load; this review ran nothing on a GPU either |
-| 13 | Commits on the local branch (the manager pushes); plain messages, no attribution lines (:10) | done - five commits, named paths, no trailers (verified over the range), no push |
-| 14 | MANAGER NOTE: keep the 7b dispatch in launch_expert_down, add n0-11's change on top; the four conflict files resolved (NOTE 12-20) | done - verified line by line above: nine-branch dispatch + n0-11's grid/threads, CMakeLists union, both moe_parity additions, the hip_syntax_check arm split matching the CMake defines |
-| 15 | MANAGER NOTE: the moe_parity test must cover every format afterwards | done - eight-type encodings + Q2_K full + five-IQ known-answer/random-row parity + MXFP4/Q8_0 synthetic layers; 11601 checks 0 failed (re-run direct) |
+| 1 | Base: saguaro/q1-nc-n1-1-model (ee9447029) (:2) | done - the diff starts at ee9447029a |
+| 2 | Add device GEMV (decode) + GEMM (prefill) for Q4_K / Q5_K / Q6_K dense rows (:3-4) | done - mm_kquant_gemv_kernel (mm.cu:68) / mm_kquant_gemm_kernel (mm.cu:83) over mm_kquant_row_dot (mm_body.inc:144); the dense dispatch opens (nc_ops_gpu.cu:71-78, a7f1c0eb9); bit-exact vs ggml-cpu (mm_kquant_test 101/0) |
+| 3 | Port the existing QFN engine's K-quant kernels (MMQ/MMVQ; sm_75 dp4a / int8 tensor cores, sm_61 dp4a, HIP) rather than writing new ones (:4) | missing as worded - new kernels with ggml arithmetic, no dp4a / MMA; QFN's K-quant paths are Q8_1-based and documented non-exact (dp4a_mmq.hpp:12-13), so a literal port fails the plan's own bit-exact bar; disclosed as report open question 1. FIX-FIRST ground; a scope decision (BLOCKED.md) |
+| 4 | The expert-side K-quant rows in moe_gpu.cu (041fc1620) are the same block formats (:5) | done (as the reference) - moe.hpp's kquant_row_dot / q8_K_quant transcribed op for op into mm_body.inc (verified identical), the source the plan points at |
+| 5 | Tests: bit-exact vs ggml-cpu generic rows on CPU fixtures (:6) | done - mm_kquant_test memcmp bit-exact vs ggml_vec_dot_q{4,5,6}_K_q8_K_generic and moe::dense_mm; re-run 101/0 |
+| 6 | Tests: device path vs host on gpu::fake (:6) | done (family mechanism) - tests/device/mm_device_test.cpp drives the three new kernels vs the CPU backend bit for bit, re-run 28/0; gpu::fake is a memory fake that cannot execute kernels, so tests/device (the dsa / mqa precedent) is the off-card mechanism; disclosed (O4) |
+| 7 | CUDA sm_75 build (:6) | done - re-run first-hand: every NemoChonk target the diff touches, rc 0, 0 warnings, all 12 CUDA objects incl. the three touched |
+| 8 | HIP syntax (:6) | done - re-run first-hand with the brief's exact command: rc 0, src/ 103 of 103 + engines/qfn 82 of 82 clean for gfx1201, 0 FAIL; the three touched .cu files 3 of 3 |
+| 9 | No card (the manager runs the device parity) (:6) | done - no GPU test binary run, no engine, no nvidia-smi / NVML load by the coder or by this review; the device parity is owed to the manager (below) |
 
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent from this worktree; the merge adds no
-runtime/engine/spec surface - family kernels, tests, one tool's arm split, .gitignore; the plan's own checks
-were re-run directly by this review).
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent from this worktree; the diff adds no
+runtime / engine / spec surface - family kernels, tests, CMake - and the plan's own checks were re-run directly by
+this review).
 
-## GPU / card work owed to the manager
+## GPU / card work owed to the manager (none run here)
 
-Nothing in this review touched a GPU. REPORT-int-nc0.md's owed list (its nine items) stands, re-read and
-confirmed against the code at this HEAD: the N0.11 card batch (the timing sweep over the three set_shape
-toggles in one load, the per-candidate VGPR/LDS/occupancy, the real HIP build + alternate shape entries),
-the real-weight NC BAR seams, the device execution past blockDim 1 behind the device-memory harness, the
-avx2/avx512 CPU-lane tiers, the WMMA-MoE scoping call, the Q5 scoping flag, the dense K-quant scope call,
-the inherited n0-5/6/7/9 card obligations, and the toolchain-location confirmations.
+REPORT-nc-dense-kquant-gpu.md's owed list stands, re-read and confirmed against the code at this HEAD: (1) the
+device parity on a card - mm_kquant_gemv_kernel / mm_kquant_gemm_kernel / mm_round_q8k_kernel against the CPU
+backend at blockDim > 1 behind the family's device-memory harness (the off-card test drives one thread at a time, so
+the launch configuration - the GEMV's grid-stride, the GEMM's one block a row, the shared staging's
+`in_dim + in_dim / 256 * 4` bytes, O1's bound - has never executed anywhere); (2) the real-file bind on a card -
+UD-Q4_K_XL's dense tensors through nc_model's `mat` lambda, the upload sizes (144 / 176 / 210 per 256) and the
+logits / BAR parity against llama.cpp; (3) the tuning pass - the GEMV's per-block re-staging, the dp4a / int8-MMA
+candidate rows (QFN's sm_75 tables are the structure reference), the amax hoist, the Q8_K code caching, the per-arch
+shape tables; (4) the Q8_K idempotence observation (O2).
 
 ## Run discipline
 
-CPU only throughout: no GPU test binary run, no engine run, no nvidia-smi as a command, no NVML load. Stayed
-inside the worktree; relative paths only, the plan's own toolchain paths and the venv python
-(/opt/llm/saguaro/.venv/bin/python) as arguments to its commands, nothing read or listed outside them. Temp
-files and logs under scratch/ (scratch/review-*: the two build dirs, the configure/build/ctest/hip logs).
-No cd, no git stash, no pkill -f / pgrep -f; no sub-agents; no questions asked; named-path adds only (never
-git add -A); no Co-Authored-By / Claude-Session / Assisted-by lines; no push. REVIEW-RESULT.md the only file
-written and committed (force-added past the shared clone's info/exclude, the house pattern - I2); no code
+CPU only throughout: no GPU test binary run, no engine run, no nvidia-smi as a command, no NVML load. Stayed inside
+the worktree; relative paths only, the plan's own toolchain paths (/data/llm/toolchains/llama.cpp-3cf03257,
+/data/llm/toolchains/rocm-7.1-syntax, /usr/local/cuda-13.1/bin/nvcc) as arguments to its commands, nothing read or
+listed outside them. Temp files and logs under scratch/ (scratch/review-*: the two build dirs, the
+configure / build / ctest / hip logs, the diff extracts). No cd, no git stash, no pkill -f / pgrep -f; no
+sub-agents; no questions asked; named-path adds only (never git add -A); no Co-Authored-By / Claude-Session /
+Assisted-by lines; no push. REVIEW-RESULT.md and BLOCKED.md the only files written (REVIEW-RESULT.md overwrites the
+prior review's tracked file, the house pattern), committed force-added past the shared clone's info/exclude; no code
 edited; tools/review_lint.py run on this file.
