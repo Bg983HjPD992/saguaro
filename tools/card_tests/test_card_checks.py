@@ -227,6 +227,61 @@ class Arguments(unittest.TestCase):
         self.assertEqual(cardrun.answer_of({"choices": [{}]}), ("", None, 0))
 
 
+class PinResidency(unittest.TestCase):
+    """PLAN-g4-pin-residency item 1: pause.py's test copy pins expert residency - the set ref/REPORT.md
+    proved on mortar's 16 GB card (the adaptive tier / PCIe / elastic give-way move residency between
+    requests there, and with it the last bits of the logits, so greedy answers differ at near-ties).
+    The other steps keep the config's own residency settings (pin_residency defaults off)."""
+
+    def test_the_pin_sets_the_proven_set(self):
+        cfg = {"exe": "bin/saguaro-qfn",
+               "args": ["--adapt-every", "4", "--pcie-frac", "0.25", "--prefill", "auto",
+                        "--expert-profile-save", "var/m/expert-profile.bin",
+                        "--expert-profile-save-every", "10", "--batch", "2"],
+               "expert_profile_save": "var/m/expert-profile.bin",
+               "expert_profile_save_every": 10,
+               "env": {"SAGUARO_ELASTIC_SLOTS_GIVE": "1"}}
+        tc = cardrun.test_config(cfg, Path("scratch/out"), 8091, pin_residency=True)
+        a = tc["args"]
+        self.assertEqual((a[a.index("--adapt-every") + 1], a[a.index("--pcie-frac") + 1],
+                          a[a.index("--prefill") + 1]), ("0", "0", "2048"))
+        self.assertNotIn("--expert-profile-save", a)       # the pin's "no --expert-profile-save"
+        self.assertNotIn("--expert-profile-save-every", a)  # (and the review's nit 3: the interval
+                                                           #  argument is orphaned without its target)
+        self.assertNotIn("expert_profile_save", tc)        # (and the key serve's learned_profile_args
+        self.assertNotIn("expert_profile_save_every", tc)  #  would turn back into the argument)
+        self.assertEqual(tc["env"]["SAGUARO_ELASTIC_SLOTS_GIVE"], "0")
+        self.assertIn("--batch", a)                        # the batch path stays (NOT --repeatable)
+
+    def test_without_the_pin_nothing_changes(self):
+        cfg = {"exe": "bin/saguaro-qfn",
+               "args": ["--adapt-every", "4", "--expert-profile-save", "var/m/expert-profile.bin",
+                        "--expert-profile-save-every", "10"],
+               "env": {"SAGUARO_ELASTIC_SLOTS_GIVE": "1"}}
+        tc = cardrun.test_config(cfg, Path("scratch/out"), 8091)
+        self.assertEqual(tc["args"][tc["args"].index("--adapt-every") + 1], "4")   # the config's own, kept
+        self.assertEqual(tc["args"][tc["args"].index("--expert-profile-save") + 1],
+                         A("scratch/out/expert-profile.bin"))                      # still moved under out
+        self.assertEqual(tc["args"][tc["args"].index("--expert-profile-save-every") + 1], "10")  # kept
+        self.assertEqual(tc["env"]["SAGUARO_ELASTIC_SLOTS_GIVE"], "1")
+
+    def test_the_pin_replaces_a_bare_flag_and_appends_a_missing_one(self):
+        cfg = {"exe": "bin/saguaro-qfn", "args": ["--prefill", "--batch", "2"]}
+        tc = cardrun.test_config(cfg, Path("scratch/out"), 8091, pin_residency=True)
+        self.assertEqual(tc["args"][tc["args"].index("--prefill") + 1], "2048")   # the bare flag's value
+        self.assertEqual(tc["args"][tc["args"].index("--adapt-every") + 1], "0")  # appended
+        self.assertEqual(tc["args"][tc["args"].index("--pcie-frac") + 1], "0")
+        self.assertEqual(tc["args"][tc["args"].index("--batch") + 1], "2")        # --batch keeps its value
+
+    def test_drop_flag_takes_the_value_or_drops_alone(self):
+        self.assertEqual(cardrun.drop_flag(["--a", "1", "--expert-profile-save", "p", "--b"],
+                                           "--expert-profile-save"), ["--a", "1", "--b"])
+        self.assertEqual(cardrun.drop_flag(["--expert-profile-save"], "--expert-profile-save"), [])
+        # a bare flag at the end drops alone: the next argument is another flag, not its value
+        self.assertEqual(cardrun.drop_flag(["--expert-profile-save", "--batch", "2"],
+                                           "--expert-profile-save"), ["--batch", "2"])
+
+
 class Readiness(unittest.TestCase):
     """cardrun.health_status is health.sh's rule in python (tools/test_card_tools.py pins the bash one)."""
 
@@ -319,6 +374,21 @@ class PauseParsing(unittest.TestCase):
         ok, line = pause.pause_verdict(res)
         self.assertFalse(ok)
         self.assertIn("differs", line)
+
+    def test_a_residency_floor_mismatch_is_a_note_not_a_fail(self):
+        # PLAN-g4-pin-residency item 3: the mismatch's control re-run also differs -> the box's answers
+        # are not reproducible to the byte here, so the mismatch is the residency floor, not the pause:
+        # a NOTE carrying both control answers, and still ok (the gate's rc 0)
+        ev = pause.pause_evidence(self.SERVE_ANSWER, "answer")
+        res = {"mode": "answer", "low_tokens": 160, "low_tokens_while_normal_ran": 0, "normal_answer": "51",
+               "normal_s": 1.2, "same_as_control": False, "low_answered": True, "low_tail": "apple",
+               "control_tail": "apricot", "control2_tail": "apricot!", "residency_floor": True,
+               "evidence": ev}
+        ok, line = pause.pause_verdict(res)
+        self.assertTrue(ok, line)
+        self.assertIn("NOTE: residency floor", line)
+        self.assertIn("apricot", line)                       # both control answers ...
+        self.assertIn("apricot!", line)                      # ... carried in the NOTE
 
     def test_a_clean_run_passes(self):
         ev = pause.pause_evidence(self.SERVE_READ, "read")

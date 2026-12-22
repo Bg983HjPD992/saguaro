@@ -10,7 +10,13 @@
 # What it does: a test copy of the card model config on port 8092 with its OWN session dir, its OWN engine
 # log and the api_key dropped (the readiness poll and the requests send none) - everything it writes lands
 # under its --out folder (default scratch/layer-pause) and nothing of the live box's config, log or
-# sessions is touched (its config is only read).  SAGUARO_LAYER_PAUSE=1 and SAGUARO_PRIORITY_IDLE_S=0
+# sessions is touched (its config is only read).  The test copy also PINS expert residency
+# (PLAN-g4-pin-residency item 1: --adapt-every 0 --pcie-frac 0 --prefill 2048,
+# SAGUARO_ELASTIC_SLOTS_GIVE=0 - on a card that does not hold every expert the adaptive tier / PCIe /
+# elastic give-way move residency between requests and part greedy answers at near-ties, ref/REPORT.md),
+# and keeps the config's expert profile under the --out folder (item 2: today --expert-profile-save
+# writes the beta install's var/.../expert-profile.bin, a write into the install under test).
+# SAGUARO_LAYER_PAUSE=1 and SAGUARO_PRIORITY_IDLE_S=0
 # (P125j's defaults) are exported for the server it starts.  Then:
 #   phase L: a fresh TOKENS-token prompt (60K by default; sized with the server's own tokenizer, POST
 #            /api/tokens - the ~4 chars a token guess alone was ~20 % short: 48,061 for 60,000) asked at "low"
@@ -39,10 +45,15 @@
 # read's position, so a second cut has nothing to wait on), the engine's own chunk ("prompt chunk auto: N") for the
 # cut window, and the engine's own figures for the keep: "its read was stopped at X of N tokens (keeps X read: G10)"
 # and the resumed request's "X of N prompt tokens served by the slot's state" / "N prompt tokens (X reused)" - the
-# legs of the old-school reader ("prompt N tokens = R reused + K read") are not printed there.
+# legs of the old-school reader ("prompt N tokens = R reused + K read") are not printed there.  A resume the slot
+# served must reuse exactly what the stop kept; under memory pressure the engine parks the paused read (host RAM,
+# or its session file on disk) and resumes it from there (MANAGER NOTE 12-22: "reused from RAM" / "reused from its
+# session file") - a park resume is accepted as long as its reused figure covers the read up to the cut.
 # PASS: every cut resumed with M > 0, at least one cut landed between layers, the TTFT of a cut's normal
 # request was within FIRST_TOKEN_S, the reads summed to the prompt, and phase L's answer equals phase C's
-# (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  No benchmarks, nothing
+# (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  On a mismatch the
+# control is re-run once (PLAN-g4-pin-residency item 3): control != control is the box's residency floor -
+# a NOTE with both answers, exit 0, not the pause's FAIL.  No benchmarks, nothing
 # destructive.  It waits until the port is free before starting, and on exit kills whatever still holds the
 # port (the server's child engine can outlive the launcher).  Needs: curl + a python (the install's .venv).
 set -u -o pipefail
@@ -105,21 +116,60 @@ fail() { echo "FAIL: $*" >&2
 
 rm -rf "$DIR"; mkdir -p "$DIR" "$DIR/sessions"
 
-# ---- the test copy of the config: same engine, its own session dir, log and no key ---------------------------
+# ---- the test copy of the config: same engine, its own session dir, log, no key, residency pinned -------------
 CFG_T="$DIR/layer-pause.json"
-"$PYTHON" - "$CFG" "$CFG_T" "$DIR/sessions" "$ELOG" <<'PY' || fail "could not write the test config"
-import json, sys
+"$PYTHON" - "$CFG" "$CFG_T" "$DIR/sessions" "$ELOG" "$DIR" <<'PY' || fail "could not write the test config"
+import json, os, sys
 cfg = json.load(open(sys.argv[1]))
 args = list(cfg.get("args") or [])
 if "--session-dir" in args:
     args[args.index("--session-dir") + 1] = sys.argv[3]
 else:
     args += ["--session-dir", sys.argv[3]]
+# PLAN-g4-pin-residency item 1: pin expert residency in this step's test copy - the adaptive tier off,
+# no PCIe read share, a fixed prompt chunk, the slot give off (ref/REPORT.md: on a card that does not
+# hold every expert these move residency between requests and part greedy answers at near-ties).  The
+# batch path stays: --repeatable would pin the one-slot path, which is not what this step tests.
+for flag, value in (("--adapt-every", "0"), ("--pcie-frac", "0"), ("--prefill", "2048")):
+    if flag in args:
+        i = args.index(flag)
+        if i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
+            args[i + 1] = value
+        else:
+            args.insert(i + 1, value)          # a bare flag gets its value (the --kv-streaming lesson)
+    else:
+        args += [flag, value]
+# item 2: the expert profile stays in this run's --out folder, as cardrun.test_config does for pause.py
+# (today --expert-profile-save writes the beta install's var/.../expert-profile.bin: a write into the
+# install under test).  The --expert-profile load is read-only and stays where the config puts it.
+def under_out(value):
+    name = os.path.basename(str(value))
+    return os.path.join(sys.argv[5], name if name else "expert-profile.bin")
+_i = 0
+while _i < len(args):
+    if args[_i] == "--expert-profile-save":
+        if _i + 1 < len(args) and not str(args[_i + 1]).startswith("-"):
+            args[_i + 1] = under_out(args[_i + 1])
+            _i += 1
+        else:
+            # a bare flag would leave the engine saving to its default path (possibly inside the install
+            # under test): it gets the out folder's path (the --kv-streaming lesson)
+            args.insert(_i + 1, under_out(""))
+            _i += 2
+    else:
+        _i += 1
 cfg["args"] = args
+env = dict(cfg.get("env") or {})
+env["SAGUARO_ELASTIC_SLOTS_GIVE"] = "0"        # the slot give off (the setup's GENERIC_ENV writes it as "1")
+if isinstance(cfg.get("expert_profile_save"), str) and cfg["expert_profile_save"].strip():
+    cfg["expert_profile_save"] = under_out(cfg["expert_profile_save"])
+if env.get("SAGUARO_METAL_EXPERT_PROFILE_SAVE"):
+    env["SAGUARO_METAL_EXPERT_PROFILE_SAVE"] = under_out(env["SAGUARO_METAL_EXPERT_PROFILE_SAVE"])
+cfg["env"] = env
 cfg.pop("api_key", None)   # (a test copy: no key, the readiness poll and the requests send none)
 cfg["log"] = sys.argv[4]   # the engine's stderr lands in the out folder, not in the install's own log
-if __import__("os").environ.get("SAGUARO_TEST_EXE"):   # a build from tools/qfn/build.sh, to test a candidate engine
-    cfg["exe"] = __import__("os").environ["SAGUARO_TEST_EXE"]
+if os.environ.get("SAGUARO_TEST_EXE"):   # a build from tools/qfn/build.sh, to test a candidate engine
+    cfg["exe"] = os.environ["SAGUARO_TEST_EXE"]
 json.dump(cfg, open(sys.argv[2], "w"), indent=1)
 PY
 
@@ -305,20 +355,51 @@ if [ "$SLOT_READS" = 1 ]; then
     SERVED=()
     _n=0
     while IFS= read -r _line || [ -n "$_line" ]; do SERVED[$_n]="$_line"; _n=$((_n + 1)); done < <(engine_lines "$MARK_EL" | grep -oE "takes the request: continue \(hint [0-9]+\), [0-9]+ of $NTOK prompt tokens served" | awk '{print $7}')
-    ADM=$(engine_lines "$MARK_EL" | grep -oE "admitted beside the decoding slots: $NTOK prompt tokens \([0-9]+ reused\)" \
+    # MANAGER NOTE 12-22: under memory pressure the engine parks the paused read (to host RAM, or to its
+    # session file on disk) and resumes it from there - the admission's line then says "reused from RAM" /
+    # "reused from its session file", with the restored conversation's tokens as its reused figure.  A park
+    # resume is valid as long as that figure covers the read up to the cut (>= the stop); the slot's own
+    # exact-match check stands for a resume the slot served itself.
+    PARK=()
+    _n=0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        PARK[$_n]=$(printf '%s\n' "$_line" | grep -oE "\([0-9]+ reused\)" | head -1 | tr -dc '0-9')
+        _n=$((_n + 1))
+    done < <(engine_lines "$MARK_EL" | grep -E "admitted beside the decoding slots: $NTOK prompt tokens \([0-9]+ reused\) .*reused from (RAM|its session file)")
+    ADM=$(engine_lines "$MARK_EL" | grep -oE "admitted beside the decoding slots: $NTOK prompt tokens \(([0-9]+) reused\)" \
         | tail -1 | grep -oE "\([0-9]+" | tr -d '(')
-    echo "   engine: read stopped at ${STOPS[*]:-none}; resumes served ${SERVED[*]:-none}; the answering read reused ${ADM:-none}"
+    echo "   engine: read stopped at ${STOPS[*]:-none}; resumes served ${SERVED[*]:-none}; from the park reused ${PARK[*]:-none}; the answering read reused ${ADM:-none}"
     serve_lines "$MARK_L" | grep -oE "prompt read continued: [0-9,]+ of [0-9,]+ tokens reused" | sed 's/^/   server: /'
     [ "${#STOPS[@]}" -ge "$CUTS" ] || fail "the engine said no 'its read was stopped at X of $NTOK' line per cut (${STOPS[*]:-none})"
-    [ "${#SERVED[@]}" -ge "${#STOPS[@]}" ] || fail "a stopped read had no resume served by its slot (${SERVED[*]:-none})"
+    PARK_USED=0
     for k in "${!STOPS[@]}"; do
         [ "${STOPS[$k]}" -gt 0 ] || fail "a stopped read kept nothing (${STOPS[*]})"
-        [ "${SERVED[$k]}" = "${STOPS[$k]}" ] || fail "resume $((k + 1)) was served ${SERVED[$k]} tokens by its slot, the stop kept ${STOPS[$k]}: something was read twice or lost"
+        if [ "${SERVED[$k]:-}" = "${STOPS[$k]}" ]; then
+            continue          # the slot served the resume: it reused exactly what the stop kept
+        fi
+        covered=0
+        if [ "${#PARK[@]}" -gt 0 ]; then
+            for p in "${PARK[@]}"; do
+                [ "$p" -ge "${STOPS[$k]}" ] && covered=1 && break
+            done
+        fi
+        [ "$covered" = 1 ] || fail "resume $((k + 1)) was served ${SERVED[$k]:-nothing} tokens by its slot, the stop kept ${STOPS[$k]}, and no park resume (RAM / session file) reused at least that: something was read twice or lost"
+        PARK_USED=1
+        echo "   resume $((k + 1)) came from the park (host RAM / session file): its reused figure covers the read up to the cut"
     done
     # (bash 3.2 has no negative array subscripts: the last stop is the length-minus-one index)
-    [ "${ADM:-0}" = "${STOPS[$((${#STOPS[@]}-1))]}" ] || fail "the answering read reused ${ADM:-none}, the last stop kept ${STOPS[$((${#STOPS[@]}-1))]}"
+    LAST_STOP=${STOPS[$((${#STOPS[@]}-1))]}
+    if [ "${ADM:-0}" != "$LAST_STOP" ]; then
+        # a park resume's figure is the restored conversation's tokens: it covers the read up to the cut (>= the stop)
+        [ "$PARK_USED" = 1 ] && [ "${ADM:-0}" -ge "$LAST_STOP" ] \
+            || fail "the answering read reused ${ADM:-none}, the last stop kept ${LAST_STOP}"
+    fi
     SUM_K=$NTOK; LAST_N=$NTOK
-    echo "   every stop kept what it read and its resume reused exactly that"
+    if [ "$PARK_USED" = 1 ]; then
+        echo "   every stop kept what it read; its resume reused it from the slot or from the park (RAM / session file)"
+    else
+        echo "   every stop kept what it read and its resume reused exactly that"
+    fi
 else
 REUSED=()
 _n=0
@@ -346,24 +427,31 @@ fi
 # (an uninterrupted read's answer is the check: temperature 0, so the tokens must come out identical. The
 # same server with its caches would just reuse the conversation - so: stop it, empty its session dir, start
 # again.  Nothing else on the box is touched.)
+fresh_engine() {   # stop the server, empty its session dir and its engine log: the next start is fresh
+    kill "$(server_pid)" 2>/dev/null
+    for _ in $(seq 1 60); do [ -z "$(port_pids)" ] && break; sleep 1; done
+    for p in $(port_pids); do kill "$p" 2>/dev/null; done
+    sleep 2
+    rm -rf "$DIR/sessions"; mkdir -p "$DIR/sessions"
+    : > "$DIR/engine.log"                 # this control's engine lines on their own
+}
+ask_control() {   # $1: the tag (C, or C2 for the residency-floor probe's re-run); the answer in resp_$1.json
+    MARK_C=$(bytes_now "$SERVE_LOG")
+    start_server
+    echo "server pid $(server_pid) again (loading ...)"
+    wait_ready "$(server_pid)"
+    ask "$DIR/prompt_L.txt" "$1" || fail "the control request failed (see $DIR/resp_$1.json)"
+    grep -qE 'finish' "$DIR/resp_$1.json" 2>/dev/null || fail "the control did not answer"
+    [ "$(count "$MARK_C" 'prompt read paused')" -eq 0 ] || fail "the control was cut too (a request leaked from L?)"
+}
 echo "== phase C: the control - the same prompt, no interruption, fresh engine =="
-kill "$(server_pid)" 2>/dev/null
-for _ in $(seq 1 60); do [ -z "$(port_pids)" ] && break; sleep 1; done
-for p in $(port_pids); do kill "$p" 2>/dev/null; done
-sleep 2
-rm -rf "$DIR/sessions"; mkdir -p "$DIR/sessions"
-: > "$DIR/engine.log"                 # the control's engine lines on their own
-MARK_C=$(bytes_now "$SERVE_LOG")
-start_server
-echo "server pid $(server_pid) again (loading ...)"
-wait_ready "$(server_pid)"
-ask "$DIR/prompt_L.txt" C || fail "the control request failed (see $DIR/resp_C.json)"
-grep -qE 'finish' "$DIR/resp_C.json" 2>/dev/null || fail "the control did not answer"
-[ "$(count "$MARK_C" 'prompt read paused')" -eq 0 ] || fail "the control was cut too (a request leaked from L?)"
+fresh_engine
+ask_control C
 
 # ---- the verdict ---------------------------------------------------------------------------------------------
-cleanup
-"$PYTHON" - "$DIR/resp_L.json" "$DIR/resp_C.json" <<'PY' || fail "the interrupted read did not answer like the uninterrupted one"
+# (PLAN-g4-pin-residency item 3: on a mismatch the control is re-run once - control != control is the
+# box's residency floor, a NOTE with both answers, not the pause's FAIL.)
+"$PYTHON" - "$DIR/resp_L.json" "$DIR/resp_C.json" <<'PY'
 import json, sys
 def ans(f):   # the reasoning too: a thinking model's 64 tokens are all reasoning (content null on both sides)
     m = json.load(open(f, encoding="utf-8"))["choices"][0]["message"]
@@ -371,9 +459,40 @@ def ans(f):   # the reasoning too: a thinking model's 64 tokens are all reasonin
 a, b = ans(sys.argv[1]), ans(sys.argv[2])
 if a == b:
     print(f"answers identical ({len(a)} chars)")
-else:
-    i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
-    sys.exit(f"answers differ at char {i}:\n  cut:  {a[:i+40]!r}\n  plain: {b[:i+40]!r}")
+    sys.exit(0)
+i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+print(f"answers differ at char {i}:")
+print(f"  cut:  {a[:i+40]!r}")
+print(f"  plain: {b[:i+40]!r}")
+sys.exit(3)
 PY
-echo "PASS: P125j - the cut read paused between layers (first token of the normal request in ${TTFT_WORST}s," \
-     "resumes with M > 0, ${SUM_K} read against a ${LAST_N}-token prompt, answer matches the uninterrupted read)"
+cmp_rc=$?
+if [ "$cmp_rc" = 0 ]; then
+    cleanup
+    echo "PASS: P125j - the cut read paused between layers (first token of the normal request in ${TTFT_WORST}s," \
+         "resumes with M > 0, ${SUM_K} read against a ${LAST_N}-token prompt, answer matches the uninterrupted read)"
+    exit 0
+fi
+[ "$cmp_rc" = 3 ] || fail "the verdict comparison could not run (see $SERVE_LOG)"
+echo "== the cut answer differs from the control: re-running the control once (the residency-floor probe) =="
+fresh_engine
+ask_control C2
+"$PYTHON" - "$DIR/resp_C.json" "$DIR/resp_C2.json" <<'PY'
+import json, sys
+def ans(f):   # the control's two runs: the same prompt, temperature 0, a fresh engine each
+    m = json.load(open(f, encoding="utf-8"))["choices"][0]["message"]
+    return (m.get("reasoning_content") or "") + "\x00" + (m.get("content") or "")
+a, b = ans(sys.argv[1]), ans(sys.argv[2])
+if a == b:
+    sys.exit(4)          # the control reproduces itself: the cut's difference is real, not the floor
+i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+print("NOTE: residency floor - the control's own two runs differ (first at char "
+      f"{i}), so the cut's difference from the control is this box's answer floor, not the pause:")
+print(f"  control1: {a!r}")
+print(f"  control2: {b!r}")
+sys.exit(0)
+PY
+floor_rc=$?
+cleanup
+[ "$floor_rc" = 0 ] || fail "the cut answer differs from the control and the control reproduced (control == control2): the residency-floor probe found no floor - the answers above differ for real"
+exit 0

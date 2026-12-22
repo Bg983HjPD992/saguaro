@@ -210,13 +210,60 @@ def install_state_refusal(tc: dict, live: dict, out_dir: Path) -> str:
     return ""
 
 
-def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None) -> dict:
+# The residency pins pause.py's test copy carries (PLAN-g4-pin-residency item 1, the set ref/REPORT.md
+# proved on mortar's 16 GB card: with these the cut and the control answer byte-identically, 8/8).  The
+# adaptive tier off (--adapt-every 0), no PCIe read share (--pcie-frac 0), a fixed prompt chunk
+# (--prefill 2048) and the slot give off (SAGUARO_ELASTIC_SLOTS_GIVE=0): nothing moves expert residency
+# between two requests, so the two answers compare at all.  --repeatable is NOT used (it would pin the
+# one-slot path; G4 tests the batch path).
+PIN_RESIDENCY_ARGS = (("--adapt-every", "0"), ("--pcie-frac", "0"), ("--prefill", "2048"))
+PIN_RESIDENCY_ENV = "SAGUARO_ELASTIC_SLOTS_GIVE"
+
+
+def set_flag(args: list, flag: str, value) -> list:
+    """args with `flag value` in it: the flag's value replaced when it carries one, its value inserted
+    after a bare flag (the --kv-streaming lesson: a bare flag at the end is the config's own bad shape,
+    never an IndexError), the pair appended when the flag is absent."""
+    args = list(args)
+    value = str(value)
+    if flag in args:
+        i = args.index(flag)
+        if i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
+            args[i + 1] = value
+        else:
+            args.insert(i + 1, value)
+    else:
+        args += [flag, value]
+    return args
+
+
+def drop_flag(args: list, flag: str) -> list:
+    """args without `flag` (and the value it carries - a bare flag drops alone): the pin's "no
+    --expert-profile-save" - the engine must not save a learned profile that a later start would load
+    back (serve/qfn_engine.py's learned_profile_args swaps the load to it when the shapes match)."""
+    args = list(args)
+    while flag in args:
+        i = args.index(flag)
+        n = 2 if i + 1 < len(args) and not str(args[i + 1]).startswith("-") else 1
+        del args[i:i + n]
+    return args
+
+
+def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None,
+                pin_residency: bool = False) -> dict:
     """The test copy of a run config: its own log, session/slot folder and learned-state files under
     out_dir (the expert profile - the "expert_profile_save" key and the --expert-profile-save argument -
     included: PLAN gate-read-stall item 5), no api_key, the port set, and the exe moved to the TEST build
     when one is given.  The config itself is only read.  Raises ValueError when a state path the rewrite
     set does not know still points under the install (install_state_refusal): the copy refuses to start
-    rather than let the engine write into the production var dir."""
+    rather than let the engine write into the production var dir.
+
+    pin_residency (PLAN-g4-pin-residency item 1, pause.py's step): the proven pin set on top - the
+    PIN_RESIDENCY_ARGS flags set, PIN_RESIDENCY_ENV=0, and the expert profile save DROPPED (the
+    --expert-profile-save and --expert-profile-save-every arguments - the second orphaned without its
+    save target - and the "expert_profile_save" / "expert_profile_save_every" keys: with the key gone,
+    serve's learned_profile_args has nothing to re-add).  Default off: the other steps ask their own
+    questions and keep the config's residency settings (the profile still moves under out_dir, as before)."""
     out_dir = Path(out_dir).resolve()        # absolute: the engine runs from the INSTALL's engines/qfn, so a
                                              # relative folder landed inside the install (mortar/Paul 12-08)
     c = json.loads(json.dumps(cfg))          # a deep copy over JSON: what a config file can carry
@@ -224,6 +271,14 @@ def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None) -> 
     c["port"] = int(port)
     c["log"] = str(Path(out_dir) / "engine.log")
     args = list(c.get("args") or [])
+    if pin_residency:
+        for flag, value in PIN_RESIDENCY_ARGS:
+            args = set_flag(args, flag, value)
+        args = drop_flag(args, "--expert-profile-save")
+        args = drop_flag(args, "--expert-profile-save-every")   # (its save target is gone: an orphaned
+                                                                #  interval would be against the pin's intent)
+        c.pop("expert_profile_save", None)
+        c.pop("expert_profile_save_every", None)
     if "--session-dir" in args:              # QFN's saved conversations
         i = args.index("--session-dir")
         if i + 1 < len(args):                # a bare --session-dir is the config's own bad shape: leave
@@ -245,6 +300,8 @@ def test_config(cfg: dict, out_dir: Path, port: int, exe: str | None = None) -> 
     for key in STATE_ENV:                    # the learned-state files (usage, cpu-lane cal, ...)
         if env.get(key):
             env[key] = _under_out(env[key], out_dir)
+    if pin_residency:
+        env[PIN_RESIDENCY_ENV] = "0"         # the slot give off (the setup's GENERIC_ENV writes it as "1")
     if env:
         c["env"] = env
     if exe:
@@ -560,11 +617,12 @@ class CardServer:
         self.wait_ready()
 
 
-def write_test_config(cfg_path: Path, out: Path, port: int) -> tuple:
-    """Read the run config, write its test copy under `out`, and answer (path, test cfg, exe used)."""
+def write_test_config(cfg_path: Path, out: Path, port: int, pin_residency: bool = False) -> tuple:
+    """Read the run config, write its test copy under `out`, and answer (path, test cfg, exe used).
+    pin_residency: test_config's residency pin (PLAN-g4-pin-residency item 1, pause.py's step)."""
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     exe = test_exe(cfg)
-    tc = test_config(cfg, out, port, exe=exe)
+    tc = test_config(cfg, out, port, exe=exe, pin_residency=pin_residency)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     # a re-run starts with NO saved conversations: park_build's filler is deterministic (same seed, same
