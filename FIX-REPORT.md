@@ -103,6 +103,15 @@ budget".
 `Vmm` driver-entry block + the HIP `hip_*` functions) and calls those instead of the
 `Backend` family; removing them and rewiring the pool's ~35 call sites to call the family
 through a `Backend` (and linking `backend_cuda.cpp` into `maya-ds4`) is the completion.
+It is not a mechanical follow-up, though: the pool is default-constructed with no `Backend`
+to call (`el = std::make_unique<elastic::Pool>()`, `src/ds4/ds4_model.cu:2087`), so seating
+the family means threading a real `Backend` into the pool — and the engine's Ledger today
+holds the route's rejecting `observer_backend()` (§4's same blocker). The rewiring and the
+named overheads therefore hinge on one engine surgery: replacing the rejecting observer with
+a real `Backend`, which answers `mem_get_info` and changes the Ledger's memory accounting
+with GPU-runtime consequences. That decision is the manager's to make; it is not specified
+by ruling 12-21, and landing it blind on a CUDA-only tree (no card, no engine run) would be
+the one change here whose every consequence is unverifiable at the desk.
 
 **Why not landed this pass:** the pool's VMM path is GPU-only — no CPU test exercises it
 (its runtime correctness is gated by the manager's card, the review's exit gates
