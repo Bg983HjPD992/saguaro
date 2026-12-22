@@ -26,12 +26,23 @@ cards another run claims or whose clocks move under the measurement:
   3. the GPU claim (the card protocol, PERF-8): no CLAIM line for THIS run in the host's card log
      (/tmp/gpu-status - the file tools/release_gate.py, tools/ik2/claim.sh and tools/ik2/bench.py use): the run
      must have claimed the cards it is about to measure on.
-  4. the clock lock (PERF-6): clocks not locked on a multi-card NVIDIA host - an unpinned multi-card measurement
-     is void (mortar's 9070 XT is the noted exception: measured unlocked, noted per row).  `llm-gpu-clocks status`
-     answers per-card CSV ("0, 1590 MHz, 42.51 W, 44.50" - card, SM clock, power, temperature; the helper pins
-     with `nvidia-smi -lgc 1590,1590` and unlocked idle T4s read 300-585 MHz - mangonel-g4.out, 12-18), so
-     locked means EVERY card reads the pinned SM clock - the pin from SAGUARO_CLOCK_PIN_MHZ or the per-host
-     table HOST_CLOCK_PINS, never hard-coded in the check; anything else is unknown, and unknown refuses.
+   4. the clock lock (PERF-6): clocks not locked on a multi-card NVIDIA host - an unpinned multi-card measurement
+      is void (mortar's 9070 XT is the noted exception: measured unlocked, noted per row).  PLAN
+      gs-clock-under-load: the check reads the LOCK itself, not the live SM clock - under a production's load a
+      locked card's live clock sags below the pin (mangonel's 70 W T4s read 930-1470 MHz while serving, 12-22),
+      so a busy host's live reading cannot vouch for the lock and p3_exit's gs check (wrap="claim": no production
+      stop) refused on every busy box.  The first reading is the driver's own lock report - `nvidia-smi -q -d
+      CLOCK` (read-only; clocks_lock_state reads the "Locked Clocks" / "Applications Clocks" / "Clocks Event
+      Reasons" / "Clock Policy" lines, the shapes the plan names); what mangonel's 620.70.06 driver reports for
+      a locked card was checked 12-22 (read-only): Applications Clocks is deprecated there, no "Locked" section
+      exists and the applications-clocks event reason is the -ac setting's, not `nvidia-smi -lgc`'s - so on that
+      driver the lock reading is unknown and the check falls to the second reading: `llm-gpu-clocks status`'s
+      per-card CSV ("0, 1590 MHz, 42.51 W, 44.50" - card, SM clock, power, temperature; the helper pins with
+      `nvidia-smi -lgc 1590,1590` and unlocked idle T4s read 300-585 MHz - mangonel-g4.out, 12-18), which vouches
+      only when EVERY card reads the pinned SM clock (the plan: the live-clock reading is the fallback for when
+      idle - an idle locked card reads the pin, an unlocked one 300-585).  The pin comes from
+      SAGUARO_CLOCK_PIN_MHZ or the per-host table HOST_CLOCK_PINS, never hard-coded in the check; anything else
+      is unknown, and unknown refuses.
 
 P1 folds G0-G4 under this entry (PLAN-migration P1 item 14, ARCH 15.1): each gate is a module beside this one
 (tools/gate/g0.py ... g4.py) with its inputs, its pass rule (a pure function over recorded sample results) and
@@ -59,9 +70,10 @@ the verdict can drop or flag it; nothing is reloaded (the caller does that).  to
 request reloaded production Qwen4 on mangonel two minutes into a Q6_K A/B and every run then failed.
 
 Nothing here starts a server or runs a card in the tool itself: GS is the checks (its "measurement" is the
-verification), the clock-lock check only READS the clock state (`llm-gpu-clocks status`), and the gate modules'
-card runs go through an injectable runner - the real-host runs of G0-G4 are the manager's (this run's REPORT
-lists them; the CPU tests judge recorded sample results and never touch a card).
+verification), the clock-lock check only READS the clock state - the driver's lock report (`nvidia-smi -q -d
+CLOCK`) first, `llm-gpu-clocks status`'s live-clock CSV as the fallback (PLAN gs-clock-under-load) - and the
+gate modules' card runs go through an injectable runner - the real-host runs of G0-G4 are the manager's (this
+run's REPORT lists them; the CPU tests judge recorded sample results and never touch a card).
 
     tools/gate/run.py --gate GS --host mangonel --config saguaro-qwen4-....json
     tools/gate/run.py --gate G1 --host p40 --config <cfg> [--engine qfn]     # P1: every gate, one entry
@@ -119,14 +131,27 @@ NOT_A_TIMING_GATE = ("not a timing gate - the clean-build check binds only the g
 HOST_VENDORS = {"mangonel": "nvidia", "p40": "nvidia", "paul": "nvidia", "mortar": "amd", "mac": "apple"}
 HOST_CARDS = {"mangonel": 4, "p40": 1, "paul": 1, "mortar": 1, "mac": 1}
 
-# The SM clock each card box's cards are pinned to, in MHz - what `llm-gpu-clocks status`'s per-card CSV must
-# read on EVERY card for the clock check to answer "locked" (the helper /usr/local/sbin/llm-gpu-clocks pins with
+# The SM clock each card box's cards are pinned to, in MHz - what the clock check's readings vouch against:
+# the driver's lock report's locked clock (`nvidia-smi -q -d CLOCK`'s Locked / Applications Clocks sections,
+# PLAN gs-clock-under-load) and, as the fallback, `llm-gpu-clocks status`'s per-card CSV ("0, 1590 MHz, 42.51 W,
+# 44.50" - card, SM clock, power, temperature) on EVERY card (the helper /usr/local/sbin/llm-gpu-clocks pins with
 # `nvidia-smi -lgc 1590,1590`; the T4s' pinned SM clock is 1590, unlocked idle T4s read 300-585 MHz).  The pin
 # comes from SAGUARO_CLOCK_PIN_MHZ (tools/ik2/bench.py's SAGUARO_CLOCK_CMD convention's sibling) when set, else
 # from this table - never hard-coded in the check itself (PLAN gate-run-preflight item 1).  A box the table does
 # not name and the env does not pin is unknown, and unknown refuses on a multi-card NVIDIA host.
 HOST_CLOCK_PINS = {"mangonel": 1590}
 CLOCK_PIN_ENV = "SAGUARO_CLOCK_PIN_MHZ"
+
+# The driver's own lock reading (PLAN gs-clock-under-load): `nvidia-smi -q -d CLOCK`, read-only - a -q query
+# needs no root and locks or unlocks nothing.  SAGUARO_CLOCK_LOCK_CMD (the SAGUARO_CLOCK_CMD convention's
+# sibling) names another command on a box whose driver answers the lock differently; the answer is parsed by
+# clocks_lock_state, which reads the "Locked Clocks" / "Applications Clocks" / "Clocks Event Reasons" /
+# "Clock Policy" lines (the shapes the plan names) and vouches for nothing on a driver that reports no lock
+# state - mangonel's 620.70.06, checked 12-22 read-only: Applications Clocks deprecated, no Locked section,
+# the applications-clocks event reason the -ac setting's and not `-lgc`'s.  Unknown there falls to the
+# live-clock fallback (clocks_state), never refuses on its own.
+CLOCK_LOCK_CMD_DEFAULT = "nvidia-smi -q -d CLOCK"
+CLOCK_LOCK_CMD_ENV = "SAGUARO_CLOCK_LOCK_CMD"
 
 # ------------------------------------------------------------------------------------------------ the host entries
 # The gate host table (PLAN-p2-mac-gate, PLAN-migration P2 item 10 + its hosts row: "the Mac (QFN Metal, gated
@@ -418,16 +443,18 @@ def clock_pin(host: str) -> float | None:
 
 
 def clocks_state(rc, output: str, pin_mhz: float | None = None):
-    """True / False / None (unknown) from `llm-gpu-clocks status`'s answer.  The tool prints per-card CSV -
-    "0, 1590 MHz, 42.51 W, 44.50" (card index, SM clock, power, temperature; the helper pins with
+    """True / False / None (unknown) from `llm-gpu-clocks status`'s answer - the LIVE SM clock's CSV, and since
+    PLAN gs-clock-under-load the clock check's fallback reading (the driver's own lock report, clocks_lock_state,
+    answers first: the live clock sags below the pin under a load even on a locked card).  The tool prints
+    per-card CSV - "0, 1590 MHz, 42.51 W, 44.50" (card index, SM clock, power, temperature; the helper pins with
     `nvidia-smi -lgc 1590,1590`, unlocked idle T4s read 300-585 MHz - mangonel-g4.out, 12-18) - so LOCKED means
     the command SUCCEEDED (rc == 0 - a failed command's output cannot vouch for the lock state, and the runner's
     error path returns rc None) and EVERY card's line reads the pinned SM clock (pin_mhz:
     SAGUARO_CLOCK_PIN_MHZ or the per-host table).  An output that plainly says "unlocked"/"not locked" answers
     False; anything else - a failed command, no pin named, a line that does not parse, a card off the pin, a
-    card list that reads as empty - is unknown, and unknown refuses: the gate may not call a measurement
-    clock-locked it cannot read.  (This answers REPORT-p0-gate-run.md's open question 1: mangonel's status
-    prints the CSV, with no "locked" word for a word-based parser to find.)"""
+    card list that reads as empty - is unknown: the gate may not call a measurement clock-locked it cannot
+    read, and unknown refuses once both readings have said nothing.  (This answers REPORT-p0-gate-run.md's open
+    question 1: mangonel's status prints the CSV, with no "locked" word for a word-based parser to find.)"""
     if rc != 0:
         return None
     out = (output or "").lower()
@@ -468,11 +495,149 @@ def clocks_runner():
     return run
 
 
-def clocks_refusal(cfg: dict, host: str, runner=None) -> tuple:
+# --------------------------------------------------------------------- PLAN gs-clock-under-load: the LOCK reading
+# The live SM clock sags below the pin under a production's load even on a locked card (mangonel's 70 W T4s
+# read 930-1470 MHz while serving, 12-22), so the clock check reads the LOCK itself first - the driver's own
+# report - and keeps the live-clock CSV (clocks_state) as the fallback for when idle: an idle locked card reads
+# the pin there, an unlocked one 300-585 MHz.  The reader is `nvidia-smi -q -d CLOCK` (read-only; no root for a
+# -q query, nothing locked or unlocked here).  What a lock looks like differs by driver; the shapes read are
+# the plan's, and a driver that reports none of them (mangonel's 620.70.06, checked 12-22: Applications Clocks
+# "Requested functionality has been deprecated", no "Locked" section, the applications-clocks event reason the
+# -ac setting's and not `-lgc`'s) answers unknown - the fallback decides, and the reading never refuses on its
+# own (a busy box must not turn into a refusal because its driver is silent about the lock).
+
+def clocks_lock_state(rc, output: str, pin_mhz: float | None = None, cards: int | None = None):
+    """True / False / None (unknown) from the driver's own lock reading - `nvidia-smi -q -d CLOCK`'s per-GPU
+    text (PLAN gs-clock-under-load).  Per GPU block the reader looks for the plan's shapes: a "Locked Clocks"
+    (or "Locked Clocks Target") section's Graphics clock, an "Applications Clocks" section's Graphics clock
+    (the -ac setting, where a driver still carries it), a "Clocks Event Reasons" section's "Applications
+    Clocks Setting : Active", and a "Clock Policy" line that says locked.  A block whose lock reads the pin
+    vouches for that card; a lock reading off the pin contradicts; "Requested functionality has been
+    deprecated", N/A and an INACTIVE event reason vouch for nothing either way - the event reason tracks the
+    -ac setting, and the boxes' lock is `nvidia-smi -lgc`, which that reason cannot see (checked on
+    mangonel's 620.70.06, 12-22, read-only).  Every block vouching -> True; any block contradicting -> False;
+    anything else - a failed command, no pin named, no answer, fewer blocks than `cards`, a block with no
+    evidence - is unknown, and unknown falls to the live-clock reading (clocks_state).  The CSV form of
+    `--query-gpu=clocks_event_reasons.applications_clocks_setting` (one answer per card) is read too: every
+    card "Active" vouches; "Not Active" vouches for nothing (the same -ac caveat)."""
+    if rc != 0 or pin_mhz is None:
+        return None
+    lines = (output or "").splitlines()
+    vals = [ln.strip().lower() for ln in lines if ln.strip()]
+    if vals and all(re.match(r"^(active|not active|no info|n/a)$", v) for v in vals):
+        # the event-reason CSV form: only "Active" vouches, and "Not Active" vouches for nothing either way
+        # (the reason is the -ac setting's, not -lgc's) - unknown, the fallback decides
+        return True if all(v == "active" for v in vals) else None
+    if not vals:
+        return None
+    blocks, cur = [], None
+    for ln in lines:
+        if re.match(r"^GPU\b", ln):
+            cur = []
+            blocks.append(cur)
+        elif cur is not None:
+            cur.append(ln)
+    if not blocks:
+        blocks = [lines]                      # no per-GPU headers: the whole answer is one block
+    if cards is not None and len(blocks) < cards:
+        return None                           # fewer blocks than cards: it cannot vouch for every card
+    for block in blocks:
+        state = _lock_block_state(block, pin_mhz)
+        if state is False:
+            return False
+        if state is not True:
+            return None                       # a block with no evidence: the reading cannot vouch for every card
+    return True
+
+
+def _lock_block_state(block: list, pin_mhz: float) -> bool | None:
+    """One GPU block's lock state from its `nvidia-smi -q` text: True (a lock at the pin vouches), False (a
+    lock off the pin contradicts), None (nothing in the block says).  Lines are the block's own: a line with
+    a colon is "key : value", a line without one names the section that follows (nvidia-smi -q's shape:
+    section headers bare, keys indented under them)."""
+    secs: dict = {}
+    section = ""
+    for ln in block:
+        s = ln.strip()
+        if not s:
+            continue
+        if ":" in s:
+            key, _, value = s.partition(":")
+            secs.setdefault(section, []).append((key.strip(), value.strip()))
+        else:
+            section = s
+    evidence = False
+    for name, kvs in secs.items():
+        n = name.lower()
+        if n in ("locked clocks", "locked clocks target", "applications clocks"):
+            for key, value in kvs:
+                if key.lower() != "graphics":
+                    continue
+                m = re.match(r"^([\d.]+)\s*mhz$", value, re.IGNORECASE)
+                if not m:
+                    break                     # deprecated / N/A: the section says nothing either way
+                if float(m.group(1)) == pin_mhz:
+                    evidence = True
+                else:
+                    return False              # locked, but off the pin: contradicts
+        elif n == "clocks event reasons":
+            for key, value in kvs:
+                if key.lower() == "applications clocks setting":
+                    # "Active" vouches; "Not Active" vouches for nothing either way - the reason tracks the
+                    # -ac setting, and the boxes' lock is `nvidia-smi -lgc`, which it cannot see
+                    if value.lower() == "active":
+                        evidence = True
+                    break
+        elif n == "clock policy":
+            for key, value in kvs:
+                v = value.lower()
+                if "unlocked" in v or "not locked" in v:
+                    return False
+                if "lock" in v:
+                    evidence = True
+    return True if evidence else None
+
+
+def clocks_lock_runner():
+    """The real driver lock reading's runner: SAGUARO_CLOCK_LOCK_CMD (the SAGUARO_CLOCK_CMD convention's
+    sibling) or `nvidia-smi -q -d CLOCK`.  It only READS - a -q query needs no root and locks or unlocks
+    nothing (PLAN gs-clock-under-load).  A missing tool or a timeout is (None, str(e)): unknown, and the
+    clock check falls to the live-clock reading."""
+    cmd = (os.environ.get(CLOCK_LOCK_CMD_ENV) or CLOCK_LOCK_CMD_DEFAULT).split()
+
+    def run() -> tuple:
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            return p.returncode, (p.stdout or "") + (p.stderr or "")
+        except (OSError, subprocess.SubprocessError) as e:
+            return None, str(e)
+    return run
+
+
+def clocks_verdict(lock, live, pin_mhz: float | None = None, cards: int | None = None) -> tuple:
+    """The layered clock verdict (PLAN gs-clock-under-load): -> (state, source), state True / False / None
+    (unknown).  `lock` is the driver's own lock reading - (rc, output) of `nvidia-smi -q -d CLOCK`, parsed by
+    clocks_lock_state - and `live` the live-clock CSV reading - (rc, output) of `llm-gpu-clocks status`,
+    parsed by clocks_state; either may be None (not read).  The lock reading answers first: the live SM clock
+    sags below the pin under a measurement's own load even on a locked card (the 70 W cap), so a busy host's
+    live reading cannot vouch for the lock.  The live reading is the fallback for when the driver reports no
+    lock state or is unreadable - at idle it vouches both ways (an idle locked card reads the pin, an
+    unlocked one 300-585 MHz).  source names the reading that answered ("lock" / "live" / None)."""
+    state = clocks_lock_state(*(lock or (None, "")), pin_mhz, cards)
+    if state is not None:
+        return state, "lock"
+    state = clocks_state(*(live or (None, "")), pin_mhz)
+    return state, "live"
+
+
+def clocks_refusal(cfg: dict, host: str, runner=None, lock_run=None) -> tuple:
     """PERF-6: multi-card measurements are clock-locked; unpinned ones are void.  The check applies on a
     multi-card NVIDIA host (the known boxes' vendors and counts, else the config's); elsewhere it passes with a
-    note (mortar's 9070 XT is measured unlocked, noted per row - PERF-6's own exception).  Returns
-    (refusal, note)."""
+    note (mortar's 9070 XT is measured unlocked, noted per row - PERF-6's own exception).  PLAN
+    gs-clock-under-load: the LOCK is read first - the driver's own report (clocks_lock_runner, parsed by
+    clocks_lock_state) - and the live SM clock is the fallback for when idle (clocks_runner's CSV, parsed by
+    clocks_state): a locked card under a production's load reads below the pin, so the live reading alone
+    refused every busy box.  Returns (refusal, note)."""
     vendor = vendor_of(cfg, host)
     if vendor != "nvidia":
         return "", f"the clock-lock check does not apply (host {host!r} is not NVIDIA as far as anything says)"
@@ -485,15 +650,19 @@ def clocks_refusal(cfg: dict, host: str, runner=None) -> tuple:
     if n < 2:
         return "", f"single-card ({n} card) - PERF-6's clock-lock clause is for multi-card measurements"
     pin = clock_pin(host)
-    rc, output = (runner or clocks_runner())()
-    state = clocks_state(rc, output, pin)
+    rc_l, out_l = (lock_run or clocks_lock_runner())()
+    state = clocks_lock_state(rc_l, out_l, pin, cards=n)
+    if state is None:
+        rc, output = (runner or clocks_runner())()
+        state = clocks_state(rc, output, pin)
     if state is None:
         pin_words = (f"locked means every card reads the pinned SM clock ({pin:g} MHz on {host!r})"
                      if pin is not None else
                      f"no pinned SM clock is named for host {host!r} - {CLOCK_PIN_ENV} or a HOST_CLOCK_PINS row")
-        return (f"the clock-lock state cannot be read on a multi-card NVIDIA host ({n} cards) - "
-                f"`{(os.environ.get('SAGUARO_CLOCK_CMD') or CLOCK_CMD_DEFAULT)} status` did not answer a "
-                f"readable lock state ({pin_words}); fix: run it by hand and lock the clocks "
+        return (f"the clock-lock state cannot be read on a multi-card NVIDIA host ({n} cards) - the driver's "
+                f"lock reading (`{os.environ.get(CLOCK_LOCK_CMD_ENV) or CLOCK_LOCK_CMD_DEFAULT}`) and "
+                f"`{(os.environ.get('SAGUARO_CLOCK_CMD') or CLOCK_CMD_DEFAULT)} status` did not together answer "
+                f"a readable lock state ({pin_words}); fix: run them by hand and lock the clocks "
                 f"(`{(os.environ.get('SAGUARO_CLOCK_CMD') or CLOCK_CMD_DEFAULT)} lock`) before measuring",
                 "clocks: unknown")
     if not state:

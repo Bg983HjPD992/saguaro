@@ -24,6 +24,13 @@ What is pinned, per PLAN item 2's four refusals and item 3's two asks:
     no "locked" word): locked when EVERY card reads the pinned SM clock, the pin from SAGUARO_CLOCK_PIN_MHZ or
     the per-host table (never hard-coded in the check), unknown - refusing - on anything else (idle clocks, a
     card off the pin, no pin named); AMD and single-card hosts skip with a note (PERF-6's own exception);
+  * PLAN gs-clock-under-load: the LOCK is read first, not the live SM clock - a locked card under a
+    production's load reads below the pin (mangonel's 70 W T4s, 930-1470 MHz), so the driver's own report
+    (`nvidia-smi -q -d CLOCK`: the "Locked Clocks" / "Applications Clocks" / "Clocks Event Reasons" /
+    "Clock Policy" lines, and the event-reason query's CSV) answers first, the live CSV is the fallback for
+    when idle, and a driver that reports no lock state (mangonel's 620.70.06: Applications Clocks deprecated,
+    no Locked section - checked 12-22, read-only) falls to the fallback instead of refusing a busy box on its
+    own silence;
   * every refusal string carries "fix:" (PLAN item 3);
   * --dry-run prints every check with its verdict and writes nothing;
   * the entry refuses the gate P0 has not landed (GM) with where it lands; G0-G4 are folded in under P1
@@ -85,6 +92,56 @@ REAL_IDLE = ("0, 300 MHz, 42.51 W, 44.50\n"
              "2, 300 MHz, 41.02 W, 44.10\n"
              "3, 450 MHz, 39.77 W, 43.50\n")
 
+# PLAN gs-clock-under-load: the live SM clock sags below the pin under a production's load even on a LOCKED
+# card - mangonel's 70 W T4s read 930-1470 MHz while serving (12-22, read-only) - so the live CSV alone cannot
+# vouch for the lock on a busy box.  This is that live CSV, under load.
+UNDER_LOAD = ("0, 1050 MHz, 65.00 W, 60.0\n"
+              "1, 1245 MHz, 68.00 W, 61.0\n"
+              "2, 975 MHz, 69.00 W, 62.0\n"
+              "3, 1470 MHz, 61.00 W, 59.0\n")
+
+# `nvidia-smi -q -d CLOCK` on a driver that reports the lock (the plan's "Locked" lines): every card's Locked
+# Clocks at the pin while the live clock sags under the load.
+LOCKED_Q = ("GPU 00000000:03:00.0\n"
+            "    Clocks\n"
+            "        Graphics                                       : 1050 MHz\n"
+            "        SM                                             : 1050 MHz\n"
+            "    Locked Clocks\n"
+            "        Graphics                                       : 1590 MHz\n"
+            "        Memory                                         : 5000 MHz\n"
+            "GPU 00000000:04:00.0\n"
+            "    Clocks\n"
+            "        Graphics                                       : 1245 MHz\n"
+            "    Locked Clocks\n"
+            "        Graphics                                       : 1590 MHz\n"
+            "        Memory                                         : 5000 MHz\n")
+
+# The REAL mangonel driver's -q -d CLOCK shape (620.70.06, checked 12-22 read-only): Applications Clocks
+# deprecated, NO "Locked" section, Clock Policy only Auto Boost N/A - the -lgc lock is invisible to nvidia-smi
+# there, so the lock reading vouches for nothing and the live-clock fallback decides.
+REAL_Q_NO_LOCK_REPORT = ("GPU 00000000:03:00.0\n"
+                         "    Clocks\n"
+                         "        Graphics                                       : 1590 MHz\n"
+                         "        SM                                             : 1590 MHz\n"
+                         "        Memory                                         : 5000 MHz\n"
+                         "    Applications Clocks\n"
+                         "        Graphics                                       : Requested functionality has been deprecated\n"
+                         "        Memory                                         : Requested functionality has been deprecated\n"
+                         "    Default Applications Clocks\n"
+                         "        Graphics                                       : Requested functionality has been deprecated\n"
+                         "    Max Clocks\n"
+                         "        Graphics                                       : 1590 MHz\n"
+                         "    Clock Policy\n"
+                         "        Auto Boost                                     : N/A\n"
+                         "        Auto Boost Default                             : N/A\n"
+                         "GPU 00000000:04:00.0\n"
+                         "    Clocks\n"
+                         "        Graphics                                       : 1590 MHz\n"
+                         "    Applications Clocks\n"
+                         "        Graphics                                       : Requested functionality has been deprecated\n"
+                         "    Clock Policy\n"
+                         "        Auto Boost                                     : N/A\n")
+
 
 def locked_ok():
     return (0, REAL_LOCKED)
@@ -103,6 +160,13 @@ class GateTest(unittest.TestCase):
         self.build = WORK / "build"
         self.build.mkdir()
         self.status = WORK / "gpu-status"
+        # PLAN gs-clock-under-load: the clock check reads the driver's lock report first - the CPU tests never
+        # run nvidia-smi (no card, the house rule), so the lock reading answers "no report" here and the
+        # injected live-clock runner decides; the lock-path tests below patch this per test.  (The seam is the
+        # FACTORY - clocks_lock_runner() returns the answer callable - so the fake returns one.)
+        patcher = mock.patch.object(G, "clocks_lock_runner", lambda: (lambda: (None, "")))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         shutil.rmtree(WORK, ignore_errors=True)
@@ -386,6 +450,99 @@ class GateTest(unittest.TestCase):
         self.assertTrue(G.clocks_state(0, "0, 1500 MHz, 40.0 W, 44.0\n1, 1500 MHz, 41.0 W, 44.0", 1500))
         self.assertIsNone(G.clocks_state(0, "", 1590))              # an empty answer: unknown
         self.assertIsNone(G.clocks_state(0, "1590 MHz\n1590 MHz", 1590))   # no CSV commas: unknown
+
+    # ------------------------------------------- PLAN gs-clock-under-load: the LOCK is read, not the live clock
+    def test_a_locked_card_under_load_passes_on_the_drivers_lock_reading(self):
+        # the plan's own case: clocks locked, production serving, the live SM clock below the pin (mangonel's
+        # 70 W T4s read 930-1470 MHz) - the live reading alone refused; the driver's lock reading vouches
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (0, UNDER_LOAD),
+                                     lock_run=lambda: (0, LOCKED_Q))
+        self.assertEqual(why, "")
+        self.assertEqual(note, "clocks: locked")
+
+    def test_the_lock_reading_off_the_pin_refuses(self):
+        wrong = LOCKED_Q.replace("1590 MHz", "1500 MHz")          # locked, but off the pin: contradicts
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", locked_ok, lock_run=lambda: (0, wrong))
+        self.assertIn("not locked", why)
+        self.assertIn("PERF-6", why)
+        self.assertIn("fix:", why)
+        self.assertEqual(note, "clocks: unlocked")
+
+    def test_a_driver_without_a_lock_report_falls_back_to_the_live_clock(self):
+        # mangonel's 620.70.06 (checked 12-22, read-only): Applications Clocks deprecated, no "Locked"
+        # section, Clock Policy only Auto Boost N/A - the lock reading vouches for nothing and the live CSV
+        # (the fallback for when idle) decides
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", locked_ok,
+                                     lock_run=lambda: (0, REAL_Q_NO_LOCK_REPORT))
+        self.assertEqual(why, "")
+        self.assertEqual(note, "clocks: locked")                  # the idle live reading vouches
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (0, REAL_IDLE),
+                                     lock_run=lambda: (0, REAL_Q_NO_LOCK_REPORT))
+        self.assertIn("cannot be read", why)                      # an unlocked idle card: the fallback cannot vouch
+        self.assertIn("fix:", why)
+        self.assertEqual(note, "clocks: unknown")
+        # the refusal names BOTH readings and the fix
+        why, _ = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (None, "gone"),
+                                  lock_run=lambda: (None, "no nvidia-smi here"))
+        self.assertIn("nvidia-smi -q -d CLOCK", why)
+        self.assertIn("llm-gpu-clocks", why)
+
+    def test_the_event_reason_reading_vouches_only_when_active(self):
+        event = ("GPU 0\n    Clocks Event Reasons\n        Idle                            : Not Active\n"
+                 "        Applications Clocks Setting     : Active\n"
+                 "GPU 1\n    Clocks Event Reasons\n        Idle                            : Not Active\n"
+                 "        Applications Clocks Setting     : Active\n")
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (0, UNDER_LOAD),
+                                     lock_run=lambda: (0, event))
+        self.assertEqual((why, note), ("", "clocks: locked"))
+        # "Not Active" vouches for nothing either way (the reason is the -ac setting's, and the boxes' lock is
+        # -lgc): the under-load live CSV then reads unknown, and unknown refuses
+        not_active = event.replace(": Active", ": Not Active")
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (0, UNDER_LOAD),
+                                     lock_run=lambda: (0, not_active))
+        self.assertIn("cannot be read", why)
+        self.assertEqual(note, "clocks: unknown")
+
+    def test_clocks_lock_state_reads_the_shapes(self):
+        self.assertTrue(G.clocks_lock_state(0, LOCKED_Q, 1590, cards=2))
+        self.assertIsNone(G.clocks_lock_state(0, LOCKED_Q, 1590, cards=4))   # fewer blocks than cards: cannot vouch
+        self.assertFalse(G.clocks_lock_state(0, LOCKED_Q.replace("1590 MHz", "1500 MHz"), 1590, cards=2))
+        self.assertIsNone(G.clocks_lock_state(0, REAL_Q_NO_LOCK_REPORT, 1590, cards=2))  # no evidence: unknown
+        self.assertIsNone(G.clocks_lock_state(1, LOCKED_Q, 1590))            # a failed command cannot vouch
+        self.assertIsNone(G.clocks_lock_state(None, LOCKED_Q, 1590))
+        self.assertIsNone(G.clocks_lock_state(0, LOCKED_Q, None))            # no pin named
+        self.assertIsNone(G.clocks_lock_state(0, "", 1590))
+        # the event-reason query's CSV form: every card "Active" vouches; "Not Active" vouches for nothing
+        self.assertTrue(G.clocks_lock_state(0, "Active\nActive\n", 1590))
+        self.assertIsNone(G.clocks_lock_state(0, "Active\nNot Active\n", 1590))
+        # a "Clock Policy" line that says locked vouches; one that says unlocked contradicts
+        policy = "GPU 0\n    Clock Policy\n        Clock State                      : Locked\n"
+        self.assertTrue(G.clocks_lock_state(0, policy, 1590))
+        self.assertFalse(G.clocks_lock_state(0, policy.replace("Locked", "Unlocked"), 1590))
+
+    def test_clocks_verdict_layers_the_readings(self):
+        state, source = G.clocks_verdict((0, LOCKED_Q), (0, UNDER_LOAD), 1590, cards=2)
+        self.assertEqual((state, source), (True, "lock"))         # the lock outranks the under-load live reading
+        state, source = G.clocks_verdict((0, REAL_Q_NO_LOCK_REPORT), (0, REAL_LOCKED), 1590)
+        self.assertEqual((state, source), (True, "live"))         # a silent driver falls to the live CSV
+        state, source = G.clocks_verdict(None, (None, "gone"), 1590)
+        self.assertEqual((state, source), (None, "live"))         # both unreadable: unknown
+
+    def test_the_lock_runner_is_a_read_only_nvidia_smi_query(self):
+        self.assertEqual(G.CLOCK_LOCK_CMD_DEFAULT, "nvidia-smi -q -d CLOCK")   # read-only: a -q query
+        self.assertEqual(G.CLOCK_LOCK_CMD_ENV, "SAGUARO_CLOCK_LOCK_CMD")       # ... and another command's seam
+
+    def test_gs_under_load_with_a_locked_driver_passes_end_to_end(self):
+        # the plan's scenario end to end: GS on mangonel while production serves - the live CSV reads under the
+        # pin, the driver's lock reading vouches the lock, and the gate passes with "clocks: locked"
+        self.write_build(marker=THIS, stamp=THIS)
+        self.status.write_text(f"CLAIM {G.claim_tag('mangonel')}: x\n")
+        with mock.patch.object(G, "clocks_lock_runner", lambda: (lambda: (0, LOCKED_Q))):
+            ok, lines = G.run_gate("GS", "mangonel", self.make_config(), out=WORK / "out-load",
+                                   build_dir=str(self.build), status_path=self.status, tree=self.tree,
+                                   clocks_run=lambda: (0, UNDER_LOAD))
+        self.assertTrue(ok, lines)
+        self.assertTrue(any(l.startswith("PASS: GS on mangonel") and l.endswith("clocks: locked") for l in lines))
 
     def test_clock_pin_env_and_table(self):
         # the pin comes from SAGUARO_CLOCK_PIN_MHZ or the per-host table - never hard-coded in the check
