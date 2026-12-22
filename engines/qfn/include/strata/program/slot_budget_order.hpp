@@ -41,4 +41,16 @@ inline bool give_runs(const GiveOrder& o, std::string& why) {
     return why.empty();
 }
 
+/// p40-g4-diag: a --vram-elastic segmented cache (one NVIDIA card at parallel 1 with pictures: the setup writes
+/// "vram_elastic" for the encoder's loan) refuses the give, yet the give lends the encoder the same room (VLEND) and
+/// also backs the slots' K/V.  So where the give would run but for the segments - the cache asked segmented, batch
+/// slots in VMM mode (SAGUARO_ELASTIC_SLOTS=1, --batch >= 1) - the segments yield and the cache opens in VMM.
+inline bool segments_yield(const GiveOrder& o, bool elastic_batch_slots) {
+    if (!o.cache_segmented || !elastic_batch_slots) return false;
+    GiveOrder v = o;
+    v.cache_segmented = false;
+    std::string why;
+    return give_runs(v, why);
+}
+
 }  // namespace strata::program::slot_budget_order

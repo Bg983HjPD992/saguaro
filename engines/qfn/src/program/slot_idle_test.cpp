@@ -116,6 +116,39 @@ int main() {
         std::string why;
         CHECK(!give_runs(o, why) && why == "--adapt-async is on");
     }
+    // p40-g4-diag: Paul's P40 order (one NVIDIA card, "vram_elastic" for the pictures, --batch 1, the ELASTIC_SLOTS
+    // keys) - the segments yield so the cache opens in VMM and the give runs, as on the T4 and the 9070 XT
+    using strata::program::slot_budget_order::segments_yield;
+    {
+        GiveOrder o = vmm_host();
+        o.cache_segmented = true;
+        CHECK(segments_yield(o, true));
+        o.cache_segmented = false;                     // the give's decision with the yield applied
+        std::string why = "stale";
+        CHECK(give_runs(o, why) && why.empty());
+    }
+    {
+        GiveOrder o = vmm_host();
+        CHECK(!segments_yield(o, true));               // not segmented: nothing to yield (the VMM hosts: a no-op)
+        o.cache_segmented = true;
+        CHECK(!segments_yield(o, false));              // no elastic batch slots: the segments keep the VRAM command
+    }
+    for (bool GiveOrder::* f : {&GiveOrder::adapt_async, &GiveOrder::prefill_head_alias, &GiveOrder::no_pool,
+                                &GiveOrder::profile_empty, &GiveOrder::cache_empty}) {
+        GiveOrder o = vmm_host();
+        o.cache_segmented = true;
+        o.*f = true;                                   // the give refuses for another reason: the segments stay
+        CHECK(!segments_yield(o, true));
+    }
+    {
+        GiveOrder o = vmm_host();
+        o.cache_segmented = true;
+        o.give_env = false;                            // SAGUARO_ELASTIC_SLOTS_GIVE off: the segments stay
+        CHECK(!segments_yield(o, true));
+        o.give_env = true;
+        o.vmm_every_card = false;                      // a card without VMM: the segments stay
+        CHECK(!segments_yield(o, true));
+    }
     if (fails == 0) std::printf("slot_idle_test: all passed\n");
     return fails == 0 ? 0 : 1;
 }
