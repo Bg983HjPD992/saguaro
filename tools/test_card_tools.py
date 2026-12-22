@@ -218,6 +218,19 @@ class LayerPauseConfigWriter(unittest.TestCase):
         self.assertEqual(tc["env"]["SAGUARO_METAL_EXPERT_PROFILE_SAVE"], str(self.OUT / "x.bin"))
         self.assertEqual(a[a.index("--expert-profile") + 1], "var/m/expert-profile.bin")   # the load: read-only
 
+    def test_a_bare_expert_profile_save_gets_the_out_folder_path(self):
+        # the review's nit 2: a bare --expert-profile-save left in place would have the engine save to its
+        # default path - possibly inside the install under test (the very write item 2 removes)
+        tc = self.write({"exe": "saguaro-qfn", "args": ["--batch", "2", "--expert-profile-save"]})
+        a = tc["args"]
+        self.assertEqual(a[a.index("--expert-profile-save") + 1], str(self.OUT / "expert-profile.bin"))
+        self.assertEqual(a[a.index("--batch") + 1], "2")
+        tc = self.write({"exe": "saguaro-qfn",
+                         "args": ["--expert-profile-save", "--kv-streaming", "1"]})
+        a = tc["args"]
+        self.assertEqual(a[a.index("--expert-profile-save") + 1], str(self.OUT / "expert-profile.bin"))
+        self.assertEqual(a[a.index("--kv-streaming") + 1], "1")   # the next flag is not eaten as the value
+
     def test_the_copy_keeps_its_other_surgeries(self):
         tc = self.write({"exe": "saguaro-qfn", "api_key": "secret", "log": "logs/live.log",
                          "args": ["--session-dir", "var/live/sessions"]})

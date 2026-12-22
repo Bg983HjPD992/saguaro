@@ -145,9 +145,19 @@ for flag, value in (("--adapt-every", "0"), ("--pcie-frac", "0"), ("--prefill", 
 def under_out(value):
     name = os.path.basename(str(value))
     return os.path.join(sys.argv[5], name if name else "expert-profile.bin")
-for i, a in enumerate(args):
-    if a == "--expert-profile-save" and i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
-        args[i + 1] = under_out(args[i + 1])
+_i = 0
+while _i < len(args):
+    if args[_i] == "--expert-profile-save":
+        if _i + 1 < len(args) and not str(args[_i + 1]).startswith("-"):
+            args[_i + 1] = under_out(args[_i + 1])
+            _i += 1
+        else:
+            # a bare flag would leave the engine saving to its default path (possibly inside the install
+            # under test): it gets the out folder's path (the --kv-streaming lesson)
+            args.insert(_i + 1, under_out(""))
+            _i += 2
+    else:
+        _i += 1
 cfg["args"] = args
 env = dict(cfg.get("env") or {})
 env["SAGUARO_ELASTIC_SLOTS_GIVE"] = "0"        # the slot give off (the setup's GENERIC_ENV writes it as "1")
