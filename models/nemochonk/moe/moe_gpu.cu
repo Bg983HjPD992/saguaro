@@ -1181,11 +1181,15 @@ void launch_gemv(int epi, const GemvArgs& a, unsigned items, cudaStream_t s) {
             return;
         }
         // the matrix's bytes unaligned: the per-row kernel - the stage kernel's own fall-through (:1148-1150)
-    } else if (r != 0) {
+    } else if (r != 0 && (a.mode == 0 || r == 1)) {
+        // The per-row kernel at the table's R.  The experts' mode takes R = 1 only: one activation row an
+        // item, and gemv_kernel's R > 1 reads the rows past it and writes the slots past them (:1009-1033) -
+        // a Q8_0 cell of 4 / 8 is the dense GEMV's activation rows, so an expert call with such a cell
+        // declines to the old dispatch below (its R = 1 an item's own), as a cell no kernel takes does.
         const dim3 g((unsigned) ((a.out + kGvWarps - 1) / kGvWarps), items);
         if (r == 1) launch_gemv_r<WT, 1>(epi, a, g, s);
         else if (r == 4) launch_gemv_r<WT, 4>(epi, a, g, s);
-        else launch_gemv_r<WT, kGvRows>(epi, a, g, s);   // 8: the dense Q8_0's rows (the experts' mode is 1)
+        else launch_gemv_r<WT, kGvRows>(epi, a, g, s);   // 8: the dense Q8_0's rows, guarded to cover a.T
         return;
     }
     if (launch_stage<WT>(epi, a, items, s)) return;
