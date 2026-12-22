@@ -88,7 +88,11 @@ the reason rather than starting it:
   * a CLAIM line of ANOTHER run in the host's card log - the cards are claimed, the measurement would fight it;
   * clocks not locked (or the state unreadable) on a multi-card NVIDIA host - mangonel's 4x T4 (PERF-6; mortar's
     9070 XT is the noted exception - measured unlocked, noted per row - and Paul's box is single-card, so the
-    clock-lock clause does not apply there either);
+    clock-lock clause does not apply there either).  PLAN gs-clock-under-load: the guard reads the driver's
+    lock report first (`nvidia-smi -q -d CLOCK`, read-only) and the live-clock CSV only as the fallback - it
+    reads the facts BEFORE the check's wrap stops production, and under a production's load the live SM clock
+    sags below the pin even on a locked card (mangonel's 70 W T4s, 930-1470 MHz), so the sag alone must not
+    refuse a busy box;
   * on Paul's box: GPU 1 not idle (nvidia-smi -i 1 shows another program holding it) or its use unreadable -
     the box is idle only, and GPU 1 only.
 The hold rule is not a refusal: the script ESTABLISHES it (touch before, trap rm after) exactly as release_gate
@@ -200,23 +204,41 @@ def _wrap(host: str, a, kind: str) -> str:
 
 
 def _measured_dump(gate: str, host: str) -> str:
-    """The gate's own result JSON (scratch/p3-exit/gate-<gate>-<host>-<config hash>.json - tools/gate/run.py's
-    record) printed after the marker, so the results file carries the measured numbers.  The newest matching
-    file is this run's when the run just wrote it (a stale one from another config only rides along when this
-    run wrote none - the gate's own exit code is the verdict either way)."""
-    return (f'if [ -d "$GATE_OUT" ]; then\n'
-            f'  f=$(ls -t "$GATE_OUT"/gate-{gate}-{host}-*.json 2>/dev/null | head -1)\n'
-            f'  [ -n "$f" ] && {{ echo "{MEASURED_MARK}"; cat "$f"; }}\n'
-            f"fi\n")
+    """The gate's own result JSON (~/.cache/saguaro-p3-exit/gate-<gate>-<host>-<config hash>.json -
+    tools/gate/run.py's record) printed after the marker, so the results file carries the measured numbers.
+    PLAN gs-clock-under-load: only a file THIS run wrote rides along - the run's own config hash's file with
+    an mtime at/after the script's start (GATE_START), else any matching file with a fresh mtime.  The old
+    `ls -t | head -1` took the newest matching file of ANY run: when this run refused (the gate writes no
+    result JSON on a refusal) it carried an older run's - another config's, or this host's from before - and
+    the results file recorded numbers this run never measured, pushing this run's REFUSE lines out of the
+    tail.  A refused run now dumps nothing: its REFUSE lines stay the tail (run_host's FAIL row)."""
+    return (
+        "# the measured JSON rides only from a result file THIS run wrote (PLAN gs-clock-under-load): the\n"
+        "# run's own config hash's file, mtime at/after the script's start - an older run's never does\n"
+        "GH=$(\"$BETA/.venv/bin/python\" -c 'import hashlib,sys; "
+        "print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest()[:16])' \"$CFG\" 2>/dev/null)\n"
+        "fresh() { m=$(stat -c %Y \"$1\" 2>/dev/null || stat -f %m \"$1\" 2>/dev/null); "
+        "[ -n \"$m\" ] && [ \"$m\" -ge \"$GATE_START\" ]; }\n"
+        f"f=\"$GATE_OUT/gate-{gate}-{host}-$GH.json\"\n"
+        "if [ -z \"$GH\" ] || [ ! -f \"$f\" ] || ! fresh \"$f\"; then\n"
+        "  f=\"\"\n"
+        f"  for g in \"$GATE_OUT\"/gate-{gate}-{host}-*.json; do\n"
+        "    [ -f \"$g\" ] || continue\n"
+        "    if fresh \"$g\"; then f=\"$g\"; break; fi\n"
+        "  done\n"
+        "fi\n"
+        f"[ -n \"$f\" ] && {{ echo \"{MEASURED_MARK}\"; cat \"$f\"; }}\n"
+    )
 
 
 def _gate_script(host: str, a, gate: str, extra: str, wrap: str) -> str:
     """One tools/gate/run.py check: cd into the beta install, pick the host's config (release_gate's own pick:
     --config when named, else its most recently used - the sidecars never taken for one), the card protocol
-    around it, then the gate with THIS run's claim tag."""
+    around it, then the gate with THIS run's claim tag.  GATE_START is the script's start second: _measured_dump
+    takes only a result file written at/after it (PLAN gs-clock-under-load)."""
     beta = shlex.quote(a.beta)
     # the gates refuse an --out inside the install (the 12-02 session-folder sweep): theirs goes to the cache
-    return (f"BETA={beta}\ncd \"$BETA\" || exit 1\n"
+    return (f"BETA={beta}\nGATE_START=$(date +%s)\ncd \"$BETA\" || exit 1\n"
             + 'GATE_OUT="${XDG_CACHE_HOME:-$HOME/.cache}/saguaro-p3-exit"; mkdir -p "$GATE_OUT"\n'
             + RG._config_pick(a)
             + _wrap(host, a, wrap)
@@ -596,7 +618,10 @@ def timing_guard(host: str, facts: dict) -> list:
       * no CLAIM line of ANOTHER run in the host's card log - the cards are claimed;
       * clocks locked on a multi-card NVIDIA host (mangonel's 4x T4 - PERF-6; the state unreadable also
         refuses - the gate may not call a measurement clock-locked it cannot read; mortar is AMD and Paul's
-        box single-card, so the clause does not apply there);
+        box single-card, so the clause does not apply there).  PLAN gs-clock-under-load: the guard reads the
+        driver's lock report first (`nvidia-smi -q -d CLOCK`, read-only) and the live-clock CSV only as the
+        fallback - the guard reads the facts BEFORE the check's wrap stops production, so on a busy host the
+        live SM clock sags below the pin even on a locked card and the sag alone must not refuse;
       * on Paul's box: GPU 1 idle and its use readable (the box is idle only, GPU 1 only - GPU 0 is his own).
     The hold rule is not refused here: the script establishes the hold (touch before, trap rm after) exactly
     as release_gate does."""
@@ -612,7 +637,11 @@ def timing_guard(host: str, facts: dict) -> list:
     vendor = GATERUN.HOST_VENDORS.get(host)
     cards = GATERUN.HOST_CARDS.get(host)
     if vendor == "nvidia" and (cards or 0) >= 2:
-        state = GATERUN.clocks_state(*(facts.get("clocks") or (None, "")), GATERUN.clock_pin(host))   # (the pin: gate-run-preflight)
+        # PLAN gs-clock-under-load: the driver's lock reading first, the live-clock CSV the fallback - under a
+        # production's load the live SM clock sags below the pin even on a locked card (the guard reads the
+        # facts before the check's wrap stops production, so a busy host would refuse on the sag alone)
+        state, _source = GATERUN.clocks_verdict(facts.get("clocks_lock"), facts.get("clocks"),
+                                                GATERUN.clock_pin(host), cards)   # (the pin: gate-run-preflight)
         if state is not True:
             cmd = os.environ.get("SAGUARO_CLOCK_CMD") or GATERUN.CLOCK_CMD_DEFAULT
             why = "unlocked" if state is False else "unreadable"
@@ -632,9 +661,10 @@ def timing_guard(host: str, facts: dict) -> list:
 
 def collect_facts(host: str, ssh, a) -> dict:
     """The host's facts for the timing guard, read over ssh (the only reader; the tests pass a fake): the card
-    log's text, the clock state when the clock-lock clause applies (a multi-card NVIDIA host), and - on Paul's
+    log's text, the clock state when the clock-lock clause applies (a multi-card NVIDIA host - the driver's
+    lock reading `nvidia-smi -q -d CLOCK` and the live-clock CSV, PLAN gs-clock-under-load), and - on Paul's
     box - GPU 1's used MiB.  A read that fails for any reason is None / "", never a false pass."""
-    facts = {"status": "", "clocks": None, "gpu1_used_mib": None}
+    facts = {"status": "", "clocks": None, "clocks_lock": None, "gpu1_used_mib": None}
     rc, out = ssh(host, f"cat {RG.STATUS_FILE} 2>/dev/null")
     facts["status"] = out if rc == 0 else ""
     vendor = GATERUN.HOST_VENDORS.get(host)
@@ -643,6 +673,10 @@ def collect_facts(host: str, ssh, a) -> dict:
         cmd = (os.environ.get("SAGUARO_CLOCK_CMD") or GATERUN.CLOCK_CMD_DEFAULT).split() + ["status"]
         rc2, out2 = ssh(host, " ".join(shlex.quote(c) for c in cmd))
         facts["clocks"] = (rc2, out2)
+        # PLAN gs-clock-under-load: the driver's own lock reading rides along - `nvidia-smi -q -d CLOCK` is
+        # read-only (a -q query needs no sudo and locks or unlocks nothing): under a production's load the
+        # live SM clock sags below the pin even on a locked card, so the guard reads the lock, not the sag
+        facts["clocks_lock"] = ssh(host, os.environ.get(GATERUN.CLOCK_LOCK_CMD_ENV) or GATERUN.CLOCK_LOCK_CMD_DEFAULT)
     if host == "paul":
         rc3, out3 = ssh(host, "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i 1 "
                               "2>/dev/null | head -1")
@@ -817,7 +851,15 @@ def run_host(host: str, a, out_dir: Path, ssh=None) -> tuple:
             results.append({"name": name, "verdict": "REFUSED", "detail": f"AWAY: {why}"})
             print(f"REFUSED {name} ({host}): AWAY - {why}", flush=True)
         else:
-            tail = "\n".join(out.strip().splitlines()[-6:])
+            lines = out.strip().splitlines()
+            tail_lines = lines[-6:]
+            # PLAN gs-clock-under-load: a refused run's REFUSE lines are its verdict - they stay in the tail
+            # even when other output follows them (the stale-JSON dump used to push them out; the dump now
+            # takes only a result file THIS run wrote)
+            for ln in (l for l in lines if l.startswith("REFUSE")):
+                if ln not in tail_lines:
+                    tail_lines.append(ln)
+            tail = "\n".join(tail_lines[-10:])
             row = {"name": name, "verdict": "FAIL", "detail": metrics_detail or f"exit {rc}", "tail": tail}
             if measured is not None:
                 row["measured"] = measured

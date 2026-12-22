@@ -22,6 +22,11 @@ What is pinned, per the plan's asks:
   * the timing guard's refusals, one fake per rule: another run's CLAIM, clocks unlocked / unreadable on
     mangonel's 4x T4 (and NOT required on mortar's AMD or Paul's single card), GPU 1 not idle / unreadable on
     Paul's box; a met rule passes;
+  * PLAN gs-clock-under-load: the guard reads the driver's lock report first (`nvidia-smi -q -d CLOCK`,
+    read-only) and the live-clock CSV only as the fallback - a locked card sags below the pin under a
+    production's load and the guard reads the facts before the wrap stops production - and the measured JSON
+    rides only from a result file THIS run wrote (the run's own config hash / mtime at/after the script's
+    start, never `ls -t` over every run's files): a refused run's REFUSE lines stay in its tail;
   * the /metrics verdict: saguaro_grow_stall_total 0 is the hard rule; the step host seconds are required to
     be reported and recorded; the two counters this tree does not emit yet are notes, not fails;
   * the host verdict: PASS only when EVERY check passed; a FAIL stops the run (the rest NOT-RUN); a REFUSED /
@@ -46,6 +51,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -54,6 +60,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -82,6 +89,39 @@ HOLD_SPEC = "http://127.0.0.1:8080,Qwen4-35B-A3B-UD-Q4_K_XL,/home/ken/.config/ll
 # `llm-gpu-clocks status`'s real answer: per-card CSV, every card at the T4's 1590 MHz pin (tools/gate/run.py's
 # clocks_state reads it since gate-run-preflight; a "locked" word alone is unknown)
 LOCKED_CSV = "0, 1590 MHz, 42.51 W, 44.50\n1, 1590 MHz, 40.10 W, 43.80\n2, 1590 MHz, 41.02 W, 44.10\n3, 1590 MHz, 39.77 W, 43.50\n"
+
+# PLAN gs-clock-under-load: the live SM clock sags below the pin under a production's load even on a LOCKED
+# card - mangonel's 70 W T4s read 930-1470 MHz while serving (12-22, read-only) - so the live CSV alone cannot
+# vouch for the lock on a busy box (and the guard reads the facts before the wrap stops production)
+UNDER_LOAD_CSV = ("0, 1050 MHz, 65.00 W, 60.0\n1, 1245 MHz, 68.00 W, 61.0\n"
+                  "2, 975 MHz, 69.00 W, 62.0\n3, 1470 MHz, 61.00 W, 59.0\n")
+
+# `nvidia-smi -q -d CLOCK` on a driver that reports the lock (the plan's "Locked" lines): every card's Locked
+# Clocks at the 1590 pin while the live clock sags under the load
+LOCKED_Q = ("GPU 00000000:03:00.0\n    Clocks\n        Graphics : 1050 MHz\n    Locked Clocks\n"
+            "        Graphics : 1590 MHz\n"
+            "GPU 00000000:04:00.0\n    Clocks\n        Graphics : 1245 MHz\n    Locked Clocks\n"
+            "        Graphics : 1590 MHz\n"
+            "GPU 00000000:84:00.0\n    Clocks\n        Graphics : 975 MHz\n    Locked Clocks\n"
+            "        Graphics : 1590 MHz\n"
+            "GPU 00000000:85:00.0\n    Clocks\n        Graphics : 1470 MHz\n    Locked Clocks\n"
+            "        Graphics : 1590 MHz\n")
+
+# The REAL mangonel driver's -q -d CLOCK shape (620.70.06, checked 12-22 read-only): Applications Clocks
+# deprecated, NO "Locked" section, Clock Policy only Auto Boost N/A - the -lgc lock is invisible to nvidia-smi
+# there, so the lock reading vouches for nothing and the live-clock fallback decides
+NO_LOCK_REPORT_Q = ("GPU 00000000:03:00.0\n    Clocks\n        Graphics : 1590 MHz\n"
+                    "    Applications Clocks\n        Graphics : Requested functionality has been deprecated\n"
+                    "    Clock Policy\n        Auto Boost : N/A\n"
+                    "GPU 00000000:04:00.0\n    Clocks\n        Graphics : 1590 MHz\n"
+                    "    Applications Clocks\n        Graphics : Requested functionality has been deprecated\n"
+                    "    Clock Policy\n        Auto Boost : N/A\n"
+                    "GPU 00000000:84:00.0\n    Clocks\n        Graphics : 1590 MHz\n"
+                    "    Applications Clocks\n        Graphics : Requested functionality has been deprecated\n"
+                    "    Clock Policy\n        Auto Boost : N/A\n"
+                    "GPU 00000000:85:00.0\n    Clocks\n        Graphics : 1590 MHz\n"
+                    "    Applications Clocks\n        Graphics : Requested functionality has been deprecated\n"
+                    "    Clock Policy\n        Auto Boost : N/A\n")
 
 class CheckTable(unittest.TestCase):
     def test_every_host_gets_the_p3_exit_checks(self):
@@ -383,9 +423,74 @@ class StepOverheadBuildDir(unittest.TestCase):
         self.assertIn("Release", p.stdout)                   # the fix is named, not a silent pass
 
 
+class MeasuredDump(unittest.TestCase):
+    """PLAN gs-clock-under-load: the measured JSON rides only from a result file THIS run wrote - the run's
+    own config hash's file with an mtime at/after the script's start (GATE_START), else any matching file
+    with a fresh mtime.  The old `ls -t | head -1` took the newest matching file of ANY run: when the run
+    refused (the gate writes no result JSON on a refusal) it carried an older run's and pushed the run's
+    REFUSE lines out of the tail.  The dump runs locally (bash) against a fake install in scratch/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=str(ROOT / "scratch"))
+        self.root = Path(self.tmp.name)
+        (self.root / "beta" / ".venv" / "bin").mkdir(parents=True)
+        py = self.root / "beta" / ".venv" / "bin" / "python"
+        py.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+        py.chmod(0o755)
+        self.cfg = self.root / "beta" / "saguaro-test.json"
+        self.cfg.write_text(json.dumps({"exe": "x"}))
+        self.gh = hashlib.sha256(self.cfg.read_bytes()).hexdigest()[:16]
+        self.gate_out = self.root / "gate-out"
+        self.gate_out.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_dump(self, files, lag=0):
+        """The dump snippet with GATE_START `lag` seconds back: the real script starts at 0 (the gate writes
+        its result file DURING the run), so a file this run wrote has an mtime >= the start; lag > 0 fakes
+        that the start was earlier."""
+        for n in os.listdir(self.gate_out):
+            (self.gate_out / n).unlink()
+        for name, age in files:
+            p = self.gate_out / name
+            p.write_text(json.dumps({"gate": "GS", "verdict": "PASS", "file": name}))
+            t = time.time() - age
+            os.utime(p, (t, t))
+        script = (f'BETA={self.root / "beta"}\nGATE_START=$(( $(date +%s) - {lag} ))\n'
+                  f'CFG={self.cfg}\nGATE_OUT={self.gate_out}\n'
+                  + P._measured_dump("GS", "mangonel") + "exit 0\n")
+        p = subprocess.run(["bash", "-c", script], text=True, capture_output=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_the_dump_takes_only_a_result_file_this_run_wrote(self):
+        # the stale file of an older run (the 12-22 bug: `ls -t` took it when this run refused and wrote none)
+        self.assertEqual(self.run_dump([("gate-GS-mangonel-deadbeefdeadbeef.json", 3600)]), "")
+        # the file this run wrote (its own config hash, mtime after the script's start): it rides along
+        out = self.run_dump([(f"gate-GS-mangonel-{self.gh}.json", 5)], lag=60)
+        self.assertIn(P.MEASURED_MARK, out)
+        self.assertIn('"verdict"', out)
+        # a fresh file of another config rides too (the mtime rule), an older run's never does
+        out = self.run_dump([("gate-GS-mangonel-0000000000000000.json", 5),
+                             ("gate-GS-mangonel-stalestalestal.json", 3600)], lag=60)
+        self.assertEqual(out.count(P.MEASURED_MARK), 1)
+        self.assertIn("0000000000000000", out)          # the fresh file's own content rides
+        self.assertNotIn("stalestalestal", out)         # the older run's file never does
+        # the refused run's case: nothing written during the run -> nothing rides, the REFUSE lines stay the tail
+        self.assertEqual(self.run_dump([]), "")
+
+    def test_the_gate_script_carries_the_start_and_the_fresh_pick(self):
+        s = P._gate_script("mangonel", knobs(**FULL), "GS", "", "claim")
+        self.assertIn("GATE_START=$(date +%s)", s)      # the script's start, before the gate runs
+        self.assertIn("hashlib.sha256", s)              # the run's own config hash (the result file's name)
+        self.assertIn("stat -c %Y", s)                  # the mtime check (GNU stat; BSD's `stat -f %m` rides ||)
+        self.assertNotIn("ls -t", s)                    # the old newest-of-ANY-run pick is gone
+
+
 class TimingGuard(unittest.TestCase):
     def facts(self, **kw):
-        d = {"status": "", "clocks": (0, LOCKED_CSV), "gpu1_used_mib": 0}
+        d = {"status": "", "clocks": (0, LOCKED_CSV), "clocks_lock": None, "gpu1_used_mib": 0}
         d.update(kw)
         return d
 
@@ -409,6 +514,24 @@ class TimingGuard(unittest.TestCase):
 
     def test_mangonel_locked_clocks_pass(self):
         self.assertEqual(P.timing_guard("mangonel", self.facts(clocks=(0, LOCKED_CSV))), [])
+
+    def test_the_lock_reading_vouches_under_load_where_the_live_clock_sags(self):
+        """PLAN gs-clock-under-load: the guard reads the driver's lock report first - the guard takes the facts
+        BEFORE the check's wrap stops production, and under a production's load the live SM clock sags below
+        the pin even on a locked card (mangonel's 70 W T4s, 930-1470 MHz), so the sag alone must not refuse."""
+        self.assertEqual(P.timing_guard("mangonel", self.facts(clocks=(0, UNDER_LOAD_CSV),
+                                                                clocks_lock=(0, LOCKED_Q))), [])
+        # a lock off the pin contradicts: refuses unlocked
+        r = P.timing_guard("mangonel", self.facts(clocks=(0, UNDER_LOAD_CSV),
+                                                  clocks_lock=(0, LOCKED_Q.replace("1590 MHz", "1500 MHz"))))
+        self.assertTrue(any("unlocked" in x and "PERF-6" in x for x in r), r)
+        # a driver without a lock report (mangonel's today) falls to the live CSV: the idle pin vouches,
+        # the under-load sag refuses (unknown), as before
+        self.assertEqual(P.timing_guard("mangonel", self.facts(clocks=(0, LOCKED_CSV),
+                                                               clocks_lock=(0, NO_LOCK_REPORT_Q))), [])
+        r = P.timing_guard("mangonel", self.facts(clocks=(0, UNDER_LOAD_CSV),
+                                                  clocks_lock=(0, NO_LOCK_REPORT_Q)))
+        self.assertTrue(any("unreadable" in x for x in r), r)
 
     def test_the_clock_clause_does_not_apply_on_mortar_or_pauls_single_card(self):
         # mortar is AMD (measured unlocked, noted per row - PERF-6's own exception); Paul's box is single-card
@@ -434,6 +557,8 @@ class TimingGuard(unittest.TestCase):
                 return 0, "CLAIM x: y\n"
             if script.startswith("sudo -n llm-gpu-clocks status"):
                 return 0, LOCKED_CSV
+            if script.startswith("nvidia-smi -q -d CLOCK"):
+                return 0, LOCKED_Q          # the driver's lock reading (PLAN gs-clock-under-load, read-only)
             if script.startswith("nvidia-smi --query-gpu=memory.used"):
                 return 0, "1234\n"
             return 1, ""
@@ -441,11 +566,13 @@ class TimingGuard(unittest.TestCase):
         facts = P.collect_facts("mangonel", ssh, knobs())
         self.assertEqual(facts["status"], "CLAIM x: y\n")
         self.assertEqual(facts["clocks"], (0, LOCKED_CSV))
-        self.assertFalse(any("nvidia-smi" in c for c in calls))     # the GPU read is Paul's box's only
+        self.assertEqual(facts["clocks_lock"], (0, LOCKED_Q))     # the lock reading rides along (read-only)
+        self.assertFalse(any("--query-gpu=memory.used" in c for c in calls))   # the GPU-USE read is Paul's only
         calls.clear()
         facts = P.collect_facts("paul", ssh, knobs())
         self.assertEqual(facts["gpu1_used_mib"], 1234)
         self.assertFalse(any("llm-gpu-clocks" in c for c in calls))  # single card: the clause does not apply
+        self.assertFalse(any("nvidia-smi -q -d CLOCK" in c for c in calls))
         calls.clear()
         facts = P.collect_facts("mortar", ssh, knobs())
         self.assertFalse(any("llm-gpu-clocks" in c or "nvidia-smi" in c for c in calls))
@@ -729,6 +856,8 @@ class RunHost(unittest.TestCase):
                 return 0, ""
             if script.startswith("sudo -n llm-gpu-clocks status"):
                 return 0, LOCKED_CSV
+            if script.startswith("nvidia-smi -q -d CLOCK"):
+                return 1, ""          # the fake box's driver reports no lock state (PLAN gs-clock-under-load)
             if script.startswith("nvidia-smi --query-gpu=memory.used"):
                 return 0, "0\n"
             if "paul.hold" in script:
@@ -775,6 +904,25 @@ class RunHost(unittest.TestCase):
         self.assertEqual(by["g1"], "FAIL")
         self.assertEqual(by["g3"], "NOT-RUN")
         self.assertEqual(by["step-overhead"], "NOT-RUN")
+
+    def test_a_refused_gate_run_keeps_its_refuse_lines_in_the_tail_and_carries_no_measured(self):
+        """PLAN gs-clock-under-load: the gate refused (e.g. the clock lock under a production's load) and wrote
+        no result JSON - the row's tail keeps the run's own REFUSE lines and no older run's measured JSON
+        rides along (the old `ls -t` dump took the newest matching file of ANY run and pushed the refusals
+        out of the tail)."""
+        def ssh(host, script):
+            if "--gate GS" in script:
+                return 1, ("REFUSE [clock lock]: the clock-lock state cannot be read on a multi-card NVIDIA "
+                           "host (4 cards)\nfix: run the readings by hand and lock the clocks before measuring\n")
+            return 0, "the check passed"
+
+        rc, doc = P.run_host("mangonel", knobs(**FULL, only="gs"), self.out, ssh=ssh)
+        row = doc["checks"][0]
+        self.assertEqual(row["verdict"], "FAIL")
+        self.assertIn("REFUSE", row["tail"])
+        self.assertNotIn("measured", row)
+        self.assertEqual(rc, 1)
+        self.assertEqual(doc["verdict"], "FAIL")
 
     def test_a_refused_timing_check_does_not_start_and_the_run_continues(self):
         ssh, calls = self.ssh_factory()
