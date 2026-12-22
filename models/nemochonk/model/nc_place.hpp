@@ -318,17 +318,35 @@ inline std::vector<int> cut_by_bytes(const NcCosts& c, const std::vector<uint64_
 // smallest (equal rooms: the largest need smallest), ties to the smaller sum of squared overs. QFN's split search
 // (engines/qfn/src/exec/split_search.cpp) enumerates candidate ranges priced from the pack against each stage's
 // room the same way; this is the exact search for a monotone cut (a DP over prefix sums), the cards and their
-// order exec's. Returns the n - 1 interior cut points.
+// order exec's.  With the pair split on (c.pair_split) and `paired` (the caller's, from the hand-offs: stages
+// 2k / 2k+1 over a peer copy), the cut prices the pair split the way stage_need books it - a paired card holds
+// its blocks' own rows less their far rows plus its partner's far rows, each part's upload rounding (split_own_slack
+// on the owner, split_far_slack on the partner) - so a plan that fits with the split is not refused by a cut that
+// priced the blocks unsplit; the pair's two cards are then priced together (each needs the other's range).
+// Returns the n - 1 interior cut points.
 inline std::vector<int> cut_by_need(const NcCosts& c, const std::vector<uint64_t>& rooms,
-                                    const std::vector<uint64_t>& balance, const std::vector<uint64_t>& extra = {}) {
+                                    const std::vector<uint64_t>& balance, const std::vector<uint64_t>& extra = {},
+                                    const std::vector<uint8_t>* paired = nullptr) {
     const int n = (int) rooms.size(), nb = c.n_trunk;
     std::vector<int> cuts;
     if (n <= 1 || nb <= 0 || n > nb) return cuts;
     auto bal = [&](int i) { return i >= 0 && (size_t) i < balance.size() ? (double) balance[(size_t) i] : 0.0; };
-    std::vector<double> pre((size_t) nb + 1, 0.0);
+    const bool split = c.pair_split && paired && paired->size() == (size_t) n;
+    std::vector<double> pre((size_t) nb + 1, 0.0), far((size_t) nb + 1, 0.0), far_sl((size_t) nb + 1, 0.0);
+    std::vector<int64_t> own_sl((size_t) nb + 1, 0);
     for (const NcBlockCost& b : c.blocks)
-        if (!b.mtp && b.block >= 0 && b.block < nb) pre[(size_t) b.block + 1] = (double) (b.dense + b.experts) + bal(b.block);
-    for (int i = 0; i < nb; ++i) pre[(size_t) i + 1] += pre[(size_t) i];
+        if (!b.mtp && b.block >= 0 && b.block < nb) {
+            pre[(size_t) b.block + 1] = (double) (b.dense + b.experts) + bal(b.block);
+            far[(size_t) b.block + 1] = split ? (double) b.split_far : 0.0;
+            own_sl[(size_t) b.block + 1] = split ? b.split_own_slack : 0;
+            far_sl[(size_t) b.block + 1] = split ? (double) b.split_far_slack : 0.0;
+        }
+    for (int i = 0; i < nb; ++i) {
+        pre[(size_t) i + 1] += pre[(size_t) i];
+        far[(size_t) i + 1] += far[(size_t) i];
+        own_sl[(size_t) i + 1] += own_sl[(size_t) i];
+        far_sl[(size_t) i + 1] += far_sl[(size_t) i];
+    }
     double tail = 0;   // (the MTP block on the last card; the head by head_on)
     for (const NcBlockCost& b : c.blocks)
         if (b.mtp) tail += (double) (b.dense + b.experts) + bal(nb);
@@ -339,33 +357,72 @@ inline std::vector<int> cut_by_need(const NcCosts& c, const std::vector<uint64_t
     }
     bool any_room = false;
     for (uint64_t r : rooms) any_room |= r > 0;
-    auto over = [&](int card, int b0, int b1) {
-        double need = pre[(size_t) b1] - pre[(size_t) b0] + (card == n - 1 ? tail : 0.0) + head[(size_t) card] +
-                      (card < (int) extra.size() ? (double) extra[(size_t) card] : 0.0);
-        return need - (any_room ? (double) rooms[(size_t) card] : 0.0);
-    };
-    struct Best { double worst, sq; int from; };
+    auto room_of = [&](int card) { return any_room ? (double) rooms[(size_t) card] : 0.0; };
+    auto W = [&](int f, int e) { return pre[(size_t) e] - pre[(size_t) f]; };
+    auto F = [&](int f, int e) { return far[(size_t) e] - far[(size_t) f]; };
+    auto OS = [&](int f, int e) { return (double) (own_sl[(size_t) e] - own_sl[(size_t) f]); };
+    auto FS = [&](int f, int e) { return far_sl[(size_t) e] - far_sl[(size_t) f]; };
+    auto tail_on = [&](int card) { return card == n - 1 ? tail : 0.0; };
+    auto extra_on = [&](int card) { return card < (int) extra.size() ? (double) extra[(size_t) card] : 0.0; };
+    // the units the DP fills: a split pair's two cards priced together (each books the other's far rows), else
+    // one card on its own
+    std::vector<std::pair<int, int>> units;   // (first card, cards: 1 or 2)
+    for (int i = 0; i < n;) {
+        if (split && (*paired)[(size_t) i] && i + 1 < n && (*paired)[(size_t) i + 1]) {
+            units.push_back({i, 2});
+            i += 2;
+        } else {
+            units.push_back({i, 1});
+            ++i;
+        }
+    }
+    struct Best { double worst, sq; int from, mid; };
     const double inf = 1e300;
-    // best[k][e]: cards 0..k-1 over blocks [0, e)
-    std::vector<std::vector<Best>> best((size_t) n + 1, std::vector<Best>((size_t) nb + 1, Best{inf, inf, -1}));
-    best[0][0] = Best{-inf, 0.0, -1};
-    for (int k = 1; k <= n; ++k)
-        for (int e = k; e <= nb - (n - k); ++e)
-            for (int f = k - 1; f < e; ++f) {
-                const Best& p = best[(size_t) k - 1][(size_t) f];
-                if (p.from < 0 && !(k == 1 && f == 0)) continue;
-                const double o = over(k - 1, f, e);
-                const double worst = std::max(p.worst, o);
-                const double sq = p.sq + (o > 0 ? o * o : 0.0);
-                Best& b = best[(size_t) k][(size_t) e];
-                if (worst < b.worst - 1.0 || (worst < b.worst + 1.0 && sq < b.sq)) b = Best{worst, sq, f};
+    const int U = (int) units.size();
+    // best[u][e]: the first u units' cards over blocks [0, e)
+    std::vector<std::vector<Best>> best((size_t) U + 1, std::vector<Best>((size_t) nb + 1, Best{inf, inf, -1, -1}));
+    best[0][0] = Best{-inf, 0.0, -1, -1};
+    for (int u = 0; u < U; ++u) {
+        const int a = units[(size_t) u].first, w = units[(size_t) u].second;
+        const int placed = a + w;
+        for (int e = placed; e <= nb - (n - placed); ++e)
+            for (int f = 0; f < e; ++f) {
+                const Best& p = best[(size_t) u][(size_t) f];
+                if (p.from < 0 && !(u == 0 && f == 0)) continue;
+                if (w == 1) {
+                    const double need = W(f, e) + tail_on(a) + head[(size_t) a] + extra_on(a) - room_of(a);
+                    const double worst = std::max(p.worst, need);
+                    const double sq = p.sq + (need > 0 ? need * need : 0.0);
+                    Best& b = best[(size_t) u + 1][(size_t) e];
+                    if (worst < b.worst - 1.0 || (worst < b.worst + 1.0 && sq < b.sq)) b = Best{worst, sq, f, -1};
+                } else {
+                    for (int m = f + 1; m < e; ++m) {   // the pair's inner cut: card a over [f, m), a+1 over [m, e)
+                        const double n0 = W(f, m) - F(f, m) + F(m, e) + OS(f, m) + FS(m, e) + head[(size_t) a] +
+                                          extra_on(a) + tail_on(a) - room_of(a);
+                        const double n1 = W(m, e) - F(m, e) + F(f, m) + OS(m, e) + FS(f, m) + head[(size_t) a + 1] +
+                                          extra_on(a + 1) + tail_on(a + 1) - room_of(a + 1);
+                        const double worst = std::max(std::max(p.worst, n0), n1);
+                        const double sq = p.sq + (n0 > 0 ? n0 * n0 : 0.0) + (n1 > 0 ? n1 * n1 : 0.0);
+                        Best& b = best[(size_t) u + 1][(size_t) e];
+                        if (worst < b.worst - 1.0 || (worst < b.worst + 1.0 && sq < b.sq)) b = Best{worst, sq, f, m};
+                    }
+                }
             }
-    if (best[(size_t) n][(size_t) nb].from < 0) return cuts;
+    }
+    if (best[(size_t) U][(size_t) nb].from < 0) return cuts;
     cuts.assign((size_t) n - 1, 0);
     int e = nb;
-    for (int k = n; k > 1; --k) {
-        e = best[(size_t) k][(size_t) e].from;
-        cuts[(size_t) k - 2] = e;
+    for (int u = U; u > 0; --u) {   // unit u-1's cards cover [f, e) (a pair: [f, m) and [m, e))
+        const Best& b = best[(size_t) u][(size_t) e];
+        const int f = b.from, m = b.mid;
+        const int a = units[(size_t) u - 1].first, w = units[(size_t) u - 1].second;
+        if (w == 1) {
+            if (a < n - 1) cuts[(size_t) a] = e;
+        } else {
+            if (a < n - 1) cuts[(size_t) a] = m;
+            if (a + 1 < n - 1) cuts[(size_t) a + 1] = e;
+        }
+        e = f;
     }
     return cuts;
 }
@@ -441,7 +498,17 @@ inline std::string place(const NcCosts& c, const ex::Plan& plan, const ex::Topol
     if (cuts.empty()) {
         std::vector<uint64_t> rooms;
         for (const NcCard& cd : cards) rooms.push_back(cd.room);
-        cuts = o.balance.empty() ? cut_by_bytes(c, rooms) : cut_by_need(c, rooms, o.balance, o.extra);
+        std::vector<uint8_t> paired;
+        if (!o.balance.empty() && c.pair_split && n > 1) {
+            // the split pairs: consecutive stages whose hand-off is a peer copy (pair_partner's pairing, read
+            // before the cut so the need cut can price the split the way stage_need books it)
+            paired.assign((size_t) n, 0);
+            for (int j = 0; 2 * j + 1 < n; ++j)
+                if (ex::pick_comm(topo, cards[(size_t) (2 * j)].dev, cards[(size_t) (2 * j + 1)].dev) == ex::CommKind::Peer)
+                    paired[(size_t) (2 * j)] = paired[(size_t) (2 * j + 1)] = 1;
+        }
+        cuts = o.balance.empty() ? cut_by_bytes(c, rooms)
+                                 : cut_by_need(c, rooms, o.balance, o.extra, paired.empty() ? nullptr : &paired);
     }
     if ((int) cuts.size() != n - 1) return "the cut has " + std::to_string(cuts.size()) + " points for " + std::to_string(n) + " cards";
     int prev = 0;
