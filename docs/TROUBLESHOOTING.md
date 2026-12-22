@@ -18,6 +18,11 @@ speed lines; nothing is sent anywhere by itself. The engine's own log is `saguar
   instead (delete the old entry from this cache and pass -DSAGUARO_USE_HIP=...)`, for the old HIP switch): delete that build folder or its
   old cache entries, and pass the new names.
 - **Slow, with the SSD busy all the time:** not enough free RAM for the experts. Close programs or add RAM.
+- **A prompt read or an answer pauses about half a second to a second, once a minute, and one card sits idle:**
+  something on the host is reading PSS or `/proc/<pid>/smaps` of the engine's process - Proxmox's ksmtuned runs
+  `ps -C kvm -o pss` every ~61 s, and some monitoring agents do the same - and walking a mapping that large blocks
+  the engine's launching thread. Fix: use RSS instead (ksmtuned: `KSM_PS_METRIC=rss` in `/etc/ksmtuned.conf`), or
+  stop the tool. Reported on [GitHub #33](https://github.com/ksanislo/saguaro/issues/33).
 - **Windows: a "missing DLL" message, or exit 0xC0000135, when Saguaro starts:** the console was opened before CUDA
   / the Build Tools / LLVM were installed, so its PATH does not have them. Close it, open a **new** console, and run
   `START-SAGUARO.bat` again ([WINDOWS.md](WINDOWS.md)).
