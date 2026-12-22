@@ -17,7 +17,13 @@ Every check is BUILT from what exists, called and never copied:
                 the per-release saved file when the install carries one, a restore of each from disk, two long
                 at once - the refusal/truncation parsing is release_gate's own).
   g1            the greedy-identical gate - tools/gate/run.py --gate G1 (the fixed prompt set, every run's
-                tokens identical).
+                tokens identical).  It runs FRESH by default (PLAN-g1-no-stale-resume): the batch moves every
+                run already recorded in the cache's g1 folder aside - whatever its tree, config or engine build
+                - and reuses none, because the 12-22 exit resumed arm A's five 12-19 runs (beta.10, before the
+                PSI fix 594668d2b) out of /opt/llm/.cache/saguaro-p3-exit/g1/runs.jsonl and judged beta.16 FAIL
+                on numbers that were not its own.  --resume-g1 opts back in for a manager resuming an
+                interrupted batch on purpose; the batch's own resume rule (only this tree's, config's and
+                build's runs are reused) still holds when it is off.
   g3            the speed gate - tools/gate/run.py --gate G3 (the PERF-3 row's compare against --g3-baseline,
                 interleaved, 2 loads per arm; the compare carries the several-at-once arms too - 1/2/4 at once,
                 PLAN-g3-compare-parallel, issue #30 - so the multi-chat decode is measured by the gate's own run,
@@ -542,8 +548,11 @@ def checks_for(host: str, a) -> list:
         script=_gate_script(host, a, "GS", "", "claim"))
     add("gm", wrap="full",
         script=_wrap(host, a, "full") + RG._step_long_ctx(a.beta, a))
+    # PLAN-g1-no-stale-resume: G1 runs FRESH by default - the batch moves every run already recorded in the
+    # cache's g1 folder aside and reuses none.  --resume-g1 opts back in.
     add("g1", wrap="full",
-        script=_gate_script(host, a, "G1", "", "full"))
+        script=_gate_script(host, a, "G1",
+                            "" if getattr(a, "resume_g1", False) else " --g1-fresh", "full"))
     # PLAN-bench-hold-unloaded: the hold rides on the timing check only - the gate's card hold and pre-unload
     # keep the fronting swap's model off the cards through the measurement (the KEYFILE's path rides on the command
     # line; its content never does - the gate reads it on the host and sends it as a header from the file).
@@ -843,8 +852,12 @@ def main(argv=None) -> int:
                          "previous release, e.g. v1.3.10); without it g3 is recorded NOT-RUN")
     ap.add_argument("--mac-scenario", default=None, metavar="SCRIPT",
                     help="the Mac's scenario script (run as `bash <script> <name>`): the arena-regrow scenario "
-                         "(MU-2); without it arena-regrow is recorded NOT-RUN.  mu1-reconcile is the tool's own "
-                         "(PLAN-p3-mu1-quiet-point) and needs no script on the host")
+                          "(MU-2); without it arena-regrow is recorded NOT-RUN.  mu1-reconcile is the tool's own "
+                          "(PLAN-p3-mu1-quiet-point) and needs no script on the host")
+    ap.add_argument("--resume-g1", action="store_true",
+                    help="the G1 check resumes the runs already in its cache folder instead of starting over "
+                          "(PLAN-g1-no-stale-resume: G1 runs FRESH by default, because the 12-22 exit resumed "
+                          "beta.10's 12-19 runs out of the cache's runs.jsonl and judged beta.16 FAIL on them)")
     ap.add_argument("--metrics-url", default=None, metavar="URL",
                     help="the g3-metrics check's /metrics URL: a server elsewhere - no config pick, no start, "
                          "no key (default: the beta server on the kit's own --port, started by the check when "
