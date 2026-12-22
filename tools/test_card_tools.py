@@ -6,12 +6,17 @@ LoadState: 503 {"status": "failed", "error": ...}; while loading 503 {"status": 
 running Service answers 200).  A fake /health on 127.0.0.1 answers each state and health_status, run
 under bash with curl, must name it.  This is also the bash -n gate for every tools/card_tests script - and, from
 PLAN-g3-baseline-tag-build, the 3.2-safe lint for layer_pause.sh: the Mac's /bin/bash is 3.2.57, and this host's
-bash -n parses with bash 5, so the lint catches the bash-4-only syntax statically.
+bash -n parses with bash 5, so the lint catches the bash-4-only syntax statically.  And from
+PLAN-g4-pressure-cleanup, the two shared helpers health.sh adds: step_sessions_clean (the step's own session
+saves go when the step ends, PASS or FAIL, --keep-work keeps them) and step_room_check (the disk-space
+pre-check: refuse under (expected + margin) free), on temp dirs.
 
     /opt/llm/saguaro/.venv/bin/python tools/test_card_tools.py     (or python3; needs bash and curl)"""
 import http.server
 import re
+import shutil
 import subprocess
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -202,6 +207,90 @@ class Bash32LintSelfCheck(unittest.TestCase):
                 "echo 'x # y'\n")
         self.assertEqual([l.rstrip() for l in strip_shell_comments(text).splitlines()],
                          ['echo hi', '', 'echo "a # b"', "echo 'x # y'"])
+
+
+class StepSessionsAndRoom(unittest.TestCase):
+    """PLAN-g4-pressure-cleanup: the two shared helpers health.sh adds, on temp dirs - no card, no model.
+    The 12-22 G4 mortar-pressure step left 124 GB of session saves (~/.cache/saguaro-p3-exit/g4/mortar-
+    pressure/sessions) and the 12-18 CB2 run 86 GB (<install>/scratch/cb2-pressure/sessions): a full disk
+    then failed g4-saves ("auto session cap 0 MiB").  step_sessions_clean is the step's own saves going
+    when the step ends (PASS or FAIL, the logs/prompts/JSON staying); step_room_check is the disk-space
+    pre-check refusing under (expected + margin) free instead of a misleading FAIL mid-run."""
+
+    def run_helper(self, command):
+        """The helper under bash, health.sh sourced the way the card tests source it (probe's shape) - but the
+        exit code is the test's to read: step_room_check refuses with exit 1, probe() would not return."""
+        out = subprocess.run(["bash", "-c", 'set -eu; . "%s"; %s' % (HEALTH_SH, command)],
+                             capture_output=True, text=True, timeout=30)
+        return out.returncode, out.stdout + out.stderr
+
+    def temp_dir(self, prefix):
+        d = tempfile.mkdtemp(prefix=prefix)
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_sessions_clean_deletes_the_saves_and_keeps_the_logs_prompts_and_json(self):
+        d = self.temp_dir("g4pc-clean-")
+        (Path(d) / "sessions").mkdir()
+        (Path(d) / "sessions" / "conv-1").mkdir()
+        (Path(d) / "sessions" / "conv-1" / "session.json").write_text("{}")
+        (Path(d) / "serve.log").write_text("x")
+        (Path(d) / "engine.log").write_text("x")
+        (Path(d) / "prompt_A.txt").write_text("x")
+        (Path(d) / "samples.csv").write_text("x")
+        (Path(d) / "mortar-pressure.json").write_text("{}")      # (the test config copy: the JSON stays)
+        rc, out = self.run_helper(f'step_sessions_clean "{d}" ""')
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((Path(d) / "sessions").exists())
+        for kept in ("serve.log", "engine.log", "prompt_A.txt", "samples.csv", "mortar-pressure.json"):
+            self.assertTrue((Path(d) / kept).is_file(), kept)
+        self.assertIn("session saves are deleted", out)
+
+    def test_sessions_clean_keeps_the_saves_when_asked(self):
+        # (--keep-work: the step's folder KEEP_WORK=1 rides through, the saves stay for debugging)
+        d = self.temp_dir("g4pc-keep-")
+        (Path(d) / "sessions").mkdir()
+        (Path(d) / "sessions" / "session.json").write_text("{}")
+        rc, out = self.run_helper(f'step_sessions_clean "{d}" 1')
+        self.assertEqual(rc, 0, out)
+        self.assertTrue((Path(d) / "sessions" / "session.json").is_file())
+
+    def test_sessions_clean_is_quiet_without_a_sessions_folder(self):
+        d = self.temp_dir("g4pc-none-")
+        rc, out = self.run_helper(f'step_sessions_clean "{d}" ""')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.strip(), "")
+
+    def test_room_check_passes_with_room_and_says_the_figures(self):
+        d = self.temp_dir("g4pc-room-")
+        need_kib = (1 + 20 * 1024) * 1024          # (1 MiB expected + the plan's 20 GB margin)
+        if shutil.disk_usage(d).free // 1024 < need_kib:
+            self.skipTest("this box has less than the margin free - the refusal path is the one that matters")
+        rc, out = self.run_helper(f'step_room_check "{d}" 1 20')
+        self.assertEqual(rc, 0, out)
+        self.assertIn("NOTE disk:", out)
+        self.assertIn("expects 1 MiB of session saves + 20 GiB margin", out)
+
+    def test_room_check_refuses_under_the_need_with_the_numbers(self):
+        d = self.temp_dir("g4pc-refuse-")
+        rc, out = self.run_helper(f'step_room_check "{d}" 1000000000 20')   # (~1 PB: no filesystem holds it)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("REFUSED:", out)
+        self.assertIn("1000000000 MiB", out)
+        self.assertIn("20 GiB of margin", out)
+        self.assertIn("auto session cap 0 MiB", out)
+
+    def test_room_check_reads_the_filesystem_through_a_folder_it_makes(self):
+        # (the step's folder may not exist yet when the check runs - the helper makes it to read through, and
+        # a refusing run leaves the folder for the step's own rm -rf)
+        d = self.temp_dir("g4pc-make-")
+        sub = str(Path(d) / "no" / "such" / "folder")
+        need_kib = (1 + 20 * 1024) * 1024
+        if shutil.disk_usage(d).free // 1024 < need_kib:
+            self.skipTest("this box has less than the margin free")
+        rc, out = self.run_helper(f'step_room_check "{sub}" 1 20')
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(Path(sub).is_dir())
 
 
 if __name__ == "__main__":

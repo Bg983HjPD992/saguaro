@@ -7,6 +7,7 @@
 #   CFG=/path/to/<model>.json ./tools/card_tests/mortar_pressure.sh
 #   CFG=... DURATION=3600 VRAM_FLOOR_MIB=512 ./tools/card_tests/mortar_pressure.sh
 #   ./tools/card_tests/mortar_pressure.sh --out scratch/mortar-pressure-2   # write under a different folder
+#   ./tools/card_tests/mortar_pressure.sh --keep-work                       # the session saves stay (debugging)
 #
 # What it does: a test copy of the card model config on port 8092 with its OWN session dir, its OWN engine log
 # and the api_key dropped (the readiness poll and the requests send none) - everything it writes lands under
@@ -20,6 +21,14 @@
 # found none - rocm-smi's CSV did not match and nothing else was tried): amdgpu's sysfs
 # (/sys/class/drm/card*/device/mem_info_vram_{total,used}, the card with the most VRAM), amd-smi, rocm-smi
 # (PATH or /opt/rocm*/bin, JSON), nvidia-smi.  The reader it took is said at the start.
+#
+# PLAN-g4-pressure-cleanup - the step's own footprint: the session saves the load writes (~124 GB on 12-22,
+# ~86 GB on the 12-18 CB2 run - a full disk then failed g4-saves, "auto session cap 0 MiB") are deleted when
+# the step ends, PASS or FAIL - the logs, the prompts and the JSON stay under --out; --keep-work keeps the
+# saves too.  And before anything is written or loaded, the filesystem holding --out must hold the step's
+# expected session saves (EXPECT_MIB, 128 GiB by default - a conservative planning figure: the 12-22 run left
+# 124 GB) plus MARGIN_GIB (20 by default, the plan's margin): the step REFUSES with the numbers under that,
+# instead of the session saves refusing mid-run on a full disk.
 #
 # PASS (the plan's line, and the PASS/FAIL verdict lands on stdout):
 #   * no abort      - no "the engine had stopped" in the server log.  Every #267 shape fails this: a
@@ -36,14 +45,18 @@
 #                     accepts it on a box without any reader;
 #   * and the release rule said its piece if it had to: the pressure lines the engine prints are listed.
 # It waits until the port is free before starting, and on exit kills whatever still holds the port (the
-# server's child engine outlived the launcher).  Needs: curl + a python (the install's .venv by default) +
-# a VRAM reader (amdgpu sysfs, amd-smi, rocm-smi or nvidia-smi) for the VRAM half.
+# server's child engine outlives the launcher) and deletes the step's own session saves (PLAN-g4-pressure-
+# cleanup - the logs, the prompts and the JSON stay; --keep-work keeps the saves too).  Needs: curl + a python
+# (the install's .venv by default) + a VRAM reader (amdgpu sysfs, amd-smi, rocm-smi or nvidia-smi) for the
+# VRAM half.
 set -u -o pipefail
 
 OUT=scratch/mortar-pressure
+KEEP_WORK=
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) OUT=${2:?--out wants a folder}; shift 2 ;;
+        --keep-work) KEEP_WORK=1; shift ;;
         *) echo "unknown argument: $1 (see the header)"; exit 1 ;;
     esac
 done
@@ -60,6 +73,10 @@ TOKENS_C=${TOKENS_C:-250000}
 VRAM_FLOOR_MIB=${VRAM_FLOOR_MIB:-512}     # kVramSafeMib (Linux): the engine's own LOW line
 SWAP_GROW_MIB=${SWAP_GROW_MIB:-256}       # SAGUARO_PARK_SWAP_MIB: growth past this is a storm
 ALLOW_NO_VRAM=${ALLOW_NO_VRAM:-0}         # 1: a box with no VRAM reader passes without the VRAM half
+# PLAN-g4-pressure-cleanup: the disk-space pre-check's figures - the step's expected session saves (a
+# conservative planning figure: the 12-22 run left 124 GB; 128 GiB rounds it up) plus the plan's margin
+EXPECT_MIB=${EXPECT_MIB:-131072}
+MARGIN_GIB=${MARGIN_GIB:-20}
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT_DIR" || exit 1
 . "$(dirname "${BASH_SOURCE[0]}")/health.sh"   # readiness: ready / loading / failed (PLAN-p124t2: stop at a failed load)
@@ -75,10 +92,15 @@ port_pids() {   # whatever still holds the port (a previous run's engine child o
 }
 
 cleanup() {   # on exit the port is ours again: kill the server and whatever still holds it (its engine child).
-              # only once WE started one - a failure before that must leave a live server on the port alone
-    [ -f "$DIR/serve.pid" ] || return 0
-    kill "$(cat "$DIR/serve.pid")" 2>/dev/null
-    for p in $(port_pids); do kill "$p" 2>/dev/null; done
+              # only once WE started one - a failure before that must leave a live server on the port alone.
+              # And the step's own session saves go when the step ends, PASS or FAIL (PLAN-g4-pressure-
+              # cleanup): the logs, the prompts and the JSON stay under $DIR; --keep-work keeps the saves too
+    if [ -f "$DIR/serve.pid" ]; then
+        kill "$(cat "$DIR/serve.pid")" 2>/dev/null
+        for p in $(port_pids); do kill "$p" 2>/dev/null; done
+        for _ in $(seq 1 6); do kill -0 "$(cat "$DIR/serve.pid")" 2>/dev/null || break; sleep 1; done
+    fi
+    step_sessions_clean "$DIR" "$KEEP_WORK"
     true
 }
 
@@ -86,6 +108,12 @@ fail() { echo "FAIL: $*"
          cleanup
          echo "--- last of $SERVE_LOG ---" >&2; tail -40 "$SERVE_LOG" 2>/dev/null >&2
          echo "--- last of $ELOG ---" >&2; tail -20 "$ELOG" 2>/dev/null >&2; exit 1; }
+
+# ---- the disk-space pre-check (PLAN-g4-pressure-cleanup): the filesystem holding the out folder must hold
+# the step's expected session saves plus the margin - refuse with the numbers before anything is written or
+# loaded, instead of the session saves refusing mid-run on a full disk (12-22: g4-saves, "auto session cap
+# 0 MiB", on a disk the pressure step had filled; 12-18: the CB2 run's 86 GB)
+step_room_check "$DIR" "$EXPECT_MIB" "$MARGIN_GIB"
 
 rm -rf "$DIR"; mkdir -p "$DIR" "$DIR/sessions"
 
@@ -399,4 +427,4 @@ if bad:
 print("PASS: no abort, VRAM never under the floor, no swap growth")
 PY
 
-echo "artifacts under $DIR (serve.log, engine.log, samples.csv, conv_*.log); the engine stopped with the server."
+echo "artifacts under $DIR (serve.log, engine.log, samples.csv, conv_*.log); the engine stopped with the server; the step's own session saves go with the step (PLAN-g4-pressure-cleanup - --keep-work kept them)."
