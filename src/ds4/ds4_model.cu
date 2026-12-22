@@ -1572,7 +1572,17 @@ struct Model::Impl {
             if (d.tail != nullptr && d.shadow == nullptr)
                 th.emplace_back([this, &d] {
                     cudaSetDevice(d.id);
-                    if ((d.shadow = (uint8_t*) ns_alloc(d.tail_bytes, ns_node(d), false)) != nullptr) return;   // (DS4_NUMA_STAGE)
+                    if ((d.shadow = (uint8_t*) ns_alloc(d.tail_bytes, ns_node(d), false)) != nullptr) {
+                        // (the Ledger's record - the review's NIT-1: ns_alloc records nothing itself, its
+                        // central callers hmap/halloc record after it; this direct caller records here, the
+                        // same shape as halloc - the rounded pages ns_alloc mapped, on the device's node.
+                        // The shadow is never freed: it lives for the run, recorded and kept.)
+                        const int node = ns_node(d);
+                        mem_route::track_alloc(d.shadow, mem_route::Where::host_pinned, mem_route::kNoDevice,
+                                               node >= 0 ? node : mem_route::kNoNode,
+                                               (d.tail_bytes + 4095) & ~(size_t) 4095, mem_route::ambient_tag());
+                        return;
+                    }
                     if (mem_route::routed_cudaHostAlloc((void**) &d.shadow, d.tail_bytes, cudaHostAllocPortable) != cudaSuccess) {
                         cudaGetLastError();
                         d.shadow = nullptr;
