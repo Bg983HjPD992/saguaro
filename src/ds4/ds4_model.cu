@@ -1573,7 +1573,7 @@ struct Model::Impl {
                 th.emplace_back([this, &d] {
                     cudaSetDevice(d.id);
                     if ((d.shadow = (uint8_t*) ns_alloc(d.tail_bytes, ns_node(d), false)) != nullptr) return;   // (DS4_NUMA_STAGE)
-                    if (cudaHostAlloc((void**) &d.shadow, d.tail_bytes, cudaHostAllocPortable) != cudaSuccess) {
+                    if (mem_route::routed_cudaHostAlloc((void**) &d.shadow, d.tail_bytes, cudaHostAllocPortable) != cudaSuccess) {
                         cudaGetLastError();
                         d.shadow = nullptr;
                     }
@@ -1658,7 +1658,7 @@ struct Model::Impl {
     void read_help_release() {
         for (auto& h : read_help_hold) {
             cudaSetDevice(h.first);
-            cudaFree(h.second);
+            mem_route::routed_cudaFree(h.second);   // (the placeholder is a routed_cudaMalloc pointer - un-record before the raw free, F2)
         }
         read_help_hold.clear();
     }
@@ -3549,9 +3549,9 @@ struct Model::Impl {
                     if (pe != cudaSuccess && pe != cudaErrorPeerAccessAlreadyEnabled) ok = false;
                 }
                 cudaSetDevice(b.home);
-                if (ok && (cudaMalloc(&v, b.bytes) != cudaSuccess || cudaMemset(v, 0, b.bytes) != cudaSuccess)) {
+                if (ok && (mem_route::routed_cudaMalloc(&v, b.bytes) != cudaSuccess || cudaMemset(v, 0, b.bytes) != cudaSuccess)) {
                     (void) cudaGetLastError();
-                    if (v != nullptr) cudaFree(v);
+                    if (v != nullptr) mem_route::routed_cudaFree(v);   // (the failure path: routed_cudaMalloc tracks only on success, so an untracked v passes through; a memset-failed v is un-recorded here - F2)
                     v = nullptr;
                 }
             }
@@ -4816,7 +4816,7 @@ struct Model::Impl {
                     if (held) continue;
                     void* ptr = nullptr;
                     CK(cudaSetDevice(d.id));
-                    if (cudaMalloc(&ptr, w.second) == cudaSuccess) {
+                    if (mem_route::routed_cudaMalloc(&ptr, w.second) == cudaSuccess) {
                         read_help_hold.push_back({w.first, ptr});
                         CK(mem_info(&d.free0, &d.total));
                     } else
@@ -6561,7 +6561,7 @@ struct Model::Impl {
         cudaEvent_t e0 = nullptr, e1 = nullptr;
         double best = 0;
         cudaSetDevice(d.id);
-        if (cudaHostAlloc(&h, nb, cudaHostAllocPortable) == cudaSuccess && cudaMalloc(&v, nb) == cudaSuccess &&
+        if (mem_route::routed_cudaHostAlloc(&h, nb, cudaHostAllocPortable) == cudaSuccess && mem_route::routed_cudaMalloc(&v, nb) == cudaSuccess &&
             cudaEventCreate(&e0) == cudaSuccess && cudaEventCreate(&e1) == cudaSuccess) {
             std::memset(h, 0, nb);
             for (int rep = 0; rep < 4; ++rep) {
@@ -6575,8 +6575,8 @@ struct Model::Impl {
         }
         if (e0) cudaEventDestroy(e0);
         if (e1) cudaEventDestroy(e1);
-        if (v) cudaFree(v);
-        if (h) cudaFreeHost(h);
+        if (v) mem_route::routed_cudaFree(v);   // (the probe's scratch: routed allocs, un-recorded before the raw free - F2)
+        if (h) mem_route::routed_cudaFreeHost(h);
         cudaGetLastError();
         link_bw[d.id] = best;
         return best;
@@ -6987,9 +6987,9 @@ struct Model::Impl {
             for (int m = 0; m < l0.nm; ++m)
                 if (member(l0, m).dev == di) FF = std::max(FF, member(l0, m).ffn);
         static const int R = std::getenv("SAGUARO_DS4_FAT_PIECE") ? std::max(64, std::atoi(std::getenv("SAGUARO_DS4_FAT_PIECE"))) : 1024;
-        if (cudaSetDevice(d.id) != cudaSuccess || cudaMalloc(&c.fat_w, (size_t) 2 * FF * D * 2) != cudaSuccess ||
-            cudaMalloc(&c.fat_x, (size_t) R * D * 2) != cudaSuccess ||
-            cudaMalloc(&c.fat_gu, (size_t) R * 2 * FF * 4) != cudaSuccess) {
+        if (cudaSetDevice(d.id) != cudaSuccess || mem_route::routed_cudaMalloc(&c.fat_w, (size_t) 2 * FF * D * 2) != cudaSuccess ||
+            mem_route::routed_cudaMalloc(&c.fat_x, (size_t) R * D * 2) != cudaSuccess ||
+            mem_route::routed_cudaMalloc(&c.fat_gu, (size_t) R * 2 * FF * 4) != cudaSuccess) {
             cudaGetLastError();
             std::fprintf(stderr, "saguaro ds4: CUDA%d: no VRAM for the busy experts' path (%.0f MB): the tiles take them\n", d.id,
                          ((double) 2 * FF * D * 2 + (double) R * D * 2 + (double) R * 2 * FF * 4) / 1e6);
@@ -20479,6 +20479,7 @@ struct Model::Impl {
                             (void*) b.out}) {
                 auto it = std::find(d.allocs.begin(), d.allocs.end(), p);
                 if (it != d.allocs.end()) d.allocs.erase(it);
+                mem_route::untrack(p);   // (these are dalloc'd - recorded at dalloc's track_alloc - and the erase above keeps the central teardown loops from un-recording them; F2: un-record before the raw free)
                 cudaFree(p);
             }
             if (!C.cost.ok()) continue;
