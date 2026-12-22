@@ -33,6 +33,7 @@
 #include "glimmer/kernels/cpu_slice.hpp"
 #include "glimmer/kernels/dflash2.hpp"
 #include "glimmer/kernels/glm_attn.hpp"
+#include "glimmer/kernels/glm_handoff.hpp"
 #include "glimmer/kernels/glm_store.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 #include "glimmer/kernels/head.hpp"
@@ -112,12 +113,13 @@ enum Buf : int {
     B_VIEWS, B_PLAN,
     B_CPUP,                                             // the CPU slice's partial down, on the card
     B_HWIN,                                             // the head's vocab shard before its window copy
+    B_HAND,                                             // the stage hand-off's fused payload (x then cur)
     kNBuf
 };
 
 struct Dims {
     int64_t E = 0, hd = 0, heads = 0, kv_n = 0, qdim = 0, kdim = 0, f_n = 0, n_taps = 0, v_n = 0, ff = 0;
-    bool quant = false, cpu = false, hwin = false;
+    bool quant = false, cpu = false, hwin = false, handoff = false;
 };
 
 size_t buf_bytes(int b, const Dims& d, int64_t m) {
@@ -139,6 +141,7 @@ size_t buf_bytes(int b, const Dims& d, int64_t m) {
         case B_PLAN: return M * sizeof(gk::GlmAppendPlan);
         case B_CPUP: return d.cpu ? f(d.E) : 0;
         case B_HWIN: return d.hwin ? f(d.v_n) : 0;
+        case B_HAND: return d.handoff ? 2 * f(d.E) : 0;   // the hand-off's fused payload: x then cur
     }
     return 0;
 }
@@ -353,6 +356,11 @@ struct GlimmerModel::Impl {
     std::vector<std::vector<uint64_t>> flags;
     std::vector<std::vector<void*>> peers_recv;
     int64_t comm_cap = 0;
+
+    // the stage hand-offs (glm_handoff.hpp): per stage, one hand-off per next-stage member, built from
+    // that stage's first member (the pusher); the last stage's entry empty (PLAN-gl-speed-tp's async
+    // pushes - the walk pushes every one, then completes every one)
+    std::vector<std::vector<std::unique_ptr<gk::GlmHandoff>>> handoffs;
 
     // the CPU slice
     int cpu_type = -1;
@@ -607,6 +615,7 @@ struct GlimmerModel::Impl {
         d.cpu = placement.cpu_slice();
         d.v_n = g.v_n;
         d.hwin = g.v_n > 0 && !(one() && g.v_n == V);
+        d.handoff = placement.stages.size() > 1;   // a multi-stage placement hands its residual over
         mb.w.dev = g.dev;
     }
 
@@ -650,6 +659,32 @@ struct GlimmerModel::Impl {
             }
         }
         comm_cap = slots;
+    }
+
+    // The stage hand-offs (glm_handoff.hpp), one per next-stage member, from each stage's first member
+    // (the pusher - every member of a TP group holds the same residual after the group's last sum).  The
+    // link kind is the stage plan's handoff (row_plan / choose pick it per pair); a None takes the device
+    // layer's own pick inside the hand-off.  Built once at bind (the placement is fixed; the hand-off is
+    // stateless in slots, unlike the TP groups' Comms).
+    void build_handoffs() {
+        handoffs.clear();
+        handoffs.resize(placement.stages.size());
+        for (size_t si = 0; si + 1 < placement.stages.size(); ++si) {
+            const GlmStage& st = placement.stages[si];
+            Member& src = M(st.members.front());
+            for (int mi : placement.stages[si + 1].members) {
+                Member& dst = M(mi);
+                gk::GlmHandoffConfig c;
+                c.kind = st.handoff;
+                c.src = src.g.dev;
+                c.dst = dst.g.dev;
+                c.devices = gm::device_api();
+                handoffs[si].push_back(std::make_unique<gk::GlmHandoff>(c));
+                if (!handoffs[si].back()->valid())
+                    throw std::runtime_error("the stage hand-off from card " + std::to_string(src.g.dev) + " to card " +
+                                             std::to_string(dst.g.dev) + " is invalid");
+            }
+        }
     }
 
     void grow(int64_t m) {
@@ -723,6 +758,7 @@ struct GlimmerModel::Impl {
             bind_drafter(dm, &weight_bytes_of[(size_t) placement.drafter_member]);
             dm.w.d.n_taps = n_taps;
         }
+        build_handoffs();
 
         spec = describe_placed(pack, placement, kv_override, with_drafter);
         if (spec.info.layers != n_layer) throw std::runtime_error("the declaration failed on a loaded pack");
@@ -968,14 +1004,32 @@ struct GlimmerModel::Impl {
                 }
             }
             if (si + 1 < placement.stages.size()) {
-                // the layer split's hand-off: x and cur to every member of the next stage
+                // The stage hand-off (PLAN-gl-speed-tp): the source member pushes the stage's whole
+                // hand-off - the residual and the normed input, staged contiguous on the source - to
+                // every member of the next stage, in the plan's two phases: every push issued, then
+                // every one completed (the concurrency the per-card streams give; one host thread
+                // drives the hand-off).  One transfer per destination: a token crosses the socket once.
+                // The source's kernels have landed (the null-stream path's every entry device-syncs;
+                // on a card with streams the push orders on them - the engine's / P9's wiring).
                 Member& src = M(st.members.front());
-                gm::sync_dev(src.g.dev);
-                for (int mi : placement.stages[si + 1].members) {
-                    Member& dst = M(mi);
+                const std::vector<std::unique_ptr<gk::GlmHandoff>>& hs = handoffs[si];
+                gm::set_device(src.g.dev);
+                char* const hand = (char*) src.w.p[B_HAND];
+                gm::d2d(hand, src.w.p[src.w.xin], act);
+                gm::d2d(hand + act, src.w.p[B_CUR], act);
+                for (size_t di = 0; di < hs.size(); ++di) {
+                    Member& dst = M(placement.stages[si + 1].members[di]);
+                    if (!hs[di]->push(nullptr, dst.w.p[B_HAND], hand, 2 * act))
+                        throw std::runtime_error("the stage hand-off's push refused on card " +
+                                                 std::to_string(dst.g.dev));
+                }
+                for (size_t di = 0; di < hs.size(); ++di) {
+                    Member& dst = M(placement.stages[si + 1].members[di]);
+                    if (!hs[di]->complete(nullptr))
+                        throw std::runtime_error("the stage hand-off refused on card " + std::to_string(dst.g.dev));
                     gm::set_device(dst.g.dev);
-                    gm::d2d(dst.w.p[B_X], src.w.p[src.w.xin], act);
-                    gm::d2d(dst.w.p[B_CUR], src.w.p[B_CUR], act);
+                    gm::d2d(dst.w.p[B_X], dst.w.p[B_HAND], act);
+                    gm::d2d(dst.w.p[B_CUR], (char*) dst.w.p[B_HAND] + act, act);
                     dst.w.xin = B_X;
                 }
             }
