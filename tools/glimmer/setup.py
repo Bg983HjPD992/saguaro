@@ -194,7 +194,7 @@ def pinned(entry: dict) -> bool:
     """Whether a catalog file entry is pinned for download: its name, its exact size and its sha256 all there
     (the sha a 64-hex digest).  The gate (Q5): the setup offers and downloads a file only once pinned - the
     house's published gate, as tools/hy4/download.json's - so a file the repo's tree has not pinned yet (name,
-    size, size or sha256 null) is never offered.  The license files are exempt: they come down by name from the
+    size or sha256 null) is never offered.  The license files are exempt: they come down by name from the
     pinned revision (the house's LICENSE handling)."""
     if entry.get("role") == "license":
         return True
