@@ -1,0 +1,22 @@
+{
+ "schema": 1,
+ "fields": {
+  "setting": "the key config/settings.toml names (the catalog's key; dotted for a nested one)",
+  "value": "the value it was measured at, in the page's words",
+  "model": "the model the run loaded",
+  "quant": "the pack's quant, or 'not measured' when the run recorded none",
+  "card_class": "the card class the run measured on (one of CARD_CLASSES)",
+  "speed": "the speed figure in words, with what it was measured against",
+  "workload": "what the speed figure is: a decode of 1 / 2 / 4 chats, or a prompt read",
+  "kl": "the KL against the reference (tools/qfn/kl.py's KL(ref || run) over the top-64)",
+  "kl_floor": "the same-setting repeat floor's KL - the bar a change is judged against",
+  "top1": "the top-1 agreement against the reference",
+  "date": "when the run happened",
+  "commit": "the tree the run measured (a git sha or a release)",
+  "who": "who ran it: 'us', or a contributor with the issue / PR number",
+  "source": "where the number is written down (a document, or the run's own output)",
+  "origin": "where the number comes from: 'documented' or 'run'",
+  "note": "optional: one sentence of what the number does and does not say"
+ },
+ "measurements": []
+}
