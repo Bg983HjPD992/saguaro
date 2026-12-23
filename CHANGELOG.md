@@ -84,9 +84,9 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
   once per token) and uses less shared memory than before (768 B less per gate/up block, 192 B less per down
   block). The parity test now holds the device bitwise; the new host test `sm61_grp_exact_test` gates the
   arithmetic per type, bit for bit against `row_dot`'s tree plus an fp64 oracle. The `p40_expert` setting (the
-  Q5_K / Q6_K register kernels, PR #25) defaults to off now: those kernels carry the old grouped kernel's values -
-  faster on a P40, but not token-identical - and `p40_expert = true` restores them; with the setting off,
-  `sm61_grp_kernel` takes those calls with `row_dot`'s bits.
+  Q5_K / Q6_K register kernels, PR #25) defaulted to off here: those kernels carry the old grouped kernel's values -
+  faster on a P40, but not token-identical. It is on by default again since rc1 (D-063, issue #34: off cost a P40
+  14-22 % of decode - see "Fixed since rc1" above); `p40_expert = false` takes those calls with `row_dot`'s bits.
 - **A long prompt with MTP drafting no longer fails on a card that cannot use registered host pages (#31; a P40
   on Windows with `--kv-resident`).** After a conversation's K/V host copy grew, the drafter replayed its prompt
   graphs through the old, unregistered address: "mtp prefill: an illegal memory access" at the last prompt chunk.
@@ -146,6 +146,17 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
   build-tree check (`tools/check_qfn_dlcm.py`, run by the CI build matrix after each leg's configure) holds a Pascal
   configure to it. An sm_75-and-newer configure carried no flag before and carries none now.
 
+**Fixed since rc1**
+
+- **P40 decode back to 1.3.x speed: `p40_expert` is on by default (issue #34).** The grouped expert kernel's
+  Qwen4 Q5_K / Q6_K gate / up and Q6_K down on the fewer-waits register kernels - the setting 1.4 defaulted off
+  for token identity (PLAN-sm61-q5k-q6k-experts) - is on by default again: off cost a Tesla P40 14-22 % of
+  decode (D-063). A P40's answers carry the pre-1.4 grouped kernel's values again - the reporter's summation
+  order, bitwise the old `sm61_grp_kernel` - and the setup writes the setting into a P40 host's config;
+  `p40_expert = false` in a config's `"settings"` block takes those calls with `row_dot`'s bits (token-identical
+  to the switch off) as before. The switch is inert on every other card: the kernels' own sm_61 and shape guards
+  keep it out, so the default stands everywhere else.
+
 **Upgrading from 1.3.x** - the full list, with every old name and its new one, is
 [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md):
 
@@ -172,8 +183,10 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
   class the release's accuracy gates carry (the G2 KL bar, the checkable-question set), not a quality change -
   and they are, per architecture. **P40 (sm_61):** the grouped expert kernel (`SAGUARO_SM61_EXPERT_GRP`, on by
   default on sm_61 since 1.3.10) answers in the per-entry kernels' own summation order now (row_dot's tree, the
-  P40 bullet above) where 1.3.x answered in the reporter's order; `p40_expert = true` restores the pre-1.4
-  values of the Q5_K / Q6_K gate/up and Q6_K down register-kernel calls, and no setting restores 1.3.x's
+  P40 bullet above) where 1.3.x answered in the reporter's order; `p40_expert` - on by default again since rc1
+  (D-063, issue #34: off cost a P40 14-22 % of decode) - carries the pre-1.4 values of the Q5_K / Q6_K gate/up
+  and Q6_K down register-kernel calls by default, so those calls answer with 1.3.x's bits again
+  (`p40_expert = false` takes them with row_dot's bits), and no setting restores 1.3.x's
   grouped bits of the other types (the old order's accuracy gate was the KL / checkable-question set, not
   greedy equality). 1.4's memory runtime also measures pressure and paces give-back differently from 1.3.13's
   RAM_PRESSURE / VRAM_GIVEWAY path (the PSI-share fix came after beta.10's P3 exit saw 2 of 5 fresh loads answer

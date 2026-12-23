@@ -76,7 +76,8 @@ session folder up before you update if you want them.
 - **Greedy text is not byte-identical to 1.3.x on every architecture.** Every cause found is rounding-level - the
   class the release's accuracy gates carry, not a quality change - and they are, per architecture. **P40 (sm_61):**
   the grouped expert kernel answers in the per-entry kernels' own summation order now, where 1.3.x answered in the
-  reporter's order (`p40_expert = true` restores the pre-1.4 values of some of those calls), and 1.4's memory
+  reporter's order (`p40_expert` is on by default again - D-063, issue #34 - and carries the pre-1.4 values of
+  those calls; `p40_expert = false` takes them with row_dot's bits), and 1.4's memory
   runtime measures pressure and paces give-back differently from 1.3.13's path, so on a host with an expert RAM tier
   the experts' residency at answer time can settle differently - again rounding-level. **Mac (Metal):** 1.3.x wrote
   MTP drafting on by default and its Metal drafter carried a NextN-path race that moved the greedy answer from one
