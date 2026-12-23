@@ -75,7 +75,9 @@ Nothing is installed system-wide: a missing tool is reported with the command th
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import io
 import json
 import math
 import os
@@ -1986,6 +1988,18 @@ def win_exit_note(rc, lib_dirs: list | None = None) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------------ 1. the PC
+def config_gpus(cfg: dict) -> list:
+    """A config's "gpu" as card numbers, read as the server reads it (serve/server.py's gpu_list): [1], 1, "1" or "0,2".
+    [] when it names none, or something that is no card number: the setup then picks the cards as for a new config."""
+    g = cfg.get("gpu")
+    items = g if isinstance(g, (list, tuple)) else str(g if g is not None else "").split(",")
+    try:
+        return [int(str(x).strip()) for x in items if str(x).strip() != ""]
+    except ValueError:
+        warn(f'the config\'s "gpu" ({g!r}) names no card number: the cards are chosen again')
+        return []
+
+
 def keep_config_gpus(a, prev) -> None:
     """A setup again (--yes, no --gpu/--gpus named): the cards this install's config ran on, kept unless told
     otherwise - any size, the single-card install included.  The 1.3.6-rc1 gate's Paul box (plan
@@ -1995,11 +2009,12 @@ def keep_config_gpus(a, prev) -> None:
     its --gpus branch is the split's, and "0" there failed "one GPU or two or more" with len(want) < 2 (the
     1.3.11 hotfix, mortar's 9070 XT + iGPU box).  "--gpu 0" counts as given: the check is 'is None', not
     truthiness - 0 is a card."""
-    if getattr(a, "gpu", None) is None and getattr(a, "gpus", None) is None and (prev.get("gpu") or []):
-        if len(prev["gpu"]) == 1:
-            a.gpu = int(prev["gpu"][0])
-        else:
-            a.gpus = ",".join(str(i) for i in prev["gpu"])
+    if getattr(a, "gpu", None) is None and getattr(a, "gpus", None) is None:
+        cards = config_gpus(prev)
+        if len(cards) == 1:
+            a.gpu = cards[0]
+        elif cards:
+            a.gpus = ",".join(str(i) for i in cards)
 
 
 def choose_gpus(a, found, min_cc: int = MIN_CC, family: str = "") -> list:
@@ -3758,6 +3773,21 @@ def compile_engine_metal(llama: Path, src: str, soft=False, target: str = "maya"
     return meta
 
 
+def setup_build_meta(a, pc: dict, meta: dict, host_compiler=None) -> dict:
+    """The build record a setup's generator migration rebuilds from (migrate_build_folder -> rebuild_engine_target):
+    the last build's (its targets), with THIS setup's cards and tools over it.  From the old record alone a setup
+    after a card change built the engine for the card that is gone, and --nvcc, --host-compiler and --isa-floor did
+    not count."""
+    new = {**meta, "archs": list(pc.get("archs") or []), "gpu_ids": [g["index"] for g in pc.get("gpus") or []]}
+    if pc.get("backend") == "hip":
+        new["rocm"] = pc["rocm"]
+        if pc.get("rocm_bin"):
+            new["lib_dirs"] = [pc["rocm_bin"]]
+    elif pc.get("backend") in ("cuda", None):
+        new.update(nvcc=pc.get("nvcc"), host_compiler=host_compiler, isa_floor=getattr(a, "isa_floor", None) or None)
+    return new
+
+
 def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
     step(4, "the engine")
     src = S.source_hash(S.ENGINE_SOURCES)              # src/, include/, third_party/ggml, CMakeLists.txt
@@ -3786,7 +3816,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
                 ok(f"Intel engine already compiled: {exe}")
                 return meta
             say("  oneMKL is installed now: the engine is compiled once more to use it")
-        return compile_with_migration(bcfg, meta, backend, src, llama, target,
+        return compile_with_migration(bcfg, setup_build_meta(a, pc, meta), backend, src, llama, target,
                                       lambda: compile_engine_intel(pc, llama, src, target=target, clean=clean))
     if backend == "hip":
         if (exe.exists() and not a.rebuild and meta.get("backend") == "hip" and meta.get("src") == src
@@ -3794,7 +3824,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
                 and target in (meta.get("targets") or ["maya"])):
             ok(f"HIP engine already compiled: {exe}")
             return meta
-        return compile_with_migration(bcfg, meta, backend, src, llama, target,
+        return compile_with_migration(bcfg, setup_build_meta(a, pc, meta), backend, src, llama, target,
                                       lambda: compile_engine_hip(pc, llama, src, target=target, clean=clean))
     if (exe.exists() and not a.rebuild and meta.get("src") == src and set(pc["archs"]) <= set(meta.get("archs", []))
             and target in (meta.get("targets") or ["maya"])
@@ -3804,7 +3834,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
         return meta
     nvcc, hc = toolchain_for(pc["archs"], a.nvcc, a.host_compiler)
     pc["nvcc"] = nvcc or pc["nvcc"]
-    return compile_with_migration(bcfg, meta, backend, src, llama, target,
+    return compile_with_migration(bcfg, setup_build_meta(a, pc, meta, hc), backend, src, llama, target,
                                   lambda: compile_engine(pc["archs"], [g["index"] for g in pc["gpus"]], pc["nvcc"],
                                                          hc, llama, src, target=target, clean=clean,
                                                          isa_floor=getattr(a, "isa_floor", None) or None))
@@ -3864,7 +3894,7 @@ def refresh_engine(cfg: dict) -> str | None:
                  "is not started",
                  f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
         pc = {"rocm": str(root), "archs": meta["archs"],
-              "gpus": [{"index": i} for i in cfg.get("gpu", [0])]}
+              "gpus": [{"index": i} for i in config_gpus(cfg) or [0]]}
         if WIN and meta.get("lib_dirs"):
             pc["rocm_bin"] = meta["lib_dirs"][0]
         compile_engine_hip(pc, llama, src, soft=True, target=target)
@@ -3876,7 +3906,7 @@ def refresh_engine(cfg: dict) -> str | None:
             fail("Saguaro's Intel engine changed with this update, but oneAPI's compiler or llama.cpp's source "
                  f"({llama}) it was compiled with is gone: the engine from before does not match this version, so it "
                  "is not started", f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
-        compile_engine_intel({"oneapi": one, "gpus": [{"index": i} for i in cfg.get("gpu", [0])]}, llama, src,
+        compile_engine_intel({"oneapi": one, "gpus": [{"index": i} for i in config_gpus(cfg) or [0]]}, llama, src,
                              soft=True, target=target)
         return
     if cfg.get("backend") == "metal":
@@ -4043,7 +4073,8 @@ def rebuild_engine_target(cfg: dict, meta: dict, backend: str, src: str, llama: 
                  f"dir", f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
         gpu_ids = meta.get("gpu_ids") or (cfg.get("gpu") if isinstance(cfg.get("gpu"), list) else [0])
         compile_engine(meta.get("archs") or [], gpu_ids, nvcc, meta.get("host_compiler"), llama, src,
-                       soft=True, target=target, clean=target != QFN_TARGET and not fresh)
+                       soft=True, target=target, clean=target != QFN_TARGET and not fresh,
+                       **({"isa_floor": meta["isa_floor"]} if meta.get("isa_floor") else {}))   # (a setup's flag)
 
 
 def migrate_build_folder(cfg: dict, meta: dict, backend: str, src: str, llama: Path, target: str) -> None:
@@ -4793,6 +4824,20 @@ def _plan_json(text: str) -> dict | None:
     return None
 
 
+def plan_engine_env(cfg: dict) -> dict:
+    """The environment the plan check's engine runs in: the one the server starts this config's engine in (its
+    child_env), so the planner sees the config's cards ("gpu", as CUDA_/HIP_VISIBLE_DEVICES) and no others.  Without
+    it the plan split the weights over every card of the PC, and a small second card the config does not use made it
+    refuse a PC that runs the model.  What child_env prints (a split's card order) is the start's to say, not the
+    check's."""
+    if config_family(cfg) == "qfn":
+        from serve.qfn_engine import child_env
+    else:
+        from serve.server import child_env
+    with contextlib.redirect_stdout(io.StringIO()):
+        return child_env(cfg)
+
+
 def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | None, str]:
     """The CTX-8 check's engine half (ARCH 5.2b): the NEW engine's planner answers for this config - `exe --plan
     --settings-file <config> --json`, the format p3-plan-at-load's --plan adds: one JSON verdict on stdout,
@@ -4805,7 +4850,11 @@ def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | 
     not answer in time is killed, not left running."""
     cmd = [str(exe), "--plan", "--settings-file", str(cfg_path), "--json"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        env = plan_engine_env(read_json(cfg_path))
+    except (ImportError, OSError, TypeError, ValueError, SystemExit) as e:   # (no verdict: never a refusal)
+        return None, f"the config's cards could not be read ({e})"
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return None, f"the engine did not answer in {timeout} s"
     except OSError as e:
@@ -4815,6 +4864,21 @@ def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | 
         last = (r.stderr or r.stdout or "").strip().splitlines()
         return None, f"no plan verdict in its answer (exit {r.returncode}" + (f": {last[-1][:120]}" if last else "") + ")"
     return verdict, ""
+
+
+def files_before(*paths) -> dict:
+    """Small records (build stamps) as they are before a build: path -> bytes, None for a file that is not there."""
+    return {p: p.read_bytes() if p.is_file() else None for p in paths}
+
+
+def put_files_back(kept: dict) -> None:
+    """files_before's records back as they were: a record the build wrote where there was none goes."""
+    for p, data in kept.items():
+        if data is None:
+            p.unlink(missing_ok=True)
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
 
 
 def restore_engine_prev(p_name: str, exe: Path, aside: Path | None, backup: Path | None,
@@ -5366,6 +5430,10 @@ def do_update(a) -> int:
             failed.append(p)
             continue
         stamp_before = STAMP.read_bytes() if STAMP.exists() else None      #  the config's exe says: a relative or
+        # (the engine's own record and clean marker, build/<target>.stamp and .clean: --update's "up to date" reads
+        #  them, so they go back with the engine; and the picture reader's stamp, with the reader)
+        own = engine_stamp_target(cfg)
+        engine_records = files_before(*([BUILD / f"{own}.stamp", BUILD / f"{own}.clean"] if own else []))
         exe_before = old.read_bytes() if old.is_file() else None             #  symlinked path must back the same
         #  file the build swaps)
         # The engine from before, kept where the build cannot take it with the folder it rebuilds (#805's rule: a
@@ -5382,6 +5450,7 @@ def do_update(a) -> int:
                 lib_stage.append((lib, stage_update_prev(lib, stage)))
         vis = cfg.get("vision")
         vexe = Path(str(vis["exe"])).resolve() if isinstance(vis, dict) and vis.get("exe") else None
+        reader_records = files_before(*([QFN_VSTAMP if vexe.name.startswith("vision-qfn") else VSTAMP] if vexe else []))
         vold, vaside = vexe, None
         vbackup = None
         if vexe is not None and vexe.is_file():                # (the reader from before, kept as the engine's: a
@@ -5447,11 +5516,13 @@ def do_update(a) -> int:
         if broken:
             if phase == "engine":
                 aside = restore_engine_prev(p.name, exe, aside, backup, lib_stage, stamp_before)
+                put_files_back(engine_records)
                 vaside = restore_reader_aside(p.name, vexe, vaside)
             else:
                 # (the engine was built and stays - its copy from before goes with the staging folder; only the
                 #  reader goes back to the one from before)
                 vaside = restore_reader_prev(p.name, vexe, vaside, vbackup)
+                put_files_back(reader_records)
             shutil.rmtree(stage, ignore_errors=True)          # (the copies from before have done their work)
             clear_aside(aside, p.name)                        # (the files from before, moved aside because a
             clear_aside(vaside, p.name)                       #  process ran them: gone when nothing holds them)
@@ -5494,7 +5565,9 @@ def do_update(a) -> int:
                      f"{UPDATE_BLOCKED}, the server shows it under /health until an update completes")
                 write_update_blocked_note(p, verdict, why_stopped)
                 aside = restore_engine_prev(p.name, exe, aside, backup, lib_stage, stamp_before)
+                put_files_back(engine_records)
                 vaside = restore_reader_prev(p.name, vexe, vaside, vbackup)
+                put_files_back(reader_records)
                 if prev_ref:
                     r = _git(ROOT, "checkout", prev_ref)    # (D-033's "stay": the checkout goes back to the
                     if r.returncode:                        #  ref this run moved it from - the old release
@@ -7140,7 +7213,7 @@ def tp_keepable(old: dict, pc: dict) -> bool:
     chosen now (its "gpu" list), and it still fits them.  Else a setup works --tp out again from the GPUs (#436)."""
     try:
         now = [int(g["index"]) for g in pc.get("gpus") or []]
-        before = [int(i) for i in old.get("gpu") or []]
+        before = config_gpus(old)
         tp = int(flag_value(old.get("args") or [], "--tp") or 1)
     except (TypeError, ValueError, KeyError):
         return False
@@ -7245,7 +7318,7 @@ def hardware_key(cfg: dict) -> str:
     """What a calibration is valid for: these GPUs, this CPU and RAM, the model (its quant), the context, text or
     images (the context's KV cache and the image encoder take VRAM from the expert pool)."""
     found = {g["index"]: g for g in S.gpus() or []}
-    sel = [found.get(i) or {} for i in cfg.get("gpu") or []]
+    sel = [found.get(i) or {} for i in config_gpus(cfg)]
     a = cfg.get("args") or []
     ctx = a[a.index("--max-context") + 1] if "--max-context" in a[:-1] else "?"
     inst = cfg.get("installer") or {}
@@ -7325,7 +7398,7 @@ def gpu_env(cfg: dict) -> dict:
     if cfg.get("backend") == "hip":
         return {}
     found = {g["index"]: g for g in S.gpus() or []}
-    sel = [found[i] for i in cfg.get("gpu") or [] if i in found]
+    sel = [found[i] for i in config_gpus(cfg) if i in found]
     if not sel:
         return {}
     out = {"driver": sel[0].get("driver") or "?", "pci": ",".join(g.get("pci") or "?" for g in sel)}
@@ -7396,7 +7469,7 @@ def busy_gpus(cfg: dict) -> list:
             used[int(i)] = int(float(m))
         except ValueError:
             pass
-    return [(i, used[i]) for i in cfg.get("gpu") or [] if used.get(i, 0) > 1024]
+    return [(i, used[i]) for i in config_gpus(cfg) if used.get(i, 0) > 1024]
 
 
 def calibrate_config(cfg_path: Path) -> bool:
@@ -7484,7 +7557,7 @@ def calibrate_ds4_config(cfg_path: Path) -> bool:
              " (a model server still running?) - stop it, then run ./saguaro.sh --calibrate")
         return False
     found = {g["index"]: g for g in S.gpus() or []}
-    vram = [found[i]["vram_gb"] for i in cfg.get("gpu") or [] if i in found]
+    vram = [found[i]["vram_gb"] for i in config_gpus(cfg) if i in found]
     # (ERNIE-5.5: the engine's preflight forces --tp 1 - one GPU a layer - so measure() sweeps the config's own
     #  --tp alone; the announced count and the estimate below follow what is tried)
     n_tp = 1 if Q.ernie_key(cfg) else len(CAL4.tp_candidates(vram)) or 1
@@ -7621,7 +7694,7 @@ def speed_calibration(cfg_path: Path, why: str = "") -> bool:
     if parallel_of(cfg) > 1:
         warn("with --parallel above 1 the engine decodes without the DFlash2 drafter: no speed calibration")
         return False
-    one = len(cfg.get("gpu") or [0]) < 2
+    one = len(config_gpus(cfg)) < 2
     other = "no drafting" if one else "the MTP block"
     busy = busy_gpus(cfg)
     if busy:
@@ -7948,7 +8021,7 @@ def keep_drafting(cfg_path: Path, on: bool) -> None:
     elif ds4:
         ok("speed calibration skipped: Saguaro decodes without drafting, as chosen")
     else:
-        one = len(cfg.get("gpu") or [0]) < 2
+        one = len(config_gpus(cfg)) < 2
         ok("speed calibration skipped: Saguaro " + ("decodes without drafting" if one else "drafts with the MTP block") +
            ", as chosen")
     say(f"       ({ME} --speed-calibration measures which is faster on this PC any time)")
@@ -13051,6 +13124,27 @@ def qfn_context_cost(par: int, ctx: int, lay: dict) -> None:
 QFN_SLOT_BUDGET_MIB = 1024   # (the engine's SAGUARO_ELASTIC_SLOTS_MIB default a card - generate.cpp)
 
 
+def qwen4_slot_holds(a, prev: dict, m: str, backend: str, n_cards: int):
+    """default_context's slot_holds for Qwen4: write_config_qwen4's own slot check, asked before the context is chosen -
+    or None where that check does not apply (AMD and Metal force lean slots).  The env's slot keys and the answers at
+    once are read where the config's writer reads them."""
+    if backend not in ("cuda", None, "") or n_cards != 1:
+        return None
+    env = merge_env(prev.get("env"), parse_env(getattr(a, "env", None) or []))
+    par = int(getattr(a, "parallel", None) or prev.get("parallel") or 1)
+    kv = Q4F.kv_layers(m) * Q4F.KV_BYTES_LAYER
+
+    def holds(ctx: int, fitted: dict) -> bool:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                qfn_parallel_slot_check("", par, ctx, kv, n_cards, env,
+                                        give_room_mib=int((fitted.get("expert_room_gib") or 0.0) * 1024))
+        except SystemExit:
+            return False
+        return True
+    return holds
+
+
 def qfn_parallel_slot_check(shown: str, par: int, ctx: int, kv_bytes: int, n_cards: int, env: dict,
                             give_room_mib: int | None = None) -> None:
     """batch-admit-fallback, the setup half (1.3.4, Paul's P40): on ONE card a batch slot holds its
@@ -13938,7 +14032,9 @@ def set_up_qwen4(a, prev: dict) -> Path | None:
         fail(f"{Q4F.model(m)['name']} has no compiled build for this PC's cards (saguaro-qfn)",
              "Qwen4-35B-A3B on NVIDIA (Pascal or newer), AMD or a Mac")
     ctx_cards = [g["vram_gb"] for g in Q4F.best_cards(pc["gpus"], Q4F.max_cards(m))]
-    rec = Q4F.default_context(m, ctx_cards, quant=q, ram_gb=ram)
+    slot_prev = prev if Q.qwen4_key(prev or {}) else {}
+    rec = Q4F.default_context(m, ctx_cards, quant=q, ram_gb=ram,
+                              slot_holds=qwen4_slot_holds(a, slot_prev, m, pc.get("backend"), len(ctx_cards)))
     ctx = choose_context(a, prev_ctx, cat["contexts"], rec)
     ok(f"context: {context_label(ctx)}" + (" (recommended)" if ctx == rec else ""))
     # (the engine's RAM tier: every routed expert, the stock shape's one arena of them all; a smaller RAM answer
@@ -14910,7 +15006,7 @@ def write_config_hy4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
     cfg_path = CN.locate(ROOT, Q.config_stem('hy4', quant))
     old = read_json(cfg_path) if cfg_path.exists() else {}
     args = ["--pack", str(pack), "--max-context", str(ctx)] + list(lay["args"])
-    same = [int(i) for i in old.get("gpu") or []] == [int(g["index"]) for g in pc["gpus"]]
+    same = config_gpus(old) == [int(g["index"]) for g in pc["gpus"]]
     kept = keep_args(old.get("args") or [], args,
                      ("--cpu-threads", "--kv", "--kv-streaming", "--main-gpu") +
                      (("--tp", "--chunk", "--reserve-gb", "--vram-experts") if same else ()))
@@ -15435,7 +15531,7 @@ def ik2_config_path(gguf: Path, cards: list | None = None) -> Path:
     if own.is_file():
         return own
     old = read_json(base)
-    if old and [int(i) for i in old.get("gpu") or []] == [int(i) for i in cards]:
+    if old and config_gpus(old) == [int(i) for i in cards]:
         return base
     return own
 
@@ -15527,7 +15623,7 @@ def write_config_ik2(a, pc: dict, meta: dict, gguf: Path, tok: Path, ctx: int, m
     args = ["--model", str(gguf), "--max-context", str(ctx)] + list(lay["args"]) + \
         (["--draft", str(drafter)] if drafter and how != "off" else []) + ["--drafting", how]
     setup_args = list(lay["args"]) + ["--drafting", how]
-    same = [int(i) for i in old.get("gpu") or []] == [int(g["index"]) for g in pc["gpus"]] and \
+    same = config_gpus(old) == [int(g["index"]) for g in pc["gpus"]] and \
         flag_value(old.get("args") or [], "--model") == str(gguf)
     user = tuple(f for f in ik2_user_flags(old) if f != "--drafting" or getattr(a, "drafting", None) not in ("on", "off")) \
         if same else ()
@@ -15645,7 +15741,7 @@ def set_up_ik2(a, prev: dict) -> Path | None:
         warn(f"{IK2_SHOWN} on AMD: checked on an RX 9070 XT (gfx1201) only, no other AMD card yet - tell us how it goes")
     ok(f"layout: {lay['said']}" + (f" - {IK2F.speeds(lay)}" if IK2F.speeds(lay) else
                                    " (this layout is not measured on this kind of card here: tell us your speed)"))
-    ctx = choose_context(a, prev_ctx if prev.get("gpu") and len(prev["gpu"]) == len(pc["gpus"]) else None,
+    ctx = choose_context(a, prev_ctx if len(config_gpus(prev)) == len(pc["gpus"]) else None,
                          IK2F.CONTEXTS, lay["context"])
     ok(f"context: {ctx} tokens" + (" (recommended for these cards)" if ctx == lay["context"] else ""))
     kv = str(lay["env"].get("SAGUARO_IK2_KV") or (prev.get("env") or {}).get("SAGUARO_IK2_KV") or IK2F.DEFAULT_KV)

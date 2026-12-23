@@ -191,7 +191,7 @@ this section is the feature list — every feature, switch and behaviour, how it
 
 - **Prompt cache** — `--prompt-cache N` (6; ~118 MB of RAM each), `--prompt-cache-every N` (checkpoints every 16384
   fresh prompt tokens) — SETTINGS.md.
-- **Checkpoints spread** — `SAGUARO_CKPT_SPREAD` (32768 tokens, on): the newest two message starts AND one every N
+- **Checkpoints spread** — `SAGUARO_CKPT_SPREAD` (0, off; N tokens turns it on): the newest two message starts AND one every N
   tokens back to the START (the slot, the parked images and the session files all carry them), so a prompt that
   diverges anywhere re-reads at most ~N tokens instead of the whole conversation `23b686bb4` (Q11); the two automatic
   session-dir writers carry the spread set `b7815aa55` (+ `2a01943a0`), the appending file (format v3) carries it

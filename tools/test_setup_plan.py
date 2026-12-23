@@ -97,6 +97,65 @@ def written(folder: Path, ctx: int = 1048576, par=None, **extra) -> Path:
     return p
 
 
+# a fake engine that refuses when it does not see exactly the cards WANT names (the variable's value is its answer)
+SEEN_PLAN = '''#!/usr/bin/env python3
+import json
+import os
+print(json.dumps({"valid": True, "seen": {k: os.environ.get(k) for k in
+                  ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "HIP_VISIBLE_DEVICES", "SAGUARO_X")}}))
+'''
+
+
+class PlanCards(unittest.TestCase):
+    """The plan check's engine sees the config's cards, as the server's start gives them: a second card the config does
+    not use is not part of the plan (it made the planner refuse a PC that runs the model)."""
+
+    def seen(self, cfg: dict, **env) -> dict:
+        t = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, t, True)
+        exe = fake_engine(t / "build" / "qfn", source=SEEN_PLAN)
+        p = written(t, **cfg)
+        clean = {k: v for k, v in os.environ.items() if not k.endswith("_VISIBLE_DEVICES")}
+        with patch.dict(os.environ, {**clean, **env}, clear=True):
+            verdict, why = maya.plan_verdict(exe, p)
+        self.assertEqual(why, "")
+        self.assertEqual(maya.config_family(json.loads(p.read_text())), "qfn")
+        return verdict["seen"]
+
+    def test_one_nvidia_card_of_several(self):
+        got = self.seen({"gpu": [1]})
+        self.assertEqual((got["CUDA_VISIBLE_DEVICES"], got["CUDA_DEVICE_ORDER"]), ("1", "PCI_BUS_ID"))
+        self.assertEqual(self.seen({"gpu": [0]})["CUDA_VISIBLE_DEVICES"], "0")    # (card 0 is a card)
+        self.assertEqual(self.seen({"gpu": 1})["CUDA_VISIBLE_DEVICES"], "1")      # (a plain number, edited by hand)
+
+    def test_the_configs_cards_win_over_the_shells(self):
+        self.assertEqual(self.seen({"gpu": [2]}, CUDA_VISIBLE_DEVICES="0,1")["CUDA_VISIBLE_DEVICES"], "2")
+
+    def test_a_layer_split_sees_all_its_cards_in_the_starts_order(self):
+        got = self.seen({"gpu": [0, 2, 3], "gpu_order": "as_given", "layer_split": "auto"})
+        self.assertEqual(got["CUDA_VISIBLE_DEVICES"], "0,2,3")
+        from serve import qfn_engine as QE
+        with patch.object(QE, "ordered_gpus", return_value=[3, 0]):               # (the faster card last, #1352)
+            self.assertEqual(self.seen({"gpu": [0, 3]})["CUDA_VISIBLE_DEVICES"], "3,0")
+
+    def test_amd_cards_are_hips(self):
+        got = self.seen({"backend": "hip", "gpu": [1]})
+        self.assertEqual((got["HIP_VISIBLE_DEVICES"], got["CUDA_VISIBLE_DEVICES"]), ("1", None))
+        got = self.seen({"backend": "hip", "gpu": [0, 1], "gpu_order": "as_given"})
+        self.assertEqual(got["HIP_VISIBLE_DEVICES"], "0,1")
+
+    def test_the_configs_env_is_the_starts_too(self):
+        self.assertEqual(self.seen({"gpu": [0], "env": {"SAGUARO_X": "7"}})["SAGUARO_X"], "7")
+
+    def test_cards_that_cannot_be_read_are_no_refusal(self):
+        t = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, t, True)
+        exe = fake_engine(t / "build" / "qfn", source=SEEN_PLAN)
+        verdict, why = maya.plan_verdict(exe, written(t, gpu=["x"]))
+        self.assertIsNone(verdict)
+        self.assertIn("cards could not be read", why)
+
+
 class Check(unittest.TestCase):
     """setup_plan_check against the fake engine: what it says, what it writes and what it asks."""
 

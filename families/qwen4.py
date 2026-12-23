@@ -256,12 +256,14 @@ def kv_pinned_gib(key: str, tokens: int, par: int = 1) -> float:
 
 
 def default_context(key: str, cards: list, quant: str | None = None,
-                    ram_gb: float | None = None) -> int:
+                    ram_gb: float | None = None, slot_holds=None) -> int:
     """The setup's context on these cards (VRAM in GB) and RAM: the largest of the catalog's contexts the quant runs
     at - the fit's card check (its weights, the resident K/V window and the activations on the smallest card) - and a
     full conversation's int8 K/V (kv_pinned_gib) in the RAM the CPU-side experts, the n-gram table and
     RAM_HEADROOM_GIB leave: 1M on one T4 with 64 GB; else the catalog's largest context that does, else its smallest.
-    (The quant menu is judged at QUANT_CONTEXT through ram_holds, not here.)"""
+    (The quant menu is judged at QUANT_CONTEXT through ram_holds, not here.)
+    slot_holds: (context, that context's fit) -> does a batch slot hold a whole conversation of it - the check the setup
+    makes when it writes the config (saguaro.py's qfn_parallel_slot_check), so it never recommends what it refuses."""
     cat = catalog()
     if not cards:
         return cat["default_context"]
@@ -277,7 +279,7 @@ def default_context(key: str, cards: list, quant: str | None = None,
             left = ram_gb - RAM_SYSTEM_GIB - f.get("spill_gib", 0.0) - RAM_HEADROOM_GIB   # (the n-gram table: RAM or SSD)
             if kv_pinned_gib(key, c) > left:
                 return False
-        return True
+        return slot_holds is None or slot_holds(c, f)
     fits = [c for c in cat["contexts"] if serves(c)]
     return max(fits) if fits else min(cat["contexts"])
 
