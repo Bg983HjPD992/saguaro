@@ -38,16 +38,18 @@ Needs Python 3.11+ (tomllib).  CPU only, no engine, no GPU:
 
     python3 tools/settings_schema.py <config.json> ...   # a config's settings block; exit 1 on problems
 
-    from settings_schema import load_schema, validate, validate_config, resolve
+    from settings_schema import load_schema, validate, validate_config, resolve, qfn_settings_args
     validate({"memory_mode": "dedicated"})                       # []
     validate_config(json.loads(Path(cfg).read_text()))           # the config's "settings" block
     resolve({"memory_mode": "dedicated"})                        # the effective settings, defaults filled
+    qfn_settings_args(cfg, "config.json")                        # ["--settings-file", <absolute path>] (CFG-1)
     deprecation_note(sys.argv, cfg)                               # the ONE start line for old forms in use
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -487,6 +489,26 @@ def validate_config(cfg, schema=None) -> list:
     if not isinstance(block, dict):
         return [Problem("settings", "type", None, f"expected a settings table, got {_tn(block)}")]
     return validate(block, schema, prefix="settings.")
+
+
+def qfn_settings_args(cfg, config_path) -> list:
+    """The engine argv that carries a config's "settings" block (CFG-1) - the ONE implementation, shared by the
+    server's QFN start (serve/server.py's qfn_settings_args, which stops a load as ConfigInvalid on a problem)
+    and every tool that starts the engine from a config (tools/qfn/kl.py and speed.py, the calibrate driver,
+    saguaro.py's --bench, tools/maya_bench.py's A/B builder): a key in the block never reaches the engine
+    unless the run carries this (GitHub #33 - the KL runs measured the block's switches OFF without it).
+    The block is validated first - SettingsError carrying every problem when it does not pass - and then the
+    engine gets the config's PATH, never the values (the settings are config-file only - CFG-1 - and a path on
+    argv is not the value; force_config is withdrawn - Ken 12-17, UPDATE 1, D-041): --settings-file <absolute
+    path of the model config>, and the engine reads only the "settings" block itself
+    (engines/qfn/include/strata/core/settings_file.hpp).  A config without the block is valid (every 1.3.10
+    config passes) and still carries the flag - the engine's reader defaults the block, so the feature-off path
+    is the behaviour it has always had."""
+    problems = validate_config(cfg)
+    if problems:
+        raise SettingsError(problems)
+    resolve(cfg.get("settings") or {})   # (belt: resolve refuses what validate refuses)
+    return ["--settings-file", os.path.abspath(str(config_path))]
 
 
 def main(argv=None) -> int:
