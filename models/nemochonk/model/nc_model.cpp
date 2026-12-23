@@ -822,8 +822,14 @@ sm::Status NcModel::bind(const BindInput& in) {
                     }
                     continue;
                 }
-                if (!b.mtp) M.moe_read = vec(p + "hc_moe_read.weight");
-                if (has(p + "ffn_pre_exp_norm.weight")) M.pre_exp_norm = vec(p + "ffn_pre_exp_norm.weight");
+                // the MoE block's shortcut read: the pass's 'm' branch runs the block's MoE on the group's
+                // rank 0 (it reads mem[0]'s moe_read / pre_exp_norm; the far member needs no shortcut - it
+                // runs the expert rows the owner's front picked for it), so under a group the members past
+                // rank 0 skip the upload (the review's nit: wasted bytes per MoE block per member); at
+                // tp 1 the one member is rank 0, and the MTP block's pre_exp_norm (its own walk reads
+                // mem[0]'s) rides r == 0 as before
+                if (!b.mtp && r == 0) M.moe_read = vec(p + "hc_moe_read.weight");
+                if (r == 0 && has(p + "ffn_pre_exp_norm.weight")) M.pre_exp_norm = vec(p + "ffn_pre_exp_norm.weight");
             }
             if (b.ffn != 'm') continue;   // (the member loop's 'd' continue only exits the loop: the MoE
                                           // build is the 'm' blocks' alone)
