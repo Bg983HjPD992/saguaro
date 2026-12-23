@@ -163,10 +163,16 @@ write only under the ignored `scratch/` or the temp dir.
 **The tools suite has one command now:** `python3 tools/run_tests.py` - it runs the same discovery on the
 checkout's `.venv` python, the one `./saguaro.sh --setup` makes and pip-installs the suite's packages into
 (jinja2, regex, ...: a system python without them errors the suite's optional-module tests or fails to import
-them), re-execs onto it, and ends with one verdict line on stdout - `tools: 2371 tests in 558.7s - 2332 ok,
-33 skipped, 6 failed` - exiting nonzero on any failure or error. A test whose optional module is missing skips
+them), re-execs onto it, and ends with one verdict line on stdout - `tools: 4436 tests in 328.8s - 4346 ok,
+86 skipped, 4 failed` - exiting nonzero on any failure or error. A test whose optional module is missing skips
 with the module named instead of erroring. Discovery runs with `tools/` itself the top level: `discover -s tools
--t .` cannot work - a start directory without an `__init__.py` is not importable as a package.
+-t .` cannot work - a start directory without an `__init__.py` is not importable as a package. The modules run
+in parallel processes by default (`-j`, default min(8, cpus/4); `-j 1` or `--serial` is the old one-process
+run), each worker with its own temp dir and card-hold dir under `scratch/`, the slowest first - the same tests
+in the same discovery, only the order changes (PLAN-tools-suite-fast.md); `--results-out PATH` writes the
+per-test verdict list the two runs are compared with - 4451 of 4453 lines came out identical on the 40-cpu
+measurement box, the two that differ being the suite's two machine-load-sensitive tests, in both directions
+(REPORT-tools-suite-fast.md carries the comparison and the evidence).
 
 How a path is mapped:
 
