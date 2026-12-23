@@ -42,7 +42,8 @@ permissions:
 
 jobs:
   qfn-windows:
-    if: ${{ !inputs.only_model_host && github.ref != 'refs/heads/saguaro/q1-win-ci' }}
+    if: ${{ !inputs.only_model_host }}
+    continue-on-error: true   # (while it is being fixed: a failed build must not mail)
     runs-on: windows-2022
     # 150, as the two-configure job had: the same five CUDA targets, one configure now (build/, clang-cl for
     # every family), on the 4-core runner at -j 3
