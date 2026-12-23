@@ -131,6 +131,10 @@ on every host, not release candidates.
   `SAGUARO_METAL_ARENA_GB` to fit (the figures are in the 1.4.0 section above).
 - Release gate tools: the clock check reads the driver's lock first (a locked card sags below the pin under load),
   and p3_exit, the G4 residency pin and the host-alias fix landed with them.
+- New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's
+  decode MMVQ route), `NEMOCHONK_MMVQ_IL=1` (the decode GEMVs' rows-a-warp tables), `NEMOCHONK_GDP_FUSED=1` (GDP's
+  fused decode chain) and `NEMOCHONK_GDP_ROLLBACK=replay` (GDP's verify rollback by replay). With nothing set the
+  1.4.0-rc1 paths run; each path answers the same bits as the other.
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
