@@ -14,6 +14,7 @@
 #include "saguaro/mem/evictable.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -501,6 +502,37 @@ int main() {
             for (int i = 0; i < 64 && m.refill_experts() > 0; ++i) {}
             CHECK(took > 0 && n_ep() > 0 && all_in(), "take_back: EP on again, every expert resident (%d EP layers)", n_ep());
             CHECK(same(script(m, tok, "EP taken back"), ref), "after take_back: the single-card logits");
+        }
+
+        // ---- DS4_EP's share (PLAN-nc-speed-ep part 3): NEMOCHONK_EP_SHARE caps the partner's pool - at
+        // 0.25 the far card holds the quarter of each EP layer's experts the profile routes hottest (the
+        // pool's greedy pick, nc_ep.hpp's ep_select_pool), and the combine is still the single card's
+        // logits (the far's rows land where the owner's table has none, exactly once)
+        {
+            setenv("NEMOCHONK_EP_SHARE", "0.25", 1);
+            NcPlacement p;
+            CHECK(place(costs, row_plan(NcLayout::layer_split, {0, 1}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                      p.n() == 2,
+                  "EP share: placement");
+            NcOptions o;
+            o.residency = true;
+            NcModel m(cfg, o, &p);
+            CHECK(m.bind({}).ok, "EP share: bind");
+            NcExperts& X = *m.experts();
+            CHECK(X.ep_share() > 0.249 && X.ep_share() < 0.251, "the share read: %f", X.ep_share());
+            int checked = 0;
+            for (size_t li = 0; li < X.n_layers(); ++li) {
+                if (!X.ep((int) li)) continue;
+                const NcExperts::Layer& L = X.layer((int) li);
+                int far = 0;
+                for (size_t e = 0; e < L.n; ++e) far += X.dev_of((int) li, (int) e) == L.far_dev;
+                CHECK(far == (int) (L.n / 4), "layer %zu: the far card holds %d of %zu (the share's quarter)", li,
+                      far, L.n);
+                ++checked;
+            }
+            CHECK(checked > 0, "the share's pool checked on %d layers", checked);
+            CHECK(same(script(m, tok, "EP share 0.25"), ref), "EP share: the single-card logits");
+            unsetenv("NEMOCHONK_EP_SHARE");
         }
 
         // ---- a step past the planned scratch is refused, never grown

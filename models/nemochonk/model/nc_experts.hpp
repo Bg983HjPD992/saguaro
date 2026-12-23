@@ -111,6 +111,9 @@ public:
     bool save_profile(const std::string& path) const;
     bool load_profile(const std::string& path);
     const ExpertStats& stats() const { return st_; }
+    // DS4_EP's share (NEMOCHONK_EP_SHARE, nc_ep.hpp): the partner's pool for the owner's experts takes this
+    // share of the expert room; build() reads it, ep_on() re-derives the assignment with it
+    double ep_share() const { return ep_share_; }
     int64_t resident(int dev) const;   // experts in the card's cache
     int64_t in_ram() const;
     size_t n_layers() const { return L_.size(); }
@@ -144,6 +147,7 @@ private:
     std::vector<int> dirty_;
     std::unique_ptr<Gw> gw_;
     ResidencyOpts o_;
+    double ep_share_ = 0.5;   // DS4_EP's share (build()'s NEMOCHONK_EP_SHARE read; the pool pick's cap)
     std::string path_;
     int fd_ = -1;
     bool all_resident_ = true;

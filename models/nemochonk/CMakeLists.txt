@@ -198,6 +198,14 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_nc_tp_comm_test COMMAND nemochonk_nc_tp_comm_test)
   set_tests_properties(nemochonk_nc_tp_comm_test PROPERTIES LABELS nemochonk)
 
+  # PLAN-nc-speed-ep part 3: DS4_EP's arithmetic as the family ports it (nc_ep.hpp, src/ds4/ds4_ep.hpp
+  # cited) - the share's limit, the pool's greedy pick against a transcription of DS4's own, the
+  # owner-side swappable rule; no card, no GPU, no pack
+  add_executable(nemochonk_nc_ep_test tests/nc_ep_test.cpp)
+  target_link_libraries(nemochonk_nc_ep_test PRIVATE nemochonk_model)
+  add_test(NAME nemochonk_nc_ep_test COMMAND nemochonk_nc_ep_test)
+  set_tests_properties(nemochonk_nc_ep_test PROPERTIES LABELS nemochonk)
+
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
     # the tiny GGUFs (sha256-checked) + the goldens = committed llama.cpp seams + ref.py, in the build dir
