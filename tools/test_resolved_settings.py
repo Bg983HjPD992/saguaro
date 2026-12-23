@@ -14,9 +14,10 @@ runtime/tuning/<family>.toml and the generated header cannot drift unnoticed):
     arch_defaults.cpp:14-48 for the gfx12 row) - the rows 1.3.13 shipped, recorded as the golden below;
   * the nine P40 names and the nine spec-pipe names the settings-1311 conversion moved into config/settings.toml:
     every store default is the v1.3.13 env-unset behaviour (the golden's second table, each value traced to the
-    1.3.13 read site it replaces), and none of the eighteen is read by a literal getenv any more (the conversion's
-    disclosed half: the old env names are dead on this base).  One deliberate 1.4 change: p40_expert defaults
-    off since sm61-q5k-q6k-experts (CHANGELOG 1.4.0, the P40 grouped kernel bullet), so it is pinned to that;
+     1.3.13 read site it replaces), and none of the eighteen is read by a literal getenv any more (the conversion's
+     disclosed half: the old env names are dead on this base).  p40_expert: 1.4 defaulted it off
+     (sm61-q5k-q6k-experts, CHANGELOG 1.4.0, the P40 grouped kernel bullet); D-063 / issue #34 turned it on again
+     (off cost a P40 14-22 % of decode), so the pin is 1.3.13's true once more;
   * the 1.3.12/1.3.13 six (env-reads-1313-settings, in this base since int-14q) resolve from the store too, each
     default the v1.3.13 env-unset behaviour;
   * the rows still arrive as rows: the sm_61 names resolve from the nv row and the gfx1201 names from the arch row,
@@ -87,7 +88,8 @@ GOLDEN_STORE = {
     "SAGUARO_QKV_PACKED": "auto",
     "SAGUARO_P40_SHGATE": "true",
     "SAGUARO_ATTN_P40": "true",
-    "SAGUARO_P40_EXPERT": "false",       # 1.3.13 ran true; 1.4 defaults it off (sm61-q5k-q6k-experts, CHANGELOG)
+    "SAGUARO_P40_EXPERT": "true",        # 1.4 defaulted it off (sm61-q5k-q6k-experts); D-063 / issue #34 turned
+                                         # it on again (off cost a P40 14-22 % of decode) - 1.3.13 ran true
     "SAGUARO_ROUTER_P40": "16",
     "SAGUARO_ROUTER_P40_DRY": "true",
     "SAGUARO_SCORES_P40": "true",
