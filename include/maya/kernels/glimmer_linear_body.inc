@@ -20,7 +20,9 @@
 // include/maya/artifact/dequant.hpp transcribes and src/kernels/cuda/dequant_bf16.cu carries this notice
 // for; that header is host-only (std::vector), so a kernel cannot reuse it. models/glimmer's
 // tests/linear_test.cpp checks this body's decodes against maya's on random blocks of every accepted type
-// rather than trusting the copy.  The fp16 conversions come from maya/kernels/f16_bits.hpp, whose bits are
+// rather than trusting the copy.  The IQ2 / IQ3 decodes (nc-gl-quant-types) read the codebook grids from
+// maya/kernels/glimmer_iq_grids.h - verbatim copies of third_party/ggml/ggml-common.h's tables, generated
+// by tools/glimmer/gen_iq_grids.py.  The fp16 conversions come from maya/kernels/f16_bits.hpp, whose bits are
 // checked against numpy's float16, rather than cuda_fp16.h - so one source serves nvcc and hipcc alike,
 // and a q8_1 block's bits are the registry kernel's bits.
 //
@@ -29,6 +31,9 @@
 // squares with an f32 mean and scale.
 
 #include "maya/kernels/f16_bits.hpp"
+
+#include "maya/kernels/bf16_bits.hpp"
+#include "maya/kernels/glimmer_iq_grids.h"
 
 #include <cmath>
 #include <cstddef>
@@ -284,6 +289,117 @@ GLM_LINEAR_DEVICE uint32_t rd32(const uint8_t* p) {
     return (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24);
 }
 
+// The IQ2 / IQ3 super-block decodes (nc-gl-quant-types): 256 elements from 66 / 98 / 110 / 82-byte blocks,
+// transcribed from ggml's dequantize_row_iq2_xxs / iq3_xxs / iq3_s / iq2_s (ggml-quants.c, 3cf03257) - the
+// same computations nemochonk's MoE library carries (moe.hpp's decode_row, held bit-exact against ggml's
+// to_float).  The grids and sign tables are glimmer_iq_grids.h's; an iq2xxs / iq2s entry is 8 unsigned
+// int8 grid values read as a uint64, an iq3xxs / iq3s entry 4 read as a uint32, and the sign comes from
+// ksigns_iq2xs's bit per value (kmask_iq2xs says which bit).
+
+// IQ3_S: fp16 d, qs[64] (8 bits a value), qh[8] (the 9th bit of each 8-bit grid index), signs[32],
+// scales[4] (two 4-bit scales a 32-value group, odd: 1 + 2 x nibble).  Eight 9-bit grid indices a
+// 32-value sub-block, each an unsigned grid value the sign bit flips.
+GLM_LINEAR_DEVICE void dequant_iq3_s(const uint8_t* block, float* out) {
+    const float d = maya::kernels::f32_from_f16(rd16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* qh = block + 66;
+    const uint8_t* signs = block + 74;
+    const uint8_t* scales = block + 106;
+    const uint32_t* grid = iq3s_grid();
+    for (int ib = 0; ib < 8; ++ib) {
+        const uint32_t w0 = rd32(qs + 8 * ib), w1 = rd32(qs + 8 * ib + 4);
+        const uint32_t h = qh[ib], s4 = rd32(signs + 4 * ib);
+        const float dl = d * (float) (1 + 2 * (int) ((scales[ib >> 1] >> (4 * (ib & 1))) & 15));
+        for (int l = 0; l < 4; ++l) {
+            const uint32_t w = l < 2 ? w0 : w1, sh = (uint32_t) (16 * (l & 1));
+            const uint32_t i1 = ((w >> sh) & 255u) | ((h << (8 - 2 * l)) & 256u);
+            const uint32_t i2 = ((w >> (sh + 8)) & 255u) | ((h << (7 - 2 * l)) & 256u);
+            const uint32_t sg = s4 >> (8 * l);
+            const uint32_t g[2] = {grid[i1], grid[i2]};
+            for (int t = 0; t < 2; ++t)
+                for (int j = 0; j < 4; ++j) {
+                    const int v = (int) ((g[t] >> (8 * j)) & 0xffu);
+                    out[32 * ib + 8 * l + 4 * t + j] = dl * (float) ((sg >> (4 * t + j)) & 1u ? -v : v);
+                }
+        }
+    }
+}
+
+// IQ3_XXS: fp16 d, qs[64] (two 4-value grid indices a group), aux[32] (4 bytes a 32-value group: the
+// top 4 bits the scale's low bit, 7 bits a group the sign selector).  db = d x (0.5 + scale bit) x 0.5.
+GLM_LINEAR_DEVICE void dequant_iq3_xxs(const uint8_t* block, float* out) {
+    const float d = maya::kernels::f32_from_f16(rd16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* aux = block + 66;
+    const uint8_t* ksigns = ksigns_iq2xs();
+    const uint8_t* kmask = kmask_iq2xs();
+    const uint32_t* grid = iq3xxs_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const uint32_t a = rd32(aux + 4 * ib32);
+        const float db = d * (0.5f + (float) (a >> 28)) * 0.5f;
+        for (int l = 0; l < 4; ++l) {
+            const uint8_t sg = ksigns[(a >> (7 * l)) & 127];
+            const uint8_t* g1 = (const uint8_t*) (grid + qs[8 * ib32 + 2 * l]);
+            const uint8_t* g2 = (const uint8_t*) (grid + qs[8 * ib32 + 2 * l + 1]);
+            for (int j = 0; j < 4; ++j) {
+                out[32 * ib32 + 8 * l + j] = db * (float) g1[j] * (float) (sg & kmask[j] ? -1 : 1);
+                out[32 * ib32 + 8 * l + 4 + j] = db * (float) g2[j] * (float) (sg & kmask[j + 4] ? -1 : 1);
+            }
+        }
+    }
+}
+
+// IQ2_S: fp16 d, qs[32] (grid indices), signs[32], qh[8] (two grid bits a lookup), scales[8] (two 4-bit
+// scales a 32-value group).  db = d x (0.5 + scale nibble) x 0.25.
+GLM_LINEAR_DEVICE void dequant_iq2_s(const uint8_t* block, float* out) {
+    const float d = maya::kernels::f32_from_f16(rd16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* signs = block + 34;
+    const uint8_t* qh = block + 66;
+    const uint8_t* scales = block + 74;
+    const uint8_t* kmask = kmask_iq2xs();
+    const uint64_t* grid = iq2s_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const float db0 = d * (0.5f + (float) (scales[ib32] & 0xf)) * 0.25f;
+        const float db1 = d * (0.5f + (float) (scales[ib32] >> 4)) * 0.25f;
+        for (int l = 0; l < 4; ++l) {
+            const int idx = (int) qs[4 * ib32 + l] | (((int) qh[ib32] << (8 - 2 * l)) & 0x300);
+            const uint8_t* g = (const uint8_t*) (grid + idx);
+            const uint8_t sg = signs[4 * ib32 + l];
+            const float dl = l < 2 ? db0 : db1;
+            for (int j = 0; j < 8; ++j)
+                out[32 * ib32 + 8 * l + j] = dl * (float) g[j] * (float) (sg & kmask[j] ? -1 : 1);
+        }
+    }
+}
+
+// IQ2_XXS: fp16 d, then 32 uint16 - 8 bytes a 32-value group: 4 grid indices, then 4 bytes whose top 4
+// bits are the group's scale bit and whose 7-bit slices pick the sign selectors.  db = d x (0.5 + scale
+// bit) x 0.25.
+GLM_LINEAR_DEVICE void dequant_iq2_xxs(const uint8_t* block, float* out) {
+    const float d = maya::kernels::f32_from_f16(rd16(block));
+    const uint8_t* aux = block + 2;
+    const uint8_t* ksigns = ksigns_iq2xs();
+    const uint8_t* kmask = kmask_iq2xs();
+    const uint64_t* grid = iq2xxs_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const uint8_t* g8 = aux + 8 * ib32;
+        const uint32_t hi = rd32(g8 + 4);
+        const float db = d * (0.5f + (float) (hi >> 28)) * 0.25f;
+        for (int l = 0; l < 4; ++l) {
+            const uint8_t* g = (const uint8_t*) (grid + g8[l]);
+            const uint8_t sg = ksigns[(hi >> (7 * l)) & 127];
+            for (int j = 0; j < 8; ++j)
+                out[32 * ib32 + 8 * l + j] = db * (float) g[j] * (float) (sg & kmask[j] ? -1 : 1);
+        }
+    }
+}
+
+// BF16 is the top half of an f32 (maya/kernels/bf16_bits.hpp): an element type, one pass over the row.
+GLM_LINEAR_DEVICE void dequant_bf16(const uint8_t* p, float* out, int64_t n) {
+    for (int64_t i = 0; i < n; ++i) out[i] = maya::kernels::f32_from_bf16(rd16(p + 2 * i));
+}
+
 // Q3_K has no dmin: its 16 six-bit scales are SIGNED with a -32 bias, and they do not fit in 12 bytes
 // linearly, so ggml bit-repacks them through three 32-bit masks before use.  The low 2 bits are offset
 // by -4 when the high bit is CLEAR, i.e. the correction is negative.  Both details are easy to get
@@ -331,7 +447,8 @@ GLM_LINEAR_DEVICE int64_t block_elems(int type) {
         case 6: return 32;                    // Q5_0
         case 42: return 64;                   // Q2_0
         case 11: case 12: case 13: case 14: case 23: return 256;  // Q3_K, Q4_K, Q5_K, Q6_K, IQ4_XS
-        default: return 0;                    // 0 (F32), 1 (F16): element types
+        case 16: case 18: case 21: case 22: return 256;           // IQ2_XXS, IQ3_XXS, IQ3_S, IQ2_S
+        default: return 0;                    // 0 (F32), 1 (F16), 30 (BF16): element types
     }
 }
 
@@ -343,6 +460,10 @@ GLM_LINEAR_DEVICE int64_t block_bytes(int type) {
         case 42: return 18;           // Q2_0
         case 11: return 110;          // Q3_K
         case 23: return 136;          // IQ4_XS
+        case 16: return 66;           // IQ2_XXS
+        case 18: return 98;           // IQ3_XXS
+        case 21: return 110;          // IQ3_S
+        case 22: return 82;           // IQ2_S
         case 12: return 144;          // Q4_K
         case 13: return 176;          // Q5_K
         case 14: return 210;          // Q6_K
@@ -360,7 +481,11 @@ GLM_LINEAR_DEVICE void dequant_block(int type, const uint8_t* block, float* out)
         case 12: dequant_q4_K(block, out); break;
         case 13: dequant_q5_K(block, out); break;
         case 14: dequant_q6_K(block, out); break;
+        case 16: dequant_iq2_xxs(block, out); break;
+        case 18: dequant_iq3_xxs(block, out); break;
         case 20: dequant_iq4_nl(block, out); break;
+        case 21: dequant_iq3_s(block, out); break;
+        case 22: dequant_iq2_s(block, out); break;
         case 23: dequant_iq4_xs(block, out); break;
         default: break;
     }
@@ -371,6 +496,7 @@ GLM_LINEAR_DEVICE void dequant_block(int type, const uint8_t* block, float* out)
 GLM_LINEAR_DEVICE void dequant_row(int type, const uint8_t* w, float* out, int64_t n) {
     if (type == 0) { dequant_f32(w, out, n); return; }
     if (type == 1) { dequant_f16(w, out, n); return; }
+    if (type == 30) { dequant_bf16(w, out, n); return; }
     const int64_t be = block_elems(type), bb = block_bytes(type);
     for (int64_t k = 0; k < n; k += be) dequant_block(type, w + (k / be) * bb, out + k);
 }

@@ -171,6 +171,10 @@ static void encodings() {
     CHECK(nemochonk::moe::row_bytes(kTypeIQ2_S, 256) == sizeof(block_iq2_s), "iq2_s row bytes");
     CHECK(nemochonk::moe::row_bytes(kTypeIQ3_XXS, 256) == sizeof(block_iq3_xxs), "iq3_xxs row bytes");
     CHECK(nemochonk::moe::row_bytes(kTypeIQ1_S, 256) == sizeof(block_iq1_s), "iq1_s row bytes");
+    CHECK(nemochonk::moe::row_bytes(kTypeQ3_K, 256) == sizeof(block_q3_K), "q3_k row bytes");
+    CHECK(nemochonk::moe::row_bytes(kTypeIQ4_XS, 256) == sizeof(block_iq4_xs), "iq4_xs row bytes");
+    CHECK(nemochonk::moe::type_supported(kTypeQ3_K) && nemochonk::moe::type_supported(kTypeIQ4_XS),
+          "q3_k / iq4_xs type supported");
     CHECK(nemochonk::moe::row_bytes(kTypeBF16, 7) == 14 && nemochonk::moe::row_bytes(kTypeF32, 7) == 28,
           "bf16 / f32 row bytes");
 

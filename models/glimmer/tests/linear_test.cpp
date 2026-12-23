@@ -41,7 +41,7 @@ static std::mt19937 g_rng(20261219);
 
 static float urand() { return (float) ((double) (g_rng() % 2000000) / 1000000.0 - 1.0); }
 
-static const int kTypes[] = {0, 1, 2, 6, 8, 11, 12, 13, 14, 20, 23, 42};
+static const int kTypes[] = {0, 1, 2, 6, 8, 11, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 42};
 static const int kNTypes = (int) (sizeof(kTypes) / sizeof(kTypes[0]));
 
 static const char* type_name(int t) {
@@ -55,8 +55,13 @@ static const char* type_name(int t) {
         case 12: return "Q4_K";
         case 13: return "Q5_K";
         case 14: return "Q6_K";
+        case 16: return "IQ2_XXS";
+        case 18: return "IQ3_XXS";
         case 20: return "IQ4_NL";
+        case 21: return "IQ3_S";
+        case 22: return "IQ2_S";
         case 23: return "IQ4_XS";
+        case 30: return "BF16";
         case 42: return "Q2_0";
         default: return "?";
     }
@@ -73,7 +78,11 @@ static void ref_block(int t, const uint8_t* blk, float* out) {
         case 12: maya::dequantize_q4_K(blk, out); break;
         case 13: maya::dequantize_q5_K(blk, out); break;
         case 14: maya::dequantize_q6_K(blk, out); break;
+        case 16: maya::dequantize_iq2_xxs(blk, out); break;
+        case 18: maya::dequantize_iq3_xxs(blk, out); break;
         case 20: maya::dequantize_iq4_nl(blk, out); break;
+        case 21: maya::dequantize_iq3_s(blk, out); break;
+        case 22: maya::dequantize_iq2_s(blk, out); break;
         case 23: maya::dequantize_iq4_xs(blk, out); break;
         default: break;
     }
@@ -87,6 +96,10 @@ static void ref_dequant_row(int type, const uint8_t* w, float* out, int64_t n) {
     }
     if (type == 1) {
         maya::dequantize_f16(w, out, (int) n);
+        return;
+    }
+    if (type == 30) {
+        maya::dequantize_bf16(w, out, (int) n);
         return;
     }
     const int64_t be = detail::block_elems(type);
@@ -129,22 +142,27 @@ static void test_types() {
             if (kTypes[i] == t) want = true;
         CHECK(supported(t) == want, "type %d: supported() = %d, want %d", t, supported(t), want);
     }
-    CHECK(!supported(3) && !supported(30) && !supported(99), "an unaccepted type reported as accepted");
+    CHECK(!supported(3) && !supported(31) && !supported(99), "an unaccepted type reported as accepted");
     CHECK(min_n_in(12) == 256 && min_n_in(14) == 256 && min_n_in(23) == 256 && min_n_in(42) == 64 &&
-              min_n_in(8) == 32 && min_n_in(0) == 32,
+              min_n_in(16) == 256 && min_n_in(18) == 256 && min_n_in(21) == 256 && min_n_in(22) == 256 &&
+              min_n_in(8) == 32 && min_n_in(0) == 32 && min_n_in(30) == 32,
           "min_n_in");
     CHECK(weight_bytes(12, 256, 1) == 144 && weight_bytes(14, 256, 1) == 210 &&
               weight_bytes(8, 32, 1) == 34 && weight_bytes(2, 32, 1) == 18,
           "weight_bytes of one block");
+    CHECK(weight_bytes(16, 256, 1) == 66 && weight_bytes(18, 256, 1) == 98 &&
+              weight_bytes(21, 256, 1) == 110 && weight_bytes(22, 256, 1) == 82,
+          "weight_bytes of one IQ2 / IQ3 block");
     CHECK(weight_bytes(12, 512, 3) == 3 * 2 * 144, "weight_bytes scales with the rows");
-    CHECK(weight_bytes(0, 8, 2) == 64 && weight_bytes(1, 8, 2) == 32, "weight_bytes of the element types");
+    CHECK(weight_bytes(0, 8, 2) == 64 && weight_bytes(1, 8, 2) == 32 && weight_bytes(30, 8, 2) == 32,
+          "weight_bytes of the element types");
 }
 
 // ---- 2. this body's decodes against maya's, block for block, on random bytes
 static void test_dequant_parity() {
     for (int t = 0; t < kNTypes; ++t) {
         const int t_ = kTypes[t];
-        if (t_ == 0 || t_ == 1) continue;
+        if (t_ == 0 || t_ == 1 || t_ == 30) continue;   // element types are one pass, not blocks
         const int64_t be = detail::block_elems(t_), bb = detail::block_bytes(t_);
         const int64_t nb = 5;
         std::vector<uint8_t> raw((size_t) nb * (size_t) bb);
@@ -160,6 +178,21 @@ static void test_dequant_parity() {
             // both being NaN, which is what "this body agrees with maya's" has to mean here
             if (!(a[i] == b[i]) && !(std::isnan(a[i]) && std::isnan(b[i]))) ++bad;
         CHECK(bad == 0, "%s: %zu of %zu decoded values differ from maya's", type_name(t_), bad, a.size());
+    }
+    // BF16 is an element type (nc-gl-quant-types): the body's one pass against maya's, on random bits -
+    // both do the identical bf16 -> f32 bit manipulation, so they agree value for value (two NaNs count
+    // as equal, as in the block loop above)
+    {
+        const int64_t n = 512;
+        std::vector<uint8_t> raw((size_t) n * 2);
+        for (auto& v : raw) v = (uint8_t) (g_rng() & 0xFF);
+        std::vector<float> a((size_t) n), b((size_t) n);
+        detail::dequant_bf16(raw.data(), a.data(), n);
+        maya::dequantize_bf16(raw.data(), b.data(), (int) n);
+        size_t bad = 0;
+        for (int64_t i = 0; i < n; ++i)
+            if (!(a[i] == b[i]) && !(std::isnan(a[i]) && std::isnan(b[i]))) ++bad;
+        CHECK(bad == 0, "BF16: %zu of %zu decoded values differ from maya's", bad, (size_t) n);
     }
 }
 
@@ -222,6 +255,12 @@ static void ref_weights(int type, int64_t n_in, int64_t n_out, std::vector<uint8
     if (type == 1) {
         std::vector<uint16_t> h((size_t) n_in * (size_t) n_out);
         for (auto& v : h) v = maya::kernels::f16_from_f32(urand());
+        std::memcpy(w.data(), h.data(), total);
+        return;
+    }
+    if (type == 30) {
+        std::vector<uint16_t> h((size_t) n_in * (size_t) n_out);
+        for (auto& v : h) v = maya::kernels::bf16_from_f32(urand());
         std::memcpy(w.data(), h.data(), total);
         return;
     }
