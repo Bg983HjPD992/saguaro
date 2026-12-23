@@ -425,6 +425,8 @@ KEY_PINS = {
         "port": K("port"),
         "pre": N(TOK_META),
         "reasoning_effort": K("reasoning_effort"),
+        "settings": X("the settings block itself: a setup again keeps the block's connection keys nothing reads, "
+                      "so the start still refuses (inherit_server_settings)"),
         "thinking_budget": K("thinking_budget"),
         "tokenizer": K("tokenizer"),
         "vision": K("vision"),

@@ -302,6 +302,9 @@ class Updater:
                 raise ValueError(f"Saguaro can't update itself here: {why}")
             if self.busy():
                 raise ValueError("an update is already running")
+            if getattr(svc, "config_path", None):       # (else this server would end into a start that refuses)
+                from serve import driver                # (lazy: serve/driver imports this module)
+                driver.settings_gate(svc, svc.config_path)
             self.state = {"state": "updating", "to": self.latest["version"], "started": time.time(), "error": None}
             self.thread = threading.Thread(target=self._update, args=(svc, self.latest["tag"]), daemon=True)
             self.thread.start()

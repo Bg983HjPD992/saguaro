@@ -4808,14 +4808,15 @@ def restore_reader_prev(p_name: str, vexe: Path | None, vaside: Path | None,
     return vaside
 
 
-def write_update_blocked_note(cfg_path: Path, verdict: dict, why: str | None = None) -> None:
+def write_update_blocked_note(cfg_path: Path, verdict: dict, why: str | None = None,
+                              choices: tuple | None = None) -> None:
     """The CTX-8 block, noted where the server shows it (/health's update_blocked - serve/server.py's
     read_update_blocked): the config, the shortfall and the choices D-033 names, so an unattended stop says what
     it is waiting for (D-033: "the log and /health name the choice").  A completed --update removes it."""
     shortfall = verdict.get("shortfall")
     note = {"config": str(cfg_path),
             "shortfall": shortfall if shortfall is not None else plan_shortfall_text(verdict),
-            "choices": list(UPDATE_BLOCKED_CHOICES), "time": time.time()}
+            "choices": list(choices or UPDATE_BLOCKED_CHOICES), "time": time.time()}
     if why:
         note["why"] = why
     try:
@@ -5138,6 +5139,24 @@ def do_update(a) -> int:
         say("No installed configs: there is nothing to rebuild. The code is at "
             f"{ref} ({now}); set a model up with {ME} --setup.")
         return 0
+    # a config this version refuses to start is found here, before anything is built or changed: the update stops and the
+    # checkout goes back, as for a plan that does not fit - the old version keeps starting
+    refused = [(p, why) for p in paths if (why := settings_refusal(p))]
+    if refused:
+        for p, why in refused:
+            warn(f"{p.name}: this version does not start with it: {why}")
+        write_update_blocked_note(refused[0][0], {"shortfall": f"it would not start: {refused[0][1]}"},
+                                  choices=("change the config, then update again",))
+        if prev_ref:
+            r = _git(ROOT, "checkout", prev_ref)
+            if r.returncode:
+                warn(f"the checkout could not go back to {prev_ref[:12]} ({_git_last(r.stderr)}): put it back by hand "
+                     f"(git checkout {prev_ref[:12]})")
+            else:
+                ok(f"the checkout is back where it was ({prev_ref[:12]})")
+        say(f"  [X]  the update stopped, no engine was built. Change the config{'s' if len(refused) > 1 else ''} named "
+            f"above, then run {ME} --update again")
+        return 1
     failed, skipped = [], []
     for p in paths:
         cfg = read_json(p)
@@ -8067,6 +8086,30 @@ def card_hold_refusal(cfg_path: Path) -> str | None:
     return why
 
 
+def settings_refusal(cfg_path: Path, a=None) -> str | None:
+    """Why a server must not start from this config (settings_schema.connection_refusal: its "settings" block sets who
+    can connect where nothing reads it), else None.  The start's own flags and environment count as the server counts
+    them; names keys, never a value."""
+    given = {"host": getattr(a, "host", None),
+             "api_key": getattr(a, "api_key", None) or os.environ.get("SAGUARO_API_KEY"),
+             "allow": os.environ.get("SAGUARO_ALLOW") or getattr(a, "allow", None)}
+    return settings_schema.connection_refusal(read_json(cfg_path), given)
+
+
+def settings_refused(cfg_path: Path, why: str) -> int:
+    """The start settings_refusal stops: one line on stderr and in the run's log, exit EX_CONFIG."""
+    line = f"Saguaro does not start: {cfg_path.name}: {why}"
+    print(line, file=sys.stderr, flush=True)
+    log = read_json(cfg_path).get("log")
+    if log:
+        try:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+        except OSError:
+            pass
+    return settings_schema.EX_CONFIG
+
+
 def start(cfg_path: Path, a) -> int:
     """Saguaro's server for an installed config: on a screen of its own in a terminal (tools/setup_tui.py: its
     dashboard - the Monitor's numbers from the engine - and its log), else in the terminal as it prints.  --allow /
@@ -8078,6 +8121,9 @@ def start(cfg_path: Path, a) -> int:
         print(f"Saguaro does not start: {why}", file=sys.stderr, flush=True)
         return CH.EXIT_HELD
     apply_server_flags(a, cfg_path)
+    why = settings_refusal(cfg_path, a)               # (before the engine is built or the model measured)
+    if why:
+        return settings_refused(cfg_path, why)
     if setup_screen(a, asks=False):
         import setup_tui
         rc = setup_tui.run(lambda: serve_on_screen(cfg_path, a), maya_version(), None, ME, steps=False)
@@ -8140,6 +8186,9 @@ def serve_on_screen(cfg_path: Path, a) -> int:
     why = card_hold_refusal(cfg_path)                 # (the setup's own start: a card hold stops it here too)
     if why:
         fail(f"Saguaro does not start: {why}", f"{ME} starts it once the hold ends ({ME} --hold-status shows it)")
+    why = settings_refusal(cfg_path, a)
+    if why:
+        fail(f"Saguaro does not start: {cfg_path.name}: {why}", f"change {cfg_path}, then run {ME} again")
     cmd, env, info = server_command(cfg_path, a)
     log = Path(info["log"]) if info.get("log") else None
     seen = log.stat().st_size if log is not None and log.is_file() else 0
@@ -9186,6 +9235,13 @@ def inherit_server_settings(a, cfg_path: Path, before: dict) -> list:
     src = own if own else next((c for p, c in before.items() if Path(p).resolve() != me and c), None)
     if not src:
         return []
+    # (who can connect, set in the config's "settings" block where nothing reads it: carried over as it was found, so
+    #  the start still refuses and says so - a setup must not quietly drop what the user thinks protects the server)
+    lost = settings_schema.refused_keys(src)
+    if lost:
+        block = cfg.get("settings") if isinstance(cfg.get("settings"), dict) else {}
+        cfg["settings"] = {**{k: src["settings"][k] for k in lost}, **block}
+        cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     took = [k for k in SERVER_KEYS if cfg.get(k) is None and src.get(k) is not None]
     if not getattr(a, "port", None) and isinstance(src.get("port"), int) and src["port"] != cfg.get("port"):
         took.append("port")
@@ -16754,6 +16810,9 @@ def main() -> int:
             for i, c in enumerate(have, 1):
                 say(f"  {i}) {c.name}")
             pick = have[int(ask("Which one?", [str(i) for i in range(1, len(have) + 1)], "1", a.yes)) - 1]
+        why = settings_refusal(pick, a)              # (also before --calibrate / --speed-calibration load the model)
+        if why:
+            return settings_refused(pick, why)
         check_parallel(a, config_family(read_json(pick)))
         if a.mmap_experts:   # (#422: given on a start too - written into a DeepSeek config, which keeps it)
             cfg = read_json(pick)

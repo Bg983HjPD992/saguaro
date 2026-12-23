@@ -132,6 +132,8 @@ def set_port(svc, n: int) -> dict:
         raise ValueError("this server runs without a config, so a port cannot be saved: start it with --port")
     if getattr(svc, "port_restart", None):
         raise ValueError("Saguaro is already moving to another port")
+    from serve import driver
+    driver.settings_gate(svc, svc.config_path)       # (this server would end into a start that refuses)
     import socket
     try:
         with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -151,6 +153,13 @@ def set_port(svc, n: int) -> dict:
 def _restart_on_port(svc, n: int):
     time.sleep(0.5)                                  # (the answer to the page goes out first)
     with svc.fifo:                                  # the request in flight finishes first
+        from serve import driver
+        try:                                         # (the config edited since: stay up - the port is saved)
+            driver.settings_gate(svc, svc.config_path)
+        except driver.SettingsRefused as e:
+            svc.port_restart = None
+            print(f"[saguaro] the move to port {n} is cancelled: {e}", flush=True)
+            return
         print(f"[saguaro] starting again on port {n} ...", flush=True)
         svc.close_for_restart()
         from serve import telemetry
@@ -245,6 +254,7 @@ def model_settings(svc, name, settings, dry_run: bool = False) -> dict:
         svc._restart_busy()
         if os.environ.get("SAGUARO_RESTART_ON_UPDATE"):
             from serve import driver
+            driver.settings_gate(svc, p)
             driver.hold_gate(svc, new)               # (review H2.3: refused before anything is saved or stopped)
     out = models.save(p, settings)
     restarts = bool(running and out["changed"] and os.environ.get("SAGUARO_RESTART_ON_UPDATE"))
@@ -267,8 +277,9 @@ def switch_model(svc, name) -> dict:
     if why:
         raise ValueError(f"{p.name} cannot start: {why} - run the setup again to repair it")
     svc._restart_busy()
+    from serve import driver
+    driver.settings_gate(svc, p)                     # (this server would end into a start that refuses)
     if os.environ.get("SAGUARO_RESTART_ON_UPDATE"):
-        from serve import driver
         driver.hold_gate(svc, cfg)                   # (review H2.3: the switch would end this server into a refusal)
     if models.own_defaults(p):                       # (its model's own sampling and level, as the setup writes)
         print(f"[saguaro] {p.name}: its model's own sampling and thinking level written into it", flush=True)

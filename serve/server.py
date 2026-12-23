@@ -4032,7 +4032,7 @@ def legacy_env_names_note(cfg: dict) -> str | None:
     name = cfg.get("model_name") or Path(str(cfg.get("exe") or "")).stem or "this config"
     pairs = ", ".join(f"{k} -> SAGUARO_{k}" for k in old)
     return (f"[saguaro] config {name}: {len(old)} settings use old names the engine ignores: {pairs} "
-            "(rename them; tools/migrate_env_names.py <config> does it, keeping a .bak)")
+            "(rename them; python3 tools/migrate_env_names.py --write <config> does it, keeping a .bak)")
 
 
 def child_env(cfg: dict) -> dict:
@@ -5532,6 +5532,7 @@ class Service:
         p = Path(self.config_path)
         self._restart_busy()
         if os.environ.get("SAGUARO_RESTART_ON_UPDATE"):
+            driver.settings_gate(self, p)
             driver.hold_gate(self)                   # (review H2.3: before Turbo's settings are written)
         out = models.turbo_enable(p) if on else models.turbo_disable(p)
         self.fifo.set_one(models.turbo_one_at_a_time(models.read(p) or {}))
@@ -11354,6 +11355,7 @@ class LoadState:
         self.model, self.log_path = model, log_path
         self.api_key, self.supervisor, self.port = api_key, supervisor, port
         self.config_path = str(config_path) if config_path else None
+        self.start_flags = {}                     # this start's --host / --api-key / --allow (driver.settings_gate)
         self.switching = bool(switching)          # this start is the other half of a model switch (P125m): the page
                                                   #  that shows the app keeps it and waits, and /v1/models keeps listing
         self.family = family or ""                # the engine's family: which milestone table its log lines read by
@@ -11570,6 +11572,7 @@ def start_last_good(state: LoadState) -> dict:
     if not os.environ.get("SAGUARO_RESTART_ON_UPDATE"):
         raise ValueError("this server was not started by saguaro.sh or START-SAGUARO.bat, so it cannot start "
                          f"again by itself: start the one that worked: python saguaro.py --config {lg['path']}")
+    driver.settings_gate(state, lg["path"])
     (notes_dir() / models.SWITCH_FILE).write_text(json.dumps({"config": lg["path"], "port": state.port,
                                                               "why": "switch", "time": time.time()}),
                                                  encoding="utf-8")
@@ -11594,6 +11597,7 @@ def start_again(state: LoadState) -> dict:
     if not os.environ.get("SAGUARO_RESTART_ON_UPDATE"):
         raise ValueError("this server was not started by saguaro.sh or START-SAGUARO.bat, so it cannot start "
                          f"again by itself: start it again: python saguaro.py --config {p}")
+    driver.settings_gate(state, p)
     (notes_dir() / models.SWITCH_FILE).write_text(json.dumps({"config": str(p), "port": state.port,
                                                               "why": "load again", "time": time.time()}),
                                                  encoding="utf-8")
@@ -12775,6 +12779,20 @@ def card_hold_refused(cfg: dict, why: str) -> int:
     return card_hold.EXIT_HELD
 
 
+def settings_refused(cfg: dict, why: str) -> int:
+    """A start the config's "settings" block refuses (settings_schema.connection_refusal): the line on stderr and in the
+    run's log, exit EX_CONFIG; nothing listened, no engine started.  `why` names keys, never a value."""
+    line = f"[saguaro] does not start: {why}"
+    print(line, file=sys.stderr, flush=True)
+    if cfg.get("log"):
+        try:
+            with open(cfg["log"], "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+        except OSError:
+            pass
+    return settings_schema.EX_CONFIG
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--engine", choices=["mock"], default=None,
@@ -12839,6 +12857,11 @@ def main() -> int:
     if kind is None:
         ap.error("needs --config (its exe picks the driver: the batch driver for a Qwen3.8-Flash-Next config, the "
                  "line driver for the others), or --engine mock for the scripted engine")
+    # a "settings" block that sets who can connect where nothing reads it: no start, before anything listens or loads
+    # (the flags as this start and - from a switch - the next one get them)
+    given = {"host": a.host, "api_key": a.api_key, "allow": a.allow}
+    if why := settings_schema.connection_refusal(cfg, given):
+        return settings_refused(cfg, why)
     if kind != "mock":                                  # the card hold (PLAN card-hold): before ANY GPU work
         why = card_hold_check(cfg)
         if why:
@@ -12854,10 +12877,14 @@ def main() -> int:
     if _srv_log.strip().lower() not in ("", "0", "off", "no", "false", "none"):
         tee_server_log(_srv_log)
     # (1.4 P6: an old flag / config key still works - the one start line, in the log too, names the
-    #  settings key that replaces it.  flags=False when saguaro.py spawned this server with
+    #  settings key that replaces it, where this engine reads that key.  flags=False when saguaro.py spawned this server with
     #  --parent-pipe: the parent passes --port/--host/--api-key/--gpu, the user typed none of them;
     #  the config's own keys get their line here whatever the start)
-    if note := settings_schema.deprecation_note(sys.argv, cfg, flags="--parent-pipe" not in sys.argv):
+    if note := settings_schema.deprecation_note(sys.argv, cfg, flags="--parent-pipe" not in sys.argv, driver=kind):
+        print(note, flush=True)
+    if note := settings_schema.unread_note(cfg, kind, given):        # (the block's keys without effect: one line)
+        print(note, flush=True)
+    if note := settings_schema.dead_switch_note(os.environ, cfg, kind):   # (switches 1.4 stopped reading: one line)
         print(note, flush=True)
     if a.gpu is not None:
         cfg["gpu"] = int(a.gpu) if a.gpu.strip().isdigit() else a.gpu
@@ -12882,6 +12909,7 @@ def main() -> int:
         ap.error(f"port {a.port} is already in use - is Saguaro (or another server) already running? "
                  f"Close it, or start this one with a different --port")
     load_state.port = httpd.server_address[1]
+    load_state.start_flags = given                      # (the page's "start again" buttons ask the refusal first)
     if kind == "host" and cfg.get("tokenizer") == "gguf":   # (the pack's own tokenizer and template, from its GGUF)
         try:
             cfg["tokenizer"] = str(model_host.gguf_tokenizer_dir(cfg["pack"], VAR_DIR))
@@ -13092,6 +13120,7 @@ def main() -> int:
     if getattr(engine, "multi", 0) > 1:                 # n conversations at once: n places in the FIFO
         svc.fifo.set_capacity(engine.multi)
         print(f"[saguaro] {engine.multi} conversations at once (--parallel)", flush=True)
+    svc.start_flags = given                             # (what a switch's start gets too: driver.settings_gate)
     svc.slot_save_path = a.slot_save_path or cfg.get("slot_save_path")   # POST /slots save|restore (off without it)
     if svc.slot_save_path:
         print(f"[saguaro] slot save/restore: on (POST /slots/0?action=save|restore -> {svc.slot_save_path})", flush=True)

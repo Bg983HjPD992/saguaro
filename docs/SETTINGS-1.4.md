@@ -56,7 +56,7 @@ python3 tools/calibrate_driver.py check <profile.toml>
 
 - **Command-line options and config keys** work as before. Keep using them.
 - **`SAGUARO_*` switches** in the environment or the config's `"env"` block work as before, with these exceptions:
-  18 are now settings keys and no longer work as switches, 6 are now settings keys and still work as switches, and 13
+  18 are now settings keys and no longer work as switches (a start names the ones you still set), 6 are now settings keys and still work as switches, and 13
   are gone. The lists are in [UPGRADING-1.4.md](UPGRADING-1.4.md).
 - **Names without the `SAGUARO_` prefix** are not read. A start names them. To rename them in a config:
 

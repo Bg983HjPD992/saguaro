@@ -17,7 +17,8 @@ To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
   with one chat and no drafting, and reads a 512-token prompt at 143 tokens/s. Glimmer has no measured speed yet.
 - **A list of settings.** `config/settings.toml` names every user setting with its type, default and range. Your
   options and config keys from 1.3.x work as before; keep using them. The newer settings go into the config's
-  `"settings"` block. [SETTINGS-TOML.md](SETTINGS-TOML.md) says which goes where.
+  `"settings"` block. [SETTINGS-TOML.md](SETTINGS-TOML.md) says which goes where. An API key, address or list of
+  allowed clients that is set only in that block stops the start with a message, because it is not read there.
 - **Holding your GPUs for other work.** `./saguaro.sh --hold-cards "<reason>"` keeps Saguaro off the cards until you
   run `--release-cards`, or for a time with `--for 2h` or `--until HH:MM`. `--cards 0,1` holds only some. A start
   during a hold stops at once with exit code 75. No hold lasts longer than 24 hours.
@@ -38,8 +39,8 @@ To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
    `var/models/<model>/sessions` first.
 2. **On the Mac all saved conversations start fresh.** The older files can hold the wrong positions, so the first
    start of 1.4.0 deletes them.
-3. **Some switches are settings now.** 18 `SAGUARO_*` switches from 1.3.11 no longer work. If you set one yourself,
-   look up its new name in [UPGRADING-1.4.md](UPGRADING-1.4.md#switches-that-are-settings-now).
+3. **Some switches are settings now.** 18 `SAGUARO_*` switches from 1.3.11 no longer work. A start names the ones you
+   still set. Look up the new name in [UPGRADING-1.4.md](UPGRADING-1.4.md#switches-that-are-settings-now).
 4. **Card holds on Linux need one step as root,** so that every user's hold counts. The setup does it when it runs as
    root. Otherwise put the line `d /run/saguaro 1777 root root -` in `/etc/tmpfiles.d/saguaro.conf` and run
    `sudo systemd-tmpfiles --create /etc/tmpfiles.d/saguaro.conf`. Without it, only your own holds and root's count.

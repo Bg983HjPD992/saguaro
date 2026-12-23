@@ -908,6 +908,8 @@ engines/qfn/tools/_paths.py	SAGUARO_INSTALL_DIR
 engines/qfn/tools/vision/strata_vision.cpp	SAGUARO_READ_AHEAD
 engines/qfn/tools/vision/strata_vision.cpp	SAGUARO_VISION_ARCH_CHECK
 models/fake/saguaro_fake.py	SAGUARO_FAKE_ADMIT_WHY
+saguaro.py	SAGUARO_ALLOW
+saguaro.py	SAGUARO_API_KEY
 saguaro.py	SAGUARO_DS4_DRAFTER
 saguaro.py	SAGUARO_DS4_SLOT_DIR
 saguaro.py	SAGUARO_ELASTIC_SLOTS
