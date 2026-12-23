@@ -106,6 +106,27 @@ inline size_t row_bytes(uint32_t type, size_t n) {
     }
 }
 
+// PLAN-nc-tp-col-cut's one question: can this tensor's columns [col0, col0 + ncols) be cut - gathered
+// whole by a tensor-parallel group's member?  A tp=N group's member range is [rank * in/N, + in/N)
+// (nc_tp_plan's o / f cut: the o_proj's input columns, the dense FFN down's input columns), so the
+// planner asks col_cut_ok of that range before it chooses a pair, and nc_model.cpp's cut_cols asks it
+// of the plan's own range as its last guard.  The gather takes whole blocks of the ggml type (the
+// element-wise types' block is one value; Q8_0 / MXFP4's 32; the K-quants' and IQ's 256 - block_width):
+// false when the type has no rows, the range is empty or past the row, or either end is not a whole
+// number of blocks.
+inline bool col_cut_ok(uint32_t type, int64_t in, int64_t col0, int64_t ncols) {
+    const size_t qk = block_width(type);
+    if (qk == 0 || in <= 0 || col0 < 0 || ncols <= 0 || col0 + ncols > in) return false;
+    return col0 % (int64_t) qk == 0 && ncols % (int64_t) qk == 0;
+}
+
+// The same question for a row cut (cut_rows takes the rows whole): the type must have rows and the row's
+// width must be a whole number of its blocks for the row stride (row_bytes) to be exact.
+inline bool rows_cut_ok(uint32_t type, int64_t in) {
+    const size_t qk = block_width(type);
+    return qk > 0 && in > 0 && in % (int64_t) qk == 0;
+}
+
 struct LayerParams {
     uint32_t dim = 0;      // E: the hidden size (3072 nano, 128 tiny)
     uint32_t latent = 0;   // the routed experts' latent (768 nano, 64 tiny)

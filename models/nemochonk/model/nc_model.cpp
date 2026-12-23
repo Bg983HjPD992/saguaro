@@ -479,7 +479,10 @@ sm::Status NcModel::bind(const BindInput& in) {
             if (qk == 0)
                 throw std::runtime_error(n + ": the TP column cut has no host gather for ggml type " +
                                          std::to_string(t.type));
-            if (col0 % (int64_t) qk != 0 || ncols % (int64_t) qk != 0)
+            // the same question the planner asked before it chose the pair (moe::col_cut_ok, place_tp's
+            // check): the throw stays as the last guard - a placement forced past the planner is refused
+            // here by name, never cut silently
+            if (!moe::col_cut_ok(t.type, in, col0, ncols))
                 throw std::runtime_error(n + ": the TP column cut [" + std::to_string(col0) + ", +" +
                                          std::to_string(ncols) + ") is not block-aligned");
             const size_t bb = moe::row_bytes(t.type, qk);

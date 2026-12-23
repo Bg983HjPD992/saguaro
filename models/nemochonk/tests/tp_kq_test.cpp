@@ -19,6 +19,7 @@
 
 #include "gpu_fake.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -88,6 +89,31 @@ static sm::SeqView at(const PartArena& a, uint64_t id, int64_t pos) {
     return v;
 }
 
+// the plan's headline: "Greedy output of a pair = the single card's".  The TP reduce's member-order sum
+// moves the bits at rounding level and the tiny fixtures' MoE / DSA picks are discrete - a near-tie pick
+// flips on that noise and the walk amplifies it - so the logits are pinned greedy-identical (every row's
+// argmax is the reference's, the drafted tokens equal) and the worst logit drift is reported
+// (model_place_fake_test's tp-stages arm's)
+static bool greedy_same(const std::vector<float>& a, const std::vector<float>& b, int V, double* worst_abs) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i + (size_t) V <= a.size(); i += (size_t) V) {
+        int ia = 0, ib = 0;
+        for (int j = 1; j < V; ++j) {
+            if (a[i + (size_t) j] > a[i + (size_t) ia]) ia = j;
+            if (b[i + (size_t) j] > b[i + (size_t) ib]) ib = j;
+        }
+        if (ia != ib) return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+        *worst_abs = std::max(*worst_abs, std::fabs((double) a[i] - (double) b[i]));
+    return true;
+}
+static bool greedy(const Out& a, const Out& b, int V, double* worst_abs) {
+    return greedy_same(a.read, b.read, V, worst_abs) && greedy_same(a.dec, b.dec, V, worst_abs) &&
+           greedy_same(a.verify, b.verify, V, worst_abs) && greedy_same(a.two, b.two, V, worst_abs) &&
+           greedy_same(a.draft, b.draft, V, worst_abs) && a.drafted == b.drafted;
+}
+
 // the conversation script every placement runs (model_place_fake_test's)
 static Out script(NcModel& m, const std::vector<int32_t>& tok, const char* tag) {
     Out o;
@@ -135,12 +161,11 @@ int main() {
         const std::vector<int32_t> tok = g.tokens();
 
         // ---- the stock tiny's geometry with Q6_K on the column-cut tensors whose rows are whole
-        // 256-blocks.  A TP2 plan's member ranges (64 / 128 columns) are not whole blocks, so bind
-        // refuses at the first column cut.  The pack itself loads and runs on one card.
-        // (Step 1 pinned the fault as it stood: the planner picked the pair without asking and cut_cols
-        // threw 'no host gather for ggml type 14' - the type.  Step 2 gave cut_cols the shared type
-        // table's gather, so the refusal is the alignment's now; step 3 moves the refusal to the planner,
-        // which must not choose a pair it cannot cut.)
+        // 256-blocks (the DSA attn_output, the ffn_down - the GDP attn_output's 128 columns are not whole,
+        // and stay BF16).  A TP2 plan's member ranges (64 / 128 columns) are not whole blocks, so the
+        // planner refuses the pair - one line naming the tensor - and bind refuses with the planner's
+        // line (never a load that refuses because of our own plan: the cut's own guard stays as the last
+        // one).  The pack itself loads and runs on one card.
         {
             sm::ModelConfig cfg;
             cfg.pack = nemochonk::ref::fixture("tiny-mx-kq.blk.gguf");
@@ -151,19 +176,74 @@ int main() {
                 if (ti->type == moe::kTypeQ6_K) ++n_q6;
             CHECK(n_q6 == 5, "the fixture's Q6_K tensors: %d of %zu (the DSA attn_output, the ffn_down)", n_q6,
                   L.tensors.size());
+            // the planner: a TP2 row over the P2P pair is refused, naming the tensor it cannot cut
             NcPlacement p;
             const std::string why = place(costs, row_plan(NcLayout::tp, {0, 1}), mangonel(), NcPlaceOpts{}, &p);
-            CHECK(why.empty() && p.n() == 1 && p.stages[0].n_members() == 2,
-                  "the fault: the planner picks the pair without asking the types: %s", why.c_str());
-            NcModel m(cfg, NcOptions{}, &p);
+            CHECK(!why.empty() && why.find("ffn_down") != std::string::npos && why.find("TP2") != std::string::npos,
+                  "the planner refuses the pair, naming the tensor: %s", why.c_str());
+            // tp-stages over the two pairs refuses the same way
+            const std::string why2 =
+                place(costs, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), NcPlaceOpts{}, &p);
+            CHECK(!why2.empty() && why2.find("ffn_down") != std::string::npos,
+                  "tp-stages refuses the same way: %s", why2.c_str());
+            // bind with the layout in the config refuses with the planner's line
+            sm::ModelConfig cfg2 = cfg;
+            cfg2.devices = {0, 1};
+            cfg2.topology = mangonel();
+            cfg2.layout = "tp";
+            NcModel m(cfg2);
             const sm::Status st = m.bind({});
-            CHECK(!st.ok && st.message.find("not block-aligned") != std::string::npos &&
-                      st.message.find("ffn_down") != std::string::npos,
-                  "bind refuses at the column cut's alignment: %s", st.message.c_str());
+            CHECK(!st.ok && st.message.find("ffn_down") != std::string::npos &&
+                      st.message.find("does not cut whole over TP2") != std::string::npos,
+                  "bind refuses with the planner's line: %s", st.message.c_str());
+            // the pack itself loads on one card and runs (the Q6_K tensors go through mat())
             NcModel m1(cfg);
             CHECK(m1.bind({}).ok, "the K-quant pack loads on one card");
             const Out o = script(m1, tok, "kq single");
             CHECK(!o.read.empty() && !o.dec.empty() && !o.draft.empty(), "the K-quant pack runs on one card");
+        }
+
+        // ---- the TP-aligned tiny (geometry.tiny_tp) with the cut tensors across the K-quant types: every
+        // member column range a whole 256, so the planner chooses the pair, the cut gathers whole blocks,
+        // and the pair's greedy output is the single card's
+        {
+            sm::ModelConfig cfg;
+            cfg.pack = nemochonk::ref::fixture("tiny-tp-kq.blk.gguf");
+            const loader::Loaded L = loader::load(cfg.pack, "", "", "");
+            const NcCosts costs = price(L);
+            int n_kq = 0;
+            for (const auto& [name, ti] : L.tensors)
+                if (ti->type == moe::kTypeQ4_K || ti->type == moe::kTypeQ5_K || ti->type == moe::kTypeQ6_K ||
+                    ti->type == moe::kTypeIQ4_XS)
+                    ++n_kq;
+            CHECK(n_kq == 26, "the aligned fixture's K-quant tensors: %d (attn_q Q4_K, attn_output / "
+                              "ffn_down / output.weight Q6_K, attn_gate IQ4_XS, ffn_up Q5_K)", n_kq);
+            // the single-card reference
+            NcModel m1(cfg);
+            CHECK(m1.bind({}).ok, "aligned kq: single bind");
+            const Out ref = script(m1, tok, "aligned single");
+            CHECK(!ref.read.empty() && !ref.dec.empty() && !ref.draft.empty(), "the aligned pack runs on one card");
+            // the pair: the planner chooses it (every member range whole), bind cuts, the run is greedy-identical
+            NcPlacement p;
+            const std::string why = place(costs, row_plan(NcLayout::tp, {0, 1}), mangonel(), NcPlaceOpts{}, &p);
+            CHECK(why.empty() && p.n() == 1 && p.stages[0].n_members() == 2,
+                  "the planner chooses the pair on the aligned pack: %s", why.c_str());
+            NcModel m2(cfg, NcOptions{}, &p);
+            const sm::Status st = m2.bind({});
+            CHECK(st.ok, "aligned kq: the pair binds: %s", st.message.c_str());
+            const std::vector<uint64_t> sw = m2.stage_weight_bytes();
+            uint64_t sum = 0;
+            for (size_t rt = 0; rt < sw.size(); ++rt) {
+                CHECK(sw[rt] > 0, "the pair: member %zu holds weights", rt);
+                sum += sw[rt];
+            }
+            CHECK(sum == m2.weight_device_bytes(), "the pair: the members' weights add up");
+            const Out o2 = script(m2, tok, "aligned tp2");
+            double worst = 0;
+            const bool g = greedy(o2, ref, (int) m2.geo().V, &worst);
+            std::fprintf(stderr, "  aligned tp2: greedy-identical %s, worst logit drift %.3g\n", g ? "yes" : "NO",
+                         worst);
+            CHECK(g, "aligned tp2: greedy-identical to the single card's (drafted tokens included)");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: exception %s\n", e.what());
