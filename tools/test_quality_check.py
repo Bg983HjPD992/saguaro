@@ -1,11 +1,13 @@
-"""tools/test_quality_check.py - what tools/quality_check.py pins (PLAN-settings-quality-page-1 item 2):
-the shipped config/quality.toml is clean against the shipped config/settings.toml; every REQUIRED
-rounding/turbo key is a real schema setting; and each way a table can lie - a key outside the schema, a
-duplicate, a missing doc/default, a default that disagrees with the schema, a measured row missing a
-field, a number whose source is missing, outside the plan's three (docs/, bench/results/, CHANGELOG.md)
-or naming a file that does not exist, a required setting with no row or the wrong kind - fails with its
-own line.  The file-writing cases (a broken table, a missing one) work under scratch/ - nothing outside
-the worktree is touched.
+"""tools/test_quality_check.py - what tools/quality_check.py pins (PLAN-settings-quality-page-1 item 2;
+PLAN-settings-quality-page-2 item 3 moved the measurements into data/setting-measurements.json): the
+shipped config/quality.toml and the shipped data/setting-measurements.json are clean against the shipped
+config/settings.toml; every REQUIRED rounding/turbo key is a real schema setting; and each way either file
+can lie - a key outside the schema, a duplicate, a missing doc/default, a default that disagrees with the
+schema, a catalog row carrying a `measured` table, a measurement missing a field, a measurement under a
+setting the catalog does not show, a documented number whose source is missing, outside the plan's three
+(docs/, bench/results/, CHANGELOG.md) or naming a file that does not exist, a required setting with no row
+or the wrong kind - fails with its own line.  The file-writing cases (a broken table, a missing one) work
+under scratch/ - nothing outside the worktree is touched.
 
     python3 -m unittest tools.test_quality_check -v
 """
@@ -21,19 +23,35 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import quality_check as QC  # noqa: E402
+import setting_measurements as SM  # noqa: E402
 import settings_schema  # noqa: E402
 
 
 def table():
-    """The shipped table, fresh (a test mutates its copy)."""
+    """The shipped catalog, fresh (a test mutates its copy)."""
     return QC.load_quality()
 
 
+def numbers():
+    """The shipped measurements, fresh (a test mutates its copy)."""
+    return SM.load()
+
+
 class Shipped(unittest.TestCase):
-    def test_the_shipped_table_is_clean(self):
+    def test_the_shipped_files_are_clean(self):
         self.assertEqual(QC.check(), [])
 
-    def test_main_says_ok_on_the_shipped_table(self):
+    def test_the_shipped_measurements_are_documented_rows_of_real_settings(self):
+        catalog = {r["key"] for r in table()["setting"]}
+        rows = numbers()["measurements"]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(row["origin"], "documented")
+            self.assertIn(row["setting"], catalog)
+            self.assertNotEqual(row["card_class"], SM.NOT_MEASURED)
+            self.assertTrue((ROOT / row["source"].split(",", 1)[0].strip()).is_file())
+
+    def test_main_says_ok_on_the_shipped_files(self):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = QC.main([])
@@ -56,7 +74,15 @@ class Problems(unittest.TestCase):
     def check_with(self, mutate):
         t = table()
         mutate(t)
-        return QC.check(t, settings_schema.load_schema(), ROOT)
+        return QC.check(t, settings_schema.load_schema(), numbers())
+
+    def check_numbers_with(self, mutate):
+        n = numbers()
+        mutate(n)
+        return QC.check(table(), settings_schema.load_schema(), n)
+
+    def row(self, n, key):
+        return next(r for r in n["measurements"] if r["setting"] == key)
 
     def test_a_key_outside_the_schema_fails(self):
         def m(t):
@@ -89,33 +115,11 @@ class Problems(unittest.TestCase):
         problems = self.check_with(m)
         self.assertTrue(any("is not the schema's True" in p for p in problems), problems)
 
-    def test_a_measured_row_missing_a_field_fails(self):
+    def test_a_catalog_row_carrying_a_measured_table_fails(self):
         def m(t):
-            row = next(r for r in t["setting"] if r["key"] == "sm61_dense_mmq")
-            row["measured"][0].pop("kl")
+            t["setting"][0]["measured"] = [{"card": "sm_61", "model": "Qwen4"}]
         problems = self.check_with(m)
-        self.assertTrue(any("kl is missing or empty" in p for p in problems), problems)
-
-    def test_a_number_without_a_source_fails(self):
-        def m(t):
-            row = next(r for r in t["setting"] if r["key"] == "sm61_dense_mmq")
-            row["measured"][0]["source"] = ""
-        problems = self.check_with(m)
-        self.assertTrue(any("has no source" in p for p in problems), problems)
-
-    def test_a_source_outside_the_three_fails(self):
-        def m(t):
-            row = next(r for r in t["setting"] if r["key"] == "sm61_dense_mmq")
-            row["measured"][0]["source"] = "ref/PERF-LEDGER.md:228"
-        problems = self.check_with(m)
-        self.assertTrue(any("not one of the plan's sources" in p for p in problems), problems)
-
-    def test_a_source_naming_a_missing_file_fails(self):
-        def m(t):
-            row = next(r for r in t["setting"] if r["key"] == "sm61_dense_mmq")
-            row["measured"][0]["source"] = "docs/NO-SUCH-FILE.md, a row"
-        problems = self.check_with(m)
-        self.assertTrue(any("which does not exist" in p for p in problems), problems)
+        self.assertTrue(any("data/setting-measurements.json and only there" in p for p in problems), problems)
 
     def test_a_missing_required_row_fails(self):
         def m(t):
@@ -129,6 +133,50 @@ class Problems(unittest.TestCase):
             row["kind"] = "turbo"
         problems = self.check_with(m)
         self.assertTrue(any("wants 'rounding'" in p for p in problems), problems)
+
+    def test_a_measurement_missing_a_field_fails(self):
+        def m(n):
+            self.row(n, "sm61_dense_mmq").pop("kl")
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("kl is missing or empty" in p for p in problems), problems)
+
+    def test_a_documented_number_without_a_source_fails(self):
+        def m(n):
+            self.row(n, "sm61_dense_mmq")["source"] = ""
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("has no source" in p for p in problems), problems)
+
+    def test_a_source_outside_the_three_fails(self):
+        def m(n):
+            self.row(n, "sm61_dense_mmq")["source"] = "ref/PERF-LEDGER.md:228"
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("not one of the plan's sources" in p for p in problems), problems)
+
+    def test_a_source_naming_a_missing_file_fails(self):
+        def m(n):
+            self.row(n, "sm61_dense_mmq")["source"] = "docs/NO-SUCH-FILE.md, a row"
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("which does not exist" in p for p in problems), problems)
+
+    def test_a_row_a_tool_wrote_is_not_held_to_the_three_sources(self):
+        def m(n):
+            n["measurements"].append(SM.new_row("mtp", "on", origin="run",
+                                                source="run: tools/qfn/kl.py compare ref run-a"))
+        problems = self.check_numbers_with(m)
+        self.assertEqual(problems, [])
+
+    def test_a_measurement_under_a_setting_the_catalog_does_not_show_fails(self):
+        def m(n):
+            n["measurements"].append(SM.new_row("no_such_setting", "on", origin="run",
+                                                source="run: tools/qfn/kl.py compare ref run-a"))
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("no_such_setting" in p and "is not a setting" in p for p in problems), problems)
+
+    def test_a_card_class_the_page_cannot_put_a_server_on_fails(self):
+        def m(n):
+            self.row(n, "sm61_dense_mmq")["card_class"] = "sm_62"
+        problems = self.check_numbers_with(m)
+        self.assertTrue(any("sm_62" in p for p in problems), problems)
 
 
 class Files(unittest.TestCase):
@@ -169,15 +217,28 @@ class Files(unittest.TestCase):
             QC.load_quality(p)
 
     def test_a_missing_file_is_a_problem_not_a_crash(self):
-        problems = QC.check(None, None, self.dir)   # self.dir/config/quality.toml does not exist
+        problems = QC.check(None, None, SM.empty(), self.dir)   # self.dir/config/quality.toml is not there
         self.assertEqual(len(problems), 1)
         self.assertIn("cannot read the quality table", problems[0])
+
+    def test_a_missing_measurements_file_is_a_problem_not_a_crash(self):
+        problems = QC.check(table(), settings_schema.load_schema(), None, self.dir)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cannot read the measurements", problems[0])
 
     def test_main_fails_on_a_broken_table(self):
         p = self.write("broken.toml", "schema = 99\n")
         out = io.StringIO()
         with redirect_stdout(out):
             rc = QC.main(["--quality", str(p)])
+        self.assertEqual(rc, 1)
+        self.assertTrue(out.getvalue().startswith("FAIL:"))
+
+    def test_main_fails_on_broken_measurements(self):
+        p = self.write("broken.json", "{not json")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = QC.main(["--measurements", str(p)])
         self.assertEqual(rc, 1)
         self.assertTrue(out.getvalue().startswith("FAIL:"))
 

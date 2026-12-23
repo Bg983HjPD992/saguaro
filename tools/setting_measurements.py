@@ -67,7 +67,8 @@ FIELD_DOCS = {
     "quant": "the pack's quant, or 'not measured' when the run recorded none",
     "card_class": "the card class the run measured on (one of CARD_CLASSES)",
     "speed": "the speed figure in words, with what it was measured against",
-    "workload": "what the speed figure is: a decode of 1 / 2 / 4 chats, or a prompt read",
+    "workload": "what the speed figure is: a decode of 1 / 2 / 4 chats, a decode whose shape is not "
+                "recorded, or a prompt read",
     "kl": "the KL against the reference (tools/qfn/kl.py's KL(ref || run) over the top-64)",
     "kl_floor": "the same-setting repeat floor's KL - the bar a change is judged against",
     "top1": "the top-1 agreement against the reference",
@@ -83,8 +84,10 @@ FIELD_DOCS = {
 CARD_CLASSES = ("sm_60", "sm_61", "sm_70", "sm_75", "sm_80", "sm_86", "sm_89", "sm_90",
                 "gfx1030", "gfx1100", "gfx1101", "gfx1151", "gfx1201", "metal")
 
-# What a speed figure is (the plan: "decode 1 chat / 2 chats / read").
-WORKLOADS = ("decode 1 chat", "decode 2 chats", "decode 4 chats", "read", NOT_MEASURED)
+# What a speed figure is (the plan: "decode 1 chat / 2 chats / read").  "decode" is a decode whose
+# per-chat shape the source does not say (a single-conversation figure and a several-at-once one are
+# different numbers, so the shape is never guessed).
+WORKLOADS = ("decode 1 chat", "decode 2 chats", "decode 4 chats", "decode", "read", NOT_MEASURED)
 
 # Where a row's number comes from.
 ORIGINS = ("documented", "run")

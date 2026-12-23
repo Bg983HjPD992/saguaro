@@ -1,17 +1,18 @@
-# config/quality.toml - the speed/accuracy table behind the app's "Speed and accuracy" page
-# (PLAN-settings-quality-page-1 item 1, 1.4.1 - not rc2).
+# config/quality.toml - the setting catalog behind the app's "Speed and accuracy" page
+# (PLAN-settings-quality-page-1 item 1; PLAN-settings-quality-page-2 item 3 moved the MEASUREMENTS out).
 #
-# One [[setting]] row per setting that changes answers (rounding level) and per Turbo option: the key
-# as config/settings.toml names it, one plain sentence of what it does, the default (the schema's own -
-# tools/quality_check.py holds the two together), kind = "rounding" | "turbo", and the measured rows.
+# One [[setting]] row per setting that changes answers (rounding level) and per Turbo option: the key as
+# config/settings.toml names it, one plain sentence of what it does, the default (the schema's own -
+# tools/quality_check.py holds the two together) and kind = "rounding" | "turbo".
 #
-# A measured row: {card, model, speed, kl, floor_kl, date, source}, plus an optional note.  The numbers
-# are ONLY the ones already recorded in docs/, bench/results/ or CHANGELOG.md, each row naming its
-# source - the checker (tools/quality_check.py) requires the source to be one of those three and the
-# file to exist; everything else stays "not measured".  Nothing is invented and no number is carried to
-# another card class.  The gate's own table (KL + speed per setting per card class) replaces these rows
-# when it exists; until then the defaults are the ones that give worthy speed within the floor (the
-# plan's words).
+# NO MEASUREMENT LIVES HERE.  The numbers are data/setting-measurements.json - the table the measuring
+# tools write (tools/qfn/kl.py, tools/qfn/speed.py and the card-window runner's tools/gate/run.py append to
+# it through tools/setting_measurements.py's one writer), seeded from the numbers already written down in
+# docs/, bench/results/ or CHANGELOG.md and gated by tools/quality_check.py.  A number in this file and a
+# number in that one would be two answers to the same question, so the checker refuses a [[setting]] row
+# that carries a `measured` table.  The page (serve/quality.py -> GET /api/quality -> serve/web/quality.js)
+# joins the two: this file says what a setting is and what this server's value is, that file says what it
+# measured, and the rows for this server's own card class come first.
 #
 # The keys (config/settings.toml, validated by tools/settings_schema.py):
 #   rounding - p40_expert, sm61_dense_mmq, sm61_dense_mmq_skip, prefill_mmq_skip, drafting, mtp: the
@@ -25,8 +26,8 @@
 #     that trades accuracy for speed, docs/RELEASE-1.4.0.md).  available is the gate, not a shortcut;
 #     drop and skip are the knowledge-losing options.
 #
-# The checker: tools/quality_check.py (pinned by tools/test_quality_check.py).  The page: serve/quality.py
-# reads this file through GET /api/quality; serve/web/quality.js draws it.
+# A setting with no row in data/setting-measurements.json is "not measured" on the page - shown as such,
+# never filled with a guess and never carried over from another card class.
 
 schema = 1
 
@@ -38,41 +39,11 @@ kind = "rounding"
 default = true
 doc = "The grouped expert kernel's Qwen4 Q5_K / Q6_K gate / up and Q6_K down ride on register kernels that add the same terms in another order - faster decode, but a near-tie can pick another word."
 
-[[setting.measured]]
-card = "Tesla P40 (sm_61)"
-model = "Qwen4 (Q5_K / Q6_K experts; the quant not recorded)"
-speed = "off costs 14-22 % of decode"
-kl = "not measured"
-floor_kl = "not measured"
-date = "not recorded"
-source = "CHANGELOG.md, Saguaro 1.4.0 section (issue #34 / D-063)"
-note = "the switch is inert on every other card; on by default again since 1.4.0-rc1 (docs/RELEASE-1.4.0.md)"
-
-[[setting.measured]]
-card = "Tesla P40 (sm_61)"
-model = "Qwen4 (the grouped expert kernel's shapes; the quant not recorded)"
-speed = "+1 to +6 % decode (the register kernels over the staged grouped kernel)"
-kl = "not measured"
-floor_kl = "not measured"
-date = "not recorded"
-source = "CHANGELOG.md, 1.3.x section (PR #25, SAGUARO_P40_EXPERT)"
-note = "the measurement of the kernels the setting carries; bitwise the old sm61_grp_kernel, not token-identical to its off (docs/SETTINGS.md, SAGUARO_P40_EXPERT row)"
-
 [[setting]]
 key = "sm61_dense_mmq"
 kind = "rounding"
 default = false
 doc = "The prompt path's Q8_0 dense projections run through llama.cpp's int8 MMQ (dp4a) instead of dequantize + cuBLAS: faster prompt reads, but the activations round to q8_1, so greedy answers can differ."
-
-[[setting.measured]]
-card = "Tesla P40 (sm_61)"
-model = "Qwen4, UD-Q4_K_XL / UD-Q6_K"
-speed = "prompt read +12 to +15 % (8K to 134K tokens, 2x Tesla P40)"
-kl = "not measured"
-floor_kl = "not measured"
-date = "not recorded"
-source = "docs/SETTINGS.md, SAGUARO_SM61_DENSE_MMQ row"
-note = "decode unchanged; opt-in and off by default since it arrived (CHANGELOG.md, 1.4.0 section, PR #24)"
 
 [[setting]]
 key = "sm61_dense_mmq_skip"
@@ -80,18 +51,11 @@ kind = "rounding"
 default = ""
 doc = "Tensor classes that stay on the FP16 route instead of the int8 MMQ - the review's KL arms: leaving a sensitive class out shows whether it is what moves the answers."
 
-# No measured row: the sources record no number for this key.  docs/SETTINGS.md's
-# SAGUARO_SM61_DENSE_MMQ_SKIP row names the arms as the measurement method; the arm results are card
-# runs not yet written into docs/, bench/results/ or CHANGELOG.md.
-
 [[setting]]
 key = "prefill_mmq_skip"
 kind = "rounding"
 default = ""
 doc = "The HIP prompt MMQ's class exclusion - the same KL arms for the AMD prompt MMQ: the listed classes stay on the FP16 route instead of the int8 MMQ."
-
-# No measured row: the sources record no number for this key (docs/SETTINGS.md, the
-# SAGUARO_SM61_DENSE_MMQ_SKIP row: "the two arms are tested the same way"; the results are card runs).
 
 [[setting]]
 key = "drafting"
@@ -99,41 +63,11 @@ kind = "rounding"
 default = "auto"
 doc = "Whether and how the drafter runs: drafting proposes tokens and the verify step decides which are kept - near-identical answers, but the verify window's width shifts the logits, so a near-tie can flip."
 
-[[setting.measured]]
-card = "Tesla T4 (sm_75)"
-model = "Qwen3.8-Flash-Next Q4 / Q8 (the source names them so)"
-speed = "4 chats +29 % (Q4) / +16 % (Q8); the Lamina draft layer +0..7 %"
-kl = "not measured"
-floor_kl = "not measured"
-date = "not recorded"
-source = "docs/DIVERGENCE.md, QFN entry 2"
-note = "piped MTP drafting on the live T4 box; the entry marks the path exact - the flips below are the documented answer change"
-
-[[setting.measured]]
-card = "not recorded"
-model = "GLM-5.3-Flash and DeepSeek-V4.1, MTP drafting"
-speed = "not measured"
-kl = "not measured"
-floor_kl = "not measured"
-date = "12-05"
-source = "docs/USING.md, Repeatable answers"
-note = "the answer-change measurement: 1 token in 200 differed (GLM's MTP) and 4 in 200 (DeepSeek's MTP), all at near-ties"
-
 [[setting]]
 key = "mtp"
 kind = "rounding"
 default = true
 doc = "The draft layer's switch as the QFN engine reads it: false takes the draft layer's options out of every start - drafting off, the exact greedy line."
-
-[[setting.measured]]
-card = "Tesla T4 (sm_75)"
-model = "Qwen3.8-Flash-Next Q4 / Q8 (the source names them so)"
-speed = "the MTP draft layer: 4 chats +29 % (Q4) / +16 % (Q8)"
-kl = "not measured"
-floor_kl = "not measured"
-date = "not recorded"
-source = "docs/DIVERGENCE.md, QFN entry 2"
-note = "the MTP draft layer's gain, the same measurement as drafting's row; the near-tie flips (docs/USING.md) are the documented answer change"
 
 # ------------------------------------------------------------------------------------------ turbo
 
@@ -152,21 +86,8 @@ kind = "turbo"
 default = 0
 doc = "Drop the N lowest router weights per token (0..9): Turbo's main shortcut - fewer experts computed per token; 0 = exact."
 
-[[setting.measured]]
-card = "RX 9070 XT (gfx1201)"
-model = "GLM-5.3-Flash Maya-L / Maya-S (the quant not recorded)"
-speed = "Maya-L +66 % (8.45 -> 13.85 tok/s), Maya-S +29 %"
-kl = "0.192 on Maya-L"
-floor_kl = "not recorded - the source says 5x the engine's own floor"
-date = "not recorded"
-source = "docs/DIVERGENCE.md, GLM entry 1"
-note = "measured at drop 3-of-8 (SAGUARO_GLM_RESIDENT_TOPK=5); GPQA-Diamond lost no accuracy (70.7 % vs 66.7 %, p 0.29) but answers loop more (13 -> 21 cut-offs); not measured on the Qwen engine (docs/DIVERGENCE.md, QFN entry 15)"
-
 [[setting]]
 key = "turbo.level.skip"
 kind = "turbo"
 default = "off"
 doc = "Skip experts read from SSD (\"ssd\") or not resident in VRAM (\"ram\") instead of serving them; off = exact."
-
-# No measured row: docs/DIVERGENCE.md's QFN entry 15 says "Gain: not measured on QFN" for drop and
-# skip, and no GLM skip number is recorded in docs/, bench/results/ or CHANGELOG.md.
