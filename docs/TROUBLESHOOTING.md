@@ -8,7 +8,7 @@ and attach the `saguaro-report.txt` it writes to a
 speed lines; nothing is sent anywhere by itself. The engine's own log is `saguaro-<model>.log` in the Saguaro folder.
 
 - **The build stops** ("nvcc ... cannot build for these GPUs", "unsupported GNU version", or
-  `cuda_profiler_api.h` / `nvtx3/nvToolsExt.h` missing): [SETUP.md](SETUP.md#if-the-build-fails) has
+  `cuda_profiler_api.h` missing): [SETUP.md](SETUP.md#if-the-build-fails) has
   the fix for each.
 - **A qfn build folder from before 1.2.5:** `engines/qfn's build options were renamed SAGUARO_*, re-configuring it
   from scratch ...` - engines/qfn's build options are `-DSAGUARO_*` now and the old `-DSTRATA_*` names have no

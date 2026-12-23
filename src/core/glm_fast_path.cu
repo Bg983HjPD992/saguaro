@@ -45,7 +45,12 @@
 #include <cuda_profiler_api.h>
 #include <cuda_runtime.h>
 #if !defined(MAYA_USE_HIP)
+#if __has_include(<nvtx3/nvToolsExt.h>)
 #include <nvtx3/nvToolsExt.h>
+#else   // NVTX is its own part of the CUDA toolkit and only names ranges for a profiler: build without it
+static inline int nvtxRangePushA(const char*) { return 0; }
+static inline int nvtxRangePop() { return 0; }
+#endif
 #endif
 
 #include <algorithm>

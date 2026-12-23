@@ -189,6 +189,8 @@ on every host, not release candidates.
 - Windows: the Qwen, GLM, DeepSeek and MiniMax engines and the new `saguaro-model` compile again. rc1 stopped in
   `lock.cpp` (#40, thanks to Maro-Valenday) and in several places after it. Compiled and started on a Windows PC
   without a GPU; not yet tried with a card.
+- Windows: GLM-5.3-Flash's engine builds without the CUDA toolkit's NVTX part (it only labels ranges for a profiler), and
+  building the Qwen engine no longer writes about 100,000 lines of compiler warnings.
 - New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's
   decode MMVQ route), `NEMOCHONK_MMVQ_IL=1` (the decode GEMVs' rows-a-warp tables), `NEMOCHONK_GDP_FUSED=1` (GDP's
   fused decode chain) and `NEMOCHONK_GDP_ROLLBACK=replay` (GDP's verify rollback by replay). With nothing set the

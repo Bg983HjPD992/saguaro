@@ -2084,7 +2084,7 @@ if (Test-Path "saguaro-setup.log") {
 }
 foreach ($lg in @("build-engine.log", "build-vision.log")) {
   if (-not (Test-Path $lg)) { continue }
-  $errs = @(Select-String -Path $lg -Pattern '(^| )error:|error C[0-9]|FAILED:|ninja: build stopped')
+  $errs = @(Select-String -Path $lg -CaseSensitive -Pattern '(^| )(fatal )?error:|error C[0-9]|FAILED:|ninja: build stopped')
   if ($errs.Count -gt 0) {
     Write-Output "${lg}: the compile stopped:"
     $errs | Select-Object -Last 3 | ForEach-Object { Write-Output $_.Line }

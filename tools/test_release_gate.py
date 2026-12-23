@@ -1437,7 +1437,7 @@ class WinBuildLogStep(unittest.TestCase):
         self.assertIn(r"\[X\]", s)                                     # (the setup's stop marker)
         self.assertIn("build-engine.log", s)
         self.assertIn("build-vision.log", s)
-        self.assertIn(r"(^| )error:|error C[0-9]|FAILED:|ninja: build stopped", s)
+        self.assertIn(r"-CaseSensitive -Pattern '(^| )(fatal )?error:|error C[0-9]|FAILED:|ninja: build stopped", s)
         self.assertIn(r"'warning C[0-9]+|warning: ' -CaseSensitive", s)   # (MSVC's and clang's / nvcc's warnings;
         self.assertIn("the gate fails a build that warns", s)          #  the plan names the build log's warnings)
         self.assertIn("exit $rc", s)

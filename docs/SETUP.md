@@ -483,18 +483,18 @@ lines back after it.
   the cards' `sm_NN`, names the CPU's ISA floor on an older CPU (an AVX1-only one: `-DSAGUARO_ISA_FLOOR=avx`),
   and builds the picture reader too.
 - **"unsupported GNU version":** `./saguaro.sh --setup --host-compiler g++-12` (install `g++-12` first).
-- **`cuda_profiler_api.h` or `nvtx3/nvToolsExt.h` is missing:** Saguaro's CUDA build needs the profiler API and NVTX
-  headers as well as `nvcc` and the runtime. Install those development components for your toolkit. With a split
-  CUDA 13 toolkit, NVIDIA's official header wheels can also stay in a project-local folder:
+- **`cuda_profiler_api.h` is missing:** Saguaro's CUDA build needs the profiler API header as well as `nvcc` and the
+  runtime (NVTX is used when it is there, not needed). Install that development component for your toolkit. With a split
+  CUDA 13 toolkit, NVIDIA's official header wheel can also stay in a project-local folder:
 
   ```sh
   python3 -m pip install --target .cuda-headers \
-    nvidia-cuda-profiler-api==13.3.27 nvidia-nvtx==13.3.29
+    nvidia-cuda-profiler-api==13.3.27
   CPATH="$PWD/.cuda-headers/nvidia/cu13/include${CPATH:+:$CPATH}" ./saguaro.sh --setup
   ```
 
-  Select wheel versions that match your toolkit. This include layout was checked with CUDA 13.3,
-  `nvidia-cuda-profiler-api==13.3.27` and `nvidia-nvtx==13.3.29`; other CUDA major versions can use a different
+  Select wheel versions that match your toolkit. This include layout was checked with CUDA 13.3 and
+  `nvidia-cuda-profiler-api==13.3.27`; other CUDA major versions can use a different
   layout. Use the same `CPATH` when rebuilding after an update. No shared toolkit files need changing.
 
 ## Adding a model family: the family descriptors
