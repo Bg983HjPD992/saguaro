@@ -562,8 +562,9 @@ class Dispatch(unittest.TestCase):
         result = dict(RowsStrata.RESULT)
         seen = {}
 
-        def fake_run(cfg, say=print, start_engine=None):
+        def fake_run(cfg, say=print, start_engine=None, config_path=None):
             seen["cfg"] = cfg
+            seen["config_path"] = config_path
             return result
 
         with tempfile.TemporaryDirectory() as d:
@@ -571,9 +572,10 @@ class Dispatch(unittest.TestCase):
             with patch.object(DM_STRATA, "run", fake_run):
                 res = CDV.run_family("strata", {"model_name": "strata-q2_0"}, say=quiet,
                                      profile_dir=d, device=KEY, device_name="Test", driver_major=MAJOR,
-                                     date=DATE, note=notes.append)
+                                     date=DATE, note=notes.append, config_path=Path(d) / "cfg.json")
             self.assertIs(res, result)
             self.assertEqual(seen["cfg"], {"model_name": "strata-q2_0"})
+            self.assertEqual(seen["config_path"], Path(d) / "cfg.json")   # (the CLI threads the config's file: GitHub #33)
             data = tomllib.loads(PF.profile_path(Path(d), KEY).read_text(encoding="utf-8"))
             self.assertEqual(data["schema"], 1)
             self.assertEqual(data["device"]["key"], KEY)
@@ -588,7 +590,7 @@ class Dispatch(unittest.TestCase):
     def test_no_profile_measures_only(self):
         with tempfile.TemporaryDirectory() as d:
             with patch.object(DM_STRATA, "run",
-                              lambda cfg, say=print, start_engine=None: {"settings": {}, "report": {}}):
+                              lambda cfg, say=print, start_engine=None, config_path=None: {"settings": {}, "report": {}}):
                 CDV.run_family("strata", {"model_name": "m"}, say=quiet, no_profile=True,
                                profile_dir=d, device=KEY, driver_major=MAJOR, note=quiet)
             self.assertEqual(list(Path(d).glob("*.toml")), [])

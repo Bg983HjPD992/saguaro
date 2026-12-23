@@ -63,11 +63,11 @@ def _measure(family: str, cfg: dict, say, start_engine=None, vram=None, runner=N
     old entry point's module, when a caller reaches the driver through it) is what the families resolve their
     patchable names through - prompt_ids, tp_candidates, usable_cpus, requests, measure, server, run_engine -
     so a patch a test or a caller sets there reaches the run exactly as the old module-global calls did.
-    `config_path` (the config's file on disk) is what qfn's started engine reads its "settings" block from when
-    this measurement builds its own start_engine (GitHub #33); the other families ignore it."""
+    `config_path` (the config's file on disk) is what qfn's and strata's started engines read their "settings"
+    block from when this measurement builds its own start_engine (GitHub #33); the other families ignore it."""
     if family == "strata":
         from . import strata as F
-        return F.run(cfg, say=say, start_engine=start_engine)
+        return F.run(cfg, say=say, start_engine=start_engine, config_path=config_path)
     if family == "glm":
         from . import glm as F
         return F.run(cfg, say=say, start_engine=start_engine, _via=via)
@@ -121,8 +121,8 @@ def run_family(family: str, cfg: dict, say=print, *, start_engine=None, vram=Non
     tool's own output, unchanged.  The injections (start_engine, vram, runner, via) are what the tests and
     any in-process caller use for recorded inputs; the CLI passes none of them but vram (the config's GPUs'
     memory, as the old tool's __main__ read it).  no_profile: measure only.  note: where the profile's
-    one-line notes go.  config_path: the config's file on disk, what qfn's engine reads its "settings" block
-    from when the measurement builds its own start_engine (GitHub #33)."""
+    one-line notes go.  config_path: the config's file on disk, what qfn's and strata's engines read their
+    "settings" block from when the measurement builds its own start_engine (GitHub #33)."""
     res = _measure(family, cfg, say, start_engine=start_engine, vram=vram, runner=runner, via=via,
                    config_path=config_path)
     if not no_profile:

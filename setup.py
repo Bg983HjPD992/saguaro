@@ -1052,7 +1052,7 @@ def calibrate_config(cfg_path: Path) -> bool:
     say("  Tuning Saguaro for this PC: the output speed is measured with a few engine settings (the PCIe share, the")
     say("  draft depth, the CPU threads). It takes about 5-10 minutes; the PC is busy meanwhile.")
     try:
-        res = CAL.run(cfg, say=say)
+        res = CAL.run(cfg, say=say, config_path=cfg_path)
     except Exception as e:                             # never stops an install: the defaults stay
         warn(f"the tuning did not finish ({e}): the default settings stay")
         return False

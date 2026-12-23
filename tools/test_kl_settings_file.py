@@ -2,11 +2,12 @@
 --settings-file <the config's absolute path> - the path, never the values - in every tool that starts it, through
 the one builder tools/settings_schema.py's qfn_settings_args (serve/server.py's qfn_settings_args keeps its
 ConfigInvalid contract as a thin wrapper over it).  One test per fixed tool: tools/qfn/kl.py and speed.py's
-engine_cmd, the calibrate driver's start_qfn_engine, saguaro.py's bench_start_command and tools/maya_bench.py's
-start_command (the A/B builder's real subprocess, the way test_bench's own runs it).  CPU only: no engine, no GPU,
-no nvidia-smi - the starts are command builders (the calibrate driver's StrataEngine is patched, the bench
-builder's card class is seeded "other" so nothing probes this box's cards), and the temp files stay under
-scratch/.
+engine_cmd, the calibrate driver's start_qfn_engine and the strata family's own default launcher (the documented
+CLI 'calibrate_driver.py strata <config>' - QFN's hardware tuning), saguaro.py's bench_start_command and
+tools/maya_bench.py's start_command (the A/B builder's real subprocess, the way test_bench's own runs it).  CPU
+only: no engine, no GPU, no nvidia-smi - the starts are command builders (the calibrate driver's StrataEngine is
+patched, the strata family's serve.server.StrataEngine and tokenizer are stand-ins, the bench builder's card class
+is seeded "other" so nothing probes this box's cards), and the temp files stay under scratch/.
 
     python -m unittest tools.test_kl_settings_file -v
 """
@@ -30,6 +31,7 @@ import kl  # noqa: E402  (tools/qfn/kl.py: the KL runner's engine_cmd / cmd_run)
 import speed  # noqa: E402  (tools/qfn/speed.py: the speed sweep's engine_cmd)
 import maya_bench as MB  # noqa: E402
 from calibrate_driver import qfn as CQ  # noqa: E402  (the calibrate driver's QFN family)
+from calibrate_driver import strata as CST  # noqa: E402  (the calibrate driver's strata family: QFN's hardware tuning)
 
 SCRATCH = ROOT / "scratch"
 
@@ -187,6 +189,89 @@ class CalibrateStart(unittest.TestCase):
                 with self.assertRaises(SS.SettingsError):
                     CQ.start_qfn_engine(qfn_cfg({"no_such_setting": 1}), p)(qfn_cfg({"no_such_setting": 1}))
                 SE.assert_not_called()
+
+
+class StrataDefaultStart(unittest.TestCase):
+    """The calibrate driver's strata family - QFN's hardware tuning (the documented CLI
+    'python tools/calibrate_driver.py strata <config>' that tools/calibrate.py prints, and setup's
+    calibrate_config): when the measurement builds its OWN start_engine, the config's "settings" block rides
+    --settings-file too (GitHub #33: without it the tuning sweep measures with the block OFF and writes the
+    tuned --pcie-frac / --spec-min-p / --pool-workers in from that measurement).  serve.server.StrataEngine is
+    patched and the tokenizer is a stand-in (fixtures under scratch/): CPU only, no engine, no card probe."""
+
+    def setUp(self):
+        import strata_tokenizer as ST
+
+        class FakeTokenizer:
+            def __init__(self, tokens, merges, token_types=None, **kw):
+                self.tokens = tokens
+
+            def encode(self, text, parse_special=False):
+                return [1, 2, 3]
+
+        patcher = patch.object(ST, "Tokenizer", FakeTokenizer)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tokenizer(self, folder) -> str:
+        """The strata_tokenizer's own file shapes (the Tokenizer itself is patched above)."""
+        t = Path(folder) / "tok"
+        t.mkdir()
+        (t / "vocab.json").write_text('{"hello": 0, "world": 1}', encoding="utf-8")
+        (t / "merges.txt").write_text("", encoding="utf-8")
+        (t / "token_type.json").write_text("{}", encoding="utf-8")
+        return str(t)
+
+    def run_default(self, cfg, config_path, starts) -> dict:
+        """strata.run through its own default launcher: every engine start recorded as (exe, argv)."""
+        starts.clear()
+
+        class FakeEngine:
+            info: dict = {}
+            last: dict = {"decode_ms": 0.0}
+            proc = None
+
+            def generate(self, ids, max_new, sampling, cancel):
+                return iter(())
+
+        def factory(exe, argv, **kw):
+            starts.append((exe, argv))
+            return FakeEngine()
+
+        with patch("serve.server.StrataEngine", factory):
+            return CST.run(cfg, say=lambda *a: None, config_path=config_path)
+
+    def test_the_default_start_carries_settings_file(self):
+        with workdir() as d:
+            p = write_cfg(d, qfn_cfg({"memory_mode": "dedicated"}))
+            cfg = qfn_cfg({"memory_mode": "dedicated"})
+            cfg["tokenizer"] = self.tokenizer(d)
+            starts = []
+            res = self.run_default(cfg, p, starts)
+        self.assertEqual(len(starts), 1)                    # (the flat rates keep the product defaults: one start, no worker sweep)
+        self.assertEqual(starts[0][0], cfg["exe"])
+        argv = starts[0][1]
+        self.assertIn("--settings-file", argv)
+        self.assertEqual(argv[argv.index("--settings-file") + 1], str(p.resolve()))
+        self.assertNotIn("dedicated", " ".join(argv))       # the path, never the values
+        self.assertEqual(res["settings"], {})
+
+    def test_without_a_config_path_the_start_is_unchanged(self):
+        with workdir() as d:
+            cfg = qfn_cfg({"memory_mode": "dedicated"})
+            cfg["tokenizer"] = self.tokenizer(d)
+            starts = []
+            self.run_default(cfg, None, starts)
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(starts[0][1], list(cfg["args"]) + ["--spec-min-p", "0.5"])   # the measured args, as always
+
+    def test_a_bad_block_stops_the_start(self):
+        with workdir() as d:
+            p = write_cfg(d, qfn_cfg({"no_such_setting": 1}))
+            starts = []
+            with self.assertRaises(SS.SettingsError):
+                self.run_default(qfn_cfg({"no_such_setting": 1}), p, starts)   # (no tokenizer fixture: it stops before the run reads one)
+        self.assertEqual(starts, [])
 
 
 class BenchStartCommand(unittest.TestCase):

@@ -161,8 +161,14 @@ class SetupIntegration(unittest.TestCase):
         cfg_path = Path(self.tmp.name) / "strata-q2_0.json"
         cfg = {"exe": "x", "args": list(BASE), "model_name": "qwen3.8-flash-next-q2_0"}
         cfg_path.write_text(json.dumps(cfg))
-        CAL.run = lambda c, say=print, start_engine=None: {"settings": {"--pcie-frac": "0.20"}, "report": {"tok_s": 61.2}}
+        seen = {}
+
+        def fake_run(c, say=print, start_engine=None, config_path=None):
+            seen["config_path"] = config_path
+            return {"settings": {"--pcie-frac": "0.20"}, "report": {"tok_s": 61.2}}
+        CAL.run = fake_run
         self.assertTrue(self.S.calibrate_config(cfg_path))
+        self.assertEqual(seen["config_path"], cfg_path)   # (the config's file threads to the strata start: GitHub #33)
         written = json.loads(cfg_path.read_text())
         self.assertEqual(CAL.arg_value(written["args"], "--pcie-frac"), "0.20")
         saved = self.S.saved_calibration(written)
