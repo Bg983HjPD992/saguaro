@@ -24,11 +24,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 
 from tools.nemochonk import setup as NC  # noqa: E402
+import saguaro as maya  # noqa: E402  (the setup's wiring: the menu entry, the gated offer, the config)
+import maya_quants as Q  # noqa: E402
+import families  # noqa: E402
 
 CATALOG_TEXT = (ROOT / "tools" / "nemochonk" / "models.json").read_text(encoding="utf-8")
 HEADERS_REF = (ROOT / "ref" / "gguf-headers-nemochonk.md").read_text(encoding="utf-8")
@@ -410,6 +415,100 @@ class TestPriceTable(unittest.TestCase):
             name = NC.models()[mkey]["name"]
             fits = [n for n, p in doc["prices"].items() if re.search(p["match"], name, re.I)]
             self.assertEqual(fits, [entry], f"{name} resolves to {fits}")
+
+
+def nc_args(**kw):
+    """The setup's `a` for the wiring tests: the fields model_option and write_config_nemochonk read."""
+    base = dict(model=None, nc_geometry=None, mm3_quant=None, model_dir=None, models_dir=None,
+                backend="cuda", yes=True, port=None, host=None, api_key=None, env=[], parallel=None,
+                context=None, download_model=False, no_vision=False, gpus=None, gpu=None, llama_dir=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+class TestSetupWiring(unittest.TestCase):
+    """saguaro.py's side of NemoChonk (setup-nc-gl-offer part 3): the model question's entry, the catalog's gate
+    through nemochonk_entry, the config write_config_nemochonk writes (NC.host_config() with the setup's envelope
+    around it), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name in ("ok", "say", "step", "warn"):
+            p = patch.object(maya, name, lambda *a, **kw: None)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_model_question_carries_the_family(self):
+        self.assertIn("nemochonk", maya.FAMILIES)
+        self.assertEqual(maya.FAMILY_SHOWN["nemochonk"], "NemoChonk")
+        self.assertEqual(maya.NEMOCHONK, "NemoChonk")
+        im = families.ids_map()
+        self.assertEqual(im["NemoChonk"], "nemochonk")
+        self.assertEqual(im["NemoChonk-Nano-95B-A7B"], "nemochonk")
+        self.assertEqual(im["NemoChonk-Flash-422B-A24B"], "nemochonk")
+
+    def test_model_option_sets_the_model_and_the_geometry(self):
+        a = nc_args(model="nemochonk")
+        self.assertIsNone(maya.model_option(a))
+        self.assertEqual(a.model, maya.NEMOCHONK)
+        self.assertIsNone(a.nc_geometry)                 # (the family: the geometry is asked at the setup)
+        a = nc_args(model="nemochonk-nano")
+        self.assertIsNone(maya.model_option(a))
+        self.assertEqual(a.model, maya.NEMOCHONK)
+        self.assertEqual(a.nc_geometry, "nano")
+        a = nc_args(model="nemochonk-flash")
+        self.assertIsNone(maya.model_option(a))
+        self.assertEqual(a.nc_geometry, "flash")
+
+    def test_the_entry_is_the_packs_files(self):
+        m = maya.nemochonk_entry("nano", "mxfp4")
+        self.assertEqual(sorted(m["files"]), sorted(e["name"] for e in NC.pack_files("nano", "mxfp4")))
+        self.assertAlmostEqual(m["download_gb"], NC.download_gb("nano", "mxfp4"), places=3)
+        self.assertEqual(m["format"], "nemochonk-gguf")
+
+    def test_the_gate_holds_an_unpinned_pack(self):
+        cat = unpinned("nano", "mxfp4")                  # (the real catalog with the pack's pins nulled)
+        with patch.object(NC, "catalog", lambda: copy.deepcopy(cat)):
+            with self.assertRaises(SystemExit):          # (fail(): the refusal names what to fill)
+                maya.nemochonk_entry("nano", "mxfp4")
+
+    def test_write_config_is_the_host_config_with_the_envelope(self):
+        d = self.root / "models" / "NemoChonk-Nano-95B-A7B"
+        files = {"model": d / "m.gguf", "model_files": [d / "m.gguf"],
+                 "mmproj": d / "mm.gguf", "mtp": d / "mtp.gguf"}
+        pc = {"backend": "cuda", "gpus": [{"index": 0, "vram_gb": 16.0}]}
+        with patch.object(maya, "ROOT", self.root), \
+                patch.object(maya, "write_run_script", lambda p, port: p.with_name("run-" + p.stem + ".sh")):
+            path = maya.write_config_nemochonk(nc_args(), pc, {"lib_dirs": []}, d, "nano", "mxfp4", files,
+                                               262144, 2, self.root / "models", {})
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(path.name, "saguaro-nemochonk-nano.json")
+        self.assertEqual(cfg["engine"], "model-host")
+        self.assertTrue(cfg["exe"].endswith("saguaro-model"))
+        self.assertEqual(cfg["family"], "nemochonk")             # (the host's registered name)
+        self.assertEqual(cfg["model_name"], "NemoChonk-Nano-95B-A7B")
+        self.assertEqual(cfg["installer"]["family"], "mistral5")  # (the server's family name for it)
+        self.assertEqual(cfg["installer"]["nemochonk_geometry"], "nano")
+        self.assertEqual(cfg["installer"]["quant"], "mxfp4")
+        self.assertEqual(cfg["tokenizer"], "gguf")
+        self.assertEqual(cfg["max_context"], 262144)
+        self.assertEqual(cfg["parallel"], 2)
+        self.assertEqual(cfg["draft"], NC.DRAFT)                 # (the MTP head's width, 3)
+        self.assertTrue(cfg["mtp_pack"].endswith("mtp.gguf"))
+        self.assertTrue(cfg["pack"].endswith("m.gguf"))
+        self.assertEqual(cfg["devices"], [0])
+        self.assertEqual(cfg["gpu"], [0])
+        self.assertEqual(cfg["sampling"], {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005})
+        self.assertEqual(cfg["reasoning_effort"], "high")
+        self.assertEqual(cfg["installer"]["cards"], 1)
+
+    def test_setup_family_reads_a_written_config(self):
+        cfg = {"engine": "model-host", "exe": "/x/saguaro-model", "family": "nemochonk",
+               "installer": {"family": "mistral5", "nemochonk_geometry": "nano"}}
+        self.assertEqual(maya.setup_family(cfg), "nemochonk")
+        self.assertEqual(Q.family_of(cfg), "mistral5")           # (the server reads it as mistral5)
 
 
 if __name__ == "__main__":
