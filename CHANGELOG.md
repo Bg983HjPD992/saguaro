@@ -205,6 +205,13 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
 The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answers. Test releases for the gates
 on every host, not release candidates.
 
+**Fixed since rc1**
+- Tools: the engine runs `tools/qfn/kl.py`, `tools/qfn/speed.py`, the calibrate driver and `--bench` /
+  `--bench --compare` start now carry the config's "settings" block to the engine the way the server's start
+  always did (`--settings-file <the config's absolute path>`, the path and never the values): a key in a
+  config's "settings" block was OFF in every run those tools started (GitHub #33), so a 1.4 KL or A-B verdict
+  measured with them on a config carrying the block measured the block's switches as OFF.
+
 **Fixed since beta.16**
 - A prompt read or an answer pausing about half a second to a second, once a minute, with one card sitting idle:
   something on the host reading PSS or `/proc/<pid>/smaps` of the engine's process (Proxmox's ksmtuned runs
