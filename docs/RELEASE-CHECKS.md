@@ -168,15 +168,19 @@ them), re-execs onto it, and ends with one verdict line on stdout - `tools: 4436
 with the module named instead of erroring. Discovery runs with `tools/` itself the top level: `discover -s tools
 -t .` cannot work - a start directory without an `__init__.py` is not importable as a package. The modules run
 in parallel processes by default (`-j`, default min(8, cpus/4); `-j 1` or `--serial` is the old one-process
-run), each worker with its own temp dir and card-hold dir under `scratch/`, the slowest first - the same tests
-in the same discovery, only the order changes (PLAN-tools-suite-fast.md). One module runs alone -
-`ALONE_MODULES` in tools/run_tests.py, currently `test_page_check`, the suite's only real-browser page-load
-test: intermittent machine-load windows on the box make its chromium loads exit -6 on every page inside the
-runner's child (root cause not identified; it passes in every run outside a window), so it gets its own child
-before the parallel wave - the plan's mechanism for a module that cannot share the machine, listed by name
-with the reason. `--results-out PATH` writes the per-test verdict list the two runs are compared with - 4450
-of 4453 lines came out identical on the 40-cpu measurement box; the 3 that differ are machine-load-sensitive:
-test_page_check's chromium load (ok serial, -6 in the pool default's windows - it runs alone now),
+run), each worker with its own temp dir and card-hold dir under a per-run system-temp dir (not under `scratch/`:
+chromium's headless singleton socket is `<TMPDIR>/org.chromium.Chromium.XXXXXX/SingletonSocket`, a UNIX socket
+the kernel caps at 107 chars, and a worker dir under `scratch/` made that path 120 on this checkout, killing
+test_page_check's page loads with SIGABRT - the run's child-output files stay under `scratch/`), the slowest
+first - the same tests in the same discovery, only the order changes (PLAN-tools-suite-fast.md). No module runs
+alone: `ALONE_MODULES` in tools/run_tests.py - the plan's mechanism for a module that cannot share the machine,
+listed by name with the reason - is empty. `test_page_check`, the suite's only real-browser page-load test, was
+on that list while its chromium -6 aborts went unexplained and read as intermittent machine-load windows; the
+root cause is the worker temp dirs' path length above (chromium's own stderr, captured by a pass-through
+wrapper, names it: "Socket path too long"), fixed at the source, so the module shares the machine again.
+`--results-out PATH` writes the per-test verdict list the two runs are compared with - 4450 of 4453 lines came
+out identical on the 40-cpu measurement box; the 3 that differ are machine-load-sensitive: test_page_check's
+chromium load (ok serial, -6 in the pool default - fixed by the worker temp dirs above, ok in the pool since),
 card_tests.test_page_load's skip-reason string (a live DOM measurement, same skipped verdict), and
 test_setup_dash's IdleScreen wall-clock flake (errored serial, ok parallel - the baseline's own flake passing).
 (REPORT-tools-suite-fast.md carries the comparison and the evidence.)
