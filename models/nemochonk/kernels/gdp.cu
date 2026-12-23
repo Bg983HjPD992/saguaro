@@ -166,6 +166,7 @@ __global__ void gdp_prep_fused_kernel(float* conv_state, const float* qkv, const
         if (win != nullptr) {   // the position's conv state into slot j + 1's conv half (the d2d replaced)
             float* wconv = win + (size_t) (j + 1) * win_slot + (size_t) d * h * v;
             for (int64_t i = threadIdx.x; i < ce; i += blockDim.x) wconv[i] = cstate[i];
+            __syncthreads();   // this copy's reads of cstate finish before the next position's conv slides it
         }
         // the L2 of one row is one warp, gdp_l2_kernel's own loop and tree
         for (int64_t hr = warp; hr < nrow; hr += nwarp) {
