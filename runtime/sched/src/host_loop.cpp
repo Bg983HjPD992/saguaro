@@ -10,6 +10,34 @@ namespace {
 double ms_between(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
 }
+
+// The engine's done line for one request - QFN's per-answer completion line's counterpart here
+// (engines/qfn/src/program/generate.cpp's bdone_say: one line where the slot's BDONE goes out, the BDONE
+// frame itself unchanged - the server reads it positionally).  The acceptance per position is llama.cpp's
+// n_acc_tokens_per_pos instrumentation (common/speculative.cpp:195, the report at :3798-3804): position
+// i's rate is the rounds that accepted at least i + 1 drafts over the rounds a draft was offered, and the
+// mean accepted length is 1 + accepted / rounds.  No drafts were offered: no drafting figures.
+std::string done_line(int slot, const char* why, int64_t produced, int64_t accepted, int64_t offered,
+                      const std::vector<int64_t>& acc_pos, int64_t rounds) {
+    char buf[1024];
+    if (offered <= 0) {
+        std::snprintf(buf, sizeof buf, "[host] slot %d done (%s): %lld tokens", slot, why, (long long) produced);
+        return buf;
+    }
+    std::string rates;
+    for (size_t i = 0; i < acc_pos.size(); ++i) {
+        if (i) rates += ", ";
+        char one[32];
+        std::snprintf(one, sizeof one, "%.3f", (double) acc_pos[i] / (double) rounds);
+        rates += one;
+    }
+    std::snprintf(buf, sizeof buf,
+                  "[host] slot %d done (%s): %lld tokens, drafts accepted %lld of %lld, acc/pos (%s), "
+                  "mean acc len %.3f",
+                  slot, why, (long long) produced, (long long) accepted, (long long) offered, rates.c_str(),
+                  1.0 + (double) accepted / (double) rounds);
+    return buf;
+}
 }  // namespace
 
 HostLoop::HostLoop(model::Model& m, const model::ModelSpec& spec, conv::Store& store, mem::PartMemory& memory,
@@ -487,6 +515,19 @@ bool HostLoop::decode_all() {
         r.accepted += a;
         stats_.drafts_offered += (uint64_t) n;
         stats_.drafts_accepted += (uint64_t) a;
+        // the acceptance per position (llama.cpp's n_acc_tokens_per_pos, speculative.cpp:195,2739-2775:
+        // a round that accepted a drafts credits position i for every i < a; the rounds a draft was
+        // offered are the rate's denominator, n_call_accept's role) - the row's and the engine's
+        if (n > 0) {
+            ++r.rounds;
+            ++stats_.draft_rounds;
+            if ((size_t) a > r.acc_pos.size()) r.acc_pos.resize((size_t) a, 0);
+            if ((size_t) a > stats_.drafts_acc_per_pos.size()) stats_.drafts_acc_per_pos.resize((size_t) a, 0);
+            for (int i = 0; i < a; ++i) {
+                ++r.acc_pos[(size_t) i];
+                ++stats_.drafts_acc_per_pos[(size_t) i];
+            }
+        }
         // cells 0..t are in the state once out[t] is emitted; the reply may end at any of them
         bool ended = false;
         for (int t = 0; t <= a && !ended; ++t) {
@@ -551,6 +592,10 @@ void HostLoop::finish(Row& r, const char* why) {
     r.used = false;
     ++stats_.finished;
     if (std::string(why) == "cancel") ++stats_.cancelled;
+    if (r.produced > 0 || r.offered > 0)
+        std::fprintf(stderr, "%s\n", done_line(r.req.slot, why, r.produced, r.accepted, r.offered, r.acc_pos,
+                                               r.rounds)
+                                         .c_str());
     ev_.done(r.req.slot, r.produced, why, ms, r.accepted, r.offered);
     store_.settle();
 }
@@ -567,6 +612,10 @@ void HostLoop::fail(Row& r, const std::string& msg, bool drop_conv) {
         if (drop_conv) store_.drop(*rec);
     }
     r.used = false;
+    if (r.produced > 0 || r.offered > 0)
+        std::fprintf(stderr, "%s\n",
+                     done_line(r.req.slot, "error", r.produced, r.accepted, r.offered, r.acc_pos, r.rounds)
+                         .c_str());
     ev_.done(r.req.slot, r.produced, "error", 0.0, r.accepted, r.offered);
 }
 
