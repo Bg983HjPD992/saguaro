@@ -24010,6 +24010,15 @@ vs.d_skip_usage = gs.d_skip_usage;
             if (!reqs.empty()) (void) udrain->run_batch(reqs);
             (void) udrain->tick(std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
         };
+        // ... and between the chunks of a prompt read (the M2 Max, 12-23: a warn 4 s into a 129K read waited 4 minutes for its
+        // end).  A slot's read runs on its own thread while the serve thread waits for it; with windows beside the read
+        // (adm_serial null) the arena is in use there and the asks wait for the serve loop as before.
+        sp.metal_chunk_gap = [&] {
+            if (udrain == nullptr || (adm_reading >= 0 && adm_serial == nullptr)) return;
+            udrain->set_mid_read(true);
+            foreign_unified_tick();
+            udrain->set_mid_read(false);
+        };
 #endif
         auto park_tick = [&]() {
             strata::obs::BatchStallPhase _stp(stall_watch, "park tick");   // PLAN-no-hard-stalls: phase marker

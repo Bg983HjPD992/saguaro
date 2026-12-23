@@ -7130,6 +7130,7 @@ bool Prefill::run(const int64_t* tokens, int64_t n, int64_t pos0, std::string& e
             if (done >= n) return true;
             if (should_stop && should_stop()) { e = "cancelled"; return false; }
             if (stop_at_chunk && stop_at_chunk()) { stopped_at_ = done; return false; }   // (not an error: below)
+            if (metal_chunk_gap) metal_chunk_gap();
             return true;
         };
         const bool ran = strata::core::model_step().prompt_run(impl_ ? impl_->ss : nullptr, tokens, n, pos0, embd_rows, chunk_end, err);

@@ -35,6 +35,8 @@
 //     100K read queued 21 such asks; their sum, 31.5 GB, took the arena to 3.07 GB, round 3).  A warn that
 //     outlasts the give is the monitor's again (its insist ask after the lag), and the CLEAR regrows after
 //     the hold whatever its room - what kept the arena short at load in the first cut (12-20).
+//     1.4.1: on Metal the read's own loop runs the drain between its chunks too (a chunk is whole there: nothing
+//     in flight, its scratch region released), so an ask waits for one chunk (~4 s), not for the read's end.
 //   * THE ONE-SHOT REGROW: the CLEAR ran Broker::regrow once; with no room under the footprint cap at that
 //     instant (two idle slots' K/V held 3.9 GB) nothing tried again - the monitor posts a CLEAR only after a
 //     give.  The CLEAR now ARMS the regrow with its room (PressureRequest::room, the hysteresis's allowance)
@@ -229,6 +231,10 @@ public:
         return 0;
     }
 
+    // Between two chunks of a prompt read (true) the arena gives and regrows as at any quiet point, but no idle
+    // conversation is saved and given back for the regrow: that waits for the read's end.
+    void set_mid_read(bool on) { mid_read_ = on; }
+
     // One posted ask. Returns the bytes the arena gave (0: a CLEAR, or a gate skipped it).
     size_t run(const PressureRequest& r) {
         if (!mine(r)) return 0;   // not the unified pool's ask
@@ -316,7 +322,7 @@ private:
         retry_at_ms_ = now_ms + static_cast<double>(cfg_.retry_ms);
         const uint64_t given0 = ops_.arena_given();
         const int level = ops_.level ? ops_.level() : 0;
-        const bool idle = ops_.idle_kv && ops_.idle_kv();
+        const bool idle = !mid_read_ && ops_.idle_kv && ops_.idle_kv();
         // the CLEAR's room spent, the arena still short: macOS's available share at gate 1's bar or above (the
         // share at which a give is skipped as needless) lets the regrow go on - the cap and the arena's own
         // pressure_regrow_fits still bound it.  Below the bar it waits, armed (no new CLEAR comes without a give).
@@ -392,6 +398,7 @@ private:
     uint64_t stale_clears_ = 0;   // CLEARs whose gives followed in the same batch: no log line (the gives are the news), counted here
     uint64_t regrown_ = 0;
     uint64_t kv_yields_ = 0;
+    bool mid_read_ = false;   // between two chunks of a prompt read (set_mid_read)
 };
 
 }  // namespace saguaro::mem
