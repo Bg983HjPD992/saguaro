@@ -576,6 +576,20 @@ int main() {
             NcOptions o;
             NcModel m(cfg, o, &p);
             CHECK(m.bind({}).ok, "tp-stages: bind");
+            // books vs bound: every member's card holds its cut's weights + the member's scratch, and the
+            // members' weights add up to the model's (the booking's member share, nc_place.hpp's ceil, is the
+            // upper bound the cut lands under)
+            const std::vector<uint64_t> sw = m.stage_weight_bytes();
+            uint64_t sum = 0;
+            int rt = 0;
+            for (const NcStage& st : m.placement().stages)
+                for (int r = 0; r < st.n_members(); ++r, ++rt) {
+                    CHECK(sw[(size_t) rt] > 0, "tp-stages: member %d.%d holds weights", rt, r);
+                    CHECK(used(st.member_dev(r)) >= sw[(size_t) rt] + m.stage_scratch_bytes(rt),
+                          "tp-stages: card %d holds member %d.%d's weights + scratch", st.member_dev(r), rt, r);
+                    sum += sw[(size_t) rt];
+                }
+            CHECK(sum == m.weight_device_bytes(), "tp-stages: the members' weights add up");
             const Out o2 = script(m, tok, "tp-stages");
             CHECK(m.handoff_bytes() > 0, "tp-stages: the hand-offs carried the streams");
             double worst = 0;
