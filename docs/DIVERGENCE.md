@@ -557,8 +557,8 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
    Gain: wrap gap 36.7 s -> 0.97 s, 14/15 continuations clean (ref/PERF-LEDGER.md:759-763). Exact.
 9. **Route tail skip (drop the 7th-9th of 10 routed experts in decode) - measured and left OFF.**
    Where: `tail_skip_rank()` in `engines/qfn/src/core/expert_source.cpp`. Switch and default:
-   `SAGUARO_ROUTE_TAIL_SKIP=7` to turn on; the engine's own rank-7 default is disabled by `--batch 8`, so live runs
-   with it off (ref/PERF-LEDGER.md:632-635, 688). Gain if on: Q8 solo +13.8 %, Q4 +2.1 % - and KL 0.0110 at parallel 1,
+   `SAGUARO_ROUTE_TAIL_SKIP=7` to turn on; off by default for every conversation count since 1.4.0 (before: rank 7 with one conversation),
+   so live runs with it off (ref/PERF-LEDGER.md:632-635, 688). Gain if on: Q8 solo +13.8 %, Q4 +2.1 % - and KL 0.0110 at parallel 1,
    several times that in live-shaped batch windows; GPQA-Diamond showed no accuracy difference (178/198 both arms).
    Closed 11-15 (ref/PERF-LEDGER.md:647-689). Answer-changing.
 10. **The BF16 -> tensor-core prompt path, with a skip list that the KL harness justified.** Why: the T4's cuBLAS runs

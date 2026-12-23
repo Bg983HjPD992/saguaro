@@ -823,7 +823,6 @@ engines/qfn/src/program/generate.cpp	SAGUARO_ROUTE_PER_TOKEN
 engines/qfn/src/program/generate.cpp	SAGUARO_ROUTE_RESIDENT
 engines/qfn/src/program/generate.cpp	SAGUARO_ROUTE_RESIDENT_MTP
 engines/qfn/src/program/generate.cpp	SAGUARO_ROUTE_RESIDENT_RANKS
-engines/qfn/src/program/generate.cpp	SAGUARO_ROUTE_TAIL_SKIP
 engines/qfn/src/program/generate.cpp	SAGUARO_RSS_TRACE
 engines/qfn/src/program/generate.cpp	SAGUARO_SESSION_APPEND
 engines/qfn/src/program/generate.cpp	SAGUARO_SFX_SKIP
@@ -863,7 +862,6 @@ engines/qfn/src/program/generate.cpp	SAGUARO_STAGE_SERVE
 engines/qfn/src/program/generate.cpp	SAGUARO_STAGE_TRIM
 engines/qfn/src/program/generate.cpp	SAGUARO_STATE_HASH
 engines/qfn/src/program/generate.cpp	SAGUARO_STATE_HASH_GDN
-engines/qfn/src/program/generate.cpp	SAGUARO_TAIL_SKIP_MAX_CACHED
 engines/qfn/src/program/generate.cpp	SAGUARO_TEST_BELL_SLEEP_US
 engines/qfn/src/program/generate.cpp	SAGUARO_TEST_CACHE_FAIL
 engines/qfn/src/program/generate.cpp	SAGUARO_TEST_CONC_ON_HOST_CPU
