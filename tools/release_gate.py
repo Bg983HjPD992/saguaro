@@ -287,6 +287,16 @@ KEEP_FREE_GB = 16        # the engine's session-folder floor (session_dir.hpp's 
 # temp dir under /tmp) are not here: monitor, page, soak, load.
 STEP_SAVE_MIB = {"served-smoke": 512, "restart-saves": 1024, "long-answer": 512, "long-ctx": 4096}
 
+# The plan's disk-space margin (PLAN-g4-pressure-cleanup): a check that runs a saving step is refused BEFORE it
+# starts when the filesystem holding the step's session saves has less than (the step's expected saves + this
+# margin) free - the clear refusal instead of a misleading FAIL mid-run, when the session saves refuse on a
+# full disk (12-22: the G4 mortar-pressure step left 124 GB of saves behind and a full disk then failed
+# g4-saves, "auto session cap 0 MiB").  Distinct from KEEP_FREE_GB (the engine's own session-folder floor,
+# session_dir.hpp's kDirKeepFree, 16): this is the plan's conservative planning margin for the pre-check that
+# save_room_precheck generates - the two checks answer different questions (will the engine take these saves /
+# is there room to run the step at all without filling the disk).
+SAVE_CHECK_MARGIN_GB = 20
+
 
 def leftover_session_dirs(tmp, busy=None) -> list:
     """The leftover /tmp/qwen4-*/ /tmp/longctx-*/ work dirs of a previous gate under `tmp` that carry a
@@ -759,6 +769,33 @@ def _save_room_block(name: str, beta: str = "/tmp") -> str:
             "  echo \"FAIL: the session folder's filesystem ($GATE_SAVE_DIR) has $GATE_FREE_KB KiB free; the "
             f"{name} step needs {save} MiB for its largest save plus the engine's keep-free reserve "
             "($GATE_NEED_KB KiB) - the session saves would be refused\"\n"
+            "  exit 1\n"
+            "fi\n")
+
+
+def save_room_precheck(save_mib: int, beta: str, what: str) -> str:
+    """The plan's disk-space pre-check (PLAN-g4-pressure-cleanup), generated before a check that runs a saving
+    step: the filesystem holding the step's session saves (`beta` - the gated install, whose var/gate-work/
+    holds the step tools' session saves, tools/qwen4/gate_work.py) must hold the step's expected session saves
+    (save_mib) plus SAVE_CHECK_MARGIN_GB (20) of margin - REFUSE with the numbers BEFORE anything is claimed,
+    stopped or loaded, instead of a misleading FAIL mid-run, when the session saves refuse on a full disk
+    (12-22: a full disk failed g4-saves, "auto session cap 0 MiB").  `what` names the check in the refusal;
+    `beta` is quoted here (the caller passes the install's path as it has it).  The arithmetic is
+    room_for_saves' with the plan's margin, pinned by tools/test_release_gate.py."""
+    return ("# PLAN-g4-pressure-cleanup: the filesystem holding the step's session saves must hold the step's\n"
+            f"# expected saves ({save_mib} MiB) plus the plan's {SAVE_CHECK_MARGIN_GB} GiB margin before anything\n"
+            "# is claimed, stopped or loaded - 12-22: a full disk then failed g4-saves, auto session cap 0 MiB\n"
+            f"GATE_SAVE_DIR={shlex.quote(beta)}\n"
+            'GATE_FREE_KB=$(df -Pk "$GATE_SAVE_DIR" 2>/dev/null | awk \'NR==2 {print $4}\')\n'
+            'case "$GATE_FREE_KB" in \'\'|*[!0-9]*) GATE_FREE_KB=0;; esac\n'
+            f"GATE_NEED_KB=$(( ({save_mib} + {SAVE_CHECK_MARGIN_GB} * 1024) * 1024 ))\n"
+            "if [ \"$GATE_FREE_KB\" -lt \"$GATE_NEED_KB\" ]; then\n"
+            "  echo \"REFUSED: the filesystem holding $GATE_SAVE_DIR has $((GATE_FREE_KB / 1024)) MiB free; the "
+            f"{what} check's step expects {save_mib} MiB of session saves plus the plan's {SAVE_CHECK_MARGIN_GB} "
+            "GiB margin ($((GATE_NEED_KB / 1024)) MiB) - the session saves would refuse mid-run on a full disk "
+            "(the 12-22 shape: 'auto session cap 0 MiB').  Fix: free space on that filesystem (a step's own "
+            "session saves go when the step ends - the 124 GB / 86 GB leftovers are what filled the disk), or "
+            "name a smaller expected save for this box\"\n"
             "  exit 1\n"
             "fi\n")
 

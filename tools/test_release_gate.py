@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1029,6 +1030,60 @@ class SaveRoom(unittest.TestCase):
     def test_the_keep_free_default_is_the_engine_s_own(self):
         self.assertEqual(RG.KEEP_FREE_GB, 16)             # (session_dir.hpp's kDirKeepFree)
         self.assertIn('${SAGUARO_SESSION_KEEP_FREE_GB:-16}', steps()["long-ctx"])
+
+
+class SaveRoomPrecheck(unittest.TestCase):
+    """PLAN-g4-pressure-cleanup's disk-space pre-check: the checks that run a saving step (p3_exit's
+    gm/g4-saves/g4-smoke - their _wrap carries no _save_room_block) are refused BEFORE anything is claimed,
+    stopped or loaded when the filesystem holding the step's session saves has less than (the expected saves +
+    SAVE_CHECK_MARGIN_GB) free, instead of a misleading FAIL mid-run when the saves refuse on a full disk
+    (12-22: a full disk failed g4-saves, "auto session cap 0 MiB")."""
+
+    def test_the_margin_is_the_plan_s(self):
+        self.assertEqual(RG.SAVE_CHECK_MARGIN_GB, 20)
+
+    def test_the_need_arithmetic_is_room_for_saves_with_the_plan_s_margin(self):
+        save = 1024
+        block = RG.save_room_precheck(save, "/tmp", "g4-saves")
+        line = re.search(r"^GATE_NEED_KB=\$\(\(.*\)\)$", block, re.M)
+        self.assertIsNotNone(line, block)
+        r = subprocess.run(["bash", "-c", line.group(0) + "; echo $GATE_NEED_KB"],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        _ok, _free, need = RG.room_for_saves(0, save, RG.SAVE_CHECK_MARGIN_GB)
+        self.assertEqual(int(r.stdout.strip()), need)
+
+    def test_the_block_reads_the_install_s_filesystem_and_names_the_check(self):
+        block = RG.save_room_precheck(512, "/opt/my install", "g4-smoke")
+        self.assertIn("df -Pk", block)
+        self.assertIn("REFUSED:", block)
+        self.assertIn("exit 1", block)
+        self.assertIn("GATE_FREE_KB", block)
+        self.assertIn("512 MiB", block)                        # (the expected saves)
+        self.assertIn("g4-smoke", block)                       # (the check's name)
+        self.assertIn(f"{RG.SAVE_CHECK_MARGIN_GB} GiB", block)  # (the plan's margin)
+        self.assertIn(shlex.quote("/opt/my install"), block)   # (beta quoted inside - a path with a space too)
+
+    def test_the_real_bash_refusal_before_anything_runs(self):
+        # (a save bigger than any disk: refuse with the numbers, and nothing after the block runs)
+        block = RG.save_room_precheck(10 * 1024 * 1024, "/", "g4-saves")
+        r = subprocess.run(["bash", "-c", "set -u\n" + block + "echo PAST"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("REFUSED:", r.stdout)
+        self.assertIn("g4-saves", r.stdout)
+        self.assertIn("MiB free", r.stdout)
+        self.assertNotIn("PAST", r.stdout)
+
+    def test_the_real_bash_passes_when_there_is_room(self):
+        if shutil.disk_usage("/").free < (RG.SAVE_CHECK_MARGIN_GB + 2) * 1024 ** 3:
+            self.skipTest("this box has under ~22 GiB free - the pass path needs the plan's 20 GiB margin")
+        block = RG.save_room_precheck(0, "/", "test")
+        r = subprocess.run(["bash", "-c", "set -u\n" + block + "echo PAST"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("PAST", r.stdout)
+        self.assertNotIn("REFUSED", r.stdout)
 
 
 class OutDir(unittest.TestCase):
