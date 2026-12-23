@@ -259,11 +259,15 @@ def run_step(a, name: str) -> dict:
         _CURRENT["proc"] = proc
 
         def tee():
-            for line in proc.stdout:
-                log.write(line)
-                log.flush()
-                sys.stdout.write(line)
-            log.close()
+            # if the join below times out (a grandchild holding the pipe), the `with` block closes the
+            # log while this thread may still write - stop teeing then, never crash the daemon thread
+            try:
+                for line in proc.stdout:
+                    log.write(line)
+                    log.flush()
+                    sys.stdout.write(line)
+            except (ValueError, OSError):
+                pass
 
         reader = threading.Thread(target=tee, daemon=True)
         reader.start()
