@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -42,9 +43,17 @@ namespace nemochonk::model {
 
 namespace ex = saguaro::exec;
 
-enum class NcLayout { single, layer_split };
+enum class NcLayout { single, layer_split, tp, tp_stages };
 
-inline const char* layout_name(NcLayout l) { return l == NcLayout::single ? "single" : "layer-split"; }
+inline const char* layout_name(NcLayout l) {
+    switch (l) {
+        case NcLayout::single: return "single";
+        case NcLayout::layer_split: return "layer-split";
+        case NcLayout::tp: return "tp";
+        case NcLayout::tp_stages: return "tp-stages";
+    }
+    return "?";
+}
 
 // ---- the pack's prices (the exact tensor bytes; QFN's carve prices a range the same way) ----------------
 
@@ -66,6 +75,14 @@ struct NcBlockCost {
     int64_t split_own_slack = 0;
     uint64_t split_far_slack = 0;
     int64_t sp_in = 0, sp_far_rows = 0, sp_own_rows = 0;
+    // PLAN-nc-speed-ep's TP cut (tp / tp_stages): the block's dense bytes the group's plan splits across
+    // its members - the mixer's head-cut projections (the GDP k/v's r whole segments each), attn_output's
+    // input columns, the dense FFN's up rows / down columns (nc_tp_comm.hpp's nc_tp_plan) - at whole width;
+    // every member holds tp_split / tp of it plus the block's whole dense (the norms, the DSA layer's MQA
+    // k/v and the indexer, the MoE block's router / latent / shared expert - replicated, both members run
+    // them on the replicated residual).  Exact for the types whose rows are whole at the cut width (F32 /
+    // BF16 always; Q8_0 when the member's width is a multiple of its 32-block - the published shapes are)
+    uint64_t tp_split = 0;
 };
 
 struct NcCosts {
@@ -105,6 +122,32 @@ inline uint64_t tensor_bytes(const maya::TensorInfo& t) {
 inline uint64_t upload_slack(uint64_t bytes) {
     const uint64_t g = bytes >= (1ull << 20) ? (2ull << 20) : 512;
     return (bytes + g - 1) / g * g - bytes;
+}
+
+// PLAN-nc-speed-ep: is this block tensor one the group's plan splits across its members (nc_tp_comm.hpp's
+// nc_tp_plan)?  Both mixers: attn_q (the head cut) and attn_output (its input columns - the member's
+// heads' rows); the dense FFN: ffn_up's rows / ffn_down's columns.  A GDP block only: the k / v / beta /
+// alpha / gate projections and the conv (the k / v's r = 3 whole segments each, gdp.hpp:14's column
+// order), the per-head biases, and ssm_norm when it carries one row a head ((h, v) - the (v) broadcast
+// form is whole).  A DSA block's attn_k / attn_v are the MQA head (whole, replicated over the group) and
+// its indexer tensors are replicated - both members run them on the replicated residual.  The MoE
+// block's router / latent / shared expert are replicated too (the EP design: both members pick at once).
+inline bool tp_split_tensor(char mixer, const std::string& name, const maya::TensorInfo& ti, int64_t gdp_heads) {
+    const auto suffix = [&name](const char* s) {
+        const size_t n = std::strlen(s);
+        return name.size() >= n && name.compare(name.size() - n, n, s) == 0;
+    };
+    if (suffix("attn_q.weight") || suffix("attn_output.weight")) return true;
+    if (suffix("ffn_up.weight") || suffix("ffn_down.weight")) return true;
+    if (mixer != 'g') return false;
+    if (name.find("indexer.") != std::string::npos) return false;
+    if (suffix("attn_k.weight") || suffix("attn_v.weight")) return true;
+    if (suffix("ssm_beta.weight") || suffix("ssm_alpha.weight") || suffix("ssm_dt.bias") ||
+        suffix("ssm_a.weight") || suffix("attn_gate.weight") || suffix("ssm_conv1d.weight"))
+        return true;
+    if (suffix("ssm_norm.weight"))
+        return ti.shape.size() == 2 && gdp_heads > 0 && ti.shape[0] == (uint64_t) gdp_heads;
+    return false;
 }
 
 // The head's bytes on stage s of n: all of it on the last, or - split - each stage's vocab rows of output.weight
@@ -169,6 +212,7 @@ inline NcCosts price(const loader::Loaded& L, const loader::MtpLoaded* M = nullp
                 bc->n_experts = (int) g.n_experts;
             } else {
                 bc->dense += bytes;
+                if (tp_split_tensor(bc->mixer, name, *ti, g.gdp_qk_heads)) bc->tp_split += bytes;
             }
         } else if (name == "token_embd.weight") {
             c.embedding += bytes;
@@ -231,10 +275,20 @@ inline NcCosts price(const loader::Loaded& L, const loader::MtpLoaded* M = nullp
 // ---- the placement -------------------------------------------------------------------------------------
 
 struct NcStage {
-    int dev = 0;                              // the engine's device index (exec's)
+    int dev = 0;                              // the engine's device index (exec's); the group's rank 0
     int numa = -1;                            // the card's NUMA node (-1: not placed)
     int b0 = 0, b1 = 0;                       // the trunk blocks [b0, b1) in block order
     ex::CommKind handoff = ex::CommKind::None;   // to the next stage
+    // PLAN-nc-speed-ep's TP group (tp / tp-stages): the stage's cards in rank order - the group's members
+    // run the stage's blocks together, each its head / column share (nc_tp_comm.hpp's nc_tp_plan), the
+    // row-parallel outputs' partial sums meeting in one in-pair all-reduce per sub-layer.  `within` is the
+    // in-stage link (the TP2 pair's P2P).  layer_split / single: members empty (the one card `dev`),
+    // tp 1, within None - the reads below answer the one-card case.
+    std::vector<int> members;
+    int tp = 1;
+    ex::CommKind within = ex::CommKind::None;
+    int n_members() const { return members.empty() ? 1 : (int) members.size(); }
+    int member_dev(int r) const { return members.empty() ? dev : members[(size_t) r]; }
 };
 
 struct NcLaneNode {
@@ -259,6 +313,13 @@ struct NcPlacement {
         return n() - 1;
     }
     int dev_of_block(int b) const { return stages[(size_t) stage_of_block(b)].dev; }
+    // every card of the block's stage's TP group, in rank order (the one-card case: the one card)
+    std::vector<int> member_devs_of_block(int b) const {
+        const NcStage& st = stages[(size_t) stage_of_block(b)];
+        std::vector<int> d;
+        for (int r = 0; r < st.n_members(); ++r) d.push_back(st.member_dev(r));
+        return d;
+    }
     int head_dev() const { return stages.back().dev; }
     int lane_node_of_stage(int s) const {
         for (const NcLaneNode& ln : lane)
@@ -455,10 +516,118 @@ struct NcPlaceOpts {
     std::vector<uint64_t> extra;       // per card, its buffers beside the blocks (cut_by_need); empty: none
 };
 
+// PLAN-nc-speed-ep's TP placement (tp / tp-stages).  The plan's stages are the group's stages: "tp" - one
+// group over every card (the future NVLink V100s' TP4, when all cards peer); "tp-stages" - each group a
+// P2P pair and the pairs pipeline stages (pair A layers 0..k, pair B k+1..), the socket crossed once a
+// token, so one chat's decode has all four cards working every step (gl-speed-tp's tp_stages row read for
+// this family: saguaro/q1-gl-speed-tp models/glimmer/glm_place.hpp's "mangonel-tp2x2").  The group's
+// members run the stage's blocks together, each its head / column share (nc_tp_plan's cut); every member
+// pair must be a peer copy - the group's all-reduce is NcTpComm's over P2P, and a pair without it (or an
+// NVLink / bounce group, whose Comm is NCCL's) refuses by name.  The cut prices the stages the way the
+// layer split's does (cut_by_bytes / cut_by_need over the stages' rooms), each stage's room the least of
+// its members'.
+inline std::string place_tp(const NcCosts& c, const ex::Plan& plan, const ex::TopologyFacts& topo,
+                            const NcPlaceOpts& o, NcPlacement* out) {
+    NcPlacement p;
+    p.n_trunk = c.n_trunk;
+    p.row = std::string("exec:") + plan.rule;
+    if (plan.stages.empty()) return "the exec plan has no stage";
+    if (c.n_trunk <= 0) return "the pack has no trunk blocks";
+    auto fact = [&](int id) -> const ex::DeviceFact* {
+        for (const ex::DeviceFact& d : topo.devices)
+            if (d.id == id) return &d;
+        return nullptr;
+    };
+    std::vector<std::vector<int>> groups;
+    for (const ex::StagePlan& st : plan.stages) groups.push_back(st.devs);
+    const bool is_tp_stages = std::string(plan.rule) == "tp-stages";
+    if (is_tp_stages) {
+        for (const auto& g : groups)
+            if (g.size() != 2)
+                return "tp-stages: every stage is a P2P pair (a stage of " + std::to_string(g.size()) +
+                       " cards refused)";
+    } else if (groups.size() != 1) {
+        return "tp: one group over every card (" + std::to_string(groups.size()) + " stages refused)";
+    }
+    std::vector<NcCard> cards;
+    for (const auto& g : groups)
+        for (int d : g) {
+            const ex::DeviceFact* f = fact(d);
+            cards.push_back(NcCard{d, f ? f->numa_node : -1, f ? f->vram_bytes : 0});
+        }
+    if (!o.rooms.empty()) {
+        if (o.rooms.size() != cards.size())
+            return "rooms for " + std::to_string(o.rooms.size()) + " cards, the plan has " + std::to_string(cards.size());
+        for (size_t i = 0; i < cards.size(); ++i) cards[i].room = o.rooms[i];
+    }
+    // the groups' in-stage links: every member pair a peer copy (the plan's "TP4/EP4 when all cards peer")
+    for (const auto& g : groups)
+        for (size_t a = 0; a < g.size(); ++a)
+            for (size_t b = a + 1; b < g.size(); ++b) {
+                const ex::CommKind k = ex::pick_comm(topo, g[a], g[b]);
+                if (k != ex::CommKind::Peer)
+                    return "tp: cards " + std::to_string(g[a]) + " and " + std::to_string(g[b]) +
+                           " are not a P2P pair (" + std::string(ex::comm_name(k)) +
+                           "; the group's all-reduce needs one - an NVLink group's Comm is NCCL's, a later row)";
+            }
+    // the cut: tp-stages cuts the trunk over the pair stages; tp is one stage over every block
+    std::vector<int> cuts;
+    if (is_tp_stages) {
+        const int ns = (int) groups.size();
+        if (ns > c.n_trunk)
+            return std::to_string(ns) + " stages for " + std::to_string(c.n_trunk) + " trunk blocks";
+        std::vector<uint64_t> rooms;
+        for (const auto& g : groups) {
+            uint64_t r = ~0ull;
+            for (int d : g)
+                for (const NcCard& cd : cards)
+                    if (cd.dev == d) r = std::min(r, cd.room);
+            rooms.push_back(r);
+        }
+        cuts = o.balance.empty() ? cut_by_bytes(c, rooms)
+                                 : cut_by_need(c, rooms, o.balance, {}, nullptr);
+        if ((int) cuts.size() != ns - 1)
+            return "the cut has " + std::to_string(cuts.size()) + " points for " + std::to_string(ns) + " stages";
+    }
+    int prev = 0;
+    for (size_t si = 0; si < groups.size(); ++si) {
+        const int end = is_tp_stages ? (si + 1 < groups.size() ? cuts[si] : c.n_trunk) : c.n_trunk;
+        if (is_tp_stages && (end <= prev || end > c.n_trunk))
+            return "the cut point " + std::to_string(end) + " does not leave stage " + std::to_string(si) +
+                   " a block";
+        NcStage s;
+        s.members = groups[si];
+        s.dev = groups[si].front();
+        const ex::DeviceFact* f = fact(s.dev);
+        s.numa = f ? f->numa_node : -1;
+        s.tp = (int) groups[si].size();
+        s.within = ex::CommKind::Peer;
+        s.b0 = prev;
+        s.b1 = end;
+        p.stages.push_back(s);
+        prev = end;
+    }
+    for (size_t si = 0; si + 1 < p.stages.size(); ++si)
+        p.stages[si].handoff = ex::pick_comm(topo, p.stages[si].dev, p.stages[si + 1].dev);
+    p.layout = is_tp_stages ? NcLayout::tp_stages : NcLayout::tp;
+    lane_plan(p, o.cpus_per_node);
+    for (const std::string& s : plan.notes) p.notes.push_back(s);
+    p.notes.push_back(is_tp_stages
+                          ? "TP2 per P2P pair x pipeline stages (PLAN-nc-speed-ep): the pair's cards run the "
+                            "stage's blocks together (heads / columns split, one in-pair reduce per sub-layer), "
+                            "the socket crossed once a token; the experts split across the pair under EP"
+                          : "one TP group over every card (PLAN-nc-speed-ep's N-way row: TP4 / EP4 when all "
+                            "cards peer)");
+    *out = std::move(p);
+    return {};
+}
+
 // The placement from an exec::Plan over the topology's facts.  Empty string on success, else the refusal's
 // words (PLAT-5: the caller names it).
 inline std::string place(const NcCosts& c, const ex::Plan& plan, const ex::TopologyFacts& topo,
                          const NcPlaceOpts& o, NcPlacement* out) {
+    if (std::string(plan.rule) == "tp" || std::string(plan.rule) == "tp-stages")
+        return place_tp(c, plan, topo, o, out);
     NcPlacement p;
     p.n_trunk = c.n_trunk;
     p.row = std::string("exec:") + plan.rule;
@@ -554,16 +723,37 @@ inline ex::Plan choose_plan(const NcCosts& c, const loader::Geometry& g, const e
     return ex::choose(m, topo, cfg);
 }
 
-// A layout row's plan over the given cards (the run tool's --layout / --devices): one card, or a layer split in
-// the listed order (links from the facts).
+// A layout row's plan over the given cards (the run tool's --layout / --devices): one card, a layer split in
+// the listed order, or PLAN-nc-speed-ep's TP rows - "tp": one group over every card (the future NVLink
+// V100s' TP4, when all cards peer); "tp-stages": the cards paired in order, a pair a pipeline stage
+// (tp_stages' TP2 x 2 - mangonel's 2+2: {0,1} then {2,3}), the links from the facts.
 inline ex::Plan row_plan(NcLayout l, const std::vector<int>& devs) {
     ex::Plan p;
-    p.rule = l == NcLayout::single ? "single" : "layer-split";
+    p.rule = l == NcLayout::single   ? "single"
+             : l == NcLayout::layer_split ? "layer-split"
+             : l == NcLayout::tp           ? "tp"
+                                           : "tp-stages";
     if (devs.empty()) return p;
     if (l == NcLayout::single) {
         ex::StagePlan st;
         st.devs = {devs[0]};
         p.stages.push_back(st);
+        return p;
+    }
+    if (l == NcLayout::tp) {
+        ex::StagePlan st;
+        st.devs = devs;
+        p.stages.push_back(st);
+        return p;
+    }
+    if (l == NcLayout::tp_stages) {
+        for (size_t i = 0; i < devs.size(); i += 2) {
+            ex::StagePlan st;
+            // an odd card count leaves the last card a stage of one - place() refuses it by name
+            st.devs = i + 1 < devs.size() ? std::vector<int>{devs[i], devs[i + 1]}
+                                          : std::vector<int>{devs[i]};
+            p.stages.push_back(st);
+        }
         return p;
     }
     for (int d : devs) {
@@ -602,8 +792,10 @@ inline std::string place_config(const saguaro::model::ModelConfig& cfg, const Nc
     ex::Plan plan;
     if (lay == "single" || devs.size() == 1) plan = row_plan(NcLayout::single, {devs[0]});
     else if (lay == "layer-split") plan = row_plan(NcLayout::layer_split, devs);
+    else if (lay == "tp") plan = row_plan(NcLayout::tp, devs);
+    else if (lay == "tp-stages") plan = row_plan(NcLayout::tp_stages, devs);
     else if (lay == "exec") plan = choose_plan(c, g, topo);
-    else return "no NemoChonk layout '" + lay + "' (single, layer-split, exec)";
+    else return "no NemoChonk layout '" + lay + "' (single, layer-split, tp, tp-stages, exec)";
     NcPlaceOpts o;
     o.balance = balance;
     return place(c, plan, topo, o, out);
@@ -627,7 +819,37 @@ inline int pair_partner(const NcPlacement& p, int s) {
     return p.stages[(size_t) lo].handoff == ex::CommKind::Peer ? (s == lo ? hi : lo) : -1;
 }
 
-inline NcStageNeed stage_need(const NcPlacement& p, const NcCosts& c, int s) {
+// What the stage (rank < 0) or one of its TP members (rank >= 0, PLAN-nc-speed-ep's tp / tp-stages) holds.
+// A member of a TP stage books its share of the group's plan: each block's split dense (NcBlockCost::
+// tp_split) over tp plus the block's whole dense (the norms, the DSA layer's MQA k/v and the indexer, the
+// MoE block's router / latent / shared expert - replicated, both members run them on the replicated
+// residual); the routed experts over tp under EP (the in-pair split), whole without it.  The head stays
+// whole on the last stage's rank 0 for now (the group's vocab split is glm_tp_vocab_rows' shape -
+// saguaro/q1-gl-speed-tp:models/glimmer/kernels/glm_tp.hpp:63-71 - a later step).  A one-card stage's
+// rank is ignored (its own booking).
+inline NcStageNeed stage_need(const NcPlacement& p, const NcCosts& c, int s, int rank = -1) {
+    const NcStage& st = p.stages[(size_t) s];
+    if (st.tp > 1 && rank >= 0) {
+        NcStageNeed n;
+        for (const NcBlockCost& b : c.blocks) {
+            if (p.stage_of_block(b.mtp ? p.n_trunk : b.block) != s) continue;
+            n.dense += b.tp_split / (uint64_t) st.tp + (b.dense - b.tp_split);
+            n.experts += c.ep ? b.experts / (uint64_t) st.tp : b.experts;
+            n.slack += b.slack;   // (the member's uploads are more, smaller than the stage's one: the rounding
+                                  //  is booked per stage, the pair's two members' sum)
+            if (b.n_experts > 0) {
+                ++n.moe_layers;
+                n.expert_bytes = std::max(n.expert_bytes, b.expert_bytes);
+            }
+        }
+        uint64_t hs = 0;
+        const uint64_t h = head_on(c, s, p.n(), &hs);
+        if (rank == 0) {
+            n.dense += h;
+            n.slack += hs;
+        }
+        return n;
+    }
     NcStageNeed n;
     for (const NcBlockCost& b : c.blocks) {
         if (p.stage_of_block(b.mtp ? p.n_trunk : b.block) != s) continue;
@@ -780,7 +1002,14 @@ inline std::string to_string(const NcPlacement& p) {
     std::string s = std::string("nemochonk placement ") + layout_name(p.layout) + " (" + p.row + "):";
     for (size_t i = 0; i < p.stages.size(); ++i) {
         const NcStage& st = p.stages[i];
-        s += " [card " + std::to_string(st.dev) + " blocks " + std::to_string(st.b0) + "-" + std::to_string(st.b1);
+        s += " [card " + std::to_string(st.dev);
+        if (st.tp > 1) {
+            s += " + TP" + std::to_string(st.tp) + " {";
+            for (size_t r = 0; r < st.members.size(); ++r)
+                s += (r ? "," : "") + std::to_string(st.members[r]);
+            s += "} " + std::string(ex::comm_name(st.within));
+        }
+        s += " blocks " + std::to_string(st.b0) + "-" + std::to_string(st.b1);
         if (i + 1 < p.stages.size()) s += " -> " + std::string(ex::comm_name(st.handoff));
         s += "]";
     }

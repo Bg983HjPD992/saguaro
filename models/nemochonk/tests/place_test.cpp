@@ -489,6 +489,149 @@ static void pair_split() {
     CHECK(stage_ep_bytes(p, c, g, 0, 512) >= 3 * A.ids + 2 * A.offsets + A.latent + A.a + 2 * A.slots, "EP: both roles");
 }
 
+// PLAN-nc-speed-ep's TP rows: tp-stages on mangonel's 2+2 (TP2 per pair x 2 pipeline stages, the socket
+// crossed once a token), tp (the N-way row) on an all-peer box, the refusals (a pair without P2P, a stage
+// that is not a pair, tp over cards that do not all peer), and the member booking's arithmetic on the tiny
+// file's own prices.
+static void tp_rows() {
+    const NcCosts c = nano();
+    loader::Geometry g;
+    g.dim = 3072;
+    g.n_stream = 3;
+    g.n_experts = 512;
+    NcPlaceOpts o;
+    o.cpus_per_node = {20, 20};
+    // ---- tp-stages on mangonel's 2+2: two pair stages, within a pair P2P, across the sockets the bounce
+    {
+        const ex::TopologyFacts t = mangonel();
+        NcPlacement p;
+        const std::string why = place(c, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), t, o, &p);
+        CHECK(why.empty(), "tp-stages on mangonel: %s", why.c_str());
+        CHECK(p.layout == NcLayout::tp_stages && p.n() == 2, "tp-stages: %d stages, layout %s", p.n(),
+              layout_name(p.layout));
+        if (p.n() == 2) {
+            CHECK(p.stages[0].members == std::vector<int>({0, 1}) && p.stages[1].members == std::vector<int>({2, 3}),
+                  "the pairs {0,1} and {2,3}");
+            CHECK(p.stages[0].tp == 2 && p.stages[1].tp == 2 && p.stages[0].within == ex::CommKind::Peer,
+                  "TP2 within each pair over the P2P");
+            CHECK(p.stages[0].handoff == ex::CommKind::HostBounce, "the stage hand-off crosses the socket");
+            CHECK(p.stages[0].b0 == 0 && p.stages[1].b1 == c.n_trunk && p.stages[1].b0 == p.stages[0].b1,
+                  "the pair stages cover the trunk");
+            CHECK(p.dev_of_block(0) == 0 && p.member_devs_of_block(0) == std::vector<int>({0, 1}),
+                  "block 0's stage: both cards of the pair");
+            CHECK(p.head_dev() == 2, "the head on the last stage's rank 0");
+            CHECK(p.lane.size() == 2 && p.lane[0].node == 0 && p.lane[1].node == 1, "the lane per node");
+            std::printf("%s\n", to_string(p).c_str());
+        }
+    }
+    // ---- tp (the N-way row) on an all-peer box: one group over every card
+    {
+        ex::TopologyFacts t = mangonel();
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if (i != j) t.links.p2p_gbs[i][j] = 10.0;   // every pair peers (the future NVLink V100s' shape)
+        NcPlacement p;
+        const std::string why = place(c, row_plan(NcLayout::tp, {0, 1, 2, 3}), t, o, &p);
+        CHECK(why.empty(), "tp on an all-peer box: %s", why.c_str());
+        CHECK(p.layout == NcLayout::tp && p.n() == 1 && p.stages[0].tp == 4, "tp: one stage of TP4");
+        if (p.n() == 1) {
+            CHECK(p.stages[0].members == std::vector<int>({0, 1, 2, 3}), "the group is every card");
+            CHECK(p.stages[0].b0 == 0 && p.stages[0].b1 == c.n_trunk, "the group runs every block");
+            CHECK(p.stages[0].within == ex::CommKind::Peer, "the group's link is the P2P");
+        }
+        // tp over mangonel's 2+2: cards 1 and 2 have no P2P - refused by name
+        NcPlacement p2;
+        const std::string why2 = place(c, row_plan(NcLayout::tp, {0, 1, 2, 3}), mangonel(), o, &p2);
+        CHECK(!why2.empty() && why2.find("not a P2P pair") != std::string::npos, "tp without all-peer refused: %s",
+              why2.c_str());
+    }
+    // ---- the refusals: a pair without P2P, a stage that is not a pair, more stages than blocks
+    {
+        ex::TopologyFacts t = mangonel();
+        t.links.p2p_gbs.clear();   // no P2P at all
+        NcPlacement p;
+        const std::string why = place(c, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), t, o, &p);
+        CHECK(!why.empty() && why.find("not a P2P pair") != std::string::npos, "tp-stages without P2P refused: %s",
+              why.c_str());
+        const std::string why3 = place(c, row_plan(NcLayout::tp_stages, {0, 1, 2}), mangonel(), o, &p);
+        CHECK(!why3.empty() && why3.find("P2P pair") != std::string::npos, "an odd card count refused: %s",
+              why3.c_str());
+        NcCosts tiny = c;
+        tiny.n_trunk = 1;
+        const std::string why4 = place(tiny, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), o, &p);
+        CHECK(!why4.empty(), "more stages than blocks refused: %s", why4.c_str());
+        ex::Plan bad;
+        bad.rule = "tp-stages";
+        ex::StagePlan st;
+        st.devs = {0};
+        bad.stages.push_back(st);
+        const std::string why5 = place(c, bad, mangonel(), o, &p);
+        CHECK(!why5.empty() && why5.find("every stage is a P2P pair") != std::string::npos,
+              "a stage of one refused: %s", why5.c_str());
+    }
+    // ---- the member booking on the tiny file's own prices: each member its split share plus the whole
+    // dense, the experts over the group under EP, the head whole on the last stage's rank 0
+    {
+        const loader::Loaded L = loader::load(nemochonk::ref::fixture("tiny-mx.blk.gguf"), "", "", "");
+        const NcCosts tc = price(L);
+        int split_blocks = 0;
+        for (const NcBlockCost& b : tc.blocks) {
+            CHECK(b.tp_split <= b.dense, "block %d: the split share %llu within the dense %llu", b.block,
+                  (unsigned long long) b.tp_split, (unsigned long long) b.dense);
+            split_blocks += b.tp_split > 0 ? 1 : 0;
+        }
+        CHECK(split_blocks > 0, "the pack's blocks carry a split share (%d of %zu)", split_blocks, tc.blocks.size());
+        NcPlacement p;
+        CHECK(place(tc, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                  p.n() == 2,
+              "tiny over mangonel's two pairs");
+        if (p.n() == 2) {
+            for (int s = 0; s < 2; ++s) {
+                const NcStageNeed m0 = stage_need(p, tc, s, 0), m1 = stage_need(p, tc, s, 1);
+                uint64_t split = 0, whole = 0, experts = 0;
+                for (const NcBlockCost& b : tc.blocks) {
+                    if (p.stage_of_block(b.mtp ? tc.n_trunk : b.block) != s) continue;
+                    split += b.tp_split;
+                    whole += b.dense - b.tp_split;
+                    experts += b.experts;
+                }
+                uint64_t hs = 0;
+                const uint64_t h = head_on(tc, s, p.n(), &hs);
+                CHECK(m0.dense == split / 2 + whole + (s == 1 ? h : 0),
+                      "stage %d member 0 books %llu = split/2 + whole + head", s, (unsigned long long) m0.dense);
+                CHECK(m1.dense == split / 2 + whole, "stage %d member 1 books %llu = split/2 + whole", s,
+                      (unsigned long long) m1.dense);
+                CHECK(m0.experts == (tc.ep ? experts / 2 : experts) && m1.experts == m0.experts,
+                      "stage %d: the experts over the group", s);
+                CHECK(m0.moe_layers == m1.moe_layers, "stage %d: both members see the MoE layers", s);
+            }
+            // EP on: the experts split across the pair's members
+            NcCosts epc = tc;
+            epc.ep = true;
+            const NcStageNeed m0 = stage_need(p, epc, 0, 0);
+            uint64_t experts = 0;
+            for (const NcBlockCost& b : epc.blocks)
+                if (p.stage_of_block(b.mtp ? epc.n_trunk : b.block) == 0) experts += b.experts;
+            CHECK(m0.experts == experts / 2, "EP: member 0 books half the stage's experts (%llu of %llu)",
+                  (unsigned long long) m0.experts, (unsigned long long) experts);
+        }
+    }
+    // ---- place_config's layout names: "tp-stages" and "tp" reach the same placements
+    {
+        saguaro::model::ModelConfig cfg;
+        cfg.devices = {0, 1, 2, 3};
+        cfg.topology = mangonel();
+        cfg.layout = "tp-stages";
+        NcPlacement p;
+        CHECK(place_config(cfg, c, g, &p).empty() && p.layout == NcLayout::tp_stages && p.n() == 2,
+              "place_config tp-stages");
+        cfg.layout = "tp";
+        CHECK(!place_config(cfg, c, g, &p).empty(), "place_config tp on mangonel refuses (not all-peer)");
+        cfg.layout = "nope";
+        CHECK(!place_config(cfg, c, g, &p).empty(), "an unknown layout refuses by name");
+    }
+}
+
 int main() {
     try {
         prices();
@@ -498,6 +641,7 @@ int main() {
         head_split();
         pair_split();
         split_prices();
+        tp_rows();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: exception %s\n", e.what());
         ++g_fail;
