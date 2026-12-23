@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -1256,6 +1257,158 @@ class CheckoutRef(unittest.TestCase):
             ref = SG.checkout_ref("topic")
         self.assertEqual(ref, "topic")
         self.assertEqual(head(prod), head(self.tmp / "work"))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class UpdateAsidesStaleShadows(unittest.TestCase):
+    """update-stale-shadow (12-22 mangonel production 1.3.13 -> 1.4.0-rc1): an UNTRACKED include/strata/ - a
+    hand-made install's copy, Nov 18 - sat at the top of the tree through the update, and the QFN build's include
+    path (engines/qfn/../../include) resolved the stale core/pinned.hpp ahead of the tracked
+    engines/qfn/include/strata/core/pinned.hpp: 83 errors in pinned.cu, the update dead.  git walks over an
+    untracked leftover (the checkout never touches one, the dirty check never sees it); the compiler does not
+    know it is a leftover.  The checkout's git half now moves the leftovers that sit on a build include / source
+    path - or that would shadow a tracked path through one - into .update-aside-<date>/ at the install's root:
+    kept, never deleted, one line per move naming what moved; a --check run lists them, moves nothing."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.root = self.tmp / "prod"
+        self.root.mkdir()
+        sh(self.root, "init")
+        # (the tracked layout the builds resolve through: the top's include/, the engine's own include/, the
+        #  runtime's include roots - as in the real tree)
+        (self.root / "include" / "maya" / "hip_compat").mkdir(parents=True)
+        (self.root / "include" / "maya" / "hip_compat" / "cuda_runtime.h").write_text("// tracked top header\n")
+        (self.root / "engines" / "qfn" / "include" / "strata" / "core").mkdir(parents=True)
+        (self.root / "engines" / "qfn" / "include" / "strata" / "core" / "pinned.hpp").write_text(
+            "// tracked engine header\n")
+        (self.root / "runtime" / "mem" / "include" / "saguaro" / "mem").mkdir(parents=True)
+        (self.root / "runtime" / "mem" / "include" / "saguaro" / "mem" / "ledger.hpp").write_text(
+            "// tracked runtime header\n")
+        (self.root / "VERSION").write_text("1.0.0\n")
+        sh(self.root, "add", "-A")
+        sh(self.root, "commit", "-m", "1.0.0")
+        sh(self.root, "tag", "-a", "v1.0.0", "-m", "v1.0.0")
+        (self.root / "VERSION").write_text("1.0.1\n")
+        sh(self.root, "commit", "-am", "1.0.1")
+        sh(self.root, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+        sh(self.root, "checkout", "-q", "v1.0.0")              # (the install sits at the older release)
+        self.lines: list = []
+
+    def leftovers(self):
+        """The 12-22 shape and its neighbours: the untracked include/strata/ over the tracked engine header, a
+        stray file inside a tracked folder, a shadow under a runtime include root, and untracked files off
+        every build path that must stay."""
+        (self.root / "include" / "strata" / "core").mkdir(parents=True)
+        (self.root / "include" / "strata" / "core" / "pinned.hpp").write_text("// STALE copy\n")
+        (self.root / "include" / "strata" / "core" / "pad_map.hpp").write_text("// STALE copy 2\n")
+        (self.root / "engines" / "qfn" / "include" / "strata" / "core" / "stale.hpp").write_text("// stray\n")
+        (self.root / "runtime" / "mem" / "include" / "strata" / "core").mkdir(parents=True)
+        (self.root / "runtime" / "mem" / "include" / "strata" / "core" / "pinned.hpp").write_text("// shadow\n")
+        (self.root / "notes.txt").write_text("off every build path\n")
+        (self.root / "tuning").mkdir()
+        (self.root / "tuning" / "notes.txt").write_text("off every build path too\n")
+
+    def checkout(self, dry=False):
+        with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)), \
+                patch.object(SG, "ok"), patch.object(SG, "warn"):
+            return SG.checkout_ref("v1.0.1", dry=dry)
+
+    def aside(self):
+        return self.root / f".update-aside-{time.strftime('%Y-%m-%d')}"
+
+    def test_the_stale_folder_moves_aside_whole_and_kept(self):
+        """(The 12-22 shape: the whole untracked leftover folder goes as one move - contents kept at their own
+        relative path under .update-aside-<date>/, never deleted - and the tracked tree is untouched.)"""
+        self.leftovers()
+        self.assertEqual(self.checkout(), "v1.0.1")
+        self.assertEqual(head(self.root), "v1.0.1")
+        self.assertFalse((self.root / "include" / "strata").exists(), "the stale folder left the tree")
+        self.assertEqual((self.aside() / "include" / "strata" / "core" / "pinned.hpp").read_text(),
+                         "// STALE copy\n")                      # (kept, byte for byte)
+        self.assertEqual((self.aside() / "include" / "strata" / "core" / "pad_map.hpp").read_text(),
+                         "// STALE copy 2\n")
+        self.assertEqual((self.root / "include" / "maya" / "hip_compat" / "cuda_runtime.h").read_text(),
+                         "// tracked top header\n")              # (the tracked tree is untouched)
+        self.assertEqual((self.root / "engines" / "qfn" / "include" / "strata" / "core" / "pinned.hpp").read_text(),
+                         "// tracked engine header\n")
+        moved = [ln for ln in self.lines if ln.strip().startswith("moved ")]
+        self.assertEqual(len(moved), 3, "one line per moved item")   # (the folder, the stray file, the shadow)
+        self.assertTrue(any("include/strata" in ln for ln in moved), "the line names what moved")
+
+    def test_a_stray_file_inside_a_tracked_folder_moves_alone(self):
+        """(A leftover file in a folder that holds tracked files moves by itself - the folder stays, the tracked
+        files with it.)"""
+        self.leftovers()
+        self.checkout()
+        self.assertFalse((self.root / "engines" / "qfn" / "include" / "strata" / "core" / "stale.hpp").exists())
+        self.assertTrue((self.root / "engines" / "qfn" / "include" / "strata" / "core").is_dir(),
+                        "the tracked folder stays")
+        self.assertEqual((self.aside() / "engines" / "qfn" / "include" / "strata" / "core" / "stale.hpp")
+                         .read_text(), "// stray\n")
+
+    def test_a_leftover_under_a_runtime_include_root_moves_when_it_shadows(self):
+        """(The shadow rule beyond the four build paths: a leftover under a runtime include root at the path a
+        tracked header holds under another root moves - the compiler reaches the runtime root first.)"""
+        self.leftovers()
+        self.checkout()
+        self.assertFalse((self.root / "runtime" / "mem" / "include" / "strata").exists())
+        self.assertEqual((self.aside() / "runtime" / "mem" / "include" / "strata" / "core" / "pinned.hpp")
+                         .read_text(), "// shadow\n")
+        self.assertTrue(any("shadow" in ln for ln in self.lines), "the line says why it moved")
+        self.assertEqual((self.root / "runtime" / "mem" / "include" / "saguaro" / "mem" / "ledger.hpp").read_text(),
+                         "// tracked runtime header\n")
+
+    def test_untracked_files_off_the_build_paths_stay(self):
+        """(The scan is for build include / source paths and their shadows - an install's other untracked files
+        are none of the update's business.)"""
+        self.leftovers()
+        self.checkout()
+        self.assertEqual((self.root / "notes.txt").read_text(), "off every build path\n")
+        self.assertEqual((self.root / "tuning" / "notes.txt").read_text(), "off every build path too\n")
+
+    def test_a_check_run_lists_the_leftovers_and_moves_nothing(self):
+        """(--check's dry list: the same subjects, the tree untouched, no aside folder made.)"""
+        self.leftovers()
+        self.checkout(dry=True)
+        self.assertEqual(head(self.root), "v1.0.1")              # (the checkout itself is not a dry run's)
+        self.assertTrue((self.root / "include" / "strata" / "core" / "pinned.hpp").exists(),
+                        "dry moves nothing")
+        self.assertFalse(self.aside().exists(), "no aside folder on a check run")
+        self.assertTrue(any(ln.strip().startswith("would move ") and "include/strata" in ln
+                            for ln in self.lines), "the list names what would move")
+
+    def test_a_second_run_finds_nothing_left_to_move(self):
+        """(do_update's re-exec runs the checkout's git half twice; the second run must be a no-op - the
+        leftovers are aside, and the aside folder is not a build path.)"""
+        self.leftovers()
+        self.checkout()
+        with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)):
+            self.assertEqual(SG.stale_shadows(), [])
+
+    def test_the_real_gitignore_keeps_the_aside_folders_out_of_status(self):
+        """(The aside folders are kept, not source: the tree's .gitignore keeps them out of git status, so a
+        kept leftover never reads as a dirty folder to the next update's check.)"""
+        self.assertIn(".update-aside-*/", (ROOT / ".gitignore").read_text(encoding="utf-8"))
+
+
+class QfnIncludeOrder(unittest.TestCase):
+    """update-stale-shadow's build half (engines/qfn/CMakeLists.txt): the engine's own include dir must join the
+    include path AHEAD of the top's (../../include).  CMake puts directory-scope include_directories() on a
+    target's compile line before the target's own target_include_directories() entries (which append), and the
+    engine's own include was added by the targets only - so the top's dir came first and a stale untracked
+    include/strata/ shadowed the tracked engines/qfn/include/strata/ headers through it (the 12-22 mangonel
+    update's 83 pinned.cu errors).  This pins the order in the file; the semantics were verified on a standalone
+    CPU-only configure (a target's compile line lists engines/qfn/include before engines/qfn/../../include)."""
+
+    def test_the_engine_own_include_precedes_the_top_include(self):
+        text = (ROOT / "engines" / "qfn" / "CMakeLists.txt").read_text(encoding="utf-8")
+        own = text.find("include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)")
+        top = text.find("include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../include)")
+        self.assertNotEqual(own, -1, "the engine's own include dir is not on the include path")
+        self.assertNotEqual(top, -1, "the top's include dir is not on the include path")
+        self.assertLess(own, top, "the engine's own include must come before the top's (a shadow cannot win)")
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
