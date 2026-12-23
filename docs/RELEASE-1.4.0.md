@@ -63,8 +63,12 @@ is beside it (`.bak-<date>-...`). Conversations saved by 1.4 start fresh.
 - **The same question can get slightly different words than in 1.3.x,** also at temperature 0. On the Tesla P40 one
   group of calculations now adds its terms in another order, and memory is given back at other moments. On the Mac the
   two fixes above change the text. On the Tesla T4 and the RX 9070 XT we found no cause in the code for a difference.
-- **`p40_expert` is off by default on the Tesla P40.** It is faster for Qwen4's Q5_K and Q6_K experts, but its answers
-  are not token-identical to the default. To turn it on, put `"p40_expert": true` in the config's `"settings"` block.
+- **`p40_expert` is on by default on the Tesla P40** (it was off in 1.4.0-rc1). It is faster for Qwen4's Q5_K and Q6_K
+  experts and adds the same terms in another order, so a near-tie can pick another word. `"p40_expert": false` in the
+  config's `"settings"` block turns it off.
+- **No expert is left out unless you ask for it.** Up to 1.4.0-rc1, a config with one conversation at a time could skip
+  rarely used experts that were not in VRAM, on NVIDIA cards and the RX 9070 series. That is off now;
+  `SAGUARO_ROUTE_TAIL_SKIP=7` in the config's `"env"` turns it back on.
 - **Turbo is the one mode that trades accuracy for speed.** It is available only when the model's config says so, and
   each chat turns it on for itself.
 

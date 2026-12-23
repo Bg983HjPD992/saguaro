@@ -12586,6 +12586,19 @@ def keep_no_peer(old: dict, cfg: dict) -> None:
         cfg["no_peer"] = True     # (the forced layer split survives the setup again: the user said no peer tier)
 
 
+def keep_p40_expert(old: dict, cfg: dict, pascal: bool) -> None:
+    """p40_expert on the config the setup writes (D-063, GitHub #34: the setting is on by default again -
+    the P40's decode back to 1.3.x's speed - so a P40 host's config names it true, and the switch's answer
+    is the config's own rather than a later schema's).  A config before that names the key keeps its answer:
+    the user's explicit false survives the setup again.  Off a Pascal host the key stays out - the schema's
+    default is true and the kernels' own sm_61 and shape guards keep the switch inert on every other card."""
+    settings = old.get("settings")
+    if isinstance(settings, dict) and settings.get("p40_expert") is not None:
+        cfg.setdefault("settings", {})["p40_expert"] = bool(settings["p40_expert"])
+    elif pascal:
+        cfg.setdefault("settings", {})["p40_expert"] = True
+
+
 def write_config_qfn(a, pc: dict, meta: dict, quant: str, files: list, pack: Path, mtp: Path | None, ctx: int,
                      models: Path, d: Path, prev: dict, vision: dict | None = None) -> Path:
     """saguaro-qwen3.8-flash-next-<quant>[-hip].json (saguaro-cyber-frost[-hip].json for CYBER-FROST, whose config
@@ -12816,6 +12829,7 @@ def write_config_qfn(a, pc: dict, meta: dict, quant: str, files: list, pack: Pat
     if kept:
         ok("kept from the config before: " + ", ".join(kept))
     keep_no_peer(old, cfg)
+    keep_p40_expert(old, cfg, QF.pascal_only(pc["gpus"]))
     cfg["log"] = str(cfg_path.with_suffix(".log"))
     cfg["installer"] = {**inst, "quant": Q.QFN_QUANTS[quant],
                         **({"ram_budget_gib": rb[2]} if rb[2] is not None else {}),
@@ -13664,6 +13678,7 @@ def write_config_qwen4(a, pc: dict, meta: dict, m: str, q: str, files: list, pac
     if a.api_key:
         cfg["api_key"] = a.api_key
     keep_no_peer(old, cfg)
+    keep_p40_expert(old, cfg, QF.pascal_only(cards))
     if cvision is not None:
         cfg["vision"] = vision_entry(a, old, cvision, pc)
         if cvram_elastic:

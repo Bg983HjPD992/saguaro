@@ -74,8 +74,17 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
 - **Tesla P40: about 5 % faster again in the Qwen engine than beta.2 and later** (#30; measured on two P40s, reading and
   writing alike). A compiler flag meant for the other engines had reached it.
 - **Tesla P40: Qwen4's grouped expert kernel gives the same answers as with the kernel switched off.** Before, it added
-  the same terms in another order. The setting `p40_expert` is off by default: its kernels are faster for Q5_K and Q6_K
-  experts, but not token-identical. `"p40_expert": true` in the `"settings"` block turns them on.
+  the same terms in another order. The faster
+  kernels for Q5_K and Q6_K experts (`p40_expert`) are on by default: without them a P40 loses 14-22 % of its answer
+  speed (#34). They can pick another word on a near-tie; `"p40_expert": false` in the `"settings"` block turns them off.
+
+- **No expert is left out unless you ask for it.** A config with one conversation at a time could skip rarely used
+  experts that were not in VRAM, on NVIDIA cards and the RX 9070 series (also in 1.3.x). On a Tesla P40 that changed a
+  word of an answer after a pause. It is off by default now; `SAGUARO_ROUTE_TAIL_SKIP=7` in the config's `"env"` turns
+  it back on.
+- **A server no longer starts more open than its config says.** `api_key`, `allow`, `host` and `cors_origins` inside the
+  `"settings"` block were ignored without a word (1.4.0-rc1). Now the start stops and names the key and its right place.
+  An error in a key's priority no longer prints the key.
 
 **Upgrading from 1.3.x** - run `./saguaro.sh --update` and restart. The full list is in
 [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md):
