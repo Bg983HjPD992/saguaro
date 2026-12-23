@@ -401,7 +401,9 @@ def run_layouts(a) -> dict:
                                       for t in x["texts"]))
         rows.append(entry)
     default_row = rows[0] if rows else None
-    for row in rows[1:]:
+    for row in rows:
+        # every row carries itself in the table - the baseline too (off = on = its own tok/s, 0% change),
+        # so the summary never renders the first layout row as Nones
         off_t = default_row.get("tok_s") if default_row else None
         on_t = row.get("tok_s")
         row["off"], row["on"] = off_t, on_t

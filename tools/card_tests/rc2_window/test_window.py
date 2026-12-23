@@ -156,6 +156,12 @@ class TestFullRun(WindowCase):
         self.assertEqual([len(x["texts"]) for x in lay[1]["arms"]], [1, 2],
                          "the 2-chat arm must actually run two chats")
         self.assertTrue(lay[1]["identical"], "the 2-chat arm's texts must compare per text, not list-to-list")
+        self.assertEqual(lay[0]["off"], lay[0]["on"], "the baseline row carries itself as off")
+        self.assertEqual(lay[0]["change_pct"], 0.0)
+        self.assertEqual(lay[0]["verdict"], "OK")
+        summary = (self.out / "summary.md").read_text()
+        base_line = next(ln for ln in summary.splitlines() if ln.startswith("| nc:default |"))
+        self.assertNotIn("None", base_line, "the baseline row must not render as Nones")
         self.assertTrue((self.out / "summary.md").is_file())
         self.assertIn("| item | off | on | change % | identical? | verdict |",
                       (self.out / "summary.md").read_text())
