@@ -18,10 +18,13 @@ target_link_libraries(nemochonk_describe PRIVATE nemochonk_ref)
 # kernels/dsa.cpp on every build; kernels/dsa.cu (the kernels over that core) and kernels/dsa_launch.cu (the
 # one file that spells the launch syntax) join only with a backend on.  N0.6 adds the MQA library the same
 # way (kernels/mqa.hpp's core, kernels/mqa.cpp the host side, kernels/mqa.cu + kernels/mqa_launch.cu the
-# device half).
+# device half).  The mm library takes the same split (kernels/mm.cu the kernels over the shared
+# mm_body.inc, kernels/mm_launch.cu the launch syntax's one home), as the family's off-card device test
+# (tests/device) needs of the kernels it drives.
 if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
-  set(NEMOCHONK_KERNELS_GPU_SRC kernels/gdp.cu kernels/gdp_chunk.cu kernels/mm.cu kernels/hc.cu
-                                kernels/dsa.cu kernels/dsa_launch.cu kernels/mqa.cu kernels/mqa_launch.cu)
+  set(NEMOCHONK_KERNELS_GPU_SRC kernels/gdp.cu kernels/gdp_chunk.cu kernels/mm.cu kernels/mm_launch.cu
+                                kernels/hc.cu kernels/dsa.cu kernels/dsa_launch.cu kernels/mqa.cu
+                                kernels/mqa_launch.cu)
   set(NEMOCHONK_KERNELS_SRC ${NEMOCHONK_KERNELS_GPU_SRC} kernels/dsa.cpp kernels/mqa.cpp)
 else()
   set(NEMOCHONK_KERNELS_SRC kernels/gdp_cpu.cpp kernels/gdp_chunk_cpu.cpp kernels/mm_cpu.cpp kernels/hc_cpu.cpp
@@ -173,6 +176,17 @@ if(MAYA_BUILD_TESTS)
   endif()
   add_test(NAME nemochonk_dense_test COMMAND nemochonk_dense_test)
   set_tests_properties(nemochonk_dense_test PROPERTIES LABELS nemochonk)
+
+  # N1.x: the mm library's K-quant path (Q4_K / Q5_K / Q6_K - the UD-Q4_K_XL file's dense tensors,
+  # PLAN-nc-dense-kquant-gpu) against the pinned ggml's own rows and the MoE library's (no fixtures; the
+  # device kernels' half of the same arithmetic is tests/device/mm_device_test.cpp)
+  if(TARGET ggml-cpu)
+    add_executable(nemochonk_mm_kquant_test tests/mm_kquant_test.cpp)
+    target_link_libraries(nemochonk_mm_kquant_test PRIVATE nemochonk_kernels nemochonk_moe ggml-cpu ggml-base
+                                                           maya_warnings)
+    add_test(NAME nemochonk_mm_kquant_test COMMAND nemochonk_mm_kquant_test)
+    set_tests_properties(nemochonk_mm_kquant_test PROPERTIES LABELS nemochonk)
+  endif()
 
   # N0.4's chunked WY prefill tests: the parity one (vs the step kernel, the f64 recurrence, the rows
   # dimension and the chunk boundaries) needs no fixtures; the gate one pins the dispatch rules alone

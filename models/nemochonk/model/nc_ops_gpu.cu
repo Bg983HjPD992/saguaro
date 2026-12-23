@@ -1,5 +1,6 @@
 // models/nemochonk/model/nc_ops_gpu.cu - the Model's composite ops on a card (nc_ops.hpp), CUDA and HIP from one
-// source: the N0 libraries' device entries - kernels/mm.cu (F32 / BF16 / Q8_0), dsa.cu's layer_norm_device /
+// source: the N0 libraries' device entries - kernels/mm.cu (F32 / BF16 / Q8_0 and the K-quants Q4_K / Q5_K /
+// Q6_K - the UD-Q4_K_XL file's dense tensors, PLAN-nc-dense-kquant-gpu), dsa.cu's layer_norm_device /
 // index_scores_*_device / topk_device, mqa.cu's gather / attn / merge launchers over mqa.hpp's workspace layout,
 // mtp.cu's rms norm and per-head attention launches, moe_gpu.cu's moe_gpu_run over the layer's buffer plan.
 // The element kernels here (add, scale, the int8 stores) run the libraries' inline quantizers (NEMOCHONK_HD),
@@ -115,6 +116,9 @@ bool mm_type(uint32_t t, k::MmWeight& w) {
     if (t == moe::kTypeF32) w = k::MmWeight::F32;
     else if (t == moe::kTypeBF16) w = k::MmWeight::BF16;
     else if (t == moe::kTypeQ8_0) w = k::MmWeight::Q8_0;
+    else if (t == moe::kTypeQ4_K) w = k::MmWeight::Q4_K;
+    else if (t == moe::kTypeQ5_K) w = k::MmWeight::Q5_K;
+    else if (t == moe::kTypeQ6_K) w = k::MmWeight::Q6_K;
     else return false;
     return true;
 }
@@ -211,7 +215,7 @@ void matmul(const Mat& m, const float* x, float* y, int64_t rows) {
     k::MmWeight w;
     if (!mm_type(m.type, w))
         throw std::runtime_error("nemochonk model: no device matmul for ggml type " + std::to_string(m.type) +
-                                 " (the GPU dense path is F32 / BF16 / Q8_0)");
+                                 " (the GPU dense path is F32 / BF16 / Q8_0 / Q4_K / Q5_K / Q6_K)");
     k::mm(m.w, w, x, y, (size_t) rows, (size_t) m.out, (size_t) m.in, nullptr);
 }
 
