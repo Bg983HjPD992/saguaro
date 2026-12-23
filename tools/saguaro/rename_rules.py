@@ -174,7 +174,7 @@ LOG_CPP_SUFFIXES = {".c", ".h", ".hpp", ".cpp", ".cc", ".cxx", ".cu", ".cuh"}
 # the whole-tree scope of the prefix rules: the engines' sources, rename_log_prefixes.py's default paths -
 # engines/qfn/src and its vision encoder included (inside that tree the prefix and settings passes are all
 # rename_upstream.py runs); tests' own banners are not engine logs and are not swept
-LOG_SRC_PATHS = ("src/", "tools/vision/", "include/maya/sycl_compat/", "engines/qfn/src/", "engines/qfn/tools/vision/")
+LOG_SRC_PATHS = ("src/", "tools/vision/", "include/maya/sycl_compat/", "include/saguaro/sycl_compat/", "engines/qfn/src/", "engines/qfn/tools/vision/")
 
 
 # ---- the program's and the launcher's names (the M1 hand renames: b2e85aa52, ef27c2650, fe22cd559, a4a45bd71) ------
@@ -447,6 +447,8 @@ EXC_TEXT = [
     # rename would collide with the live SAGUARO_GLM_SPLIT for no reason.  The fixture keeps the old name, masked
     ("serve/test_legacy_env_warn.py", re.compile(r"MAYA_GLM_SPLIT")),
 ]
+# (the header folders' own rename, rename_folders.py: an exception for a header holds at its new place too)
+EXC_TEXT += [("include/saguaro/" + p[len("include/maya/"):], rx) for p, rx in EXC_TEXT if p.startswith("include/maya/")]
 
 
 def exc_path(rel: str) -> bool:

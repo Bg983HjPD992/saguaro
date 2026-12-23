@@ -93,8 +93,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # The CUDA-to-HIP names are Saguaro's one shared layer (include/maya/hip_compat at the project's top, used by every
 # engine's HIP build); SAGUARO_HIP_COMPAT_DIR points elsewhere for a tree built on its own.
-set(SAGUARO_HIP_COMPAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../include/maya/hip_compat" CACHE PATH
-    "Saguaro's shared CUDA-to-HIP compat headers")
+# The default is not cached: the header folder moved in 1.4.0, and a build folder an earlier 1.4.0 beta configured
+# holds the old path in its cache - dropped here, or every configure of that folder stops below.
+if("$CACHE{SAGUARO_HIP_COMPAT_DIR}" MATCHES "/include/(maya|saguaro)/hip_compat/?$")
+  unset(SAGUARO_HIP_COMPAT_DIR CACHE)
+endif()
+if(NOT SAGUARO_HIP_COMPAT_DIR)
+  set(SAGUARO_HIP_COMPAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../include/maya/hip_compat")
+endif()
 get_filename_component(SAGUARO_HIP_COMPAT_INCLUDE_DIR "${SAGUARO_HIP_COMPAT_DIR}" ABSOLUTE)
 if(NOT EXISTS "${SAGUARO_HIP_COMPAT_INCLUDE_DIR}/cuda_runtime.h")
   message(FATAL_ERROR "engines/qfn's HIP build takes Saguaro's include/maya/hip_compat; not found at ${SAGUARO_HIP_COMPAT_INCLUDE_DIR} "
