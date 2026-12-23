@@ -2,8 +2,9 @@
 
 **[Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B)** (Meta; 27.8 B text parameters,
 dense - no experts - beside a 1.8 B vision tower, 29.6 B in all) is a small general model with a **1 M context** that
-reads pictures and video, on its own engine, `saguaro-glimmer`. It arrives in its own 1.4.x release; until it ships,
-Saguaro does not offer it and there is no interim way to run it. It stays an extra model: no PC's default moves to it.
+reads pictures and video, on Saguaro's model host, `saguaro-model`.  The setup offers it now: pick Muse Glimmer in the
+model list, or `./saguaro.sh --setup --model glimmer`.  Speed tuning continues through the 1.4.x releases.  It stays an
+extra model: no PC's default moves to it.
 
 Back to [the models](../MODELS.md) and the [README](../README.md).
 

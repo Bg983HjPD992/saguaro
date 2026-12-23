@@ -10,8 +10,10 @@ setup:
   422 B parameters, 24 B active a token. Only a big server holds it (its experts alone are 215.6 GB); smaller PCs run
   it from the SSD, with a warning.
 
-Both land together in their own 1.4.x release - one family, both geometries, "so folks can go either way at their
-discretion" - and until it ships, Saguaro does not offer them. Both read pictures and have a 1 M context.
+The setup offers them now - one family, both geometries, "so folks can go either way at their discretion": pick
+NemoChonk in the model list, or `./saguaro.sh --setup --model nemochonk` (the geometry is asked next;
+`--model nemochonk-nano` / `nemochonk-flash` picks it directly).  Speed tuning continues through the 1.4.x releases.
+Both read pictures and have a 1 M context.
 
 Back to [the models](../MODELS.md) and the [README](../README.md).
 

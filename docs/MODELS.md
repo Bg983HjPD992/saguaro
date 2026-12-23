@@ -42,6 +42,8 @@ The setup recommends a quant for your PC; to pick one yourself, give its setup i
 | **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)**<br><sub>Qwen · Apache 2.0 · 35 B, 3 B active · up to 1M context · reads pictures · several conversations at once</sub> | `saguaro-qfn`<br><sub>QFN's engine</sub> | **UD-Q4_K_XL** (default) · unsloth's UD ladder from UD-IQ1_S to UD-Q8_K_XL · ggml-org's Q8_0 | per quant [below](#qwen4-saguaro-qfn) (UD-Q4_K_XL: 24.7 GB + the 11.5 GB n-gram table) | one 16 GB card and RAM, or a layer split over up to four NVIDIA cards | Pascal (2x Tesla P40 measured, [BENCHMARKS.md](BENCHMARKS.md)) and newer, Linux; Apple Silicon over Metal ([METAL.md](METAL.md#qwen4)) | runs on one AMD GPU (RX 9070 XT, [SPEEDS.md](SPEEDS.md)) | yes | `qwen4-35b-a3b` / `qwen4-35b-a3b-<quant>` |
 | **[Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)**<br><sub>Qwen · [Qwen Community License 1.0](../LICENSE.qwen-community-1.0) · 125 B, 10 of 512 experts a token · up to 1M context (262K on a Mac) · reads pictures</sub> | `saguaro-qfn`<br><sub>Strata's engine</sub> | **UD-Q4_K_XL** (default) · Q8_0 · GSQ-RCO IQ3_S · GSQ-RCO Coder IQ1_M · Blackfrost-AI's CYBER-FROST-3.8 Q5_K_M (its fine-tune, a quant of its own); a Mac: GSQ-RCO IQ3_S and UD-Q4_K_XL | 111 / 188 GB (Q4 / Q8_0) · 84 / 58 GB (GSQ-RCO IQ3_S / Coder IQ1_M) · 112.5 GB (CYBER-FROST) | one 16 GB card with ~96 GB of RAM, or up to four equal NVIDIA cards; Linux; Windows since 1.3.5 - written for Windows, not yet built or run on a Windows PC; Apple Silicon over Metal | V100 and newer, Pascal too (measured on a Tesla P40; a Tesla P100 builds and gets its own FP16 kernels, unmeasured - [P100-TESTING.md](P100-TESTING.md)); one card of 16 GB+, or up to four equal ones taking the 48 layers in turn | runs on one RDNA 3 / 4 card of 16 GB+ with ~96 GB of RAM (measured on an RX 9070 XT); written for Windows, not yet built or run on a Windows PC; a Mac: [METAL.md](METAL.md) | yes (the tower's reader is built for your cards; no AMD picture run measured yet; not on the Mac yet) | `qwen3.8-flash-next` / `-q8_0` / `-iq3_s` / `-coder-iq1_m` · `cyber-frost` |
 | **[ERNIE-5.5-Flash-Preview](https://huggingface.co/baidu/ERNIE-5.5-Flash-Preview)**<br><sub>Baidu · [Apache 2.0](../LICENSE.ernie55) · ~300 B · up to a 1M context on elastic caches, upstream measured to 128K</sub> | `saguaro-ds4`<br><sub>DeepSeek's engine</sub> | Maya-XS IQ1_S · Maya-S IQ2_XXS · Maya-M IQ3_S (no fixed default: the setup recommends by this PC's memory; `--ds4-quant ernie-xs / ernie-s / ernie-m`) | 65 / 81 / 127 GB | about that much VRAM + RAM hold it; the experts that do not fit are read from RAM and the SSD | Pascal (a Tesla P40 measured, [#12](https://github.com/ksanislo/saguaro/issues/12)) and newer, Linux; one GPU a layer - a `"gpu"` naming several cards splits the layers over them (no tensor parallel) | the engine compiles for HIP (gfx1201 checked; the ERNIE path itself has not run on an AMD GPU yet); an AMD card beside the NVIDIA one can read the most-routed experts (`SAGUARO_DS4_ERNIE_RX`: opt-in, measured on an RX 6700) | no | `ernie-maya-xs` / `-s` / `-m` · `ERNIE-5.5-Flash` |
+| **[NemoChonk](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)**<br><sub>Mistral 5 · [Mistral 5 Ecosystem Open-Weight License](../LICENSE.mistral5) · Nano 95.2 B / 6.7 B active · Flash 422 B / 24 B active · up to 1M context · reads pictures · several conversations at once</sub> | `saguaro-model`<br><sub>the model host</sub> | Nano: **MXFP4** (default, ggml-org) · Q2_K · unsloth's UD-Q4_K_XL · UD-IQ2_XXS; Flash: MXFP4 (default) · Q2_K - the setup asks the geometry, then the pack; the community's GGUFs import as published | Nano 32.1-58.7 GB · Flash 203-245 GB (the pack's) | a big server holds Nano whole; Flash only on four 16 GB cards whole, the rest SSD-streamed with a warning | Pascal (compute capability 6.1, a Tesla P40) and newer, Linux | ROCm; the Mac's Metal kernels are planned inside metal-unify | yes (the Pixtral tower's mmproj, 1.8 GB) | `nemochonk` / `nemochonk-nano` / `nemochonk-flash` |
+| **[Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B)**<br><sub>Meta · Apache-2.0 + the Muse Glimmer Usage Policy · 27.8 B dense beside a 1.8 B vision tower · up to 1M context · reads pictures and video · several conversations at once</sub> | `saguaro-model`<br><sub>the model host</sub> | **INT4 Q4_K** (default, Meta's trained recipe) with its DFlash-2 drafter; ggml-org's Q8_0 on the four-card host | ~19 GB (the default pack: model + drafter + mmproj) | one card; dense, so every weight is read for every token | Pascal (compute capability 6.1 - the Tesla P40 on its FP32 / DP4A kernels) and newer, Linux | ROCm; the Mac's Metal kernels are planned inside metal-unify | yes (the 1.8 B vision tower's mmproj) | `glimmer` / `muse-glimmer-1.5-30b` |
 
 The setup recommends, with no model set up yet: **Qwen3.8-Flash-Next** on lower-end hardware - every card 24 GB or less,
 one or two NVIDIA cards or one AMD RDNA 3 / 4 GPU (its engine's one-card layout), and enough RAM and VRAM for the quant -
@@ -55,7 +57,7 @@ of its own (`--model cyber-frost`; its old ids resolve to it). Beside Project Ma
 setup offers community-provided ones of most models - **each model's files, drafters, pictures and options:
 [docs/MODELS.md](MODELS.md).**
 
-Disk room each needs (a fast NVMe SSD, not a hard disk): ~100 GB for GLM-5.3 · Maya-S, ~160 GB for GLM-5.3 · Maya-L, ~350 GB for DeepSeek V4.1 · Maya-S, ~470 GB for unsloth's Q8 GGUF of it, ~95 GB for MiniMax M3.1 · Maya-XS, ~200 GB for MiniMax-M3.1-Flash's EXL3 quant, 58-188 GB for Qwen3.8-Flash-Next (58.4 GB for GSQ-RCO Coder IQ1_M, 83.6 for GSQ-RCO IQ3_S, 111.3 for UD-Q4_K_XL, 112.5 for CYBER-FROST, 188.2 for Q8_0), 44.8-89.5 GB plus a shared 63.4 GB table for Hy4-Flash, 18.3 GB for Inkling 2 Mini (Strata's packs 10.5-19.4 GB), 65-127 GB for ERNIE-5.5-Flash, and the picture encoder (1.1 GB).
+Disk room each needs (a fast NVMe SSD, not a hard disk): ~100 GB for GLM-5.3 · Maya-S, ~160 GB for GLM-5.3 · Maya-L, ~350 GB for DeepSeek V4.1 · Maya-S, ~470 GB for unsloth's Q8 GGUF of it, ~95 GB for MiniMax M3.1 · Maya-XS, ~200 GB for MiniMax-M3.1-Flash's EXL3 quant, 58-188 GB for Qwen3.8-Flash-Next (58.4 GB for GSQ-RCO Coder IQ1_M, 83.6 for GSQ-RCO IQ3_S, 111.3 for UD-Q4_K_XL, 112.5 for CYBER-FROST, 188.2 for Q8_0), 44.8-89.5 GB plus a shared 63.4 GB table for Hy4-Flash, 18.3 GB for Inkling 2 Mini (Strata's packs 10.5-19.4 GB), 65-127 GB for ERNIE-5.5-Flash, 32-245 GB for NemoChonk (the geometry's and the pack's), ~19 GB for Muse Glimmer 1.5 30B (its default pack), and the picture encoder (1.1 GB).
 
 ## How the quants are named
 
@@ -491,6 +493,39 @@ setup says plainly that the answer is extrapolation.  The shards are listed in
 `tools/ds4/download_ernie55.json` once they are pinned; until then the setup takes a folder of them you already have
 (`--model ERNIE-5.5-Flash --model-dir <their folder>`), which is also how the setup runs before those files are
 offered.
+
+## NemoChonk
+
+**[NemoChonk](models/nemochonk.md)** (Mistral 5; [Mistral 5 Ecosystem Open-Weight License](../LICENSE.mistral5)) is
+Mistral 5's mixture-of-experts family in two geometries - **Nano** (95.2 B parameters, 6.7 B active a token) and
+**Flash** (422 B, 24 B active) - one family on Saguaro's model host, `saguaro-model`, and you pick either at setup:
+`./setup.sh --model nemochonk` asks the geometry and then the pack, or `--model nemochonk-nano` / `nemochonk-flash`
+names it.  The setup offers the published GGUFs only - each pinned by its Hugging Face revision and sha256, nothing
+re-quantized - and imports the community's as they are; at download it shows the licence's notice and installs
+`LICENSE.mistral5` next to the model.  It reads pictures (the Pixtral tower's mmproj), drafts with the model's own MTP
+head, and stays an extra model: no PC's default moves to it.  What it is, the files and the figures:
+[its page](models/nemochonk.md).
+
+Its context menu: 32768 to 1048576 tokens - up to the trained 1 M, native (no RoPE and no scaling switch; the K/V is
+int8 at every context).  It runs on NVIDIA from Pascal (compute capability 6.1, a Tesla P40) on, and on AMD (ROCm);
+the Mac's Metal kernels are planned inside metal-unify.  The engine's own `--plan` answers for your cards once it
+ships; speed tuning continues through a 1.4.x release.
+
+## Muse Glimmer 1.5 30B
+
+**[Muse Glimmer 1.5 30B](models/glimmer.md)** (Meta; Apache-2.0 with the Muse Glimmer Usage Policy) is a dense 27.8 B
+text model with a 1.8 B vision tower on Saguaro's model host, `saguaro-model`: `./setup.sh --model glimmer` (or
+`muse-glimmer-1.5-30b`) sets it up.  The default pack, on every host, is Meta's trained INT4 Q4_K recipe with its
+DFlash-2 drafter and the picture tower - about 19 GB of published files, each pinned by revision and sha256, nothing
+re-quantized; the four-card host is also offered ggml-org's Q8_0.  At download the setup shows the Usage Policy's two
+lines and installs the repo's `LICENSE` and `USAGE_POLICY.md` next to the model.  It reads pictures and video, drafts
+with the DFlash-2 block, and stays an extra model: no PC's default moves to it.  What it is and the figures:
+[its page](models/glimmer.md).
+
+Its context menu: 32768 to 1048576 tokens - up to the trained 1 M.  It runs on NVIDIA from Pascal (compute capability
+6.1 - the Tesla P40 on the engine's FP32 / DP4A kernels) on, and on AMD (ROCm); the Mac's Metal kernels are planned
+inside metal-unify.  The engine's own `--plan` answers for your cards once it ships; speed tuning continues through a
+1.4.x release.
 
 ## Community quants of GLM-5.3-Flash
 
