@@ -550,12 +550,13 @@ class TestNeedleThinkingOff(unittest.TestCase):
         body = needles[0][0]
         self.assertEqual(body.get("chat_template_kwargs"), {"enable_thinking": False},
                          "the needle turn must ask for thinking off")
-        # the growth turns keep the default (thinking on): only the one-line recall probe closes it
+        # the growth turns too: Qwen4's prompt opens with the thinking level, so one turn asked another way shares no
+        # prefix with the rest and the whole conversation is read again (the Mac's 200K, 12-22: 394 s, reused 0)
         grows = [b for b, _p, _m in srv.requests
                  if (b.get("messages") or [{}])[-1].get("content") != LCC.NEEDLE_QUESTION]
         self.assertTrue(grows, "the test should have run growth turns")
-        self.assertTrue(all("chat_template_kwargs" not in b for b in grows),
-                        "thinking-off is the needle turn's, not the growth turns'")
+        self.assertTrue(all(b.get("chat_template_kwargs") == {"enable_thinking": False} for b in grows),
+                        "every turn is asked the same way")
 
     def test_the_field_the_needle_turn_sends_is_the_one_the_server_reads(self):
         """Pin the harness<->server contract on the ACTUAL recorded request: serve/frontend.py's
