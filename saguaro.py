@@ -500,6 +500,14 @@ NEMOCHONK_SHOWN = families.describe("nemochonk").SHOWN
 # an extra model - never a default (Q17)
 GLIMMER = "Muse-Glimmer-1.5-30B"
 GLIMMER_SHOWN = families.describe("glimmer").SHOWN
+# The model host (saguaro-model): the one engine both families ride (app/model_host, build/saguaro-model) - the
+# family's Model registered in it (models/nemochonk, models/glimmer), serve/model_host.py's driver over it
+MODEL_HOST_TARGET = "saguaro-model"
+MODEL_HOST_EXE = BUILD / ("saguaro-model.exe" if WIN else "saguaro-model")
+NEMOCHONK_CONTEXTS = families.contexts("nemochonk")        # up to the trained 1,048,576 (the descriptor's)
+NEMOCHONK_DEFAULT_CONTEXT = families.default_context("nemochonk")
+GLIMMER_CONTEXTS = families.contexts("glimmer")
+GLIMMER_DEFAULT_CONTEXT = families.default_context("glimmer")
 # (the setup's model question; "qfn" is a family of its own: maya_quants.family_of reads its configs by it.
 #  nemochonk and glimmer: the model host's two families - NemoChonk (the two geometries, one row, the user
 #  picks) and Muse Glimmer 1.5 30B - both extra models: no PC's default moves to them)
@@ -557,7 +565,7 @@ def exe_for_target(target: str) -> Path:
     backend (cuda/hip) is known: HIP's engines live in build-hip, so this is what makes the build's "engine compiled"
     line and a config's "exe" name the file the compiler really wrote."""
     return {"maya": EXE, "maya-ds4": DS4_EXE, "maya-mm3": MM3_EXE, HY4_TARGET: HY4_EXE, IK2_TARGET: IK2_EXE,
-            LING_TARGET: LING_EXE, QFN_TARGET: qfn_exe()}[target]
+            LING_TARGET: LING_EXE, QFN_TARGET: qfn_exe(), MODEL_HOST_TARGET: MODEL_HOST_EXE}[target]
 
 
 def family_target(family: str) -> str:
@@ -1063,7 +1071,7 @@ def select_build_backend(backend: str) -> None:
     re-read here, so a family's setup, its "[ok] engine compiled" line and its config's "exe" all name the folder this
     backend really built into (L6's card run: Ling's was the one engine left out - the HIP build of saguaro-ling landed
     in build-hip while the setup still looked for build/saguaro-ling and stopped on "the engine was not built")."""
-    global BUILD, EXE, STAMP, DS4_EXE, MM3_EXE, HY4_EXE, IK2_EXE, LING_EXE
+    global BUILD, EXE, STAMP, DS4_EXE, MM3_EXE, HY4_EXE, IK2_EXE, LING_EXE, MODEL_HOST_EXE
     BUILD = ROOT / {"hip": "build-hip", "metal": "build-metal", "intel": "build-sycl"}.get(backend, "build")
     EXE = BUILD / ("maya-metal" if backend == "metal" else "saguaro-glm.exe" if WIN else "saguaro-glm")
     DS4_EXE = BUILD / ("saguaro-ds4.exe" if WIN else "saguaro-ds4")
@@ -1071,6 +1079,7 @@ def select_build_backend(backend: str) -> None:
     HY4_EXE = BUILD / ("saguaro-hy4.exe" if WIN else "saguaro-hy4")   # (.exe on Windows: saguaro-hy4 is built and offered there - 1.3.5; Ling is another family's)
     IK2_EXE = BUILD / ("saguaro-ik2.exe" if WIN else "saguaro-ik2")   # (.exe on Windows since win2-ik2: the build lands build/saguaro-ik2.exe there, as every other engine path does)
     LING_EXE = BUILD / "saguaro-ling"
+    MODEL_HOST_EXE = BUILD / ("saguaro-model.exe" if WIN else "saguaro-model")   # (the model host: NemoChonk and Muse Glimmer's one engine)
     STAMP = BUILD / "MAYA-BUILD.json"
 
 
@@ -2196,7 +2205,8 @@ def check_pc(a, family: str = "glm", gguf: bool = False, ds4_quant: str = "exl3"
         fail("Saguaro runs on Linux and Windows (and on Apple Silicon: --backend metal)",
              "the engine needs an NVIDIA GPU and CUDA")
     min_cc = ((DS4_GGUF_MIN_CC if gguf else DS4_MIN_CC) if ds4 else (MM3_GGUF_MIN_CC if gguf else mm3_min_cc()) if mm3
-              else families.min_cc(family) if family in ("hy4", "ik2", "ling", "qfn", "qwen4") else MIN_CC)
+              else families.min_cc(family) if family in ("hy4", "ik2", "ling", "qfn", "qwen4", "nemochonk",
+                                                         "glimmer") else MIN_CC)
     if S.is_wsl():
         warn("this is WSL2, which Saguaro does not support: WSL2's driver pins only about 1 GB of "
              "RAM for the GPU, and Saguaro's RAM tier pins tens of GB. Use a native Linux install.")
@@ -2741,9 +2751,12 @@ def is_qfn_config(cfg: dict) -> bool:
 
 def setup_family(cfg: dict) -> str:
     """The setup's model choice a config came from: config_family (CYBER-FROST's old-engine config reads "qfn" too:
-    its model is QFN's quant now, migrate_cyber_frost rewrites the config); ERNIE's config reads "ernie" (its server
-    family stays "deepseek" - one engine, its card and files are not DeepSeek's)."""
-    return "ernie" if Q.ernie_key(cfg) else "qwen4" if Q.qwen4_key(cfg) else config_family(cfg)
+    its model is QFN's quant now, migrate_cyber_frost rewrites its config); ERNIE's config reads "ernie" (its server
+    family stays "deepseek" - one engine, its card and files are not DeepSeek's); a NemoChonk config reads
+    "nemochonk" (its server family stays "mistral5" - maya_quants.family_of's name for it, serve/families/mistral5.py
+    the family's piece)."""
+    return ("ernie" if Q.ernie_key(cfg) else "qwen4" if Q.qwen4_key(cfg) else
+            "nemochonk" if Q.family_of(cfg) == "mistral5" else config_family(cfg))
 
 
 def setup_prev_for(a, family: str, prev: dict) -> dict:
@@ -3805,6 +3818,7 @@ def version_engine_targets() -> dict:
     can check or rebuild it here."""
     return {DS4_EXE.resolve(): "maya-ds4", MM3_EXE.resolve(): "maya-mm3", HY4_EXE.resolve(): HY4_TARGET,
             IK2_EXE.resolve(): IK2_TARGET, LING_EXE.resolve(): LING_TARGET, qfn_exe().resolve(): QFN_TARGET,
+            MODEL_HOST_EXE.resolve(): MODEL_HOST_TARGET,
             EXE.resolve(): "maya"}
 
 
@@ -4812,8 +4826,9 @@ def plan_nearest_pair(verdict: dict, ctx, par):
 
 
 def config_context_parallel(cfg_path: Path) -> tuple:
-    """(the context, the answers at once) a written config asks for: --max-context from its args, "parallel" (1
-    when the config carries none - the server's own default)."""
+    """(the context, the answers at once) a written config asks for: --max-context from its args, "max_context"
+    from the config's own top level (a model-host config's - saguaro-model takes its flags as config keys, not
+    args), "parallel" (1 when the config carries none - the server's own default)."""
     cfg = read_json(cfg_path)
     args = cfg.get("args") or []
     ctx = None
@@ -4821,6 +4836,11 @@ def config_context_parallel(cfg_path: Path) -> tuple:
         try:
             ctx = int(args[args.index("--max-context") + 1])
         except ValueError:
+            ctx = None
+    if ctx is None:
+        try:
+            ctx = int(cfg["max_context"])
+        except (KeyError, TypeError, ValueError):
             ctx = None
     par = cfg.get("parallel")
     par = par if isinstance(par, int) and not isinstance(par, bool) and par > 0 else 1
@@ -5508,6 +5528,25 @@ def import_catalog(models: Path) -> list:
                 base = f"{mq['name']}/{f['folder']}".rstrip("/")
                 entry(base, base, {"files": {n: v[0] for n, v in f["files"].items()},
                                    "sha256": {n: v[1] for n, v in f["files"].items()}})
+    from tools.nemochonk import setup as NC           # (NemoChonk on the model host: every published file of
+    from tools.glimmer import setup as GL             #  both geometries - the packs' and the community's - and
+    for geo in NC.models():                           #  Glimmer's Q5 default pack and the ggml-org / unsloth
+        folder = NC.model(geo)["name"]                #  files: --import-model matches them by size and sha256)
+        seen = set()
+        for e in NC.importable(geo):
+            key = (folder, e["name"])
+            if key in seen or not e.get("size") or not e.get("sha256"):
+                continue
+            seen.add(key)
+            cat.append({"label": folder, "rel": f"{folder}/{e['name']}", "size": e["size"],
+                        "sha": [e["sha256"].lower()]})
+    gseen = set()
+    for e in GL.importable():
+        if e["name"] in gseen or not e.get("size") or not e.get("sha256"):
+            continue
+        gseen.add(e["name"])
+        cat.append({"label": GLIMMER, "rel": f"{GLIMMER}/{e['name']}", "size": e["size"],
+                    "sha": [e["sha256"].lower()]})
     return cat
 
 
@@ -9164,6 +9203,10 @@ def _set_up(a, prev: dict) -> Path | None:
         return set_up_ik2(a, prev)
     if family == "ling":
         return set_up_ling(a, prev)
+    if family == "nemochonk":
+        return set_up_nemochonk(a, prev)
+    if family == "glimmer":
+        return set_up_glimmer(a, prev)
     inst = prev.get("installer") or {}
     prev_args = prev.get("args") or []
     prev_ctx = int(prev_args[prev_args.index("--max-context") + 1]) if "--max-context" in prev_args[:-1] else None
@@ -15979,6 +16022,400 @@ def ling_vision_step(a, d: Path) -> Path | None:
     return f
 
 
+# --------------------------------------------------------------------------- NemoChonk and Muse Glimmer (the model host)
+# Both families ride saguaro-model, the model host (app/model_host): the family's Model registered in it
+# (models/nemochonk, models/glimmer), serve/model_host.py's driver over it, the config's "engine": "model-host"
+# selecting it.  The setup's steps are the house's (the PC, the choices, the engine, the files, the config) with
+# the two families' own middle: the offer is the catalog's and gated (tools/nemochonk/setup.py,
+# tools/glimmer/setup.py - a published file, pinned by revision and sha256, never re-quantized, Q2/Q11 and Q5);
+# the licence notice's lines show at the download and the licence files install next to the model (section 2 for
+# NemoChonk's LICENSE.mistral5, Q16 for Glimmer's LICENSE + USAGE_POLICY.md); the config the setup writes is the
+# host_config() the setup module gives (the pack, the drafter as its second file, the tokenizer read from the
+# pack's own GGUF, the cards, the context, the conversations at once).  The fit is the host's --plan (the
+# descriptor's ENGINE planner): until the host answers the plan check's verdict format (GL1.1 / N1.1),
+# setup_plan_check is a spoken skip and the setup goes on.  Both stay EXTRA models (Q10 revised / Q17): family_fit
+# never recommends them and no PC's default moves to them; the Models page lists their configs like the others'.
+
+
+def nemochonk_entry(geometry: str, pack_name: str) -> dict:
+    """A geometry's pack as offer_download reads it (tools/nemochonk/setup.py entry()): the pack's files, the
+    mmproj and the MTP head, every file pinned by revision and sha256.  The catalog's gate holds a pack whose
+    pins are not filled - the refusal names what to fill, from where (Q2/Q11)."""
+    from tools.nemochonk import setup as NC
+    try:
+        return NC.entry(geometry, pack_name)
+    except ValueError as e:
+        fail(str(e), f"fill {NC.CATALOG.name}'s pins, or set up another model: {ME} --setup")
+
+
+def glimmer_entry() -> dict:
+    """The Q5 default pack as offer_download reads it (tools/glimmer/setup.py entry_default()): the model, its
+    DFlash-2 drafter and the mmproj, every file pinned by revision and sha256 - the download every PC gets (the
+    per-host extras are the catalog's offer's, ggml-org's Q8_0 on mangonel only among them; a copy on hand is
+    matched by --import-model).  The gate holds the pack until its pins are filled (Q5)."""
+    from tools.glimmer import setup as GL
+    try:
+        return GL.entry_default()
+    except ValueError as e:
+        fail(str(e), f"fill {GL.CATALOG.name}'s pins, or set up another model: {ME} --setup")
+
+
+def choose_nemochonk_geometry(a, prev: dict) -> str:
+    """NemoChonk's geometry: --model's (nemochonk-nano / nemochonk-flash carry it), the setup before's, else asked
+    - both offered, the user picks (Q10 revised: one family, two geometries, either way at the user's discretion)."""
+    from tools.nemochonk import setup as NC
+    geo = getattr(a, "nc_geometry", None)
+    if geo in NC.models():
+        return geo
+    before = (prev.get("installer") or {}).get("nemochonk_geometry")
+    if before in NC.models():
+        return before
+    rows = [(NC.model(g)["name"], None, NC.about(g)) for g in NC.models()]
+    return list(NC.models())[choose("Which NemoChonk?",
+                                    ["One family, two geometries - you pick (the setup asks again at every setup):"],
+                                    rows, 0, a.yes)]
+
+
+def choose_nemochonk_pack(a, prev: dict, geometry: str) -> str:
+    """The pack within the geometry: the catalog's, gated - a pack whose files are not all pinned is not offered
+    (Q2/Q11: a published file, pinned, never re-quantized).  The per-host defaults are the catalog's TODO markers
+    until the G3 rows exist (the manager fills them), so the primary - the catalog's first, ggml-org's MXFP4 - is
+    the default; the setup before's pack is kept when it is still offered."""
+    from tools.nemochonk import setup as NC
+    offered = [p for p in NC.packs(geometry) if not NC.unpinned(NC.pack_files(geometry, p))]
+    if not offered:
+        fail(f"NemoChonk {geometry}'s packs are not pinned yet - {NC.CATALOG.name}'s gate holds them",
+             f"fill {NC.CATALOG.name}'s pins from the repos' trees, or set up another model: {ME} --setup")
+    before = (prev.get("installer") or {}).get("quant")
+    rows = [(p, "primary" if i == 0 else None,
+             f"{NC.download_gb(geometry, p):.0f} GB - the model, its picture tower and its MTP head")
+            for i, p in enumerate(offered)]
+    return offered[choose(f"Which NemoChonk {NC.model(geometry)['name']} pack?",
+                          ["The published GGUFs the setup offers (each pinned by revision and sha256):"],
+                          rows, offered.index(before) if before in offered else 0, a.yes)]
+
+
+def nemochonk_dir(a, models: Path, prev: dict, geometry: str, pack_name: str) -> Path:
+    """The model's folder: --model-dir, else the folder of this geometry's setup before, else a folder under the
+    models folder that already holds the pack's files - <models folder>/<the geometry's name> - else that."""
+    from tools.nemochonk import setup as NC
+    if a.model_dir:
+        return Path(a.model_dir).expanduser().resolve()
+    inst = prev.get("installer") or {}
+    if inst.get("nemochonk_geometry") == geometry and inst.get("model_dir") and Path(inst["model_dir"]).is_dir():
+        return Path(inst["model_dir"])
+    folder = NC.model(geometry)["name"]
+    files = [e["name"] for e in NC.pack_files(geometry, pack_name)]
+    found = existing_model_folder(models, [folder], files)
+    return found if found is not None else models / folder
+
+
+def glimmer_dir(a, models: Path, prev: dict) -> Path:
+    """The model's folder: --model-dir, else the folder of the setup before, else a folder under the models folder
+    that already holds the default pack's files - <models folder>/Muse-Glimmer-1.5-30B - else that."""
+    if a.model_dir:
+        return Path(a.model_dir).expanduser().resolve()
+    inst = prev.get("installer") or {}
+    if setup_family(prev or {}) == "glimmer" and inst.get("model_dir") and Path(inst["model_dir"]).is_dir():
+        return Path(inst["model_dir"])
+    m = glimmer_entry()
+    files = list(m["files"])
+    found = existing_model_folder(models, [GLIMMER], files)
+    return found if found is not None else models / GLIMMER
+
+
+def nemochonk_model_step(a, d: Path, geometry: str, pack_name: str) -> dict | None:
+    """The pack's files in d - {"model": the first shard, "model_files", "mmproj", "mtp"} as paths - or None when
+    nothing was downloaded.  The files are offered through the catalog's gate (pinned, resumable), each checked
+    against its published sha256 (once, then remembered); the licence notice's lines show at the download
+    (section 2: the Mistral 5 Ecosystem Open-Weight License, condition 2's MaaS / >$1B clause) and the repo's
+    LICENSE.mistral5 installs next to the model."""
+    from tools.nemochonk import setup as NC
+    name = NC.model(geometry)["name"]
+    step(5, f"the model ({name})")
+    m = nemochonk_entry(geometry, pack_name)
+    files = [d / n for n in m["files"]]
+    for line in NC.notice().splitlines():
+        say("  " + line)
+    if any(file_incomplete(m, f) for f in files) and not offer_download(a, name, d, files, m):
+        return None
+    for f in files:
+        if not sha256_checked(f, m["sha256"][f.name]):
+            fail(f"{f}: the sha256 does not match the published one - still being downloaded, or damaged",
+                 f"let the download finish, or delete the file and run {ME} --setup --download-model again")
+    installed = NC.install_licenses(d)
+    ok(f"{name}: {len(files)} files, {sum(f.stat().st_size for f in files) / 1e9:.1f} GB in {d}" +
+       (f"; {', '.join(installed)} next to the model" if installed else ""))
+    if rotational(d):
+        warn(f"{d} is on a spinning hard disk: every start reads the whole model from it - an NVMe SSD starts it "
+             "in seconds (--models-dir)")
+    by = {f.name: f for f in files}
+    entries = NC.pack_files(geometry, pack_name)
+    models = [e["name"] for e in entries if e["role"] == "model"]
+    mmproj = next((e["name"] for e in entries if e["role"] == "mmproj"), None)
+    mtp = next((e["name"] for e in entries if e["role"] == "mtp"), None)
+    return {"model": by[models[0]], "model_files": [by[n] for n in models],
+            "mmproj": by.get(mmproj), "mtp": by.get(mtp)}
+
+
+def glimmer_model_step(a, d: Path) -> dict | None:
+    """The Q5 default pack's files in d - {"model", "drafter", "mmproj"} as paths - or None when nothing was
+    downloaded.  The files are offered through the catalog's gate (pinned, resumable), each checked against its
+    published sha256 (once, then remembered); the notice's two lines show at the download (Q16: the Usage Policy
+    applies, not for users under 18) and the repo's LICENSE (Apache-2.0) and USAGE_POLICY.md install next to the
+    model (glimmer_license_step)."""
+    from tools.glimmer import setup as GL
+    step(5, f"the model ({GLIMMER})")
+    m = glimmer_entry()
+    files = [d / n for n in m["files"]]
+    for line in GL.notice().splitlines():
+        say("  " + line)
+    if any(file_incomplete(m, f) for f in files) and not offer_download(a, GLIMMER, d, files, m):
+        return None
+    for f in files:
+        if not sha256_checked(f, m["sha256"][f.name]):
+            fail(f"{f}: the sha256 does not match the published one - still being downloaded, or damaged",
+                 f"let the download finish, or delete the file and run {ME} --setup --download-model again")
+    glimmer_license_step(a, d)
+    ok(f"{GLIMMER}: {len(files)} files, {sum(f.stat().st_size for f in files) / 1e9:.1f} GB in {d}")
+    if rotational(d):
+        warn(f"{d} is on a spinning hard disk: every start reads the whole model from it - an NVMe SSD starts it "
+             "in seconds (--models-dir)")
+    by = {f.name: f for f in files}
+    cat = GL.catalog()["default"]["files"]
+    return {"model": by[cat["model"]["name"]], "drafter": by[cat["drafter"]["name"]],
+            "mmproj": by[cat["mmproj"]["name"]]}
+
+
+def glimmer_license_step(a, d: Path) -> list:
+    """The repo's LICENSE (Apache-2.0) and USAGE_POLICY.md next to the model (Q16): each downloaded by name from
+    the pinned revision when it is not there (the house's LICENSE handling: nothing to match on, as QFN's MTP
+    LICENSE), then installed next to the model (tools/glimmer/setup.py install_licenses - idempotent).  A file
+    that cannot be fetched is said, not fatal: the download's notice already named it."""
+    from tools.glimmer import setup as GL
+    for e in GL.license_entries():
+        f = d / e["name"]
+        if f.exists():
+            continue
+        say(f"  {e['name']} from https://huggingface.co/{GL.catalog()['repo']}")
+        try:
+            S.download(GL.url(e), f, what=e["name"])
+        except SystemExit:
+            warn(f"{e['name']} could not be fetched - the download notice names it; run {ME} --setup again to "
+                 "fetch it")
+    installed = GL.install_licenses(d, src=d)
+    if installed:
+        ok(f"licence: {', '.join(installed)} next to the model")
+    return installed
+
+
+def nemochonk_config_path(geometry: str) -> Path:
+    """saguaro-nemochonk-<geometry>.json - each geometry its own config (the two are different models to the
+    server: their own model_name, their own packs)."""
+    return CN.locate(ROOT, f"saguaro-nemochonk-{geometry}")
+
+
+def glimmer_config_path() -> Path:
+    """saguaro-muse-glimmer-1.5-30b.json."""
+    return CN.locate(ROOT, "saguaro-muse-glimmer-1.5-30b")
+
+
+def write_config_nemochonk(a, pc: dict, meta: dict, d: Path, geometry: str, pack_name: str, files: dict,
+                           ctx: int, par: int, models: Path, prev: dict | None = None) -> Path:
+    """saguaro-nemochonk-<geometry>.json and its start script: the config the model host serves NemoChonk from
+    (tools/nemochonk/setup.py host_config() - the pack, the MTP head as its second file, the tokenizer and chat
+    template read from the pack's own GGUF, the cards, the context, the conversations at once) with the setup's
+    envelope around it (the installer record, the port, the log, the kept keys).  A setup again keeps the config
+    before's env, where the server listens and its key."""
+    from tools.nemochonk import setup as NC
+    step(8, "the configuration and the start script")
+    port = a.port or 8080
+    cfg_path = nemochonk_config_path(geometry)
+    old = read_json(cfg_path) if cfg_path.exists() else {}
+    old = old or (prev if setup_family(prev or {}) == "nemochonk" else {}) or {}
+    devices = [int(g["index"]) for g in pc["gpus"]]
+    cfg = NC.host_config(d, MODEL_HOST_EXE, geometry,
+                         {"model": files["model"].name,
+                          **({"mmproj": files["mmproj"].name} if files.get("mmproj") else {}),
+                          **({"mtp": files["mtp"].name} if files.get("mtp") else {})},
+                         devices=devices, parallel=par, max_context=ctx)
+    cfg.update({"cwd": str(ROOT), "gpu": devices, "port": port,
+                "lib_dirs": meta.get("lib_dirs") or old.get("lib_dirs") or []})
+    if pc.get("backend") == "hip":
+        cfg["backend"] = "hip"
+    sampling, effort = Q.model_defaults(cfg)
+    cfg.update({"sampling": sampling, "reasoning_effort": effort})
+    kept = []
+    for k in ("host", "api_key", "cors_origins", "mcp_servers"):
+        if old.get(k) is not None:
+            cfg[k] = old[k]
+            kept.append(k)
+    env = merge_env(old.get("env"), parse_env(a.env))
+    if env:
+        cfg["env"] = env
+    if a.host:
+        cfg["host"] = a.host
+    if a.api_key:
+        cfg["api_key"] = a.api_key
+    if kept:
+        ok("kept from the config before: " + ", ".join(kept))
+    cfg["log"] = str(cfg_path.with_suffix(".log"))
+    cfg["installer"] = {**cfg["installer"], "quant": pack_name, "models_dir": str(models), "model_dir": str(d),
+                        "cards": len(devices), "written": time.strftime("%Y-%m-%d %H:%M")}
+    cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    ok(f"config: {cfg_path}")
+    ok(f"start script: {write_run_script(cfg_path, port)}")
+    return cfg_path
+
+
+def write_config_glimmer(a, pc: dict, meta: dict, d: Path, files: dict, ctx: int, par: int,
+                         models: Path, prev: dict | None = None) -> Path:
+    """saguaro-muse-glimmer-1.5-30b.json and its start script: the config the model host serves Muse Glimmer from
+    (tools/glimmer/setup.py host_config() - the trunk as the pack, the DFlash-2 drafter as its second file, the
+    tokenizer and chat template read from the pack's own GGUF, the cards, the context, the conversations at once)
+    with the setup's envelope around it (the installer record, the port, the log, the kept keys).  A setup again
+    keeps the config     before's env, where the server listens and its key."""
+    from tools.glimmer import setup as GL
+    step(8, "the configuration and the start script")
+    port = a.port or 8080
+    cfg_path = glimmer_config_path()
+    old = read_json(cfg_path) if cfg_path.exists() else {}
+    old = old or (prev if setup_family(prev or {}) == "glimmer" else {}) or {}
+    devices = [int(g["index"]) for g in pc["gpus"]]
+    cfg = GL.host_config(d, MODEL_HOST_EXE, devices=devices, parallel=par, max_context=ctx,
+                         files={"model": files["model"].name, "drafter": files["drafter"].name,
+                                **({"mmproj": files["mmproj"].name} if files.get("mmproj") else {})})
+    cfg.update({"cwd": str(ROOT), "gpu": devices, "port": port,
+                "lib_dirs": meta.get("lib_dirs") or old.get("lib_dirs") or []})
+    if pc.get("backend") == "hip":
+        cfg["backend"] = "hip"
+    sampling, effort = Q.model_defaults(cfg)
+    cfg.update({"sampling": sampling, "reasoning_effort": effort})
+    kept = []
+    for k in ("host", "api_key", "cors_origins", "mcp_servers"):
+        if old.get(k) is not None:
+            cfg[k] = old[k]
+            kept.append(k)
+    env = merge_env(old.get("env"), parse_env(a.env))
+    if env:
+        cfg["env"] = env
+    if a.host:
+        cfg["host"] = a.host
+    if a.api_key:
+        cfg["api_key"] = a.api_key
+    if kept:
+        ok("kept from the config before: " + ", ".join(kept))
+    cfg["log"] = str(cfg_path.with_suffix(".log"))
+    cfg["installer"] = {**cfg["installer"], "models_dir": str(models), "model_dir": str(d),
+                        "cards": len(devices), "written": time.strftime("%Y-%m-%d %H:%M")}
+    cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    ok(f"config: {cfg_path}")
+    ok(f"start script: {write_run_script(cfg_path, port)}")
+    return cfg_path
+
+
+def set_up_nemochonk(a, prev: dict) -> Path | None:
+    """NemoChonk's steps 1-8: the PC (NVIDIA from Pascal 6.1 on - the Tesla P40 / GTX 10 - or AMD; the Mac's Metal
+    kernels are planned inside metal-unify, so the model question marks the Mac off for now), the geometry and the
+    pack (the catalog's, gated; both geometries offered, the user picks - Q10 revised), the context (up to the
+    trained 1,048,576, native), the engine (build/saguaro-model, the model host), the pack's files (pinned,
+    resumable, sha256-checked; the licence notice's lines at the download, LICENSE.mistral5 next to the model -
+    section 2), the config the host serves (tools/nemochonk/setup.py host_config()) and the host's --plan over it.
+    An extra model (Q10 revised): nothing here is a PC's default."""
+    from tools.nemochonk import setup as NC
+    if setup_family(prev or {}) != "nemochonk":
+        prev = {}
+    inst = prev.get("installer") or {}
+    prev_ctx = int(prev["max_context"]) if prev.get("max_context") else None
+
+    pc = check_pc(a, "nemochonk")                        # 1
+    geometry = choose_nemochonk_geometry(a, prev)
+    pack_name = choose_nemochonk_pack(a, prev, geometry)
+    models_root = models_folder(a, inst)
+    d = nemochonk_dir(a, models_root, prev, geometry, pack_name)
+    step(2, "your choices")                              # 2
+    name = NC.model(geometry)["name"]
+    m = nemochonk_entry(geometry, pack_name)
+    ok(f"model: {name} ({m['download_gb']:.0f} GB) - the published GGUFs as offered "
+       f"({NC.catalog()['license']}: LICENSE.mistral5 next to the model)")
+    ctx = choose_context(a, prev_ctx, NEMOCHONK_CONTEXTS, NEMOCHONK_DEFAULT_CONTEXT)
+    ok(f"context: {ctx} tokens" + (" (recommended)" if ctx == NEMOCHONK_DEFAULT_CONTEXT else ""))
+    par = int(getattr(a, "parallel", None) or prev.get("parallel") or 2)
+    ok(f"answers at once: {par}")
+    ok(f"model folder: {d}")
+
+    llama = tools_step(a)                                # 3
+    meta = build_step(a, pc, llama, MODEL_HOST_TARGET)   # 4
+    if not MODEL_HOST_EXE.exists():
+        fail(f"the engine was not built ({MODEL_HOST_EXE})",
+             f"the reason is in the build's messages above ({MODEL_HOST_TARGET} needs a Pascal 6.1 "
+             "(Tesla P40 / GTX 10) or newer card, or an AMD RDNA 3 / 4 GPU on Linux)")
+
+    got = nemochonk_model_step(a, d, geometry, pack_name)   # 5
+    if got is None:
+        return None
+    cfg_path = write_config_nemochonk(a, pc, meta, d, geometry, pack_name, got, ctx, par, models_root, prev)
+    # CTX-3's setup half (P3 item 1): the host's --plan over the config just written.  The host's --plan is not
+    # the plan check's verdict format yet (GL1.1 / N1.1): the check is a spoken skip and the setup goes on.
+    def nc_reask(was_ctx, was_par):
+        new_ctx = choose_context(a, was_ctx, NEMOCHONK_CONTEXTS, NEMOCHONK_DEFAULT_CONTEXT)
+        return new_ctx, was_par
+
+    def nc_rewrite(par, ctx):
+        return write_config_nemochonk(a, pc, meta, d, geometry, pack_name, got, ctx, par, models_root, prev)
+
+    return setup_plan_check(a, cfg_path, MODEL_HOST_EXE, NEMOCHONK_SHOWN, nc_reask, nc_rewrite)
+
+
+def set_up_glimmer(a, prev: dict) -> Path | None:
+    """Muse Glimmer 1.5 30B's steps 1-8: the PC (NVIDIA from Pascal 6.1 on - the Tesla P40 on its FP32 / DP4A
+    kernels - or AMD; the Mac's Metal kernels are planned inside metal-unify, so the model question marks the Mac
+    off for now), the Q5 default pack (the catalog's, gated; the download every PC gets), the context (up to the
+    trained 1,048,576), the engine (build/saguaro-model, the model host), the pack's files (pinned, resumable,
+    sha256-checked; the notice's two lines at the download, LICENSE + USAGE_POLICY.md next to the model - Q16),
+    the config the host serves (tools/glimmer/setup.py host_config()) and the host's --plan over it.  An extra
+    model (Q17): nothing here is a PC's, agent's or Hermes default."""
+    if setup_family(prev or {}) != "glimmer":
+        prev = {}
+    inst = prev.get("installer") or {}
+    prev_ctx = int(prev["max_context"]) if prev.get("max_context") else None
+
+    pc = check_pc(a, "glimmer")                          # 1
+    models_root = models_folder(a, inst)
+    d = glimmer_dir(a, models_root, prev)
+    step(2, "your choices")                              # 2
+    m = glimmer_entry()
+    ok(f"model: {GLIMMER} ({m['download_gb']:.0f} GB) - Meta's trained INT4 Q4_K recipe with its DFlash-2 "
+       f"drafter ({m['license']}: LICENSE + USAGE_POLICY.md next to the model)")
+    ctx = choose_context(a, prev_ctx, GLIMMER_CONTEXTS, GLIMMER_DEFAULT_CONTEXT)
+    ok(f"context: {ctx} tokens" + (" (recommended)" if ctx == GLIMMER_DEFAULT_CONTEXT else ""))
+    par = int(getattr(a, "parallel", None) or prev.get("parallel") or 2)
+    ok(f"answers at once: {par}")
+    ok(f"model folder: {d}")
+
+    llama = tools_step(a)                                # 3
+    meta = build_step(a, pc, llama, MODEL_HOST_TARGET)   # 4
+    if not MODEL_HOST_EXE.exists():
+        fail(f"the engine was not built ({MODEL_HOST_EXE})",
+             f"the reason is in the build's messages above ({MODEL_HOST_TARGET} needs a Pascal 6.1 "
+             "(Tesla P40 / GTX 10) or newer card, or an AMD RDNA 3 / 4 GPU on Linux)")
+
+    got = glimmer_model_step(a, d)                       # 5
+    if got is None:
+        return None
+    cfg_path = write_config_glimmer(a, pc, meta, d, got, ctx, par, models_root, prev)
+    # CTX-3's setup half (P3 item 1): the host's --plan over the config just written.  The host's --plan is not
+    # the plan check's verdict format yet (GL1.1): the check is a spoken skip and the setup goes on.
+    def gl_reask(was_ctx, was_par):
+        new_ctx = choose_context(a, was_ctx, GLIMMER_CONTEXTS, GLIMMER_DEFAULT_CONTEXT)
+        return new_ctx, was_par
+
+    def gl_rewrite(par, ctx):
+        return write_config_glimmer(a, pc, meta, d, got, ctx, par, models_root, prev)
+
+    return setup_plan_check(a, cfg_path, MODEL_HOST_EXE, GLIMMER_SHOWN, gl_reask, gl_rewrite)
+
+
 def set_up_and_serve(a, prev: dict) -> tuple | None:
     """On the setup's screen: the setup, then Saguaro running on the same screen - its server's output there, Ctrl+C
     stops it.  (The config, the server's exit code or None when it was not started), or None when the model was not
@@ -16010,7 +16447,8 @@ def model_option(a) -> str | None:
         return (f"--model {a.model}: not a model Saguaro knows - one of " + ", ".join(named_quants()) +
                 f", {DS4}, {MM3}, {HY4}, {ERNIE} (on saguaro-ds4: Maya-XS / -S / -M), cyber-frost = {QFN_SHOWN} CYBER-FROST quant, "
                 f"{Q.IK2_IDS[0]} = {IK2_SHOWN}, {LING_MODEL_NAME} = {LING_SHOWN}, qwen4-35b-a3b = "
-                f"{QWEN4}, or a "
+                f"{QWEN4}, nemochonk = {NEMOCHONK_SHOWN} (Nano / Flash, on saguaro-model), "
+                f"glimmer = {GLIMMER_SHOWN} (on saguaro-model), or a "
                 "GLM-5.3-Flash download: " + ", ".join(MODELS))
     family, key = hit
     if family == "glm":
@@ -16061,6 +16499,13 @@ def model_option(a) -> str | None:
         a.model = LING
         if key is not None:
             a.ling_quant = key
+        return None
+    if family == "glimmer":                            # (Muse Glimmer 1.5 30B on the model host: the Q5 default
+        a.model = GLIMMER                              #  pack on every host - one offer, no quant flag)
+        return None
+    if family == "nemochonk":                          # (NemoChonk: the family by its name - the geometry then
+        a.model = NEMOCHONK                            #  asked at the setup - or named by --model, which carries
+        a.nc_geometry = key                            #  it (None: the family, the geometry asked))
         return None
     a.model, flag = {"deepseek": (DS4, "ds4_quant"), "hy4": (HY4, "hy4_quant")}.get(family, (MM3, "mm3_quant"))
     if key is not None:
