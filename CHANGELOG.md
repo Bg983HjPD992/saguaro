@@ -167,7 +167,6 @@ on every host, not release candidates.
   stale lines); the gate's steps clean up the session saves they write and refuse a full disk before the card
   protocol (a full disk no longer fails a later step with a misleading "auto session cap 0 MiB"); and the
   long-context check runs with thinking off.
-<<<<<<< HEAD
 - **NemoChonk's decode GEMVs take per-card interleaved-decode tables (`NEMOCHONK_MMVQ_IL`, on).** The tables
   (the port of QFN's, [docs/MMVQ_IL_TABLE.md](docs/MMVQ_IL_TABLE.md)) give every quant type its measured
   rows-a-warp shape - on the T4 the grouped experts' GEMV runs 76 -> 131 and 91 -> 148 GB/s - and every cell
@@ -188,14 +187,12 @@ on every host, not release candidates.
   D2D state snapshots (N2, ExLlamaV3's gated_delta_net shape); the two are bitwise the same (gdp_replay_test),
   and a geometry too narrow to stage the inputs keeps the snapshot path on its own.
   `NEMOCHONK_GDP_ROLLBACK=snapshot` forces the old snapshot path everywhere (the A/B's arm).
-=======
 - Qwen: a picture prompt no longer joins the reads beside the slots, where its picture was dropped - with other
   requests running, the model did not see the picture at all (#35, thanks to StrikeDeader).
 - Qwen: a picture conversation resumes past its first picture instead of reading its history again every turn
   (#36, thanks to StrikeDeader): an identical 15,270-token request went from 0 reused / 10.6 s to 15,265 reused / 1.0 s.
 - Qwen: a VRECLAIM no longer holds the reads that hold the loan it waits for - the elastic picture encoder stopping
   during a read no longer hangs the engine until the stall watch ends it (#37, thanks to StrikeDeader).
->>>>>>> saguaro/q1-rc2
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
