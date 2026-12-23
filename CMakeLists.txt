@@ -1395,7 +1395,13 @@ int main() {
     add_executable(maya-ds4 src/ds4/ds4_main.cpp src/ds4/ds4_model.cu src/ds4/ds4_kernels.cu src/ds4/ds4_vision.cu
                               src/ds4/ds4_gguf.cu src/ds4/ds4_gguf_cpu.cpp src/ds4/ds4_iq.cu src/ds4/ds4_iq_cpu.cpp
                               src/ds4/ds4_lt.cu src/ds4/ds4_host_ar.cpp src/ds4/ds4_packinfo.cpp
-                              src/ds4/ds4_arch_defaults.cpp)
+                              src/ds4/ds4_arch_defaults.cpp
+                              # (fix pass 3, the review's item 5: the elastic pool's VMM calls are the runtime's -
+                              # the pool holds a saguaro::mem::Backend* and calls the family (MANAGER RULING 12-21
+                              # Q3); CudaBackend's implementation (the one source of the CUDA driver-entry and the
+                              # HIP hipMem* forms) compiles into the engine, its HIP half behind the probe's
+                              # SAGUARO_MEM_HIP_VMM below)
+                              runtime/mem/src/backend_cuda.cpp)
     set_target_properties(maya-ds4 PROPERTIES OUTPUT_NAME saguaro-ds4)   # the program's name (the target keeps its old one)
     # `include`: ds4_arch_defaults.cpp reads the generated per-arch rows
     # (include/saguaro/config/arch_rows_generated.hpp; PLAN-p6-arch-rows, P6 item 6)
@@ -1453,12 +1459,17 @@ int main() {
       target_sources(maya-ds4 PRIVATE src/ds4/ds4_peer_calibrate.cu)
       target_link_libraries(maya-ds4 PRIVATE maya_mmq)
     endif()
-    if(MAYA_ENABLE_HIP)   # (PLAN-bl22-ds4-elastic-hip: the elastic pool (src/ds4/ds4_elastic.hpp over
-                          #  src/ds4/ds4_elastic_hip.hpp) grows the conversations' KV on hipMemAddressReserve /
-                          #  hipMemCreate / hipMemMap / hipMemSetAccess when this ROCm ships them, as saguaro-hy4's,
-                          #  saguaro-ik2's, saguaro-ling's and saguaro-glm's growing caches do; where a piece is
-                          #  missing the pool keeps refusing and every conversation's KV is allocated whole, as it
-                          #  always was on AMD - el_open's NOTE is the one message)
+    if(MAYA_ENABLE_HIP)   # (fix pass 3, the review's item 5 / MANAGER RULING 12-21 Q3: the elastic pool
+                           #  (src/ds4/ds4_elastic.hpp) is one source now - it calls the runtime's VMM family
+                           #  through a Backend* - and CudaBackend (runtime/mem/src/backend_cuda.cpp, compiled
+                           #  into the engine above) carries the two implementations: the CUDA driver-entry form
+                           #  and, on HIP, ROCm's own hipMemAddressReserve / hipMemCreate / hipMemMap /
+                           #  hipMemSetAccess where this ROCm ships them, as saguaro-hy4's, saguaro-ik2's,
+                           #  saguaro-ling's and saguaro-glm's growing caches do.  This probe decides which the
+                           #  HIP build carries (SAGUARO_MEM_HIP_VMM guards backend_cuda.cpp's hipMem* branch);
+                           #  where a piece is missing the stub branch refuses, the pool's init refuses, and
+                           #  every conversation's KV is allocated whole, as it always was on AMD - el_open's
+                           #  NOTE is the one message)
       set(_ds4_hip_vmm OFF)
       if(TARGET hip::host)
         include(CheckCXXSourceCompiles)
@@ -1488,8 +1499,8 @@ int main() {
         set(_ds4_hip_vmm ${DS4_HIP_HAS_VMM})
       endif()
       if(_ds4_hip_vmm)
-        target_compile_definitions(maya-ds4 PRIVATE SAGUARO_DS4_HIP_VMM=1)
-        message(STATUS "Saguaro: saguaro-ds4 grows its conversations' KV on HIP virtual memory")
+        target_compile_definitions(maya-ds4 PRIVATE SAGUARO_MEM_HIP_VMM=1)
+        message(STATUS "Saguaro: saguaro-ds4's mem backend grows its conversations' KV on HIP virtual memory")
       else()
         message(STATUS "Saguaro: this ROCm has no hipMemCreate / hipMemMap - saguaro-ds4 keeps its conversations' KV whole")
       endif()
@@ -2679,6 +2690,19 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(gpu_fake_unified_test PRIVATE maya_gpu_fake maya_warnings Threads::Threads)
   add_test(NAME gpu_fake_unified_test COMMAND gpu_fake_unified_test)
   set_tests_properties(gpu_fake_unified_test PROPERTIES TIMEOUT 120)
+  # (fix pass 3, the review's item 5 / MANAGER RULING 12-21 Q3: the rewired elastic pool - src/ds4/ds4_elastic.hpp
+  #  calls the runtime's VMM family through a saguaro::mem::Backend* (CudaBackend, runtime/mem/src/backend_cuda.cpp,
+  #  the one source of the CUDA driver-entry and the HIP hipMem* forms) over gpu::fake's driver surface, the
+  #  gpu_fake_unified_test pattern above - so the pool's whole path runs on CPU: init's granularity and refusals,
+  #  add/fill/grow/release, grow's all-or-nothing rollback against a failing map / grant (a FlakyBackend wrapper),
+  #  the tail's give / take-back with the bytes kept, audit, the destructor.  No GPU, no CUDA toolkit.)
+  add_executable(ds4_elastic_pool_test
+    tests/ds4_elastic_pool_test.cpp runtime/mem/src/backend_cuda.cpp)
+  target_include_directories(ds4_elastic_pool_test PRIVATE
+    src/gpu/fake/compat src/gpu/fake runtime/mem/include src/ds4)
+  target_link_libraries(ds4_elastic_pool_test PRIVATE maya_gpu_fake maya_warnings Threads::Threads)
+  add_test(NAME ds4_elastic_pool_test COMMAND ds4_elastic_pool_test)
+  set_tests_properties(ds4_elastic_pool_test PROPERTIES TIMEOUT 120)
   # p3-step-overhead (1.4 P3 item 7; SPEC PERF-9, ref/ARCH-saguaro.md 2.2 + 2.4, ref/P3-BREAKDOWN.md):
   # the hot-path budget's CI micro-benchmark - the P3 per-step library calls (the claim/growth
   # comparison, the broker's anything-queued flag, the displacement check, the pre-grow watermark,

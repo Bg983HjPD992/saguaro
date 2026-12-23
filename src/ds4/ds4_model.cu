@@ -1227,6 +1227,19 @@ struct WinPlan {
 // (DS4_READER) the conversation a background prompt read's device run writes, on its threads; -1 everywhere else
 static thread_local int g_rd_seq = -1;
 
+// The engine's real device-query backend (fix pass 3, the review's items 5 + 8): make_cuda_backend() - the
+// designated takeover QFN's route names for the rejecting observer (engines/qfn/include/strata/core/mem_route.hpp:
+// the P2 placeholder, "make_cuda_backend() is the designated takeover").  The route's Ledger keeps its rejecting
+// observer_backend() - the engine makes the raw calls itself (MEM-1, observe-only, unit 1's wiring) - and this
+// backend serves the engine's own components that need a real device query: the elastic pool's VMM family
+// (MANAGER RULING 12-21 Q3) and the load-time overhead meter's mem_get_info (MEM-3).  It never allocates for the
+// engine.  Leaked, never destroyed: the pool's and the meter's windows can outlive their callers' scope (the
+// route's ledger() note, same reason).
+saguaro::mem::Backend& mem_real_backend() {
+    static saguaro::mem::Backend* b = saguaro::mem::make_cuda_backend();
+    return *b;
+}
+
 }  // namespace
 
 // ------------------------------------------------------------------ the model
@@ -2085,7 +2098,7 @@ struct Model::Impl {
         std::vector<int> ids;
         for (const Dev& d : devs) ids.push_back(d.id);
         el = std::make_unique<elastic::Pool>();
-        if (!el->init(ids, o.seqs)) {
+        if (!el->init(ids, o.seqs, &mem_real_backend())) {
             el.reset();
             std::fprintf(stderr, "saguaro ds4: elastic KV: no virtual memory on these GPUs - every conversation's KV "
                                  "allocated whole, as without it%s\n", asked > 0 ? " (DS4_ELASTIC_CONV=1)" : "");

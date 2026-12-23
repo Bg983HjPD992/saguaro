@@ -30,11 +30,13 @@
 namespace saguaro::mem {
 namespace {
 
-// ---- the VMM family's two implementations (MANAGER RULING 12-21 Q3; DESIGN-p7-ds4: "mem/ owns VMM") ----
+// ---- the VMM family's implementations (MANAGER RULING 12-21 Q3; DESIGN-p7-ds4: "mem/ owns VMM") ----
 // The shapes src/ds4/ds4_elastic.hpp carried (its CUDA Vmm driver-entry block and its HIP hipMem* block,
 // hy4's G12/G15/G16 rules) live here now - one home, not a second implementation.  Each branch defines the
 // vmm_op_* helpers the Backend VMM family's overrides delegate to; the DS4 elastic pool calls the family
-// through a Backend*, never these directly.
+// through a Backend*, never these directly.  Three branches: CUDA's driver-entry form; HIP's hipMem* form
+// where this ROCm ships it (the configure-time probe, SAGUARO_MEM_HIP_VMM); and a refusing stub where it does
+// not, so a HIP build without the API keeps the pre-family behaviour (the granule 0, the pool refusing).
 
 #if !defined(MAYA_USE_HIP)
 // CUDA: the driver's virtual-memory entry points, resolved through the runtime's entry-point query (no link
@@ -160,10 +162,12 @@ inline BackendError vmm_op_set_access(int dev, void* base, size_t off, size_t by
     return from_cu(vmm_api().access((CUdeviceptr) ((uintptr_t) base + off), bytes, &d, 1));
 }
 
-#else  // MAYA_USE_HIP - ROCm's own virtual memory API (hipMemAddressReserve / hipMemCreate / hipMemMap /
-// hipMemSetAccess), the shapes src/ds4/ds4_elastic.hpp's HIP branch carried (hy4's G12/G15/G16), moved here.
-// Available only where this ROCm ships them and the card reports virtual memory management; otherwise the
-// granule is 0 and the DS4 pool refuses (every conversation's KV allocated whole, as before).
+#elif defined(SAGUARO_MEM_HIP_VMM)  // MAYA_USE_HIP with the configure-time probe's verdict - ROCm's own virtual
+// memory API (hipMemAddressReserve / hipMemCreate / hipMemMap / hipMemSetAccess), the shapes
+// src/ds4/ds4_elastic.hpp's HIP branch carried (hy4's G12/G15/G16), moved here.  Available only where this ROCm
+// ships them (the probe, cmake's DS4_HIP_HAS_VMM check, behind the definition) and the card reports virtual
+// memory management; otherwise the stub branch below refuses and the granule is 0 (the DS4 pool refuses, every
+// conversation's KV allocated whole, as before).
 
 // the driver's last answer in its own words, on stderr: the call, hipGetErrorString, the bytes and where
 // (ds4_elastic.hpp's hip_why - the refusal a VMM call leaves is named here, the runtime's last error clean)
@@ -360,6 +364,50 @@ inline BackendError vmm_op_set_access(int dev, void* base, size_t off, size_t by
     if (base == nullptr) return BackendError::invalid_argument;
     if (!hip_grant(dev, (uint64_t) (uintptr_t) base, off, bytes)) return BackendError::unknown;
     return BackendError::ok;
+}
+#else  // MAYA_USE_HIP without the configure-time probe's verdict - this ROCm does not ship the hipMem* virtual
+// memory API: the family refuses with BackendError::unsupported and writes the out-params, exactly as the
+// interface's additive default does (backend.hpp), so the granule is 0, the DS4 pool's init refuses, and every
+// conversation's KV is allocated whole - the behaviour a HIP build without the API had before the family existed.
+inline BackendError vmm_op_supported(int dev, bool* supported) {
+    (void) dev;
+    if (supported != nullptr) *supported = false;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_granularity(int dev, size_t* gran) {
+    (void) dev;
+    if (gran != nullptr) *gran = 0;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_reserve(int dev, size_t bytes, size_t alignment, void** ptr) {
+    (void) dev; (void) bytes; (void) alignment;
+    if (ptr != nullptr) *ptr = nullptr;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_addr_free(void* ptr, size_t bytes) {
+    (void) ptr; (void) bytes;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_create(int dev, size_t bytes, uint64_t* handle) {
+    (void) dev; (void) bytes;
+    if (handle != nullptr) *handle = 0;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_release(uint64_t handle) {
+    (void) handle;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_map(int dev, void* ptr, size_t bytes, uint64_t handle) {
+    (void) dev; (void) ptr; (void) bytes; (void) handle;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_unmap(int dev, void* ptr, size_t bytes) {
+    (void) dev; (void) ptr; (void) bytes;
+    return BackendError::unsupported;
+}
+inline BackendError vmm_op_set_access(int dev, void* base, size_t off, size_t bytes) {
+    (void) dev; (void) base; (void) off; (void) bytes;
+    return BackendError::unsupported;
 }
 #endif  // MAYA_USE_HIP
 
