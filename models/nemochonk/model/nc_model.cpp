@@ -240,7 +240,7 @@ sm::Status NcModel::bind(const BindInput& in) {
         }
         const loader::Geometry& g = loaded_->geo;
         costs_ = price(*loaded_, mtp_loaded_.get());
-        costs_.head_split = head_split_on(costs_.head_type);
+        costs_.head_split = head_split_on(costs_.head_type, costs_.head_in);
         costs_.pair_split = pair_split_on();
         costs_.ep = ep_on();
         if (!have_place_) {
@@ -443,6 +443,13 @@ sm::Status NcModel::bind(const BindInput& in) {
                 throw std::runtime_error(n + ": ggml type " + std::to_string(t.type) +
                                          " has no dense matmul on this backend");
             const int64_t in = (int64_t) t.shape.at(0);
+            // the row cut's same question (moe::rows_cut_ok, PLAN-nc-tp-col-cut): the rows go whole, so
+            // the type must have rows and the row's width a whole number of its blocks for the stride
+            // (row_bytes) to be exact - every type the dense path reads answers yes at the published
+            // shapes; the throw stays as the last guard
+            if (!moe::rows_cut_ok(t.type, in))
+                throw std::runtime_error(n + ": the row cut has no host gather for ggml type " +
+                                         std::to_string(t.type) + " at " + std::to_string(in) + " columns");
             const size_t rb = moe::row_bytes(t.type, (size_t) in);
             int64_t out = 0;
             for (const auto& s : segs) out += s.second;
@@ -582,7 +589,7 @@ sm::Status NcModel::bind(const BindInput& in) {
             const int ns = (int) place_.stages.size();
             // (the vocab-row split is the layer split's; under a TP group the head stays whole on the last
             // stage's rank 0 - the group's vocab split is glm_tp_vocab_rows' shape, a later step)
-            if (ns > 1 && head_split_on(ht.type) && tp_w_ == 1) {
+            if (ns > 1 && head_split_on(ht.type, hin) && tp_w_ == 1) {
                 const size_t rb = moe::row_bytes(ht.type, (size_t) hin);
                 for (int si = 0; si < ns; ++si) {
                     Weights::HeadPart hp;
@@ -2091,8 +2098,13 @@ float* NcModel::replay_o(int dev) {
     return gdp_o_[seat].as<float>();
 }
 
-bool NcModel::head_split_on(uint32_t head_type) {
-    return dev::on_device() && ops::mat_supported(head_type) && !std::getenv("NEMOCHONK_HEAD_ONE");
+bool NcModel::head_split_on(uint32_t head_type, int64_t head_in) {
+    // the split head's rows are gathered whole by row_bytes (the head_parts upload): the same question as
+    // the row cut's (moe::rows_cut_ok, PLAN-nc-tp-col-cut) - the type has rows and the row's width a whole
+    // number of its blocks (the K-quants' 256; the published heads' dim is) - so the booking (head_on from
+    // costs_.head_split) and the bind's split agree for every type either answers yes for
+    return dev::on_device() && ops::mat_supported(head_type) && moe::rows_cut_ok(head_type, head_in) &&
+           !std::getenv("NEMOCHONK_HEAD_ONE");
 }
 
 // the head over n rows of h (on the current stage's card) into lg (any card or the host): the split parts each

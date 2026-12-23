@@ -179,9 +179,10 @@ public:
     };
 
     static constexpr int kHeadTile = 32;
-    // the card build splits output.weight by vocab rows over every stage when its type has the card's mat path
+    // the card build splits output.weight by vocab rows over every stage when its type has the card's mat
+    // path and its rows gather whole (moe::rows_cut_ok - the K-quants' 256-block; PLAN-nc-tp-col-cut)
     // (NEMOCHONK_HEAD_ONE=1: on the last card); price()'s callers set NcCosts::head_split from it
-    static bool head_split_on(uint32_t head_type);
+    static bool head_split_on(uint32_t head_type, int64_t head_in);
     // the card build's pair split of each P2P pair's projections (NEMOCHONK_PAIR_SPLIT=0: off) and expert
     // parallel over the pair (NEMOCHONK_EP=0: off; the layer split's pair partner's stage, or - under a
     // TP group - the group's own rank 1, the within-a-group split); NcCosts::pair_split / ep

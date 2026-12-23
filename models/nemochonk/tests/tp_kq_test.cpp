@@ -5,15 +5,16 @@
 // so unsloth's UD-Q2_K_XL / UD-Q3_K_XL (Q5_K / Q6_K dense weights, on the setup's menu) refused to load
 // on any PC where the planner picked a pair.
 //
-// Arm 1 (the fault, pinned first): the stock tiny's geometry with Q6_K on the column-cut tensors whose
-// rows are whole 256-blocks (the DSA attn_output, the ffn_down - the GDP attn_output's 128 columns are
-// not whole, and stay BF16).  A TP2 plan's member ranges (64 / 128 columns) are not whole blocks either:
-// the planner picks the pair without asking, and bind refuses at the first cut.  The pack itself loads and
+// Arm 1: the stock tiny's geometry with Q6_K on the column-cut tensors whose rows are whole 256-blocks
+// (the DSA attn_output, the ffn_down - the GDP attn_output's 128 columns are not whole, and stay BF16).
+// A TP2 plan's member ranges (64 / 128 columns) are not whole blocks either, so the planner refuses the
+// pair - one line naming the tensor - and bind refuses with the planner's line.  The pack itself loads and
 // runs on one card (the Q6_K tensors go through mat()).
 //
-// (Later steps extend this test: the aligned tiny's Q4_K / Q5_K / Q6_K / IQ4_XS cut tensors run greedy-
-// identical to the single card's under a pair, the planner refuses a pair it cannot cut by name, the
-// booking counts the cut bytes exactly, and the split head's Q6_K rows run bit-identical.)
+// Arms 2 and 3: the TP-aligned tiny's Q4_K / Q5_K / Q6_K / IQ4_XS cut tensors (attn_q's and ffn_up's
+// rows, attn_output's and ffn_down's columns) - the planner chooses the pair, the cut gathers whole
+// blocks, the pair's greedy output is the single card's; the split head's Q6_K rows under the layer split -
+// bit-identical to the single card's.
 #include "nemochonk/model/nc_model.hpp"
 #include "nemochonk/ref/fixture.hpp"
 
@@ -59,6 +60,12 @@ static ex::TopologyFacts mangonel() {
     }
     t.links.p2p_gbs = {{0, 10.0, 0, 0}, {10.0, 0, 0, 0}, {0, 0, 0, 10.0}, {0, 0, 10.0, 0}};
     return t;
+}
+
+static uint64_t used(int dev) {
+    size_t f = 0, t = 0;
+    fake::mem_get_info(&f, &t, dev);
+    return (uint64_t) (t - f);
 }
 
 struct Out {
@@ -112,6 +119,10 @@ static bool greedy(const Out& a, const Out& b, int V, double* worst_abs) {
     return greedy_same(a.read, b.read, V, worst_abs) && greedy_same(a.dec, b.dec, V, worst_abs) &&
            greedy_same(a.verify, b.verify, V, worst_abs) && greedy_same(a.two, b.two, V, worst_abs) &&
            greedy_same(a.draft, b.draft, V, worst_abs) && a.drafted == b.drafted;
+}
+static bool same(const Out& a, const Out& b) {
+    return a.read == b.read && a.dec == b.dec && a.verify == b.verify && a.two == b.two && a.draft == b.draft &&
+           a.drafted == b.drafted;
 }
 
 // the conversation script every placement runs (model_place_fake_test's)
@@ -244,6 +255,34 @@ int main() {
             std::fprintf(stderr, "  aligned tp2: greedy-identical %s, worst logit drift %.3g\n", g ? "yes" : "NO",
                          worst);
             CHECK(g, "aligned tp2: greedy-identical to the single card's (drafted tokens included)");
+        }
+
+        // ---- the split head's rows in Q6_K (the aligned pack's output.weight, its 256 columns a whole
+        // 256-block): under the layer split the head parts' rows gather whole by row_bytes (head_split_on's
+        // rows_cut_ok answer) and the run is bit-identical to the single card's - the layer split moves
+        // bytes, it computes nothing differently
+        {
+            sm::ModelConfig cfg;
+            cfg.pack = nemochonk::ref::fixture("tiny-tp-kq.blk.gguf");
+            const loader::Loaded L = loader::load(cfg.pack, "", "", "");
+            const NcCosts costs = price(L);
+            NcPlacement p;
+            CHECK(place(costs, row_plan(NcLayout::layer_split, {0, 1}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                      p.n() == 2,
+                  "the layer split over the pair");
+            NcModel m(cfg, NcOptions{}, &p);
+            const sm::Status st = m.bind({});
+            CHECK(st.ok, "the split Q6_K head binds: %s", st.message.c_str());
+            CHECK(m.costs().head_split, "the Q6_K head splits (the CPU build's mat_supported says yes)");
+            const std::vector<uint64_t> sw = m.stage_weight_bytes();
+            CHECK(sw[0] > 0 && sw[1] > 0 && used(0) >= sw[0] + m.stage_scratch_bytes(0) &&
+                      used(1) >= sw[1] + m.stage_scratch_bytes(1),
+                  "both cards hold their stage's weights + scratch");
+            NcModel m1(cfg);
+            CHECK(m1.bind({}).ok, "the split head's reference: single bind");
+            const Out ref = script(m1, tok, "aligned single (head)");
+            const Out o = script(m, tok, "layer split, Q6_K head");
+            CHECK(same(o, ref), "the layer split: the single-card logits bit for bit");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: exception %s\n", e.what());

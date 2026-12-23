@@ -248,7 +248,7 @@ inline sm::ModelSpec describe(const sm::ModelConfig& cfg) {
         // the placement over the config's device set (bind() places with the same function); a set the family
         // cannot place on reports a placement with no card and the reason
         NcCosts costs = price(L, M ? &*M : nullptr);
-        costs.head_split = NcModel::head_split_on(costs.head_type);   // (bind's split)
+        costs.head_split = NcModel::head_split_on(costs.head_type, costs.head_in);   // (bind's split)
         costs.pair_split = NcModel::pair_split_on();
         costs.ep = NcModel::ep_on();
         NcPlacement pl;

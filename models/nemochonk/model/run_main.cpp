@@ -159,7 +159,7 @@ int main(int argc, char** argv) {
             L.geo = loader::with_mtp_block(L.geo);
         }
         NcCosts costs = price(L, M ? &*M : nullptr);
-        costs.head_split = NcModel::head_split_on(costs.head_type);
+        costs.head_split = NcModel::head_split_on(costs.head_type, costs.head_in);
         costs.pair_split = NcModel::pair_split_on();
         costs.ep = NcModel::ep_on();
         ex::Plan plan;
