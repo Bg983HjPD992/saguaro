@@ -36,7 +36,11 @@ What is pinned, per the plan's asks:
   * the g3-metrics check against a fake metrics endpoint (the plan's ask - "test with a fake metrics
     endpoint"): it reads the BETA's server on the kit's own port - used when it answers, started by the
     check when it does not and stopped again when the check started it - never the config's port (8080,
-    production's on the card boxes); --metrics-url still points elsewhere;
+     production's on the card boxes); --metrics-url still points elsewhere;
+  * PLAN-g4-pressure-cleanup: the saving checks (gm/g4-saves/g4-smoke) carry the disk-space pre-check BEFORE
+    the card protocol (a refusal before anything is claimed, stopped or loaded), --keep-work rides through to
+    the gates' run.py call and the release gate's step tools, and mu1-reconcile's scenario deletes its run's
+    own session saves when it ends (--keep-work keeps them);
   * the table and the CLI's refusals (unknown host, the production install as --beta).
 
     /opt/llm/saguaro/.venv/bin/python -m unittest tools.test_p3_exit -v   (stdlib only)
@@ -168,13 +172,58 @@ class CheckTable(unittest.TestCase):
         for host in P.HOSTS:
             for a in (knobs(), knobs(**FULL), knobs(config="saguaro-q.json", build_dir="build-hip",
                                                     metrics_url="http://127.0.0.1:8080/metrics"),
-                      knobs(**FULL, hold_unloaded=HOLD_SPEC)):
+                      knobs(**FULL, hold_unloaded=HOLD_SPEC), knobs(**FULL, keep_work=True)):
                 for c in P.checks_for(host, a):
                     if c.get("notrun"):
                         continue
                     p = subprocess.run(["bash", "-n"], input=RG._mask_key(c["script"], a), text=True,
                                        capture_output=True)
                     self.assertEqual(p.returncode, 0, f"{host}/{c['name']}: {p.stderr[:300]}")
+
+
+class PressureCleanup(unittest.TestCase):
+    """PLAN-g4-pressure-cleanup: the three checks that run a saving step carry the plan's disk-space pre-check
+    BEFORE the card protocol (a refusal happens before anything is claimed, stopped or loaded); --keep-work
+    rides through to the gates' run.py call and the release gate's step tools; and mu1-reconcile's scenario
+    deletes its run's own session saves when it ends."""
+
+    def test_the_saving_checks_carry_the_pre_check_before_the_card_protocol(self):
+        by = {c["name"]: c for c in P.checks_for("mangonel", knobs(**FULL))}
+        for name, step in (("gm", "long-ctx"), ("g4-saves", "restart-saves"), ("g4-smoke", "served-smoke")):
+            s = by[name]["script"]
+            self.assertIn("REFUSED:", s, name)                       # the plan's pre-check refusal
+            self.assertIn("df -Pk", s, name)                         # ... reads the filesystem holding the saves
+            self.assertIn(f"({RG.STEP_SAVE_MIB[step]} + {RG.SAVE_CHECK_MARGIN_GB} * 1024) * 1024", s, name)
+            # the refusal comes before the card protocol's CLAIM line: nothing is claimed, stopped or loaded
+            self.assertLess(s.index("REFUSED:"), s.index('GATE_CLAIM="CLAIM p3-exit-mangonel'), name)
+        for name in ("gs", "g1", "g3", "g3-metrics", "g4", "step-overhead"):
+            self.assertNotIn("PLAN-g4-pressure-cleanup", by[name]["script"], name)
+
+    def test_keep_work_rides_to_the_gates_run_call_and_the_step_tools(self):
+        by = {c["name"]: c for c in P.checks_for("mangonel", knobs(**FULL, keep_work=True))}
+        self.assertIn('--out "$GATE_OUT" --keep-work', by["g4"]["script"])   # the G4 gate keeps its steps' saves
+        for name, tool in (("gm", "long_ctx_check.py"), ("g4-saves", "vision_smoke.py"),
+                           ("g4-smoke", "served_smoke.py")):
+            self.assertIn(tool, by[name]["script"], name)
+            self.assertIn("--keep-work", by[name]["script"], name)           # the step tools keep their folders
+        by = {c["name"]: c for c in P.checks_for("mangonel", knobs(**FULL))}   # (no keep_work: none carries it)
+        for name in ("g4", "gm", "g4-saves", "g4-smoke"):
+            self.assertNotIn("--keep-work", by[name]["script"], name)
+
+    def test_mu1_reconcile_deletes_its_run_s_sessions_unless_keep_work(self):
+        s = [c for c in P.checks_for("mac", knobs()) if c["name"] == "mu1-reconcile"][0]["script"]
+        self.assertIn("trap 'stop_srv;", s)                       # the EXIT trap ...
+        self.assertIn('rm -rf "$RUN/sessions"', s)                # ... deletes the run's saved conversations
+        self.assertIn("deletes its own saved conversations", s)   # (the NOTE says what the step ends with)
+        s = [c for c in P.checks_for("mac", knobs(keep_work=True)) if c["name"] == "mu1-reconcile"][0]["script"]
+        self.assertNotIn('rm -rf "$RUN/sessions"', s)             # --keep-work keeps them
+        self.assertIn("trap 'stop_srv;", s)                       # ... the trap still restores production
+
+    def test_keep_work_rides_through_the_cli(self):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = P.main(["mortar", "--dry-run", "--beta", BETA, "--keep-work"])
+        self.assertEqual(rc, 0)
+        self.assertIn("--keep-work", buf.getvalue())
 
 
 class CardProtocol(unittest.TestCase):
