@@ -11,7 +11,7 @@ To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
   each card and in RAM. If the machine is short, it says what is missing and which context fits, and loads anyway.
   While it runs, a conversation that needs more room waits while the expert cache and idle conversations give some
   back. Answers get slower instead of failing. An error for lack of memory is the last resort.
-- **Two new models, text only for now.** [NemoChonk](models/nemochonk.md) (Mistral 5 Nano and Flash) and
+- **Two new models, text only for now.** [NemoChonk](models/nemochonk.md) (Mistral 5 Nano) and
   [Muse Glimmer 1.5 30B](models/glimmer.md) run on a new shared engine program, `saguaro-model`, on NVIDIA and AMD.
   There is no Mac version. Neither is fully tuned yet. NemoChonk Nano (MXFP4) on 4x Tesla T4 writes 19.9 tokens/s
   with one chat and no drafting, and reads a 512-token prompt at 143 tokens/s. Glimmer has no measured speed yet.

@@ -6,8 +6,7 @@ program `saguaro-model`. There are two sizes:
 - **Nano** - [NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview):
   95.2 B parameters, 6.7 B used for each token.
 - **Flash** - [NemoChonk-Flash-422B-A24B-Preview](https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview):
-  422 B parameters, 24 B used for each token. Its files are 192 GB and more, so on most PCs a large part is read from
-  the SSD, which is slow.
+  422 B parameters, 24 B used for each token. The setup does not offer it yet: nobody has run it on Saguaro's engine.
 
 What to know first:
 
@@ -15,7 +14,7 @@ What to know first:
 - **NVIDIA and AMD.** There is no Mac version.
 - **Not fully tuned yet.** Only Nano on four Tesla T4 cards has a measured speed ([below](#speed)).
 - **An extra model.** It is no PC's default. Pick NemoChonk in the setup's model list, or run
-  `./saguaro.sh --setup --model nemochonk`; it then asks for the size (`nemochonk-nano` and `nemochonk-flash` name one).
+  `./saguaro.sh --setup --model nemochonk`.
 
 Back to [the models](../MODELS.md) and the [README](../../README.md).
 
@@ -28,29 +27,20 @@ use.** Read `LICENSE.mistral5` in the model's repository before you use it.
 
 ## The files
 
-Saguaro makes no quant of its own for this family. It reads the published files as they are.
+Saguaro makes no quant of its own for this family. It reads the published files as they are, and checks each download
+against its sha256. The setup offers the same Nano files on every PC, with the size of each and whether it fits yours. A
+file that is too big gives a warning and asks you to confirm.
 
-**Nano:**
-
-| File | From | Size | What it is |
+| File | From | Size | |
 | --- | --- | ---: | --- |
-| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 53.38 GB | the one measured below |
-| UD-Q4_K_XL | [unsloth](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 53.38 GB | in two parts; in spite of its name its experts are MXFP4 too |
-| Q2_K | ggml-org | 44.22 GB | smaller: part of the experts in Q2_K |
-| UD-IQ2_XXS | unsloth | 26.76 GB | the smallest |
-| MTP | ggml-org | 3.53 GB | the drafter (optional) |
+| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 53.4 GB | first screen; the one measured below |
+| Q2_K | ggml-org | 44.2 GB | first screen; part of the experts in Q2_K |
+| UD-Q2_K_XL | [unsloth](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 38.3 GB | under "more published files", the smallest |
+| UD-Q3_K_XL | unsloth | 49.9 GB | under "more published files" |
+| UD-Q8_K_XL | unsloth | 58.0 GB | under "more published files", the largest |
 
-**Flash:**
-
-| File | From | Size |
-| --- | --- | ---: |
-| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF) | 233 GB |
-| Q2_K | ggml-org | 192 GB |
-| MTP (the drafter, optional) | ggml-org | 9.44 GB |
-
-**What the engine can read.** A file runs when all its weights are in these formats: F32, F16, BF16, Q8_0, MXFP4,
-Q6_K, Q5_K, Q4_K, Q2_K, IQ3_S, IQ3_XXS, IQ2_S, IQ2_XS, IQ2_XXS, IQ1_S. It does not read Q3_K weights, so a Q3_K file
-does not load.
+The drafter (MTP, 3.53 GB, from ggml-org) comes with every file. unsloth's UD-Q4_K_XL holds the same experts as MXFP4,
+so it is not in the menu; you can import it.
 
 ## Where the experts live
 

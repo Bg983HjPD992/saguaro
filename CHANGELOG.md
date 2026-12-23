@@ -35,7 +35,7 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
   `no_peer`) and the engine switches of 1.3.11 to 1.3.13 go into the config's `"settings"` block. The Qwen engine stops
   the load on a key it does not know and names it; `python3 tools/settings_schema.py <config.json>` checks a config
   before a start. [docs/SETTINGS-TOML.md](docs/SETTINGS-TOML.md).
-- **Two new models on a new shared engine program, `saguaro-model`:** NemoChonk (Mistral 5 Nano and Flash) and Muse
+- **Two new models on a new shared engine program, `saguaro-model`:** NemoChonk Nano (Mistral 5) and Muse
   Glimmer 1.5 30B. Text only for now, on NVIDIA and AMD, not on the Mac, and not fully tuned yet. With several cards the
   layers are shared out over them. Contexts go up to 1M. NemoChonk Nano (MXFP4) on 4x Tesla T4, every expert in VRAM:
   one chat without drafting writes 19.9 tokens/s, a 512-token prompt reads at 143 tokens/s, and its output matches

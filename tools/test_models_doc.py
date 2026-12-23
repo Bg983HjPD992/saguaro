@@ -66,9 +66,10 @@ DOC_NAMES = {
     ("ik2", "strata-sq-10"): "SQ-10",
     ("ling", "maya-s"): "Maya-S", ("ling", "maya-m"): "Maya-M", ("ling", "maya-l"): "Maya-L",
     ("ernie", "ernie-xs"): "Maya-XS", ("ernie", "ernie-s"): "Maya-S", ("ernie", "ernie-m"): "Maya-M",
-    # NemoChonk's two geometries (the setup asks the geometry, then the pack; the packs are a sub-choice the page
-    # names under each geometry, not a (family, key) of its own here)
-    ("nemochonk", "nano"): "Nano", ("nemochonk", "flash"): "Flash",
+    # NemoChonk's offered geometry (the setup's menu picks the pack; the packs are a sub-choice the page names
+    # under the geometry, not a (family, key) of its own here).  Flash is not offered in this release
+    # (PLAN-nc-gl-quant-menu.md: no measured run on our engine yet) - no (nemochonk, flash) here until one shows.
+    ("nemochonk", "nano"): "Nano",
 }
 
 # the setup's questions, per family: the (family, key) pairs it offers on a PC that can run everything
@@ -83,9 +84,10 @@ OFFERED = {
     "ling": [("ling", k) for f, k, _, _ in Q.QUANTS if f == "ling"],
     "ernie": [("ernie", k) for k in maya.ERNIE_QUANTS],
     "qwen4": [("qwen4", f"{m}-{q}") for m in maya.Q4F.released() for q in maya.Q4F.offered(m)],
-    # the model host's two families: NemoChonk's two geometries (the setup asks the geometry, then the pack);
-    # Muse Glimmer has one default pack on every host, no quant key to offer
-    "nemochonk": [("nemochonk", "nano"), ("nemochonk", "flash")],
+    # the model host's two families: NemoChonk offers Nano only in this release (Flash is held - PLAN-nc-gl-
+    # quant-menu.md, no measured run on our engine yet); Muse Glimmer's menu packs are a sub-choice of the family,
+    # no quant key to offer
+    "nemochonk": [("nemochonk", "nano")],
     "glimmer": [],
 }
 DOC_NAMES.update({("qwen4", f"{m}-{q}"): e["quants"][q]["type"] for m, e in maya.Q4F.models().items()

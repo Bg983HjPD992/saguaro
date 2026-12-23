@@ -1,16 +1,23 @@
-"""tools/glimmer/setup.py - Muse Glimmer 1.5 30B's setup side (PLAN-glimmer GL1.6).
+"""tools/glimmer/setup.py - Muse Glimmer 1.5 30B's setup side (PLAN-glimmer GL1.6; the 12-22 quant menu,
+PLAN-nc-gl-quant-menu.md).
 
 The family in the stock setup, written so it only needs the family's registered name (the brief's base note):
-the catalog (tools/glimmer/models.json) names the published files, the per-host offer, the fit figures and the
-download notice; this module reads them and gates them.  The engine is the model host (saguaro-model: GL1.1's
-Model on the 1.4 runtime, the family registered in it as NemoChonk is) - host_config() below is the config it
-serves; the fit is the host's `--plan` (the family's placement, ENGINE below), the figures here are the plan's
-pre-engine ones (ref/PLAN-glimmer.md §§3/6).  The family is registered (families/glimmer.py, the model question):
-the setup offers it (saguaro.py set_up_glimmer, entry_default() the download every host gets) - and by Q2 it is
-served only once GL1 ships.
+the catalog (tools/glimmer/models.json) names the published files, the menu's packs, the per-host fit figures
+and the download notice; this module reads them and gates them.  The 12-22 menu (PLAN-nc-gl-quant-menu.md): six
+published packs on every PC - the first screen's Meta INT4 Q4_K (the default, Meta's trained recipe), unsloth's
+UD-Q5_K_M and ggml-org's Q8_0, and beside them Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL under "more published files"
+(first_screen() / more_packs() below) - each pack the model file + the DFlash-2 drafter, no mmproj: the model
+host serves no pictures in this release, text only.  Files the engine's supported() cannot read (the IQ2..IQ3 /
+Q2_K_XL / Q3_K_XL / UD-IQ4_XS / BF16 files, until nc-gl-quant-types merges their types), the NVFP4 files
+(Blackwell-only) and every mmproj sit in the catalog's "held_types": held() below reads them, and neither
+packs() nor importable() offers them - the pins wait on record.  The engine is the model host (saguaro-model:
+GL1.1's Model on the 1.4 runtime, the family registered in it as NemoChonk is) - host_config() below is the
+config it serves; the fit is the host's `--plan` (the family's placement, ENGINE below), the figures here are
+the plan's pre-engine ones (ref/PLAN-glimmer.md §§3/6).  The family is registered (families/glimmer.py, the
+model question): the setup offers it (saguaro.py set_up_glimmer, entry(pack) the download each pick gets).
 
-The gate (Q5): every file offered for download is a published one, pinned by Hugging Face revision and sha256
-- Saguaro makes no quant of its own, nothing here is re-quantized.  The catalog's pins are the manager's
+The gate (Q5): every file offered for download is a published one, pinned by Hugging Face revision and sha256 -
+Saguaro makes no quant of its own, nothing here is re-quantized.  The catalog's pins are the manager's
 (ref/hf-pins-20261220.txt - the Hugging Face trees at each repo's pinned revision); pinned() below still holds
 any file whose name, exact size or sha256 is missing or malformed (the house's published gate as
 tools/hy4/download.json's), so nothing unpinned is ever offered.  The license files come down by name from the
@@ -44,23 +51,25 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 WEIGHTS_GIB = 13.89          # the Q4_K weights on a card, the embedding in host RAM (14.92 GB)
 EMBED_GIB = 0.70             # the embedding, kept in host RAM and dequantised per token (0.756 GB)
 DRAFTER_GIB = 1.74           # the DFlash-2 drafter, Q4_K (1.87 GB)
-MMPROI_GIB = 1.55            # the mmproj, streamed per encode on every host, never resident (1.66 GB; Q9)
+MMPROI_GIB = 1.55            # the tower's streamed weights (1.66 GB; Q9) - not downloaded in this release: the
+                             # model host serves no pictures, text only (PLAN-nc-gl-quant-menu.md 12-22)
 KV_GIB_PER_M = 4.06          # a conversation's global K/V at 1M tokens, INT4 g32 as trained (Q3)
 LOCAL_RING_MB = 82           # the 39 local layers' fixed ring a conversation holds (FP16, window 2048 + 16)
 CONTEXT_MAX = 1048576        # the trained context (1,048,576)
 DRAFT = 15                   # the host's --draft with the drafter: its block less one (dflash.block_size 16)
-PACK_ROLES = ("model", "drafter", "mmproj")          # the Q5 default pack's parts, in order
+PACK_ROLES = ("model", "drafter")          # a pack's parts, in order (no mmproj: text only in this release)
 
 
 def catalog() -> dict:
-    """The family's catalog (tools/glimmer/models.json): the published files, the per-host offer, the pins."""
+    """The family's catalog (tools/glimmer/models.json): the published files, the menu's packs, the per-host fit,
+    the pins."""
     return json.loads(CATALOG.read_text(encoding="utf-8"))
 
 
 def hosts() -> dict:
-    """{host: profile} - the hosts the per-host offer is judged on (mangonel / mortar / paul / mac), their
-    pre-engine fit figures from ref/PLAN-glimmer.md §6 and the published files they are offered beside the
-    default pack (\"extra\"; Q5: ggml-org's Q8_0 on mangonel only)."""
+    """{host: profile} - the hosts the per-host fit is judged on (mangonel / mortar 16 GB / Paul P40 / Mac) with
+    the plan's section-6 figures for the default pack.  The 12-22 menu offers the same entries on every PC - the
+    old per-host \"extra\" lists are gone (PLAN-nc-gl-quant-menu.md: nothing hidden by a host class)."""
     return {k: v for k, v in catalog()["hosts"].items() if not k.startswith("_")}
 
 
@@ -71,46 +80,95 @@ def _entry(role: str, spec: dict, repo: str | None, revision: str | None, folder
             "sha256": spec.get("sha256"), "repo": repo, "revision": revision, "folder": folder}
 
 
+def packs() -> dict:
+    """The menu's packs (the catalog's, in order: the first screen's three then the rest under \"more published
+    files\"), each the model file + the DFlash-2 drafter, every file pinned."""
+    return {k: v for k, v in catalog()["packs"].items() if not k.startswith("_")}
+
+
+def pack(pack_name: str) -> dict:
+    """One pack's catalog section; an unknown name is refused."""
+    p = packs().get(pack_name)
+    if p is None:
+        raise KeyError(f"no pack {pack_name!r} in {CATALOG.name} (known: " + ", ".join(packs()) + ")")
+    return p
+
+
+def pack_files(pack_name: str) -> list:
+    """One pack's file entries as they are in the catalog (role, name, gb, size, sha256, repo, revision,
+    folder)."""
+    return list(pack(pack_name)["files"])
+
+
+def default_pack_name() -> str:
+    """The default pack's key (the catalog's \"default_pack\"): Meta's INT4 Q4_K, the Q5 default on every PC."""
+    return catalog()["default_pack"]
+
+
 def default_pack() -> list:
-    """The Q5 default on every host: Meta's INT4 Q4_K + its DFlash-2 drafter (Q4_K) + the mmproj, from the
-    catalog's \"default\" at the pinned revision."""
-    cat = catalog()
-    return [_entry(role, cat["default"]["files"][role], cat["repo"], cat["revision"]) for role in PACK_ROLES]
+    """The default pack's entries (the Q5 default on every PC): Meta's INT4 Q4_K + its DFlash-2 drafter (Q4_K) -
+    no mmproj: the model host serves no pictures in this release, text only."""
+    return [_entry(e["role"], e, e["repo"], e["revision"], e.get("folder", ""))
+            for e in pack_files(default_pack_name())]
+
+
+def first_screen() -> list:
+    """The packs the menu's first screen offers, in the menu's order (the catalog's \"first_screen\";
+    PLAN-nc-gl-quant-menu.md's first screen).  The rest stay reachable - the menu's last entry, \"more published
+    files\" (more_packs())."""
+    fs = catalog().get("first_screen")
+    return [p for p in (fs or []) if p in packs()] or list(packs())[:3]
+
+
+def more_packs() -> list:
+    """The packs beside the first screen - \"more published files\": every other loadable pack of the menu."""
+    fs = set(first_screen())
+    return [p for p in packs() if p not in fs]
+
+
+def held() -> dict:
+    """The catalog's \"held_types\" - files the engine cannot read in this release, per repo: {repo-id:
+    {\"repo\", \"revision\", \"files\": {path: [size, sha256]}}}.  The IQ2..IQ3 / Q2_K_XL / Q3_K_XL / UD-IQ4_XS /
+    BF16 files (glimmer_linear.hpp's supported() lacks their types until nc-gl-quant-types merges), the NVFP4
+    files (Blackwell-only) and every mmproj (text only in this release): neither offered nor importable; the
+    pins stay on record for their return."""
+    return {k: v for k, v in catalog().get("held_types", {}).items() if not k.startswith("_")}
 
 
 def others() -> dict:
     """The catalog's \"others\" - the published files importable as published (Q5), per repo:
-    {repo-id: {\"repo\", \"revision\", \"license\", \"files\": {path: [size, sha256]}}}.  Saguaro makes none of
-    them and re-quantizes none; --import-model matches a local copy by size and sha256 (importable below)."""
+    {repo-id: {\"repo\", \"revision\", \"license\", \"files\": {path: [size, sha256]}}}.  Only files the engine's
+    supported() reads are importable (PLAN-nc-gl-quant-menu.md: docs/models/glimmer.md must not call importable
+    files that supported() refuses) - the held files sit in held_types().  Saguaro makes none of them and
+    re-quantizes none; --import-model matches a local copy by size and sha256 (importable below)."""
     return {k: v for k, v in catalog()["others"].items() if not k.startswith("_")}
 
 
-def extra_files(ref: str) -> list:
-    """The published file a host is offered beside the default pack (\"extra\" in its profile, Q5): one entry for
-    the \"repo-id/repo-path\" the reference names, from that repo's own revision and pin in \"others\" (the
-    house's per-file pins, as tools/hy4/download.json's)."""
-    repo_id, _, path = ref.partition("/")
-    o = others().get(repo_id)
-    if o is None:
-        raise KeyError(f"no published repo {repo_id!r} in {CATALOG.name}'s \"others\" (known: "
-                       + ", ".join(others()) + ")")
-    files = o.get("files") or {}
-    if path not in files:
-        raise KeyError(f"{repo_id} has no file {path!r} in {CATALOG.name} (known: " + ", ".join(files) + ")")
-    size, sha = files[path]
-    return [_entry(path, {"name": path, "size": size, "sha256": sha}, o.get("repo"), o.get("revision"))]
+def main_gb(pack_name: str) -> float:
+    """The pack's main file's size in GB (1e9) - the drafter out: what the menu shows as the pack's size
+    (PLAN-nc-gl-quant-menu.md 12-22: \"Sizes = main file\")."""
+    return sum(e["size"] for e in pack_files(pack_name)
+               if e["role"] == "model" and e.get("size")) / 1e9
+
+
+def drafter_gb(pack_name: str) -> float:
+    """The pack's drafter's size in GB (1e9) - the DFlash-2 file (role \"drafter\"): the menu shows it beside the
+    main size (\"show the drafter's size beside it\", PLAN-nc-gl-quant-menu.md 12-22).  0.0 when none."""
+    return sum(e["size"] for e in pack_files(pack_name)
+               if e["role"] == "drafter" and e.get("size")) / 1e9
 
 
 def importable() -> list:
     """Every published GGUF file --import-model can match a local copy against (Q5: importable as published,
-    never re-quantized): the default pack's three files and every ggml-org / unsloth file, each
+    never re-quantized): every pack's files and every ggml-org / unsloth \"others\" file - only files the
+    engine's supported() reads (the held files are not importable until nc-gl-quant-types merges), each
     {\"name\", \"size\", \"sha256\", \"repo\", \"revision\"}.  The gate holds any file not pinned() - an unpinned
     one is never matched or offered."""
     keys = ("name", "size", "sha256", "repo", "revision")
-    out = [{k: e[k] for k in keys} for e in default_pack() if pinned(e)]
+    out = [{k: e[k] for k in keys} for p in packs().values() for e in p["files"] if pinned(e)]
     for o in others().values():
         for path, (size, sha) in (o.get("files") or {}).items():
-            e = _entry(path, {"name": path, "size": size, "sha256": sha}, o.get("repo"), o.get("revision"))
+            e = _entry("model", {"name": path, "size": size, "sha256": sha}, o.get("repo"), o.get("revision"))
             if pinned(e):
                 out.append({k: e[k] for k in keys})
     return out
@@ -124,15 +182,11 @@ def license_entries() -> list:
     return [_entry("license", {"name": name}, cat["repo"], cat["revision"]) for name in cat["license_files"]]
 
 
-def offered_for(host: str) -> list:
-    """The files the setup offers for `host`: the default pack (Q5: on every host), the host's \"extra\"
-    published files (mangonel: ggml-org's Q8_0, the high-accuracy option - and only there) and the license
-    files (Q16).  The offer is the catalog's data; whether a file may be downloaded is pinned()'s."""
-    h = hosts().get(host)
-    if h is None:
-        raise KeyError(f"no host {host!r} in {CATALOG.name} (known: " + ", ".join(hosts()) + ")")
-    files = default_pack()
-    files += [e for extra in (h.get("extra") or []) for e in extra_files(extra)]
+def offered() -> list:
+    """The files the setup offers: every pack's files - the menu is the same on every PC (PLAN-nc-gl-quant-menu.md:
+    nothing hidden by a host class; the old per-host \"extra\" offer is gone) - and the license files (Q16).
+    The offer is the catalog's data; whether a file may be downloaded is pinned()'s."""
+    files = [e for p in packs().values() for e in p["files"]]
     return files + license_entries()
 
 
@@ -153,15 +207,16 @@ def unpinned(entries: list) -> list:
     return [e["role"] for e in entries if not pinned(e)]
 
 
-def downloadable(host: str) -> list:
-    """The files of `host`'s offer the gate lets through (pinned(); the license files always)."""
-    return [e for e in offered_for(host) if pinned(e)]
+def downloadable(pack_name: str) -> list:
+    """The files of `pack_name` the gate lets through (pinned())."""
+    return [e for e in pack_files(pack_name) if pinned(e)]
 
 
-def download_gb(host: str) -> float:
-    """What `host`'s downloadable files weigh in GB (1e9) - the offer's size for the download's free-disk check,
-    as the other models' (saguaro.py offer_download: m[\"download_gb\"]).  (0 if the gate holds the whole offer - nothing pinned, nothing to weigh.)"""
-    return sum(e["size"] for e in downloadable(host) if e.get("size")) / 1e9
+def download_gb(pack_name: str) -> float:
+    """What `pack_name` weighs in GB (1e9) - the download's size for the free-disk check, as the other models'
+    (saguaro.py offer_download: m[\"download_gb\"]).  (0 if the gate holds the whole pack - nothing pinned,
+    nothing to weigh.)"""
+    return sum(e["size"] for e in downloadable(pack_name) if e.get("size")) / 1e9
 
 
 def url(entry: dict) -> str:
@@ -202,15 +257,16 @@ def install_licenses(model_dir, src=None) -> list:
 
 
 def fit(host: str) -> dict:
-    """The host's pre-engine fit (ref/PLAN-glimmer.md §6): the cards, the weights a card holds, the extras and
-    the one-line reading.  The engine's --plan --json (GL1.1) is the fit authority once it ships - ENGINE's
-    planner above; these figures are the plan's, the setup's fit check (saguaro.py setup_plan_check) asks the
-    engine where there is one."""
+    """The host's pre-engine fit (ref/PLAN-glimmer.md §6): the cards, the weights a card holds for the default
+    pack and the one-line reading.  The menu is the same on every PC (PLAN-nc-gl-quant-menu.md): each entry shows
+    its size and whether it fits the PC - too big a warning and a confirm, never a refusal - and the engine's
+    --plan --json (GL1.1) is the fit authority once it ships (saguaro.py setup_plan_check asks it where there is
+    one)."""
     h = hosts().get(host)
     if h is None:
         raise KeyError(f"no host {host!r} in {CATALOG.name} (known: " + ", ".join(hosts()) + ")")
     return {"host": host, "cards": list(h["cards"]), "ram_gb": h["ram_gb"], "backend": h["backend"],
-            "arch": h["arch"], "weights_gib": h["weights_gib"], "extra": list(h.get("extra") or []),
+            "arch": h["arch"], "weights_gib": h["weights_gib"],
             "said": h["said"], "planner": ENGINE["planner"]}
 
 
@@ -221,8 +277,9 @@ def host_config(model_dir, exe, devices=None, *, parallel: int = 2, max_context:
     separate GGUF), the tokenizer and chat template read from the pack's own GGUF, the cards (absent: every
     visible one, the family's placement over them), the context and the conversations at once.  The K/V window
     is the host's own (absent: every cell in VRAM while that plan holds, else the window the cards fit).  `files`:
-    {role: file name} (default: the Q5 default pack's); with a drafter the draft width is DRAFT.  The mmproj is not served yet (the tower is GL1.5's)."""
-    names = files or {r: e["name"] for r, e in (catalog()["default"]["files"]).items()}
+    {role: file name} (default: the default pack's - model + drafter; no mmproj: the model host serves no
+    pictures in this release).  With a drafter the draft width is DRAFT."""
+    names = files or {e["role"]: e["name"] for e in default_pack()}
     d = Path(model_dir)
     cfg = {"engine": "model-host", "exe": str(exe), "family": FAMILY, "model_name": NAME,
            "pack": str(d / names["model"]), "tokenizer": "gguf", "parallel": int(parallel),
@@ -236,67 +293,54 @@ def host_config(model_dir, exe, devices=None, *, parallel: int = 2, max_context:
 
 
 def about() -> str:
-    """The setup's model row for Muse Glimmer (the family's line when GL1's engine ships and the family is
-    registered; Q17: an extra model, never a host's, agent's or Hermes default)."""
+    """The setup's model row for Muse Glimmer 1.5 30B (the family's line when GL1's engine ships and the family
+    is registered; Q17: an extra model, never a host's, agent's or Hermes default).  The 12-22 menu's line: the
+    six packs, text only in this release.  No speed claim: the G3 rows have not measured the family."""
     return (f"Meta's {NAME} - a dense 27.8B text model with a 1.8B vision tower, up to a 1M context - on "
-            "Saguaro's model host, saguaro-model: INT4 Q4_K (Meta's trained recipe) with its DFlash-2 drafter and the picture "
-            "tower, about 19 GB of files; NVIDIA from Pascal 6.1 on (the Tesla P40 on its FP32 / DP4A kernels) and "
-            "AMD, the Mac inside metal-unify; tool calls, its ATEM thinking (the default xhigh), pictures and video. "
-            "An extra model: never a default (Q17). " + catalog()["license"] + " (LICENSE + USAGE_POLICY.md next to "
-            "the model).")
+            "Saguaro's model host, saguaro-model: the published GGUFs as offered - the first screen's INT4 Q4_K "
+            "(Meta's trained recipe, the default), unsloth's UD-Q5_K_M and ggml-org's Q8_0, and beside them "
+            "Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL under \"more published files\" - each pack the model + its "
+            "DFlash-2 drafter, pinned by revision and sha256, never re-quantized; text only in this release - "
+            "the model host serves no pictures. NVIDIA from Pascal 6.1 on (the Tesla P40 on its FP32 / DP4A "
+            "kernels) and AMD, the Mac inside metal-unify; tool calls, its ATEM thinking (the default xhigh). "
+            "An extra model: never a default (Q17). " + catalog()["license"] + " (LICENSE + USAGE_POLICY.md "
+            "next to the model).")
 
 
-def entry(host: str) -> dict:
-    """The download entry the setup's offer_download reads for `host` (the shape saguaro.py's hy4_entry builds):
-    repo, revision, the files with their sizes and sha256, each file's source, download_gb, about.  Raises
-    ValueError while the catalog's pins are unfilled - the gate holds the pack until then (the message names what
-    to fill, from where)."""
-    files = downloadable(host)
-    gguf = [e for e in files if e["role"] != "license"]
-    if not gguf:
-        held = unpinned(offered_for(host))
-        raise ValueError(f"{NAME}: the catalog's pins are not filled - {', '.join(held)} (and the host's extras) "
-                         f"have no name, size or sha256 yet; fill them from the repo's tree at "
-                         f"{catalog()['repo']}@{catalog()['revision']} before the pack is offered (Q5: a published "
-                         "file, pinned, never re-quantized)")
-    cat = catalog()
-    m = {"about": about(), "format": "glimmer-gguf", "repo": cat["repo"], "revision": cat["revision"],
-         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
-         "license": cat["license"], "license_files": license_files(), "notice": notice()}
+def entry(pack_name: str) -> dict:
+    """The download entry the setup's offer_download reads for `pack_name` (the shape saguaro.py's hy4_entry
+    builds): repo, revision, the files with their sizes and sha256, each file's source and source folder
+    ("source_folders": the file's folder in its repo - the menu packs that draw their DFlash-2 drafter from
+    unsloth's dflash/ subfolder, and file_url builds the download URL from it), download_gb, about.  Raises
+    ValueError while the pack's pins are unfilled - the gate holds the pack until then (the message names what to
+    fill, from where)."""
+    files = pack_files(pack_name)
+    held_files = [e for e in files if not pinned(e)]
+    if held_files:
+        repos = sorted({e["repo"] for e in held_files if e.get("repo")})
+        raise ValueError(f"{pack_name}: the catalog's pins are not filled - "
+                         f"{', '.join(e['role'] for e in held_files)} have no name, size or sha256 yet; fill them "
+                         f"from the repo's tree at the pinned revision"
+                         f"{(' (' + ', '.join(repos) + ')') if repos else ''} before the pack is offered "
+                         f"(Q5: a published file, pinned, never re-quantized)")
+    first = next(e for e in files if e["role"] == "model")
+    m = {"about": about(), "format": "glimmer-gguf", "repo": first["repo"], "revision": first["revision"],
+         "folder": "", "files": {}, "sha256": {}, "sources": {}, "source_folders": {}, "download_gb": 0.0,
+         "license": catalog()["license"], "license_files": license_files(), "notice": notice()}
     for e in files:
-        if e["role"] == "license":
-            continue
         m["files"][e["name"]] = e["size"]
         m["sha256"][e["name"]] = e["sha256"]
         m["sources"][e["name"]] = (e["repo"], e["revision"])
+        m["source_folders"][e["name"]] = (e.get("folder") or "").strip("/")
     m["download_gb"] = sum(m["files"].values()) / 1e9
     return m
 
 
 def entry_default() -> dict:
-    """The download entry the setup offers on every PC (the Q5 default pack - the model, its DFlash-2 drafter and
-    the mmproj - plus the license files): the shape saguaro.py's offer_download reads (entry(host)'s, minus the
-    host's extras - which published files a host is offered beside the default is the catalog's per-host offer's,
-    ggml-org's Q8_0 on mangonel only among them; a copy on hand is matched by --import-model).  Raises ValueError
-    while the default pack's pins are unfilled - the gate holds the pack until then (the message names what to
-    fill, from where)."""
-    files = [e for e in default_pack() if pinned(e)]
-    if not files:
-        held = [e["role"] for e in default_pack() if not pinned(e)]
-        cat = catalog()
-        raise ValueError(f"{NAME}: the catalog's pins are not filled - {', '.join(held)} have no name, size or "
-                         f"sha256 yet; fill them from the repo's tree at {cat['repo']}@{cat['revision']} before "
-                         "the pack is offered (Q5: a published file, pinned, never re-quantized)")
-    cat = catalog()
-    m = {"about": about(), "format": "glimmer-gguf", "repo": cat["repo"], "revision": cat["revision"],
-         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
-         "license": cat["license"], "license_files": license_files(), "notice": notice()}
-    for e in files:
-        m["files"][e["name"]] = e["size"]
-        m["sha256"][e["name"]] = e["sha256"]
-        m["sources"][e["name"]] = (e["repo"], e["revision"])
-    m["download_gb"] = sum(m["files"].values()) / 1e9
-    return m
+    """The default pack's entry - the Q5 default every PC gets (entry(default_pack_name()): the model, its
+    DFlash-2 drafter and the license files).  Raises ValueError while the pack's pins are unfilled - the gate
+    holds the pack until then (the message names what to fill, from where)."""
+    return entry(default_pack_name())
 
 
 if __name__ == "__main__":
@@ -304,16 +348,19 @@ if __name__ == "__main__":
     if "--table" in sys.argv:
         for h in hosts():
             f = fit(h)
-            print(f"{h}: {f['weights_gib']} GiB a card on {len(f['cards'])} card(s) ({f['backend']}/{f['arch']}); "
-                  f"extras: {', '.join(f['extra']) or 'none'}")
+            print(f"{h}: {f['weights_gib']} GiB a card on {len(f['cards'])} card(s) ({f['backend']}/{f['arch']})")
             print(f"    {f['said']}")
     else:
         cat = catalog()
         print(cat["repo"], "@" + cat["revision"], "-", cat["license"])
+        print(f"default pack: {default_pack_name()}; first screen: {', '.join(first_screen())}")
+        for pname in packs():
+            print(f"{pname}: {main_gb(pname):.2f} GB main + {drafter_gb(pname):.2f} GB drafter; "
+                  f"download {download_gb(pname):.2f} GB; gate holds: {', '.join(unpinned(pack_files(pname))) or 'none'}")
         for h in hosts():
-            off = offered_for(h)
-            print(f"{h}: offered {len(off)} files, {len(downloadable(h))} downloadable, "
-                  f"{download_gb(h):.1f} GB; gate holds: {', '.join(unpinned(off)) or 'none'}")
+            print(f"{h}: fit on record ({fit(h)['weights_gib']} GiB a card)")
         for repo_id, o in others().items():
             print(f"{repo_id}: {len(o.get('files') or {})} importable files @ {o['revision']}")
+        for repo_id, o in held().items():
+            print(f"{repo_id}: {len(o.get('files') or {})} held files (types the engine lacks / text only)")
         print(f"importable: {len(importable())} published files (--import-model matches them by size and sha256)")

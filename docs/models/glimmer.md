@@ -28,20 +28,20 @@ deploy it to disclose known dangers and never to present its output as written b
 
 ## The files
 
-Saguaro makes no quant of its own for this model. It reads the published files as they are. The default files are
-Meta's own INT4 ones, from
-[meta-models/Muse-Glimmer-1.5-30B-GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF):
+Saguaro makes no quant of its own for this model. It reads the published files as they are, and checks each download
+against its sha256. The setup offers the same files on every PC, with the size of each and whether it fits yours. A
+file that is too big gives a warning and asks you to confirm.
 
-| File | Size | What it is |
-| --- | ---: | --- |
-| `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 15.69 GB | the model |
-| `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 1.88 GB | the DFlash-2 drafter (optional) |
+| File | From | Model | Drafter | |
+| --- | --- | ---: | ---: | --- |
+| INT4 Q4_K | [meta-models](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF) | 15.69 GB | 1.88 GB | the default: Meta trained the model for this format |
+| UD-Q5_K_M | [unsloth](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF) | 19.19 GB | 2.96 GB | first screen |
+| Q8_0 | [ggml-org](https://huggingface.co/ggml-org/Muse-Glimmer-1.5-30B-GGUF) | 29.61 GB | 2.96 GB | first screen, the largest |
+| Q4_K_M | ggml-org | 19.25 GB | 2.96 GB | under "more published files" |
+| UD-Q5_K_XL | unsloth | 21.78 GB | 2.96 GB | under "more published files" |
+| UD-Q6_K_XL | unsloth | 26.25 GB | 2.96 GB | under "more published files" |
 
-ggml-org's Q8_0 (29.6 GB) and Q4_K_M (19.3 GB) files are larger choices.
-
-**What the engine can read.** A file runs when all its weights are in these formats: F32, F16, Q8_0, Q6_K, Q5_K,
-Q5_0, Q4_K, Q4_0, Q3_K, Q2_0, IQ4_NL, IQ4_XS. It does not read Q2_K, IQ2, IQ3, BF16 or NVFP4 weights, so the files
-with those names do not load.
+The drafter (DFlash-2) comes with every file. NVFP4 files do not load.
 
 ## Context
 

@@ -1,13 +1,16 @@
 """families/nemochonk.py - NemoChonk (the "nemochonk" family): its descriptor.
 
 Mistral 5's mixture-of-experts family in two geometries - Nano (NemoChonk-Nano-95B-A7B: 95.2B total / 6.7B
-active) and Flash (NemoChonk-Flash-422B-A24B: 422B total / 24B active) - one family, both offered, the user
-picks (Q10 revised), served by Saguaro's model host (saguaro-model: the family's Model, models/nemochonk,
-registered in it - app/model_host/main.cpp) over serve/model_host.py's driver.  The catalog is
+active) and Flash (NemoChonk-Flash-422B-A24B: 422B total / 24B active) - one family, served by Saguaro's model
+host (saguaro-model: the family's Model, models/nemochonk, registered in it - app/model_host/main.cpp) over
+serve/model_host.py's driver.  The 12-22 quant menu (PLAN-nc-gl-quant-menu.md): Nano carries the offer (the
+catalog's first screen + \"more published files\") and Flash is not offered yet - no REPORT shows Flash ran on
+our engine; its files stay pinned in the catalog so it returns as published.  The catalog is
 tools/nemochonk/models.json (the published files pinned by Hugging Face revision and sha256, the per-host
 offer, the licence); tools/nemochonk/setup.py reads it and gates it - Saguaro makes no quant of its own (Q2/Q11),
 nothing here is re-quantized, and the community files (Xylolabs', magnitudedev's, unsloth's other quants) are
-importable as published (--import-model matches them by size and sha256).  The fit is the host's `--plan --json`
+importable as published (--import-model matches them by size and sha256).  No mmproj downloads: the model host
+serves no pictures in this release, text only.  The fit is the host's `--plan --json`
 over the family's placement (ENGINE below); the catalog's host figures are the plan's pre-engine ones
 (ref/PLAN-nemochonk.md section 6), and the per-host default packs stay TODO markers until the G3 rows exist.
 The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to
@@ -32,13 +35,17 @@ ENGINE = {"target": "saguaro-model", "exe": "saguaro-model", "planner": True}
 QUANTS = {"manifest": None,
           "catalog": "tools/nemochonk/models.json",   # the two geometries' packs and the per-host offer
           "shown": None,
-          "keys": None,                  # (the packs: mxfp4 / q2_k / ud_q4_k_xl / ud_iq2_xxs on Nano, mxfp4 / q2_k
-                                         #  on Flash - the catalog's, every file pinned; the per-host defaults are
-                                         #  TODO markers until the G3 rows exist)
+          "keys": None,                  # (the 12-22 menu's packs: mxfp4 / q2_k / ud_q2_k_xl / ud_q3_k_xl /
+                                         #  ud_q8_k_xl on Nano - the first screen q2_k + mxfp4, the rest under
+                                         #  \"more published files\"; ud_iq2_xxs / ud_iq3_xxs held until
+                                         #  nc-gl-quant-types; Flash unoffered, its packs on record - the
+                                         #  catalog's, every file pinned; the per-host defaults are TODO
+                                         #  markers until the G3 rows exist)
           "default": None}
 
-VISION = {"note": "the Pixtral tower (1.7B, Q8_0), the packs' own mmproj GGUF (1.83 GB, shared by every Nano "
-                  "pack); pictures only - video is not in this family's support"}
+VISION = {"note": "not in this release: the model host serves no pictures (PLAN-nc-gl-quant-menu.md 12-22), so "
+                  "no mmproj is downloaded and the family is text only; the Pixtral tower's mmproj GGUF stays "
+                  "published and pinned for when the host serves pictures"}
 
 DRAFTER = {"mtp": "the model's own MTP head (1 layer, depth 3), the pack's own mtp file (the host finds it as "
                   "mtp-<the pack's name> beside the pack, or the config names it); every draft is verified"}

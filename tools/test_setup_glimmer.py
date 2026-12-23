@@ -2,12 +2,13 @@
 
     python -m unittest tools.test_setup_glimmer
 
-PLAN-glimmer GL1.6 (ref/PLAN-glimmer.md §§0/2/6, ref/DECISIONS-ken-glimmer.md Q5/Q16/Q17): the catalog's
-entries (the published files, the tree's revision pin, the Q5 default pack, the importable-as-published sets,
-no Saguaro-made quant), the per-host offer (mangonel / mortar 16 GB / Paul P40 / Mac - ggml-org's Q8_0 on
-mangonel only, the default pack and the license files on every host), the download notice and the license
-install (Q16), and the sha pinning (Q5: a published file, pinned by revision and sha256, never re-quantized -
-the gate holds every file the repo's tree has not pinned yet, and a pinned pack downloads and entries build).
+PLAN-glimmer GL1.6 (ref/PLAN-glimmer.md §§0/2/6, ref/DECISIONS-ken-glimmer.md Q5/Q16/Q17) + the 12-22 quant
+menu (PLAN-nc-gl-quant-menu.md): the catalog's entries (the published files, the tree's revision pin, the menu's
+six packs - each the model + the DFlash-2 drafter, no mmproj - the first screen and \"more published files\",
+the held files the engine cannot read, the importable-as-published sets, no Saguaro-made quant), the menu (the
+same entries on every PC - nothing hidden by a host class), the download notice and the license install (Q16),
+and the sha pinning (Q5: a published file, pinned by revision and sha256, never re-quantized - the gate holds
+every file the repo's tree has not pinned yet, and a pinned pack downloads and entries build).
 The fit figures are the plan's pre-engine ones (ref/PLAN-glimmer.md §§3/6); the engine's --plan --json (GL1.1)
 is the fit authority once it ships.
 
@@ -38,20 +39,20 @@ README = (ROOT / "tools" / "glimmer" / "README.md").read_text(encoding="utf-8")
 
 def unfilled() -> dict:
     """The catalog with the default pack's pins nulled (the synthetic unpinned catalog the gate's holding side
-    and the entry's refusal are checked on): no name, size or sha256 on any of the three roles."""
+    and the entry's refusal are checked on): no name, size or sha256 on any of the pack's files."""
     cat = GL.catalog()
-    for role in GL.PACK_ROLES:
-        cat["default"]["files"][role].update({"name": None, "size": None, "sha256": None})
+    for e in cat["packs"][cat["default_pack"]]["files"]:
+        e.update({"name": None, "size": None, "sha256": None})
     return cat
 
 
 def partly() -> dict:
-    """The catalog with only the model pinned (a stand-in digest) and the drafter + mmproj not: the synthetic
-    half-pinned pack the gate's letting-through side is checked on."""
+    """The catalog with only the default pack's model pinned (a stand-in digest) and its drafter not: the
+    synthetic half-pinned pack the gate's letting-through side is checked on."""
     cat = GL.catalog()
-    cat["default"]["files"]["model"].update({"name": "m.gguf", "size": 15690000000, "sha256": "a" * 64})
-    for role in ("drafter", "mmproj"):
-        cat["default"]["files"][role].update({"name": None, "size": None, "sha256": None})
+    files = cat["packs"][cat["default_pack"]]["files"]
+    files[0].update({"name": "m.gguf", "size": 15690000000, "sha256": "a" * 64})
+    files[1].update({"name": None, "size": None, "sha256": None})
     return cat
 
 
@@ -80,24 +81,68 @@ class TestCatalogEntries(unittest.TestCase):
         self.assertEqual(cat["license"], "Apache-2.0 + the Muse Glimmer Usage Policy")
 
     def test_the_default_pack_is_the_q5_default(self):
+        self.assertEqual(GL.default_pack_name(), "int4_q4_k")
         pack = GL.default_pack()
-        self.assertEqual([e["role"] for e in pack], ["model", "drafter", "mmproj"])
+        self.assertEqual([e["role"] for e in pack], ["model", "drafter"])
         model = pack[0]
         self.assertEqual(model["name"], "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")   # (the tree's name, GL0.1's fetch note)
         self.assertEqual(model["repo"], "meta-models/Muse-Glimmer-1.5-30B-GGUF")
         self.assertEqual(model["revision"], GL.catalog()["revision"])
         self.assertTrue(model["revision"].startswith("916bf4e6737f"))
-        # (ref/PLAN-glimmer.md §0: the model 15.69 GB, the DFlash-2 drafter Q4_K 1.88 GB, the mmproj 1.66 GB)
-        self.assertEqual([e["gb"] for e in pack], [15.69, 1.88, 1.66])
+        # (ref/PLAN-glimmer.md §0: the model 15.69 GB, the DFlash-2 drafter Q4_K 1.88 GB; no mmproj - the model
+        #  host serves no pictures in this release, text only)
+        self.assertEqual([e["gb"] for e in pack], [15.69, 1.88])
         # (the pack is pinned - the manager's pins: name, exact size and sha256 all there, so it downloads)
         for e in pack:
             self.assertTrue(GL.pinned(e), f"{e['role']} is not pinned")
             self.assertIsInstance(e["size"], int)
             self.assertRegex(e["sha256"], r"^[0-9a-f]{64}$")
-        for e in pack:   # (the pack is the default on every host: every host's offer carries all three)
-            for host in GL.hosts():
-                roles = [x["role"] for x in GL.offered_for(host)]
-                self.assertIn(e["role"], roles, f"{host} is not offered the {e['role']}")
+
+    def test_the_menu_is_the_six_packs_first_screen_then_more(self):
+        # (PLAN-nc-gl-quant-menu.md's first screen: Meta INT4 Q4_K (default), unsloth UD-Q5_K_M, ggml-org Q8_0;
+        #  the rest under \"more published files\" - Q4_K_M, UD-Q5_K_XL, UD-Q6_K_XL)
+        self.assertEqual(list(GL.packs()), ["int4_q4_k", "ud_q5_k_m", "q8_0", "q4_k_m", "ud_q5_k_xl", "ud_q6_k_xl"])
+        self.assertEqual(GL.first_screen(), ["int4_q4_k", "ud_q5_k_m", "q8_0"])
+        self.assertEqual(GL.more_packs(), ["q4_k_m", "ud_q5_k_xl", "ud_q6_k_xl"])
+        self.assertEqual(sorted(GL.first_screen() + GL.more_packs()), sorted(GL.packs()))
+        for pname in GL.packs():
+            pack = GL.pack(pname)
+            self.assertEqual([e["role"] for e in pack["files"]], ["model", "drafter"],
+                             f"{pname}: every pack is the model + its DFlash-2 drafter, no mmproj")
+            for e in pack["files"]:
+                self.assertTrue(GL.pinned(e), f"{pname}/{e['name']} is not pinned")
+                self.assertRegex(e["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(e["revision"], r"^[0-9a-f]{40}$")
+
+    def test_main_and_drafter_sizes(self):
+        # (the menu shows the main file's size with the drafter's beside it - PLAN-nc-gl-quant-menu.md 12-22)
+        self.assertAlmostEqual(GL.main_gb("int4_q4_k"), 15.69, places=2)
+        self.assertAlmostEqual(GL.drafter_gb("int4_q4_k"), 1.88, places=2)
+        self.assertAlmostEqual(GL.main_gb("q8_0"), 29.61, places=2)
+        self.assertAlmostEqual(GL.drafter_gb("q8_0"), 2.96, places=2)
+        self.assertAlmostEqual(GL.main_gb("ud_q6_k_xl"), 26.25, places=2)
+
+    def test_the_held_files_are_not_offered_and_not_importable(self):
+        # (PLAN-nc-gl-quant-menu.md: files the engine's supported() cannot read (IQ2..IQ3 / Q2_K_XL / Q3_K_XL /
+        #  UD-IQ4_XS / BF16, until nc-gl-quant-types), the NVFP4 files (Blackwell-only) and every mmproj (text
+        #  only in this release) are held - pinned on record, offered nowhere, importable nowhere)
+        held = GL.held()
+        self.assertEqual({k: len(v["files"]) for k, v in held.items()},
+                         {"meta-models": 1, "ggml-org": 4, "unsloth": 15})
+        held_names = {path for o in held.values() for path in o["files"]}
+        offered_names = {e["name"] for e in GL.offered()}
+        importable_names = {e["name"] for e in GL.importable()}
+        self.assertFalse(held_names & offered_names, "a held file is offered")
+        self.assertFalse(held_names & importable_names, "a held file is importable")
+        self.assertFalse(any("mmproj" in n for n in offered_names), "an mmproj is offered (text only)")
+        # (the held pins are the [size, sha256] form, the manager's)
+        for o in held.values():
+            self.assertRegex(o["revision"], r"^[0-9a-f]{40}$")
+            for path, pin in o["files"].items():
+                self.assertIsInstance(pin, list)
+                self.assertEqual(len(pin), 2)
+                self.assertIsInstance(pin[0], int)
+                self.assertRegex(pin[1], r"^[0-9a-f]{64}$", f"{path} is not a sha256 digest")
 
     def test_glimmer_is_never_the_default_q17(self):
         self.assertIs(GL.catalog()["never_default"], True)
@@ -134,9 +179,11 @@ class TestCatalogEntries(unittest.TestCase):
 
     def test_the_importable_files_are_the_published_ones_q5(self):
         # (Q5: importable as published - --import-model matches a local copy by size and sha256 against every
-        #  published GGUF: the default pack's three and the ggml-org / unsloth files, each pinned)
+        #  published GGUF the engine can read: every pack's two files and the ggml-org / unsloth files, each
+        #  pinned.  The held files are not importable until nc-gl-quant-types merges their types.)
         imp = GL.importable()
-        self.assertEqual(len(imp), 3 + len(GL.others()["ggml-org"]["files"]) + len(GL.others()["unsloth"]["files"]))
+        self.assertEqual(len(imp), 2 * len(GL.packs())
+                         + len(GL.others()["ggml-org"]["files"]) + len(GL.others()["unsloth"]["files"]))
         for e in imp:
             self.assertEqual(set(e), {"name", "size", "sha256", "repo", "revision"})
             self.assertIsInstance(e["size"], int)
@@ -155,7 +202,7 @@ class TestCatalogEntries(unittest.TestCase):
         self.assertIn("under 18", lines[1])
 
 
-class TestPerHostOffer(unittest.TestCase):
+class TestMenuOffer(unittest.TestCase):
     def test_the_four_hosts(self):
         self.assertEqual(sorted(GL.hosts()), ["mac", "mangonel", "mortar", "paul"])
 
@@ -171,55 +218,52 @@ class TestPerHostOffer(unittest.TestCase):
         self.assertEqual((h["paul"]["cards"], h["paul"]["backend"], h["paul"]["arch"]), ([24.0], "cuda", "sm_61"))
         self.assertEqual((h["mac"]["cards"], h["mac"]["backend"], h["mac"]["arch"]), ([24.0], "metal", "apple"))
 
-    def test_the_q8_0_option_is_offered_on_mangonel_only_q5(self):
-        # (Q5: the high-accuracy option is ggml-org's whole Q8_0 pack - model + drafter + mmproj - and mangonel
-        #  alone is offered it; every other host gets the Meta Q4_K pack and nothing else)
-        pack = {"Muse-Glimmer-1.5-30B-Q8_0.gguf", "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"}
+    def test_the_menu_is_the_same_on_every_pc(self):
+        # (PLAN-nc-gl-quant-menu.md: the same entries on every PC - nothing hidden by a host class; the old
+        #  per-host \"extra\" offer (Q8_0 on mangonel only) is gone: Q8_0 is a pack now, offered to all)
         for host in GL.hosts():
-            extras = [e for e in GL.offered_for(host) if e["repo"] != GL.catalog()["repo"]]
-            if host == "mangonel":
-                self.assertEqual({e["name"] for e in extras}, pack,
-                                 "mangonel is offered ggml-org's Q8_0 pack (the high-accuracy option, Q5)")
-                for e in extras:
-                    self.assertEqual(e["repo"], "ggml-org/Muse-Glimmer-1.5-30B-GGUF")
-                    self.assertEqual(e["revision"], GL.others()["ggml-org"]["revision"])
-                    self.assertTrue(GL.pinned(e), f"{e['name']} is pinned (the Q8_0 pack downloads)")
-            else:
-                self.assertEqual(extras, [], f"{host} is not offered the Q8_0 option (mangonel only, Q5)")
+            self.assertNotIn("extra", GL.hosts()[host], f"{host}: per-host extras are gone (12-22 menu)")
+            self.assertNotIn("extra", GL.fit(host))
+        offered = GL.offered()
+        q8 = [e for e in offered if e["repo"] == "ggml-org/Muse-Glimmer-1.5-30B-GGUF"
+              and e["name"].endswith("-Q8_0.gguf")]
+        self.assertEqual({e["name"] for e in q8}, {"Muse-Glimmer-1.5-30B-Q8_0.gguf",
+                                                   "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"})
+        self.assertEqual(sorted(GL.others()), ["ggml-org", "unsloth"])
 
-    def test_every_host_is_offered_the_default_pack_and_the_licenses(self):
-        for host in GL.hosts():
-            roles = [e["role"] for e in GL.offered_for(host)]
-            self.assertEqual(roles.count("model"), 1)
-            self.assertEqual(roles.count("drafter"), 1)
-            self.assertEqual(roles.count("mmproj"), 1)
-            self.assertEqual(roles.count("license"), 2, f"{host}: LICENSE + USAGE_POLICY.md (Q16)")
+    def test_every_pc_is_offered_every_pack_and_the_licenses(self):
+        off = GL.offered()
+        roles = [e["role"] for e in off]
+        for pname in GL.packs():
+            for role in ("model", "drafter"):
+                self.assertIn(role, roles, f"{pname}: no {role} offered")
+        self.assertEqual(roles.count("model"), len(GL.packs()))
+        self.assertEqual(roles.count("drafter"), len(GL.packs()))
+        self.assertEqual(roles.count("license"), 2, "LICENSE + USAGE_POLICY.md (Q16)")
+        self.assertEqual(len(off), 2 * len(GL.packs()) + 2)
 
-    def test_an_unknown_host_is_refused(self):
+    def test_an_unknown_pack_or_host_is_refused(self):
         with self.assertRaises(KeyError):
-            GL.offered_for("nowhere")
+            GL.pack("nowhere")
         with self.assertRaises(KeyError):
             GL.fit("nowhere")
 
 
 class TestShaPinning(PinnedCatalogCase):
     def test_the_gate_holds_a_pack_that_is_not_pinned(self):
-        # (synthetic: the tree has not pinned the pack - the gate holds all three and only the license files come
-        #  down by name from the pinned revision.  Checked on a host with no extras, so the pack alone is what
-        #  the gate holds; the real catalog's pins are checked in the entry-builds test below.)
+        # (synthetic: the tree has not pinned the default pack - the gate holds both files and nothing of it
+        #  downloads; the real catalog's pins are checked in the entry-builds test below.)
         self.use(unfilled())
-        for host in ("mortar", "paul", "mac"):
-            off = GL.offered_for(host)
-            self.assertEqual(GL.downloadable(host), [e for e in off if e["role"] == "license"])
-            self.assertEqual(GL.download_gb(host), 0.0)
-            self.assertEqual(GL.unpinned(off), ["model", "drafter", "mmproj"])
+        self.assertEqual(GL.downloadable(GL.default_pack_name()), [])
+        self.assertEqual(GL.download_gb(GL.default_pack_name()), 0.0)
+        self.assertEqual(GL.unpinned(GL.pack_files(GL.default_pack_name())), ["model", "drafter"])
 
     def test_entry_refuses_while_the_pack_is_unpinned(self):
         self.use(unfilled())
         with self.assertRaises(ValueError) as cm:
-            GL.entry("mortar")
-        self.assertIn("meta-models/Muse-Glimmer-1.5-30B-GGUF@", str(cm.exception))
+            GL.entry(GL.default_pack_name())
+        self.assertIn("pins are not filled", str(cm.exception))
+        self.assertIn("meta-models/Muse-Glimmer-1.5-30B-GGUF", str(cm.exception))
 
     def test_pinned_needs_the_name_the_size_and_the_sha(self):
         good = {"role": "model", "name": "m.gguf", "size": 15690000000, "sha256": "a" * 64}
@@ -235,39 +279,57 @@ class TestShaPinning(PinnedCatalogCase):
         self.assertTrue(GL.pinned({"role": "license", "name": "LICENSE", "size": None, "sha256": None}))
 
     def test_a_pinned_file_downloads_and_an_unpinned_one_is_held(self):
-        # (synthetic: the model pinned with a stand-in digest, the drafter + mmproj not - the gate lets the model
-        #  through, holds the rest, and the licenses come down by name)
+        # (synthetic: the default pack's model pinned with a stand-in digest, its drafter not - the gate lets
+        #  the model through, holds the drafter, and the licenses come down by name)
         self.use(partly())
-        off = GL.offered_for("mortar")
-        self.assertEqual(GL.unpinned(off), ["drafter", "mmproj"])
-        got = [(e["role"], e["name"]) for e in GL.downloadable("mortar")]
-        self.assertEqual(got, [("model", "m.gguf"), ("license", "LICENSE"), ("license", "USAGE_POLICY.md")])
-        self.assertAlmostEqual(GL.download_gb("mortar"), 15.69, places=2)
+        self.assertEqual(GL.unpinned(GL.pack_files(GL.default_pack_name())), ["drafter"])
+        got = [(e["role"], e["name"]) for e in GL.downloadable(GL.default_pack_name())]
+        self.assertEqual(got, [("model", "m.gguf")])
+        self.assertAlmostEqual(GL.download_gb(GL.default_pack_name()), 15.69, places=2)
 
-    def test_the_real_pack_is_pinned_and_the_entry_builds(self):
-        # (the real catalog: the Q5 pack is pinned - the manager's pins - so it downloads, and the entry the
-        #  setup's offer_download reads builds from it; mangonel's ggml-org Q8_0 pack (model + drafter + mmproj)
-        #  rides along from that repo's own revision, its source recorded per file)
-        m = GL.entry("mangonel")
+    def test_the_real_packs_are_pinned_and_the_entries_build(self):
+        # (the real catalog: every pack is pinned - the manager's pins - so every pack downloads, and the entry
+        #  the setup's offer_download reads builds from it; the default pack from Meta's repo, the Q8_0 pack from
+        #  ggml-org's own revision, its source recorded per file)
+        m = GL.entry("int4_q4_k")
         self.assertEqual(m["repo"], "meta-models/Muse-Glimmer-1.5-30B-GGUF")
         self.assertEqual(m["revision"], GL.catalog()["revision"])
         self.assertEqual(set(m["files"]), {"Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
-                                           "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
-                                           "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
-                                           "Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                                           "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                                           "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"})
+                                           "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"})
         self.assertEqual(m["sha256"]["Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"],
                          "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91")
         self.assertEqual(m["sources"]["Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"],
                          ("meta-models/Muse-Glimmer-1.5-30B-GGUF", GL.catalog()["revision"]))
-        for q8 in ("Muse-Glimmer-1.5-30B-Q8_0.gguf", "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                   "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"):
-            self.assertEqual(m["sources"][q8],
-                             ("ggml-org/Muse-Glimmer-1.5-30B-GGUF", "4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa"))
-        self.assertAlmostEqual(m["download_gb"], 53.86, places=2)
+        self.assertAlmostEqual(m["download_gb"], 17.57, places=2)
         self.assertEqual(m["license_files"], ["LICENSE", "USAGE_POLICY.md"])
         self.assertEqual(m["notice"], GL.notice())
+        q8 = GL.entry("q8_0")
+        self.assertEqual(q8["repo"], "ggml-org/Muse-Glimmer-1.5-30B-GGUF")
+        self.assertEqual(q8["sources"]["Muse-Glimmer-1.5-30B-Q8_0.gguf"],
+                         ("ggml-org/Muse-Glimmer-1.5-30B-GGUF", "4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa"))
+        self.assertAlmostEqual(q8["download_gb"], 32.57, places=2)
+        for pname in GL.packs():
+            self.assertEqual(len(GL.downloadable(pname)), len(GL.packs()[pname]["files"]),
+                             f"{pname}: the gate holds a pinned pack")
+
+    def test_the_entry_url_carries_the_folder(self):
+        # (the download URL offer_download builds: the entry through saguaro.py file_url - the menu packs that draw
+        #  their DFlash-2 drafter from unsloth's dflash/ subfolder, so the entry's source_folders must carry it or
+        #  the URL 404s (the same fix NC.entry() took, setup-nc-gl-offer review finding 1); the top-level packs'
+        #  files stay at the top)
+        m = maya.glimmer_entry("ud_q5_k_m")
+        unsloth = ("https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF"
+                   f"/resolve/{GL.pack('ud_q5_k_m')['files'][1]['revision']}")
+        self.assertEqual(m["source_folders"]["dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"], "dflash")
+        self.assertEqual(maya.file_url(m, "Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf"),
+                         unsloth + "/Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf")
+        self.assertEqual(maya.file_url(m, "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"),
+                         unsloth + "/dflash/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf")
+        flat = maya.glimmer_entry("int4_q4_k")
+        self.assertEqual(flat["source_folders"]["dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"], "")
+        self.assertEqual(maya.file_url(flat, "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"),
+                         "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
+                         f"/resolve/{GL.catalog()['revision']}/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
 
     def test_the_url_is_the_pinned_revision(self):
         e = GL.default_pack()[0]
@@ -306,14 +368,16 @@ class TestFit(unittest.TestCase):
         self.assertEqual(GL.WEIGHTS_GIB, 13.89)       # (14.92 GB on the card, the embedding in host RAM)
         self.assertEqual(GL.EMBED_GIB, 0.70)
         self.assertEqual(GL.DRAFTER_GIB, 1.74)        # (1.87 GB)
-        self.assertEqual(GL.MMPROI_GIB, 1.55)         # (1.66 GB, streamed per encode - Q9)
+        self.assertEqual(GL.MMPROI_GIB, 1.55)         # (1.66 GB, streamed per encode - Q9; not downloaded in
+                                                     #  this release: text only)
         self.assertEqual(GL.KV_GIB_PER_M, 4.06)       # (INT4 g32 as trained, Q3: 4,160 B a token)
         self.assertEqual(GL.LOCAL_RING_MB, 82)
         self.assertEqual(GL.CONTEXT_MAX, 1048576)
 
     def test_the_per_host_fit_is_the_plans(self):
         # (ref/PLAN-glimmer.md §6's table: TP4 3.47 GiB a card on mangonel, 12.80 with the CPU slice on mortar,
-        #  13.89 + the drafter on Paul's P40, 14.60 mapped on the Mac)
+        #  13.89 + the drafter on Paul's P40, 14.60 mapped on the Mac.  The menu is the same on every PC now -
+        #  the per-host \"extra\" lists are gone (PLAN-nc-gl-quant-menu.md))
         f = {h: GL.fit(h) for h in GL.hosts()}
         self.assertEqual(f["mangonel"]["weights_gib"], 3.47)
         self.assertEqual(f["mortar"]["weights_gib"], 12.80)
@@ -322,12 +386,11 @@ class TestFit(unittest.TestCase):
         for h, x in f.items():
             self.assertTrue(x["planner"], f"{h}: the fit is the engine's --plan once it ships (GL1.1)")
             self.assertIn("said", x)
-            self.assertEqual(x["extra"], ["ggml-org/Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                                          "ggml-org/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
-                                          "ggml-org/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"]
-                             if h == "mangonel" else [])
+            self.assertNotIn("extra", x, f"{h}: per-host extras are gone (12-22 menu)")
 
     def test_the_engine_is_named_and_is_the_planner(self):
+        # (the tip's direct-constants test, restored as REVIEW-RESULT nit 3 asked: the menu's rewrite asserted the
+        #  same subjects through the config and fit()'s planner flag, but the constants themselves were untested)
         self.assertEqual(GL.ENGINE, {"target": "saguaro-model", "exe": "saguaro-model", "planner": True})
         self.assertEqual(GL.FAMILY, "glimmer")
         self.assertEqual(GL.NAME, "Muse-Glimmer-1.5-30B")
@@ -365,6 +428,8 @@ class TestAbout(unittest.TestCase):
         self.assertIn("extra model", a)                       # (Q17)
         self.assertIn("Apache-2.0", a)
         self.assertIn("USAGE_POLICY.md", a)
+        self.assertIn("text only", a)                         # (12-22: the model host serves no pictures)
+        self.assertIn("more published files", a)              # (the menu's last entry)
         # (no speed claim: G3 has not measured the family yet)
         self.assertNotIn("tok/s", a)
 
@@ -379,9 +444,10 @@ def gl_args(**kw):
 
 
 class TestSetupWiring(unittest.TestCase):
-    """saguaro.py's side of Muse Glimmer (setup-nc-gl-offer part 3): the model question's entry, the catalog's gate
-    through glimmer_entry, the config write_config_glimmer writes (GL.host_config() with the setup's envelope around
-    it), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
+    """saguaro.py's side of Muse Glimmer (setup-nc-gl-offer part 3, adapted to the 12-22 menu,
+    PLAN-nc-gl-quant-menu.md): the model question's entry, the catalog's gate through glimmer_entry(pack), the config
+    write_config_glimmer writes (GL.host_config() with the setup's envelope around it, the pack in the installer
+    record), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -405,7 +471,7 @@ class TestSetupWiring(unittest.TestCase):
             self.assertEqual(a.model, maya.GLIMMER)
 
     def test_the_entry_is_the_default_pack(self):
-        m = maya.glimmer_entry()
+        m = maya.glimmer_entry(GL.default_pack_name())
         self.assertEqual(sorted(m["files"]), sorted(e["name"] for e in GL.default_pack()))
         self.assertAlmostEqual(m["download_gb"], sum(e["size"] for e in GL.default_pack()) / 1e9, places=3)
         self.assertEqual(m["format"], "glimmer-gguf")
@@ -414,16 +480,16 @@ class TestSetupWiring(unittest.TestCase):
         cat = unfilled()                                  # (the real catalog with the default pack's pins nulled)
         with patch.object(GL, "catalog", lambda: copy.deepcopy(cat)):
             with self.assertRaises(SystemExit):            # (fail(): the refusal names what to fill)
-                maya.glimmer_entry()
+                maya.glimmer_entry(GL.default_pack_name())
 
     def test_write_config_is_the_host_config_with_the_envelope(self):
         d = self.root / "models" / maya.GLIMMER
-        files = {"model": d / "m.gguf", "drafter": d / "d.gguf", "mmproj": d / "mm.gguf"}
+        files = {"model": d / "m.gguf", "drafter": d / "d.gguf"}   # (no mmproj: text only in this release)
         pc = {"backend": "cuda", "gpus": [{"index": 0, "vram_gb": 16.0}]}
         with patch.object(maya, "ROOT", self.root), \
                 patch.object(maya, "write_run_script", lambda p, port: p.with_name("run-" + p.stem + ".sh")):
-            path = maya.write_config_glimmer(gl_args(), pc, {"lib_dirs": []}, d, files, 262144, 2,
-                                             self.root / "models", {})
+            path = maya.write_config_glimmer(gl_args(), pc, {"lib_dirs": []}, d, GL.default_pack_name(), files,
+                                             262144, 2, self.root / "models", {})
         cfg = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(path.name, "saguaro-muse-glimmer-1.5-30b.json")
         self.assertEqual(cfg["engine"], "model-host")
@@ -431,6 +497,7 @@ class TestSetupWiring(unittest.TestCase):
         self.assertEqual(cfg["family"], "glimmer")
         self.assertEqual(cfg["model_name"], "Muse-Glimmer-1.5-30B")
         self.assertEqual(cfg["installer"]["family"], "glimmer")
+        self.assertEqual(cfg["installer"]["quant"], GL.default_pack_name())   # (the menu's pack, kept on a setup again)
         self.assertEqual(cfg["tokenizer"], "gguf")
         self.assertEqual(cfg["max_context"], 262144)
         self.assertEqual(cfg["parallel"], 2)
