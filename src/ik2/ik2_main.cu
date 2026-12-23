@@ -87,8 +87,8 @@
 #endif
 #include <io.h>
 #define O_RDONLY (_O_RDONLY | _O_BINARY)
-#define open _open
-#define close _close
+static inline int file_open(const char* p, int flags) { return _open(p, flags); }
+static inline int file_close(int fd) { return _close(fd); }
 typedef SSIZE_T ssize_t;
 #define off_t int64_t
 static inline ssize_t pread(int fd, void* buf, size_t count, int64_t offset) {
@@ -106,6 +106,8 @@ static inline int munmap(void*, size_t) { return 0; }
 #else
 #include <sys/mman.h>
 #include <unistd.h>
+static inline int file_open(const char* p, int flags) { return ::open(p, flags); }
+static inline int file_close(int fd) { return ::close(fd); }
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -729,10 +731,10 @@ bool kv_relief(Model& M, size_t bytes, std::string& err, bool note, size_t* gave
         }
         // 4. the page cache - a hint over the model's files (a re-read is a disk read: speed only)
         for (const std::string& p : g_kvp_model_files) {
-            const int fd = ::open(p.c_str(), O_RDONLY);
+            const int fd = file_open(p.c_str(), O_RDONLY);
             if (fd < 0) continue;
             posix_fadvise(fd, (off_t) 0, (off_t) 0, POSIX_FADV_DONTNEED);
-            ::close(fd);
+            file_close(fd);
         }
         // the tier once more: its demotion copies can pin now
         size_t more = 0;
@@ -1392,7 +1394,7 @@ struct Pinned {
 
 void read_into_strided(const std::string& path, uint64_t off, int n_exp, size_t exp_bytes, size_t dst_stride,
                        uint8_t* dst) {
-    const int fd = ::open(path.c_str(), O_RDONLY);
+    const int fd = file_open(path.c_str(), O_RDONLY);
     if (fd < 0) die("cannot open " + path);
     const size_t chunk = 64ull << 20;
     for (int e = 0; e < n_exp; ++e) {
@@ -1406,7 +1408,7 @@ void read_into_strided(const std::string& path, uint64_t off, int n_exp, size_t 
         }
     }
     posix_fadvise(fd, (off_t) off, (off_t) ((uint64_t) n_exp * exp_bytes), POSIX_FADV_DONTNEED);
-    ::close(fd);
+    file_close(fd);
 }
 
 #ifndef _WIN32
@@ -15039,7 +15041,7 @@ int main(int argc, char** argv) {
                     if (b <= a) continue;
                     ::madvise((void*) a, b - a, MADV_DONTNEED);
                     const int f = S.file_of(J.name);
-                    if (rel_fd[f] < 0) rel_fd[f] = ::open(S.paths[f].c_str(), O_RDONLY);
+                    if (rel_fd[f] < 0) rel_fd[f] = file_open(S.paths[f].c_str(), O_RDONLY);
                     if (rel_fd[f] >= 0) posix_fadvise(rel_fd[f], (off_t) (S.file_offset(J.name) + (a - p0)), (off_t) (b - a), POSIX_FADV_DONTNEED);
                     rel += b - a;
                 }
@@ -15056,7 +15058,7 @@ int main(int argc, char** argv) {
             }
             CU(cudaStreamSynchronize(g_cs));
             for (int f : rel_fd)
-                if (f >= 0) ::close(f);
+                if (f >= 0) file_close(f);
             ++EC.tick;
             for (int l = 0; l < c.n_layer; ++l) {
                 Layer& Ly = M.L[l];

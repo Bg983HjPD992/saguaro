@@ -11,14 +11,16 @@
 #include <BaseTsd.h>
 typedef SSIZE_T ssize_t;
 #define O_RDONLY (_O_RDONLY | _O_BINARY)
-#define open _open
-#define close _close
+static inline int file_open(const char* p, int flags) { return _open(p, flags); }
+static inline int file_close(int fd) { return _close(fd); }
 static inline ssize_t pread(int fd, void* buf, size_t count, int64_t offset) {
     if (_lseeki64(fd, offset, SEEK_SET) == -1) return -1;
     return _read(fd, buf, (unsigned int)count);
 }
 #else
 #include <unistd.h>
+static inline int file_open(const char* p, int flags) { return ::open(p, flags); }
+static inline int file_close(int fd) { return ::close(fd); }
 #endif
 
 #include <algorithm>
@@ -131,14 +133,14 @@ std::vector<uint16_t> st_bf16(const StFile& f, const std::string& name, const st
     if (it->second.shape != shape) throw std::runtime_error("drafter: " + name + ": unexpected shape");
     const size_t n = (it->second.end - it->second.begin) / 2;
     std::vector<uint16_t> v(n);
-    const int fd = ::open(f.path.c_str(), O_RDONLY);
+    const int fd = file_open(f.path.c_str(), O_RDONLY);
     size_t done = 0;
     while (done < n * 2) {
         const ssize_t r = ::pread(fd, (char*) v.data() + done, n * 2 - done, (off_t) (f.data0 + it->second.begin + done));
         if (r <= 0) throw std::runtime_error("drafter: read failed");
         done += (size_t) r;
     }
-    ::close(fd);
+    file_close(fd);
     return v;
 }
 

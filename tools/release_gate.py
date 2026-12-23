@@ -2144,7 +2144,7 @@ def _step_update_running_win(ref: str, beta: str) -> str:
             + """$exe = "build\\qfn\\saguaro-qfn.exe"
 if (-not (Test-Path $exe)) { Write-Output "no engine at $($exe): the setup step builds it"; exit 1 }
 $hold = $null
-try { $hold = [System.IO.File]::Open((Resolve-Path $exe).Path, "Open", "Read", "ReadDelete") }
+try { $hold = [System.IO.File]::Open((Resolve-Path $exe).Path, "Open", "Read", "Read, Delete") }
 catch { Write-Output "the engine file could not be held ($($_.Exception.Message))"; exit 1 }
 if (-not $hold) { Write-Output "the engine file could not be held"; exit 1 }
 $cfg = Join-Path $BETA "scratch\\gate-update-config.json"

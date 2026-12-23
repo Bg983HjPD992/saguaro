@@ -223,7 +223,17 @@ __attribute__((target("f16c,avx"))) void pack16_f16c(const float* acc, int E, fl
     for (int k = 0; k + 8 <= E; k += 8)
         _mm_storeu_si128((__m128i*) (out + k), _mm256_cvtps_ph(_mm256_mul_ps(_mm256_loadu_ps(acc + k), vi), 0));
 }
-const bool g_f16c = __builtin_cpu_supports("f16c") && __builtin_cpu_supports("avx");
+bool cpu_f16c() {
+#if defined(_MSC_VER)   // (clang-cl links no compiler-rt, which holds __builtin_cpu_supports' table)
+    int r[4];
+    __cpuid(r, 1);
+    const bool osx = (r[2] >> 27) & 1, avx = (r[2] >> 28) & 1, f16c = (r[2] >> 29) & 1;
+    return osx && avx && f16c && (_xgetbv(0) & 6) == 6;
+#else
+    return __builtin_cpu_supports("f16c") && __builtin_cpu_supports("avx");
+#endif
+}
+const bool g_f16c = cpu_f16c();
 #endif
 }  // namespace
 

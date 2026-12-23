@@ -1469,7 +1469,7 @@ class WinUpdateRunningStep(unittest.TestCase):
 
     def test_the_engine_file_is_held_with_the_running_exes_lock(self):
         s = win_steps()["update-running"]
-        self.assertIn('[System.IO.File]::Open((Resolve-Path $exe).Path, "Open", "Read", "ReadDelete")', s)
+        self.assertIn('[System.IO.File]::Open((Resolve-Path $exe).Path, "Open", "Read", "Read, Delete")', s)
         self.assertIn("$hold.Dispose()", s)                            # (the hold ends whatever the update did)
 
     def test_the_rebuild_is_forced(self):
