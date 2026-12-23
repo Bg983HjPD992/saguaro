@@ -568,6 +568,19 @@ static void tp_rows() {
         const std::string why5 = place(c, bad, mangonel(), o, &p);
         CHECK(!why5.empty() && why5.find("every stage is a P2P pair") != std::string::npos,
               "a stage of one refused: %s", why5.c_str());
+        // a card named in two stages (the review's nit: the group's all-reduce would have a member copy
+        // to itself) refused by name
+        ex::Plan dup;
+        dup.rule = "tp-stages";
+        ex::StagePlan d1;
+        d1.devs = {0, 1};
+        ex::StagePlan d2;
+        d2.devs = {1, 2};
+        dup.stages.push_back(d1);
+        dup.stages.push_back(d2);
+        const std::string why6 = place(c, dup, mangonel(), o, &p);
+        CHECK(!why6.empty() && why6.find("named twice") != std::string::npos,
+              "a repeated card refused: %s", why6.c_str());
     }
     // ---- the member booking on the tiny file's own prices: each member its split share plus the whole
     // dense, the experts over the group under EP, the head whole on the last stage's rank 0
@@ -597,11 +610,13 @@ static void tp_rows() {
                 }
                 uint64_t hs = 0;
                 const uint64_t h = head_on(tc, s, p.n(), &hs);
-                CHECK(m0.dense == split / 2 + whole + (s == 1 ? h : 0),
-                      "stage %d member 0 books %llu = split/2 + whole + head", s, (unsigned long long) m0.dense);
-                CHECK(m1.dense == split / 2 + whole, "stage %d member 1 books %llu = split/2 + whole", s,
+                // the member's shares round up (stage_need's booking: a round-down would under-book an
+                // indivisible split); the tiny file's shapes are divisible, so ceil == the exact share here
+                CHECK(m0.dense == (split + 1) / 2 + whole + (s == 1 ? h : 0),
+                      "stage %d member 0 books %llu = ceil(split/2) + whole + head", s, (unsigned long long) m0.dense);
+                CHECK(m1.dense == (split + 1) / 2 + whole, "stage %d member 1 books %llu = ceil(split/2) + whole", s,
                       (unsigned long long) m1.dense);
-                CHECK(m0.experts == (tc.ep ? experts / 2 : experts) && m1.experts == m0.experts,
+                CHECK(m0.experts == (tc.ep ? (experts + 1) / 2 : experts) && m1.experts == m0.experts,
                       "stage %d: the experts over the group", s);
                 CHECK(m0.moe_layers == m1.moe_layers, "stage %d: both members see the MoE layers", s);
             }
@@ -612,7 +627,7 @@ static void tp_rows() {
             uint64_t experts = 0;
             for (const NcBlockCost& b : epc.blocks)
                 if (p.stage_of_block(b.mtp ? epc.n_trunk : b.block) == 0) experts += b.experts;
-            CHECK(m0.experts == experts / 2, "EP: member 0 books half the stage's experts (%llu of %llu)",
+            CHECK(m0.experts == (experts + 1) / 2, "EP: member 0 books half the stage's experts (%llu of %llu)",
                   (unsigned long long) m0.experts, (unsigned long long) experts);
         }
     }

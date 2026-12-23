@@ -540,6 +540,17 @@ inline std::string place_tp(const NcCosts& c, const ex::Plan& plan, const ex::To
     };
     std::vector<std::vector<int>> groups;
     for (const ex::StagePlan& st : plan.stages) groups.push_back(st.devs);
+    // a card named twice (the review's nit: an exec::Plan over in.exec could name one card in two stages -
+    // the group's all-reduce would then have a member copy to itself)
+    {
+        std::vector<int> seen;
+        for (const auto& g : groups)
+            for (int d : g) {
+                if (std::find(seen.begin(), seen.end(), d) != seen.end())
+                    return "tp: card " + std::to_string(d) + " is named twice in the plan's stages";
+                seen.push_back(d);
+            }
+    }
     const bool is_tp_stages = std::string(plan.rule) == "tp-stages";
     if (is_tp_stages) {
         for (const auto& g : groups)
@@ -823,18 +834,20 @@ inline int pair_partner(const NcPlacement& p, int s) {
 // A member of a TP stage books its share of the group's plan: each block's split dense (NcBlockCost::
 // tp_split) over tp plus the block's whole dense (the norms, the DSA layer's MQA k/v and the indexer, the
 // MoE block's router / latent / shared expert - replicated, both members run them on the replicated
-// residual); the routed experts over tp under EP (the in-pair split), whole without it.  The head stays
-// whole on the last stage's rank 0 for now (the group's vocab split is glm_tp_vocab_rows' shape -
-// saguaro/q1-gl-speed-tp:models/glimmer/kernels/glm_tp.hpp:63-71 - a later step).  A one-card stage's
-// rank is ignored (its own booking).
+// residual); the routed experts over tp under EP (the in-pair split), whole without it.  The shares round
+// UP (the review's nit: a per-member round-down would book less than the member holds when the split
+// bytes are not divisible by tp - the published shapes are, and the booking is the conservative side).
+// The head stays whole on the last stage's rank 0 for now (the group's vocab split is
+// glm_tp_vocab_rows' shape - saguaro/q1-gl-speed-tp:models/glimmer/kernels/glm_tp.hpp:63-71 - a later
+// step).  A one-card stage's rank is ignored (its own booking).
 inline NcStageNeed stage_need(const NcPlacement& p, const NcCosts& c, int s, int rank = -1) {
     const NcStage& st = p.stages[(size_t) s];
     if (st.tp > 1 && rank >= 0) {
         NcStageNeed n;
         for (const NcBlockCost& b : c.blocks) {
             if (p.stage_of_block(b.mtp ? p.n_trunk : b.block) != s) continue;
-            n.dense += b.tp_split / (uint64_t) st.tp + (b.dense - b.tp_split);
-            n.experts += c.ep ? b.experts / (uint64_t) st.tp : b.experts;
+            n.dense += (b.tp_split + (uint64_t) st.tp - 1) / (uint64_t) st.tp + (b.dense - b.tp_split);
+            n.experts += c.ep ? (b.experts + (uint64_t) st.tp - 1) / (uint64_t) st.tp : b.experts;
             n.slack += b.slack;   // (the member's uploads are more, smaller than the stage's one: the rounding
                                   //  is booked per stage, the pair's two members' sum)
             if (b.n_experts > 0) {
