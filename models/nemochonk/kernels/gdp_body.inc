@@ -14,8 +14,10 @@
 
 #if defined(__CUDACC__) || defined(__HIPCC__) || defined(__HIP_DEVICE_COMPILE__)
 #define NC_DEVICE __device__ __forceinline__
+#define NC_UNROLL _Pragma("unroll")
 #else
 #define NC_DEVICE static inline
+#define NC_UNROLL   // g++ knows no unroll pragma (-Wunknown-pragmas); the device compilers do
 #endif
 
 NC_DEVICE float gdp_silu_f(float x) { return x / (1.0f + expf(-x)); }
@@ -81,3 +83,58 @@ NC_DEVICE void gdp_step_col(float* col, int64_t istride, const float* k_base, in
 // double sum of z^2 over v: mean = (float)(sum / v), inv = 1 / sqrtf(mean + eps); y = (z * inv) * w.
 NC_DEVICE float gdp_z_elem(float core, float gate) { return core * gate; }
 NC_DEVICE float gdp_norm_elem(float z, float inv, float w) { return (z * inv) * w; }
+
+// The fused step's column body (R2's port): the SAME op order as gdp_step_col - decay fused into the
+// first update's contract pass, each update contracts then adds, the readout on the state after the
+// LAST update - but the column lives in the caller's storage s[0..D) (registers on device, where the
+// loops unroll over D and the i < d guards keep the indices constant) instead of round-tripping global
+// memory between the passes.  Two additions over gdp_step_col, both pure copies of the column's
+// post-update values (the bytes the plain path's dev::d2d / gdp_step_col's ckpt copy would write):
+// the per-update checkpoint slots (ck_base, striding by ck_stride exactly as gdp_step_col's) and the
+// verify window's state slot (win_base, written once after the last update, before the readout).
+// s holds d <= D values; the caller loads and stores the column around this call.
+template <int64_t D>
+NC_DEVICE void gdp_step_col_s(float (&s)[D], int64_t d, int64_t r, const float* k_base, int64_t kstride,
+                              const float* v_base, int64_t vstride, const float* beta_base,
+                              int64_t bstride, const float* q_base, float* o, float dec, float qdiv,
+                              float* ck_base, int64_t ck_stride, float* win_base, int64_t istride) {
+    float sk = 0.0f;
+    for (int64_t u = 0; u < r; ++u) {
+        const float* k = k_base + u * kstride;
+        sk = 0.0f;
+        if (u == 0) {
+            // the decay BEFORE the first update (ref.py's PROPERTY 5 order), fused into the contract
+            NC_UNROLL
+            for (int64_t i = 0; i < D; ++i)
+                if (i < d) {
+                    const float t = s[i] * dec;
+                    s[i] = t;
+                    sk += t * k[i];
+                }
+        } else {
+            NC_UNROLL
+            for (int64_t i = 0; i < D; ++i)
+                if (i < d) sk += s[i] * k[i];
+        }
+        const float dlt = (v_base[u * vstride] - sk) * beta_base[u * bstride];
+        NC_UNROLL
+        for (int64_t i = 0; i < D; ++i)
+            if (i < d) s[i] += k[i] * dlt;
+        if (ck_base != nullptr) {
+            float* ck = ck_base + u * ck_stride;
+            NC_UNROLL
+            for (int64_t i = 0; i < D; ++i)
+                if (i < d) ck[i * istride] = s[i];
+        }
+    }
+    if (win_base != nullptr) {
+        NC_UNROLL
+        for (int64_t i = 0; i < D; ++i)
+            if (i < d) win_base[i * istride] = s[i];
+    }
+    float dot = 0.0f;
+    NC_UNROLL
+    for (int64_t i = 0; i < D; ++i)
+        if (i < d) dot += s[i] * q_base[i];
+    *o = dot / qdiv;
+}
