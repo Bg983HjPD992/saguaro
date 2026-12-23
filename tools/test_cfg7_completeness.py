@@ -442,6 +442,7 @@ KEY_PINS = {
         "mtp": K("mtp"),
     },
     "tools/settings_schema.py": {
+        "env": X("the config's env block: dead_switch_note names the switches in it that 1.4 reads no more"),
         # (GitHub #33: the block's read moved here with the --settings-file builder - serve/server.py's
         #  qfn_settings_args is now a thin wrapper over it, and every engine-starting tool shares this one)
         "settings": X("the settings block itself - the mechanism's entry (qfn_settings_args validates and "
