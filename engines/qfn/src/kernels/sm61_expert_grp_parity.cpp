@@ -364,8 +364,8 @@ int main(int argc, char** argv) {
         }
         // the unaligned-base fallback (this arm only): zero blobs, the first group's base +1 - the kernel's
         // byte-at-a-time copy - against the same run aligned: the same bits, and nothing but zeros written.
-        // Q4_K, not Q5_K / Q6_K: with the p40_expert setting ON (opt-in since 1.4 - the exact kernel's default
-        // took its place), a P40 routes the Q5_K / Q6_K gate/up calls to the p40 kernels, which have no
+        // Q4_K, not Q5_K / Q6_K: with the p40_expert setting ON (the default again since D-063 / issue #34 - the
+        // exact kernel's default took its place), a P40 routes the Q5_K / Q6_K gate/up calls to the p40 kernels, which have no
         // unaligned-base fallback and fault on the misaligned uint4 loads, so Q4_K keeps the fallback check
         // meaningful under either setting.
         {
