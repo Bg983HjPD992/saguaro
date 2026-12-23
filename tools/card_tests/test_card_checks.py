@@ -524,6 +524,17 @@ class ElasticParsing(unittest.TestCase):
         self.assertEqual(ev["off_lines"], [])
         self.assertTrue(ev["said_on"])
 
+    def test_the_qfn_segments_yield_line_is_not_an_off_line(self):
+        # p40-g4-diag: one NVIDIA card with "vram_elastic" - the engine's yield line (generate.cpp) must not read
+        # as an OFF word; the give-off line it replaces does
+        ev = elastic_start.elastic_evidence(
+            "saguaro generate: --vram-elastic yields to SAGUARO_ELASTIC_SLOTS_GIVE: the expert cache opens in VMM "
+            "and the give path lends the picture encoder its room (VLEND); the VRAM command is not answered\n")
+        self.assertEqual(ev["off_lines"], [])
+        ev = elastic_start.elastic_evidence(
+            "saguaro batch: SAGUARO_ELASTIC_SLOTS_GIVE is off: an expert cache is not in VMM\n")
+        self.assertTrue(ev["off_lines"])
+
     def test_an_off_line_condemns_the_start(self):
         for log in (self.LING_OFF, self.HY4_OFF):
             ev = elastic_start.elastic_evidence(log)

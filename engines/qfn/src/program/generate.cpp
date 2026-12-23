@@ -6471,7 +6471,7 @@ int main(int argc, char** argv) {
         strata::program::slot_budget_order::GiveOrder give_order;
         std::string give_order_why;
         bool give_order_ok = false;
-        if (elastic_idle_env()) {
+        {
             // the cache's shape at its open below: --vram-elastic's segments (the same downgrade the cache's open
             // applies: serve, one GPU, no helper caches, a segment of at least 64 MiB, NVIDIA), and the VMM of every
             // card a cache opens on (the primary's - xcache opens on the engine's own thread - and the stages')
@@ -6493,7 +6493,16 @@ int main(int argc, char** argv) {
             give_order.dump_halves = !o.dump_halves.empty();
             give_order.profile_empty = profile.empty();
             give_order.cache_empty = o.expert_cache == 0;
-            give_order_ok = strata::program::slot_budget_order::give_runs(give_order, give_order_why);
+            // p40-g4-diag: the give path lends the encoder the segments' room (VLEND) and backs the slots' K/V too
+            if (strata::program::slot_budget_order::segments_yield(give_order, elastic_slots_mode() == 2)) {
+                std::fprintf(stderr, "saguaro generate: --vram-elastic yields to SAGUARO_ELASTIC_SLOTS_GIVE: the expert "
+                                     "cache opens in VMM and the give path lends the picture encoder its room "
+                                     "(VLEND); the VRAM command is not answered\n");
+                o.vram_elastic = false;
+                give_order.cache_segmented = false;
+            }
+            if (elastic_idle_env())
+                give_order_ok = strata::program::slot_budget_order::give_runs(give_order, give_order_why);
         }
         int fit = o.batch;   // the slots every stage could carve
         for (size_t k = 0; k < bslot_ss.size(); ++k) {
