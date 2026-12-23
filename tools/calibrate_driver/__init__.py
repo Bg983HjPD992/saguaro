@@ -58,11 +58,13 @@ WHAT = {
 }
 
 
-def _measure(family: str, cfg: dict, say, start_engine=None, vram=None, runner=None, via=None):
+def _measure(family: str, cfg: dict, say, start_engine=None, vram=None, runner=None, via=None, config_path=None):
     """One family's calibration, on the driver's own module: the same call the old __main__ made.  `via` (the
     old entry point's module, when a caller reaches the driver through it) is what the families resolve their
     patchable names through - prompt_ids, tp_candidates, usable_cpus, requests, measure, server, run_engine -
-    so a patch a test or a caller sets there reaches the run exactly as the old module-global calls did."""
+    so a patch a test or a caller sets there reaches the run exactly as the old module-global calls did.
+    `config_path` (the config's file on disk) is what qfn's started engine reads its "settings" block from when
+    this measurement builds its own start_engine (GitHub #33); the other families ignore it."""
     if family == "strata":
         from . import strata as F
         return F.run(cfg, say=say, start_engine=start_engine)
@@ -83,7 +85,7 @@ def _measure(family: str, cfg: dict, say, start_engine=None, vram=None, runner=N
         return F.run(cfg, say=say, runner=runner, _via=via)
     if family == "qfn":
         from . import qfn as F
-        return F.run(cfg, say=say, start_engine=start_engine)
+        return F.run(cfg, say=say, start_engine=start_engine, config_path=config_path)
     raise SystemExit(f"unknown family {family!r}: {', '.join(FAMILIES)}")
 
 
@@ -114,13 +116,15 @@ def _write_profile(family: str, cfg: dict, res: dict, note, profile_dir=None, de
 
 def run_family(family: str, cfg: dict, say=print, *, start_engine=None, vram=None, runner=None, via=None,
                profile_dir=None, no_profile=False, device=None, device_name=None, driver_major=None,
-               date=None, note=print) -> dict:
+               date=None, note=print, config_path=None) -> dict:
     """One family's calibration on `cfg`, then its machine profile: returns the family's result - the old
     tool's own output, unchanged.  The injections (start_engine, vram, runner, via) are what the tests and
     any in-process caller use for recorded inputs; the CLI passes none of them but vram (the config's GPUs'
     memory, as the old tool's __main__ read it).  no_profile: measure only.  note: where the profile's
-    one-line notes go."""
-    res = _measure(family, cfg, say, start_engine=start_engine, vram=vram, runner=runner, via=via)
+    one-line notes go.  config_path: the config's file on disk, what qfn's engine reads its "settings" block
+    from when the measurement builds its own start_engine (GitHub #33)."""
+    res = _measure(family, cfg, say, start_engine=start_engine, vram=vram, runner=runner, via=via,
+                   config_path=config_path)
     if not no_profile:
         _write_profile(family, cfg, res, note, profile_dir=profile_dir, device=device, device_name=device_name,
                        driver_major=driver_major, date=date)
@@ -190,7 +194,8 @@ def main(argv=None) -> int:
         found = {g["index"]: g for g in S.gpus() or []}
         vram = [found[i]["vram_gb"] for i in cfg.get("gpu") or [] if i in found]
     res = run_family(a.family, cfg, say=print, vram=vram, profile_dir=a.profile_dir, no_profile=a.no_profile,
-                     device=a.device, device_name=a.device_name, driver_major=a.driver_major, date=a.date)
+                     device=a.device, device_name=a.device_name, driver_major=a.driver_major, date=a.date,
+                     config_path=a.config)
     print(json.dumps(res, indent=1))
     return 0
 

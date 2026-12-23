@@ -1647,9 +1647,17 @@ def bench_session_conversations(cfg: dict, family: str, root: Path) -> dict:
 
 def start_command(root: Path, cfg: dict, cfg_file: Path):
     """[cmd, env] the build in `root` starts this config's engine with - its own serve/server.py (engine_args,
-    engine_environment), run as a separate Python so its modules never mix with this build's."""
+    engine_environment), run as a separate Python so its modules never mix with this build's.  A batch-engine
+    config (the QFN engine, engine_kind "batch") also gets the config's "settings" block as --settings-file -
+    the config's absolute path, never the values, through that build's own qfn_settings_args when it has one
+    (GitHub #33: without it a key in the block is OFF in the A/B too; an older build without the helper starts
+    as it always did).  `cfg_file` is resolved here, before the other build's Python sees it."""
+    cfg_file = Path(cfg_file).resolve()
     code = ("import json,sys; sys.path[:0]=[sys.argv[1], sys.argv[1]+'/tools']; import serve.server as SV; "
-            "c=json.load(open(sys.argv[2])); print(json.dumps([[c['exe'],'--serve']+SV.engine_args(c),"
+            "c=json.load(open(sys.argv[2])); argv=[c['exe'],'--serve']+SV.engine_args(c); "
+            "argv += SV.qfn_settings_args(c, sys.argv[2]) if hasattr(SV, 'qfn_settings_args') "
+            "and SV.engine_kind(c) == 'batch' else []; "
+            "print(json.dumps([argv,"
             "(SV.engine_environment(c, __import__('pathlib').Path(sys.argv[2]).resolve().with_name('vision-memory.json')) "
             "if hasattr(SV, 'engine_environment') else SV.child_env(c))]))")   # (an older build: child_env alone)
     r = subprocess.run([sys.executable, "-c", code, str(root), str(cfg_file)], capture_output=True, text=True,
