@@ -238,7 +238,6 @@ class Refusal(unittest.TestCase):
         other = [({"api_key": "other", "settings": {"api_key": S}}, None),
                  ({"api_key": S, "settings": {"api_key": S}}, {"api_key": "flag"}),     # (the flag wins at a start)
                  ({"host": "0.0.0.0", "settings": {"host": "127.0.0.1"}}, None),
-                 ({"api_key": S, "settings": {"api_key": ""}}, None),
                  ({"allow": "10.0.0.0/8", "settings": {"allow": "not a network"}}, None),
                  ({"settings": {"host": 5}}, None)]
         for cfg, given in other:
@@ -311,6 +310,18 @@ class Notes(unittest.TestCase):
         note = SS.deprecation_note(argv, cfg, driver="batch")
         self.assertIn("1 old setting form still working", note)
         self.assertTrue(note.endswith(": no_peer -> settings.no_peer"))
+
+
+class EmptyInTheBlock(unittest.TestCase):
+    """An empty connection key in the block does not stop a server that is protected; a narrower host there does."""
+
+    def test_empty(self):
+        for cfg in ({"api_key": "k", "settings": {"api_key": ""}}, {"api_key": "k", "settings": {"api_key": None}},
+                    {"allow": ["10.0.0.0/8"], "settings": {"allow": []}}):
+            self.assertIsNone(SS.connection_refusal(cfg))
+        for cfg in ({"host": "0.0.0.0", "settings": {"host": "127.0.0.1"}},
+                    {"cors_origins": ["http://a.test"], "settings": {"cors_origins": []}}):
+            self.assertIsNotNone(SS.connection_refusal(cfg))
 
 
 if __name__ == "__main__":

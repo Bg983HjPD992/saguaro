@@ -576,7 +576,9 @@ def _unread_connection_keys(cfg, given=None) -> list:
         effective = (given or {}).get(key) or cfg.get(key)
         try:
             now = _meaning(key, effective)
-            same = _meaning(key, block[name]) == now
+            meant = _meaning(key, block[name])
+            # (no key / no networks in the block asks for no protection: a start that has some is not more open)
+            same = meant == now or (meant is None and key in ("api_key", "allow"))
         except (TypeError, ValueError):
             now, same = effective, False            # (not a value this setting takes: never "the same")
         out.append((str(name), key, same, not now))
