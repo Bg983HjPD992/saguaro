@@ -2969,16 +2969,21 @@ if(SAGUARO_NATIVE_EXPERTS)
     add_executable(pool_tasks_test src/kernels/cpu/pool_tasks_test.cpp)
     target_link_libraries(pool_tasks_test PRIVATE strata_kernels_cpu)
     add_test(NAME pool_tasks_test COMMAND pool_tasks_test)
-    # 1800 s, not 180 (the house pattern of dc7ed6c39, a timeout sized for the hardware it runs on): the test is
+    # 900 s, not 180 (the house pattern of dc7ed6c39, a timeout sized for the hardware it runs on): the test is
     # compute-bound and ~94% of its work is the n = kMaxSplitMulti+1 section (513 experts x up to MAXT tokens, run
     # ~120 times across the pool configurations).  On a CPU without AVX-2 the Q4_0 rows fall through to ggml-cpu's
-    # generic dot (~2 GMAC/s a core), so the test measures 12-16 min on the 2-socket E5-2660 v2 (load 25-64) and
-    # fits 180 s only where the Q4_0 kernels vectorise.  Not a hang: the test runs to completion, the pool's own
-    # 60 s no-progress stall detector (pool.cpp kStall, issue #29) never fires across those ~120 heavy runs, and
-    # sampled stacks show the workers computing (ggml_vec_dot_q4_0_q8_0 under native_gu_rows/native_down_rows)
-    # while the host waits in wait_done.  Measured: 731 s at load ~25, 955 s at load ~50-64.  See
-    # REPORT-pool-tests-under-load.md.
-    set_tests_properties(pool_tasks_test PROPERTIES TIMEOUT 1800)
+    # generic dot (~2 GMAC/s a core), so the sequential test measured 12-16 min on the 2-socket E5-2660 v2 (load
+    # 25-64) and fits 180 s only where the Q4_0 kernels vectorise.  Not a hang: the test runs to completion, the
+    # pool's own 60 s no-progress stall detector (pool.cpp kStall, issue #29) never fires across those ~120 heavy
+    # runs, and sampled stacks show the workers computing (ggml_vec_dot_q4_0_q8_0 under native_gu_rows/native_down_rows)
+    # while the host waits in wait_done.  See REPORT-pool-tests-under-load.md (committed as 9f40d57d06).
+    # The two configuration matrices now run their pools concurrently - each config on its own thread over its own
+    # output buffer and jobs copy, the NUMA plan globals' critical sections under a mutex - so the wall time is the
+    # machine's share instead of 1-5 threads, with every comparison, message and counter unchanged (the pool's
+    # partitioning is per-pool state, independent of the schedule).  Measured on the same box: 117 s at loadavg ~70,
+    # 131 s at ~57, 181-187 s at ~75-90, 249 s at ~100, 760 bitwise comparisons every run.  900 s covers the
+    # heaviest measured load with ~3.6x margin; the pool's 60 s stall detector stays the hang guard.
+    set_tests_properties(pool_tasks_test PROPERTIES TIMEOUT 900)
     add_test(NAME router_dot_parity COMMAND router_dot_parity)
     add_test(NAME router_dot_parity_avx COMMAND ${CMAKE_COMMAND} -E env SAGUARO_FORCE_ISA=avx $<TARGET_FILE:router_dot_parity>)
   endif()
