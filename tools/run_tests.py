@@ -15,15 +15,17 @@ exiting nonzero on any failure or error:
 
 The suite runs in parallel by default: each discovered test module runs in its own process (the unittest discovery
 of one module, `python -m unittest <module>`, the same tests the in-process run would run - the count, the pass/
-skip/fail set and the skip reasons come out the same for all but the suite's two machine-load-sensitive tests,
+skip/fail set and the skip reasons come out the same for all but the suite's machine-load-sensitive tests,
 only the order changes; the verdict comparison and its exceptions are in REPORT-tools-suite-fast.md), -j workers
 at a time, default min(8, cpus/4).  Every worker gets its own temp dir and its own card-hold dir under the ignored scratch/ (the
 suite's starts read SAGUARO_HOLD_DIR, never the box's live hold; every port the suite binds is an ephemeral one,
 bind(..., 0) - no two modules can meet on a port), and the slowest modules go first so the tail is not one module
 alone.  `-j 1` (or `--serial`) is the old one-process run; `--results-out PATH` writes the per-test verdict list
 (one `test id<TAB>ok|skipped|failed|errored[<TAB>reason]` line per test, sorted) the two runs are compared with -
-the equivalence proof of PLAN-tools-suite-fast.md.  No module runs alone on this suite: every test is CPU-only by
-construction (no GPU, no engine, no network), so any module may share the machine with any other.
+the equivalence proof of PLAN-tools-suite-fast.md.  One module runs alone - ALONE_MODULES below, the plan's
+"modules that cannot share the machine": its child runs before the parallel wave, one at a time, its output to
+files under the run's scratch dir rather than the pool's pipes.  Every other module shares the machine: every
+test is CPU-only by construction (no GPU, no engine, no network), and every port is an ephemeral bind.
 
 The unittest progress and any failure traceback go to the child's stderr (shown for a failing module); the line
 above is the run's verdict on stdout.  A test whose optional module is missing (jinja2, regex, Textual, psutil,
@@ -58,6 +60,22 @@ MODULE_TIMEOUT = 3600                # (one module's wall-clock cap: the slowest
 #  rest keep the discovery order.  A stale list costs scheduling only, never correctness.)
 SLOW_FIRST = ("test_rename_upstream", "card_tests.test_port_batch", "test_page_check", "test_setup_dash",
               "test_setup_tui", "test_raw_alloc_lint", "test_hip_compat", "qwen4.test_restore_check")
+
+# (PLAN-tools-suite-fast.md: "modules that cannot share the machine run alone, listed by name with the reason."
+#  test_page_check is that module - the suite's one real-browser page-load test (RealPage launches a headless
+#  chromium per page): its chromium loads abort with -6/SIGABRT on all 4 pages, instantly, inside the runner's
+#  child during intermittent machine-load windows.  Observed 4/4 in every pool run - 2026-12-22 22:56-23:50
+#  (par_run{2,3,4}) and 2026-12-23 02:07 (the review's re-run) - and 6/6 in two bisect rounds at 02:36 and
+#  02:44 with the module as the pool's only child (scratch/bisect_pool_ctx.py, scratch/bisect_steps.py: pool
+#  thread or not, pipes or files, it fails in the window and passes out of it, so the window - not the pool -
+#  is the trigger).  It passes in every run outside a window: 7 straight runner-child probes 02:47-03:14
+#  (scratch/catch_window.out), the 21:56 serial baseline, the direct-child reproductions of 23:09-23:11
+#  (repro_chrome{2,3}).  Root cause not identified: page_check.py discards chromium's own stderr in every
+#  observed failure, and a stderr-capturing wrapper caught no failure in 12 minutes of probing
+#  (scratch/catch_window.py - the windows are the box's own load, other sessions' compiles and workloads,
+#  which no runner setting controls).  So it runs alone: its own child before the parallel wave, no other
+#  module of the suite running with it - the plan's own mechanism for this case.)
+ALONE_MODULES = ("test_page_check",)
 
 
 def venv_python() -> str:
@@ -214,12 +232,16 @@ def run_one_module(name: str) -> int:
 
 def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     """The parallel run: the modules in -j worker processes.  Each worker gets its own scratch/ temp dir (TMPDIR:
-    the tests' tempfile calls) and its own card-hold dir; the slowest modules start first (SLOW_FIRST)."""
+    the tests' tempfile calls) and its own card-hold dir; the slowest modules start first (SLOW_FIRST); the
+    ALONE_MODULES run before the wave, one at a time, each in its own child with its output to files."""
     os.chdir(ROOT)
     suite = discover()
     units = module_units(suite)
+    alone_set = set(ALONE_MODULES)
+    alone = [m for m in units if m in alone_set]
+    shared = [m for m in units if m not in alone_set]
     rank = {m: i for i, m in enumerate(SLOW_FIRST)}
-    units.sort(key=lambda m: (rank.get(m, len(rank)), m not in rank))
+    shared.sort(key=lambda m: (rank.get(m, len(rank)), m not in rank))
     work = Path(tempfile.mkdtemp(prefix="saguaro-tests-par-", dir=str(ROOT / "scratch")))
     verdicts: dict = {}
     totals = [0, 0, 0, 0]              # (summed over the modules: unittest's own testsRun, failures, errors, skipped)
@@ -227,8 +249,8 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     started = time.monotonic()
     lock = __import__("threading").Lock()
 
-    def one(idx: int, name: str) -> tuple:
-        wdir = work / f"w{idx}"
+    def one(idx: int, name: str, capture: bool = True) -> tuple:
+        wdir = work / f"{'w' if capture else 'a'}{idx}"
         wdir.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, MARKER: "1",
                # (tools/ the top level - the suite's own imports - and the checkout root: a few test modules import
@@ -238,12 +260,24 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
                "TMPDIR": str(wdir), "TMP": str(wdir), "TEMP": str(wdir),
                "SAGUARO_HOLD_DIR": str(wdir / "cards.hold.d"), "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("SAGUARO_HOLD_TOKEN", None)
+        argv = [target, str(Path(__file__).resolve()), "--run-one", name]
         t0 = time.monotonic()
         got = 0
         try:
-            p = subprocess.run([target, str(Path(__file__).resolve()), "--run-one", name],
-                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=MODULE_TIMEOUT)
-            out, err, rc = p.stdout, p.stderr, p.returncode
+            if capture:
+                p = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True,
+                                   timeout=MODULE_TIMEOUT)
+                out, err, rc = p.stdout, p.stderr, p.returncode
+            else:
+                # (the ALONE_MODULES child: its output to files under this run's scratch/ - the context the
+                #  module's direct-child reproductions passed in - not the pool's pipes)
+                out_f, err_f = work / f"{name}.out", work / f"{name}.err"
+                with open(out_f, "wb") as fo, open(err_f, "wb") as fe:
+                    p = subprocess.run(argv, cwd=ROOT, env=env, stdout=fo, stderr=fe,
+                                       timeout=MODULE_TIMEOUT)
+                out = out_f.read_text(encoding="utf-8", errors="replace")
+                err = err_f.read_text(encoding="utf-8", errors="replace")
+                rc = p.returncode
             for line in out.splitlines():
                 if line.startswith(RESULT_MARK):
                     parts = line[len(RESULT_MARK):].split("\t")
@@ -270,8 +304,10 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
 
     expected = count(suite)
     try:
+        for i, name in enumerate(alone):
+            one(i, name, capture=False)          # (the ALONE_MODULES: one at a time, before the wave)
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            list(pool.map(lambda a: one(*a), enumerate(units)))
+            list(pool.map(lambda a: one(*a), enumerate(shared)))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     ran, failed, errored, skipped = totals    # (unittest's own counts summed over the modules: the serial run's
