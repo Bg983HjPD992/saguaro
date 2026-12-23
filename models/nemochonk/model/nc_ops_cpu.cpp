@@ -121,6 +121,16 @@ void scale(float* x, float s, int64_t n) {
     for (int64_t i = 0; i < n; ++i) x[i] = x[i] * s;
 }
 
+void tp_sum_f32(const NcTpPartsF32& parts, int64_t nm, float* out, int64_t n, void* stream) {
+    (void) stream;
+    // the member order fixed (glm_tp_sum.inc:24-29's body): parts[0] first, then the adds in order
+    for (int64_t i = 0; i < n; ++i) {
+        float a = parts.p[0][i];
+        for (int64_t j = 1; j < nm; ++j) a += parts.p[j][i];
+        out[i] = a;
+    }
+}
+
 void kv_store(std::int8_t* code, long long code_stride, float* scale, long long scale_stride, const float* kk,
               const float* v, int64_t rows, int dim) {
     for (int64_t r = 0; r < rows; ++r)

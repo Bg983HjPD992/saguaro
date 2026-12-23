@@ -187,6 +187,17 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_mm_il_table_test COMMAND nemochonk_mm_il_table_test)
   set_tests_properties(nemochonk_mm_il_table_test PROPERTIES LABELS nemochonk)
 
+  # PLAN-nc-speed-ep: the family's TP group Comm off card - nc_tp_comm.hpp (the port of gl-speed-tp's
+  # GlmTpComm, saguaro/q1-gl-speed-tp) over a fake device layer whose copies move the bytes: the plan's
+  # "the Comm's fake ranks".  The member-order sum bitwise, the two phases, the seq / slot parity, the
+  # two link forms (Peer / HostBounce), the P2P fallback, the refusals, the one-card group, the stall
+  # (D-054: refused and logged, never hung on), and the split plan's arithmetic (the head cut, the GDP
+  # k/v's r whole segments, the FFN cut) on Nano's and the tiny fixture's geometry; no card, no GPU
+  add_executable(nemochonk_nc_tp_comm_test tests/nc_tp_comm_test.cpp)
+  target_link_libraries(nemochonk_nc_tp_comm_test PRIVATE nemochonk_model)
+  add_test(NAME nemochonk_nc_tp_comm_test COMMAND nemochonk_nc_tp_comm_test)
+  set_tests_properties(nemochonk_nc_tp_comm_test PROPERTIES LABELS nemochonk)
+
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
     # the tiny GGUFs (sha256-checked) + the goldens = committed llama.cpp seams + ref.py, in the build dir
