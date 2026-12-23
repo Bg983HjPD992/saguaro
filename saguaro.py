@@ -3773,6 +3773,21 @@ def compile_engine_metal(llama: Path, src: str, soft=False, target: str = "maya"
     return meta
 
 
+def setup_build_meta(a, pc: dict, meta: dict, host_compiler=None) -> dict:
+    """The build record a setup's generator migration rebuilds from (migrate_build_folder -> rebuild_engine_target):
+    the last build's (its targets), with THIS setup's cards and tools over it.  From the old record alone a setup
+    after a card change built the engine for the card that is gone, and --nvcc, --host-compiler and --isa-floor did
+    not count."""
+    new = {**meta, "archs": list(pc.get("archs") or []), "gpu_ids": [g["index"] for g in pc.get("gpus") or []]}
+    if pc.get("backend") == "hip":
+        new["rocm"] = pc["rocm"]
+        if pc.get("rocm_bin"):
+            new["lib_dirs"] = [pc["rocm_bin"]]
+    elif pc.get("backend") in ("cuda", None):
+        new.update(nvcc=pc.get("nvcc"), host_compiler=host_compiler, isa_floor=getattr(a, "isa_floor", None) or None)
+    return new
+
+
 def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
     step(4, "the engine")
     src = S.source_hash(S.ENGINE_SOURCES)              # src/, include/, third_party/ggml, CMakeLists.txt
@@ -3801,7 +3816,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
                 ok(f"Intel engine already compiled: {exe}")
                 return meta
             say("  oneMKL is installed now: the engine is compiled once more to use it")
-        return compile_with_migration(bcfg, meta, backend, src, llama, target,
+        return compile_with_migration(bcfg, setup_build_meta(a, pc, meta), backend, src, llama, target,
                                       lambda: compile_engine_intel(pc, llama, src, target=target, clean=clean))
     if backend == "hip":
         if (exe.exists() and not a.rebuild and meta.get("backend") == "hip" and meta.get("src") == src
@@ -3809,7 +3824,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
                 and target in (meta.get("targets") or ["maya"])):
             ok(f"HIP engine already compiled: {exe}")
             return meta
-        return compile_with_migration(bcfg, meta, backend, src, llama, target,
+        return compile_with_migration(bcfg, setup_build_meta(a, pc, meta), backend, src, llama, target,
                                       lambda: compile_engine_hip(pc, llama, src, target=target, clean=clean))
     if (exe.exists() and not a.rebuild and meta.get("src") == src and set(pc["archs"]) <= set(meta.get("archs", []))
             and target in (meta.get("targets") or ["maya"])
@@ -3819,7 +3834,7 @@ def build_step(a, pc, llama: Path, target: str = "maya") -> dict:
         return meta
     nvcc, hc = toolchain_for(pc["archs"], a.nvcc, a.host_compiler)
     pc["nvcc"] = nvcc or pc["nvcc"]
-    return compile_with_migration(bcfg, meta, backend, src, llama, target,
+    return compile_with_migration(bcfg, setup_build_meta(a, pc, meta, hc), backend, src, llama, target,
                                   lambda: compile_engine(pc["archs"], [g["index"] for g in pc["gpus"]], pc["nvcc"],
                                                          hc, llama, src, target=target, clean=clean,
                                                          isa_floor=getattr(a, "isa_floor", None) or None))
@@ -4058,7 +4073,8 @@ def rebuild_engine_target(cfg: dict, meta: dict, backend: str, src: str, llama: 
                  f"dir", f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
         gpu_ids = meta.get("gpu_ids") or (cfg.get("gpu") if isinstance(cfg.get("gpu"), list) else [0])
         compile_engine(meta.get("archs") or [], gpu_ids, nvcc, meta.get("host_compiler"), llama, src,
-                       soft=True, target=target, clean=target != QFN_TARGET and not fresh)
+                       soft=True, target=target, clean=target != QFN_TARGET and not fresh,
+                       **({"isa_floor": meta["isa_floor"]} if meta.get("isa_floor") else {}))   # (a setup's flag)
 
 
 def migrate_build_folder(cfg: dict, meta: dict, backend: str, src: str, llama: Path, target: str) -> None:

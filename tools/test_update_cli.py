@@ -719,6 +719,54 @@ class UpdateMigratesAnotherGenerator(unittest.TestCase):
         self.assertEqual(json.loads((hip / "MAYA-BUILD.json").read_text())["src"], "new")
         self.assertFalse((hip / "update-prev-backup").exists())      # (no backup left behind)
 
+    def setup_after_a_card_change(self, backend, old, pc, **flags):
+        """--setup's build step over a Makefiles folder built for another card: every compile's arguments."""
+        root = self.tmp / f"setup-{backend}-{bool(old)}"
+        build = root / "build"
+        build.mkdir(parents=True)
+        (build / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n")
+        if old:
+            (build / "MAYA-BUILD.json").write_text(json.dumps(old))
+        got = []
+
+        def compiled(*args, **kw):
+            build.mkdir(exist_ok=True)
+            got.append((args, kw))
+        a = SimpleNamespace(**{"rebuild": False, "nvcc": None, "host_compiler": None, "isa_floor": None, **flags})
+        with patch.object(SG, "BUILD", build), patch.object(SG, "STAMP", build / "MAYA-BUILD.json"), \
+                patch.object(SG, "exe_for_target", side_effect=lambda t: build / t), patch.object(SG, "say"), \
+                patch.object(SG, "step"), patch.object(SG.S, "source_hash", return_value="new"), \
+                patch.object(SG, "toolchain_for", side_effect=lambda archs, n, h: (n or pc.get("nvcc"), h)), \
+                patch.object(SG, "compile_engine_hip", side_effect=compiled), \
+                patch.object(SG, "compile_engine", side_effect=compiled):
+            SG.build_step(a, {"backend": backend, **pc}, self.tmp / "llama", target=SG.QFN_TARGET)
+        return got
+
+    def test_a_setup_after_a_card_change_builds_for_the_new_amd_card(self):
+        old = {"backend": "hip", "src": "old", "archs": ["gfx1100"], "rocm": "/old/rocm", "targets": ["maya"]}
+        pc = {"archs": ["gfx1201"], "rocm": "/opt/rocm", "gpus": [{"index": 1}]}
+        for record, targets in ((old, ["maya", SG.QFN_TARGET]), ({}, [SG.QFN_TARGET])):
+            got = self.setup_after_a_card_change("hip", record, pc)
+            self.assertEqual([kw["target"] for _, kw in got], targets)      # (every engine of the folder)
+            for (built, *_), _kw in got:
+                self.assertEqual((built["archs"], built["rocm"], built["gpus"]),
+                                 (["gfx1201"], "/opt/rocm", [{"index": 1}]))
+
+    def test_a_setup_after_a_card_change_builds_for_the_new_nvidia_card_and_its_flags_count(self):
+        for n in ("old-nvcc", "new-nvcc", "given-nvcc"):
+            (self.tmp / n).touch()
+        old = {"src": "old", "archs": ["61"], "nvcc": str(self.tmp / "old-nvcc"), "host_compiler": "g++-11",
+               "gpu_ids": [0], "targets": [SG.QFN_TARGET]}
+        pc = {"archs": ["120"], "nvcc": str(self.tmp / "new-nvcc"), "gpus": [{"index": 2}]}
+        for record in (old, {}):
+            (args, kw), = self.setup_after_a_card_change("cuda", record, dict(pc))
+            self.assertEqual(args[:4], (["120"], [2], str(self.tmp / "new-nvcc"), None))
+            self.assertNotIn("isa_floor", kw)
+        shutil.rmtree(self.tmp / "setup-cuda-True")
+        (args, kw), = self.setup_after_a_card_change("cuda", old, dict(pc), nvcc=str(self.tmp / "given-nvcc"),
+                                                     host_compiler="g++-13", isa_floor="avx")
+        self.assertEqual((args[2], args[3], kw["isa_floor"]), (str(self.tmp / "given-nvcc"), "g++-13", "avx"))
+
     def test_a_failed_migration_puts_the_folder_back(self):
         inst = FakeInstall(self.tmp / "prod", models=("glm",))
         hip, hexe = self.migration_install(inst, "Unix Makefiles")
