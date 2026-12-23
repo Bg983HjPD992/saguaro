@@ -2752,6 +2752,11 @@ if(SAGUARO_BUILD_TESTS OR SAGUARO_BUILD_CONVERSATION_TESTS)
   add_executable(admit_queue_test src/program/admit_queue_test.cpp)
   target_include_directories(admit_queue_test PRIVATE include)
   add_test(NAME admit_queue_test COMMAND admit_queue_test)
+  # GitHub #36: what a state a slot holds owes a picture request (place and key), and the slot admission's decision
+  # built on it (header-only, CPU)
+  add_executable(admit_pics_test src/program/admit_pics_test.cpp)
+  target_include_directories(admit_pics_test PRIVATE include)
+  add_test(NAME admit_pics_test COMMAND admit_pics_test)
   # P5 item 5: the engine's continuation identity and placement - a request's conversation by prefix + the
   # server's hint, its mode (continue/branch/new), and the slot it takes (header-only, CPU)
   add_executable(conv_identity_test src/program/conv_identity_test.cpp)
