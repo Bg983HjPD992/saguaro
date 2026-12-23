@@ -1,0 +1,171 @@
+// models/nemochonk/tests/tp_kq_test.cpp - PLAN-nc-tp-col-cut: NemoChonk card pairs (tensor parallel) with
+// K-quant dense weights.  The fault: nc_model.cpp's cut_cols cuts attn_output.weight (GDP and DSA blocks)
+// and ffn_down.weight by COLUMN for a pair member and knew only F32 / F16 / BF16 / Q8_0 / MXFP4 - any
+// other type threw at bind - while the planner (nc_place.hpp) picked pairs without looking at the types,
+// so unsloth's UD-Q2_K_XL / UD-Q3_K_XL (Q5_K / Q6_K dense weights, on the setup's menu) refused to load
+// on any PC where the planner picked a pair.
+//
+// Arm 1 (the fault, pinned first): the stock tiny's geometry with Q6_K on the column-cut tensors whose
+// rows are whole 256-blocks (the DSA attn_output, the ffn_down - the GDP attn_output's 128 columns are
+// not whole, and stay BF16).  A TP2 plan's member ranges (64 / 128 columns) are not whole blocks either:
+// the planner picks the pair without asking, and bind refuses at the first cut.  The pack itself loads and
+// runs on one card (the Q6_K tensors go through mat()).
+//
+// (Later steps extend this test: the aligned tiny's Q4_K / Q5_K / Q6_K / IQ4_XS cut tensors run greedy-
+// identical to the single card's under a pair, the planner refuses a pair it cannot cut by name, the
+// booking counts the cut bytes exactly, and the split head's Q6_K rows run bit-identical.)
+#include "nemochonk/model/nc_model.hpp"
+#include "nemochonk/ref/fixture.hpp"
+
+#include "gpu_fake.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+using namespace nemochonk::model;
+namespace sm = saguaro::model;
+namespace ex = saguaro::exec;
+namespace fake = maya::gpu::fake;
+namespace loader = nemochonk::loader;
+namespace moe = nemochonk::moe;
+
+static int g_fail = 0, g_checks = 0;
+#define CHECK(c, ...)                                                   \
+    do {                                                                \
+        ++g_checks;                                                     \
+        if (!(c)) {                                                     \
+            ++g_fail;                                                   \
+            std::fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__);   \
+            std::fprintf(stderr, __VA_ARGS__);                          \
+            std::fprintf(stderr, "\n");                                 \
+        }                                                               \
+    } while (0)
+
+static ex::TopologyFacts mangonel() {
+    ex::TopologyFacts t;
+    for (int i = 0; i < 4; ++i) {
+        ex::DeviceFact d;
+        d.id = i;
+        d.name = "Tesla T4";
+        d.vram_bytes = 15ull << 30;
+        d.numa_node = i / 2;
+        d.cc_major = 7;
+        d.cc_minor = 5;
+        t.devices.push_back(d);
+    }
+    t.links.p2p_gbs = {{0, 10.0, 0, 0}, {10.0, 0, 0, 0}, {0, 0, 0, 10.0}, {0, 0, 10.0, 0}};
+    return t;
+}
+
+struct Out {
+    std::vector<float> read, dec, verify, two, draft;
+    std::vector<int32_t> drafted;
+};
+
+static sm::Status step(NcModel& m, const std::vector<sm::SeqView>& rows, const std::vector<int32_t>& toks, int width,
+                       std::vector<float>& lg) {
+    const int V = (int) m.geo().V;
+    lg.assign(rows.size() * (size_t) width * V, 0.0f);
+    sm::HandleSet hs;
+    sm::Step s{std::span<const sm::SeqView>(rows), std::span<const int32_t>(toks), sm::StepShape{(int) rows.size(), width},
+               {}, hs};
+    sm::StepOut out;
+    out.logits.rows = lg.data();
+    out.logits.n_rows = (int) rows.size();
+    out.logits.width = width;
+    out.logits.vocab = V;
+    return m.decode(s, out);
+}
+
+static sm::SeqView at(const PartArena& a, uint64_t id, int64_t pos) {
+    sm::SeqView v;
+    v.conv = id;
+    v.pos = pos;
+    v.kv = a.kv();
+    return v;
+}
+
+// the conversation script every placement runs (model_place_fake_test's)
+static Out script(NcModel& m, const std::vector<int32_t>& tok, const char* tag) {
+    Out o;
+    const int T = (int) tok.size(), P = T / 2, V = (int) m.geo().V;
+    PartArena a, b;
+    a.alloc(m.layout(), 64, m.part_devs());
+    b.alloc(m.layout(), 64, m.part_devs());
+    sm::Status st = m.prefill_logits(at(a, 1, 0), std::span<const int32_t>(tok.data(), (size_t) P), o.read);
+    CHECK(st.ok, "%s: read: %s", tag, st.message.c_str());
+    std::vector<float> lg;
+    for (int t = P; t < T - 4 && st.ok; ++t) {
+        st = step(m, {at(a, 1, t)}, {tok[(size_t) t]}, 1, lg);
+        CHECK(st.ok, "%s: decode %d: %s", tag, t, st.message.c_str());
+        o.dec.insert(o.dec.end(), lg.begin(), lg.end());
+    }
+    const int64_t p = T - 4;
+    st = step(m, {at(a, 1, p)}, {tok[(size_t) p], 7}, 2, lg);
+    CHECK(st.ok, "%s: verify: %s", tag, st.message.c_str());
+    o.verify = lg;
+    st = step(m, {at(a, 1, p + 1)}, {tok[(size_t) p + 1]}, 1, lg);
+    CHECK(st.ok, "%s: after the rollback: %s", tag, st.message.c_str());
+    o.verify.insert(o.verify.end(), lg.begin(), lg.end());
+    std::vector<float> rb;
+    st = m.prefill_logits(at(b, 2, 0), std::span<const int32_t>(tok.data(), 5), rb);
+    CHECK(st.ok, "%s: second read", tag);
+    st = step(m, {at(a, 1, p + 2), at(b, 2, 5)}, {tok[(size_t) p + 2], tok[5]}, 1, lg);
+    CHECK(st.ok, "%s: two rows: %s", tag, st.message.c_str());
+    o.two = lg;
+    if (m.drafter()) {
+        std::vector<float> q;
+        st = m.draft(at(a, 1, p + 3), tok[(size_t) p + 3], 2, o.drafted, &q, &o.draft);
+        CHECK(st.ok && o.draft.size() == 2 * (size_t) V, "%s: draft: %s", tag, st.message.c_str());
+    }
+    return o;
+}
+
+int main() {
+    try {
+        fake::Config fc;
+        fc.device_count = 4;
+        fc.vram_bytes = 1ull << 30;
+        fc.numa_nodes = 2;
+        fake::configure(fc);
+        const nemochonk::ref::Golden g(nemochonk::ref::fixture("tiny-mx.ncg"));
+        const std::vector<int32_t> tok = g.tokens();
+
+        // ---- the fault, pinned (PLAN-nc-tp-col-cut step 1): the stock tiny's geometry with Q6_K on the
+        // column-cut tensors whose rows are whole 256-blocks.  The planner picks the TP2 pair without
+        // looking at the types, and bind refuses at the first column cut: cut_cols knows no host gather
+        // for ggml type 14 (Q6_K).  The pack itself loads and runs on one card.
+        {
+            sm::ModelConfig cfg;
+            cfg.pack = nemochonk::ref::fixture("tiny-mx-kq.blk.gguf");
+            const loader::Loaded L = loader::load(cfg.pack, "", "", "");
+            const NcCosts costs = price(L);
+            int n_q6 = 0;
+            for (const auto& [name, ti] : L.tensors)
+                if (ti->type == moe::kTypeQ6_K) ++n_q6;
+            CHECK(n_q6 == 5, "the fixture's Q6_K tensors: %d of %zu (the DSA attn_output, the ffn_down)", n_q6,
+                  L.tensors.size());
+            NcPlacement p;
+            const std::string why = place(costs, row_plan(NcLayout::tp, {0, 1}), mangonel(), NcPlaceOpts{}, &p);
+            CHECK(why.empty() && p.n() == 1 && p.stages[0].n_members() == 2,
+                  "the fault: the planner picks the pair without asking the types: %s", why.c_str());
+            NcModel m(cfg, NcOptions{}, &p);
+            const sm::Status st = m.bind({});
+            CHECK(!st.ok && st.message.find("no host gather") != std::string::npos &&
+                      st.message.find("ggml type 14") != std::string::npos,
+                  "the fault: bind refuses at the column cut: %s", st.message.c_str());
+            NcModel m1(cfg);
+            CHECK(m1.bind({}).ok, "the K-quant pack loads on one card");
+            const Out o = script(m1, tok, "kq single");
+            CHECK(!o.read.empty() && !o.dec.empty() && !o.draft.empty(), "the K-quant pack runs on one card");
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: exception %s\n", e.what());
+        ++g_fail;
+    }
+    std::printf("nemochonk_tp_kq_test: %d checks, %d failed\n", g_checks, g_fail);
+    return g_fail ? 1 : 0;
+}

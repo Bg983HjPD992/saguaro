@@ -157,6 +157,24 @@ def tiny() -> Geometry:
     return from_params(TINY_PARAMS)
 
 
+# The tiny model aligned for a TP2 column cut (PLAN-nc-tp-col-cut): every width the group's plan cuts by
+# columns - a mixer's o_proj input (heads/tp * the head's v width: the GDP's v_head_dim, the DSA's
+# head_dim), the dense FFN's down (hidden_dim/tp) - and every row-cut tensor's row width (dim) a whole
+# number of the K-quants' 256-wide block, so a Q4_K / Q5_K / Q6_K / IQ4_XS dense pack cuts whole over a
+# pair (the stock tiny's member widths - 64 / 128 / 128 - are not, and its planner refuses the pair on
+# them).  The same block kinds, the MTP block and the vocab; a run-only geometry - no goldens are
+# recorded for it (the fixtures' tests pin greedy identity against the stock tiny's tokens).
+TINY_TP_PARAMS = {
+    **TINY_PARAMS,
+    "dim": 256, "hidden_dim": 512, "n_heads": 8,
+    "gdp": {**TINY_PARAMS["gdp"], "n_qk_heads": 8, "n_v_heads": 8},
+}
+
+
+def tiny_tp() -> Geometry:
+    return from_params(TINY_TP_PARAMS)
+
+
 # Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview), the numbers of its params.json
 NANO_PARAMS = {
     "dim": 3072, "n_layers": 72, "head_dim": 256, "hidden_dim": 12288, "n_heads": 16, "n_kv_heads": 1,

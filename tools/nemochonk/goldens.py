@@ -27,7 +27,7 @@ if __package__ in (None, ""):
 
 import numpy as np
 
-from . import gguf, ncg, ref, tiny
+from . import gguf, geometry, ncg, ref, tiny
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "nemochonk"
@@ -320,6 +320,20 @@ def check(out: pathlib.Path, fixtures: pathlib.Path = FIXTURES) -> int:
             print(f"{fn}: sha256 {got} != manifest {man['gguf_sha256'][fn]}", file=sys.stderr)
             bad += 1
     tiny.write(out / "tiny-mx-mixed.blk.gguf", "mx-mixed", "blk")
+    # PLAN-nc-tp-col-cut's derived fixtures (like mx-mixed's: written, not manifest-pinned - the tests that
+    # read them pin greedy identity against the stock tiny's tokens, no goldens of their own):
+    #   tiny-mx-kq: the stock tiny with Q6_K on the column-cut tensors whose rows are whole 256-blocks
+    #     (the DSA attn_output, the ffn_down - the GDP attn_output's 128 columns are not, and stay BF16);
+    #     a TP2 plan's member ranges (64 / 128 columns) are not whole blocks either, so the planner
+    #     refuses the pair on them (the fault's card-free stand-in)
+    #   tiny-tp-kq: the TP-aligned tiny (geometry.tiny_tp) with the cut tensors across the K-quant types
+    #     - attn_q Q4_K, attn_output / ffn_down / output.weight Q6_K, attn_gate IQ4_XS, ffn_up Q5_K -
+    #     every member range a whole 256, so the pair runs and answers greedy-identical
+    tiny.write(out / "tiny-mx-kq.blk.gguf", "mx", "blk",
+               kq={"attn_output.weight": "Q6_K", "ffn_down.weight": "Q6_K"})
+    tiny.write(out / "tiny-tp-kq.blk.gguf", "mx", "blk", geo=geometry.tiny_tp(),
+               kq={"attn_q.weight": "Q4_K", "attn_output.weight": "Q6_K", "attn_gate.weight": "IQ4_XS",
+                   "ffn_up.weight": "Q5_K", "ffn_down.weight": "Q6_K", "output.weight": "Q6_K"})
     for fn, got in write_split(out).items():
         want = man.get("split_sha256", {}).get(fn)
         if want is None or got != want:
