@@ -131,6 +131,12 @@ on every host, not release candidates.
   `SAGUARO_METAL_ARENA_GB` to fit (the figures are in the 1.4.0 section above).
 - Release gate tools: the clock check reads the driver's lock first (a locked card sags below the pin under load),
   and p3_exit, the G4 residency pin and the host-alias fix landed with them.
+- Qwen: a picture prompt no longer joins the reads beside the slots, where its picture was dropped - with other
+  requests running, the model did not see the picture at all (#35, thanks to StrikeDeader).
+- Qwen: a picture conversation resumes past its first picture instead of reading its history again every turn
+  (#36, thanks to StrikeDeader): an identical 15,270-token request went from 0 reused / 10.6 s to 15,265 reused / 1.0 s.
+- Qwen: a VRECLAIM no longer holds the reads that hold the loan it waits for - the elastic picture encoder stopping
+  during a read no longer hangs the engine until the stall watch ends it (#37, thanks to StrikeDeader).
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
