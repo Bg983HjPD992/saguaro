@@ -24880,7 +24880,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                     // while these reads hold their loan (elastic_idle's `lent`) - holding them for it left both waiting
                     // until the 60 s stall watch ended the engine, before the reclaim's own 120 s fuse.  The take-back
                     // goes on at the settles after the reads.
-                    if (vlen_pending && !batch_on() && !pipe_inflight() &&
+                    if (strata::program::vlen_preempt::holds_reads(vlen_pending) && !batch_on() && !pipe_inflight() &&
                         !in_prompt_read && !conc_serving && !share_live) {
                         double held_ms = 0.0;
                         for (const auto& j : cy_held)
@@ -24898,7 +24898,8 @@ vs.d_skip_usage = gs.d_skip_usage;
                         }
                         // (still due - a give the driver has not finished - poll like the pump does rather than spin; the
                         // reads stay held and go on once the step is answered)
-                        if (vlen_pending) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                        if (strata::program::vlen_preempt::holds_reads(vlen_pending))
+                            std::this_thread::sleep_for(std::chrono::milliseconds(2));
                         continue;
                     }
                     if (!yield_line || cy_served >= cy_max_lines) {

@@ -84,6 +84,41 @@ int main() {
         check(done_at == 5, "the read goes on the boundary the step is done");
     }
 
+    // ---- GitHub #37: a VRECLAIM no longer holds the reads that hold the loan it waits for.  The encoder stopping
+    // (30 s without a picture) while three ~40K-token reads are in flight hung the engine in 3 of 3 tries: the reads
+    // were held at a piece boundary for as long as vlen_reclaim_pending was set, the expert cache could not take the
+    // VRAM back while those reads held their loan (elastic_idle's `lent`), and the stall watch ended the engine at
+    // 60 s - before the reclaim's own 120 s fuse.  The reclaim was answered already (VRECLAIMED), so nothing waits
+    // on it: only a pending lend holds the reads now.
+    {   // 4. a pending lend holds the reads; a pending reclaim does not
+        check(vp::holds_reads(true), "a pending lend holds the reads at their piece boundary");
+        check(!vp::holds_reads(false), "nothing pending: the held reads go on");
+    }
+    {   // 4b. a reclaim's command still interrupts once, as a command - and its take-back does not
+        check(vp::yields_line(true, false), "a pending lend makes the waiting line yield the step");
+        check(vp::yields_line(false, true), "a reclaim's command interrupts once");
+        check(!vp::yields_line(false, false), "a pending reclaim's take-back alone: the reads go on first");
+    }
+    {   // 4c. the reproducer: the elastic picture encoder stops (30 s without a picture) while three ~40K-token
+        // reads are in flight, each held at a piece boundary.  The old rule held them for as long as the reclaim's
+        // take-back was pending - the cache waits for the loan, the loan waits for the reads, and the 60 s stall
+        // watch ends the engine before the reclaim's own 120 s fuse.  This rule: no lend is pending, so the reads
+        // go on at their boundary and the take-back runs at the settles after them.
+        int held = 0, taken_back = 0;
+        bool reclaim_pending = true;
+        for (int step = 0; step < 20 && reclaim_pending; ++step) {
+            const bool vlen_pending = false;   // (the encoder stop raised a reclaim, not a lend)
+            if (vp::holds_reads(vlen_pending)) {
+                ++held;                        // (the reads stay held for the step)
+            } else {
+                ++taken_back;                  // (the reads are gone; this settle takes the VRAM back)
+                if (taken_back >= 5) reclaim_pending = false;   // (the cache is whole again)
+            }
+        }
+        check(held == 0, "a pending reclaim holds none of the reads (the 60 s stall watch never fires)");
+        check(taken_back == 5, "the take-back goes on at the settles after the reads");
+    }
+
     std::printf("%s\n", g_fail == 0 ? "vlen_preempt_test: ok" : "vlen_preempt_test: FAILED");
     return g_fail == 0 ? 0 : 1;
 }
