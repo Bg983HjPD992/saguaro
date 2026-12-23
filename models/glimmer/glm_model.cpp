@@ -224,6 +224,30 @@ struct Work {
 }  // namespace
 
 // ---- the drafter (ARCH 8's model-provided drafter over GL0.7's Dflash2) --------------------------------
+//
+// The draft/verify loop is driven through the existing sm::DraftKind spec machinery - the model host's
+// HostLoop (runtime/sched), which proposes through this seat, verifies every drafted row in ONE target
+// step (the sampler's point-mass verify, greedy exact) and appends only the accepted positions - and NOT
+// through a Glimmer-local loop.  Why the shared seat and not a family loop (PLAN-gl-dflash2-e2e):
+//   * the loop already exists, is family-agnostic and is tested: HostLoop's decode_all is the one step
+//     over every decoding row (SCHED-1), the verify + append-only-accepted + per-position accounting are
+//     the runtime's (host_loop.cpp), and host_loop_test holds "drafting changes no token and accepts
+//     some drafts" on the toy family - a Glimmer-local loop would fork that logic and drift from it;
+//   * NemoChonk's MTP head takes the same seat (models/nemochonk/model/nc_model.cpp's NcDrafter), so
+//     the two families' drafters stay one contract for the runtime, the sampler and the host;
+//   * the family-specific half is exactly what the seat puts with the model: the trunk's calls hand
+//     every position's taps to the drafter's ring inside the call that computed them (glm_spec.hpp's
+//     note; the walk's tap copy + feed_drafter below), so propose() reads only the conversation's
+//     drafter_kv part - no loop state lives in the family;
+//   * a rejected draft needs no rollback on this dense SWA model (mistral.rs's dflash note, and the
+//     ring's rule: the block's own keys stay out of the ring, and a block reads ring positions strictly
+//     below its start - df2_attention's j < s - so a rejected cell's taps are never read before the
+//     next feed overwrites them); and the verify step is layout-agnostic: HostLoop's one step is
+//     rows x width, and the walk runs the placement's members over the step's slots, so the drafted
+//     rows verify on any layout (the TP2 x 2 rows are glm_layout_test's: its proposals equal the one
+//     card's, two rows x width 2 included).
+// The acceptance per position is the loop's to log (llama.cpp's n_acc_tokens_per_pos's shape,
+// speculative.cpp:195): HostLoop keeps it per row and on the engine's done line.
 
 class GlimmerDrafter final : public sm::spec::ModelDrafter {
 public:

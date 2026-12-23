@@ -1,6 +1,8 @@
 // models/glimmer/register.cpp - the Muse Glimmer family's registration (ARCH 3: "models/<family>/
-// register.cpp"; PLAN-glimmer GL1.1): the family's describe() and factory in the registry.  No engine
-// path calls the registry yet (the engine binary and the placement are GL1.2's).
+// register.cpp"; PLAN-glimmer GL1.1): the family's describe() and factory in the registry.  The engine
+// path calls it: the model host routes the "muse-glimmer" architecture here (app/model_host/
+// host_main.cpp's kArchFamily), and the placement is GL1.2's (place_config below, over the config's
+// device set - glm_place.hpp).
 #include "saguaro/model/model.hpp"
 
 #include "glm_model.hpp"
