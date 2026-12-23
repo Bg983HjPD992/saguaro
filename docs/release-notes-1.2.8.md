@@ -6,7 +6,7 @@ AMD cards.
 **New and widened model support**
 - **Ling-3.2-air on AMD:** `saguaro-ling` builds for ROCm (HIP) and the setup offers Ling on an RDNA 3 / 3.5 / 4
   GPU on Linux, as the other engines do. On an RX 9070 XT (16 GB, 32K context offered) Maya-S read a 2K prompt
-  at ~1800 tokens/s and wrote at 37.5 tokens/s ([LING.md](docs/LING.md)).
+  at ~1800 tokens/s and wrote at 37.5 tokens/s ([LING.md](LING.md)).
 - **Ling's growing K/V works on AMD, so its long contexts do too:** the growing K/V was CUDA-only, so an AMD
   card carved the whole `--ctx` cache at the load. It now grows on ROCm's own virtual memory: a 1M ceiling costs
   a fresh chat the same 4,096-position start span it costs on NVIDIA (`SAGUARO_LING_ELASTIC_KV`; Known issues).
@@ -86,4 +86,4 @@ AMD cards.
 - **The AMD growing caches need the ROCm virtual-memory calls:** without `hipMemCreate` / `hipMemMap` the
   engine says so once at the load and carves Ling's and GLM's contexts whole as before; an APU keeps Ling's too.
 - **MiniMax's saved conversations are refused, with a note instead of silence, for `--tp` and with a DSpark
-  drafter loaded** ([DIVERGENCE.md](docs/DIVERGENCE.md) item 6).
+  drafter loaded** ([DIVERGENCE.md](DIVERGENCE.md) item 6).
