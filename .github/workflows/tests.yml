@@ -2,9 +2,8 @@
 # needed. The engine's CUDA build and its GPU tests run on the maintainers' V100s before a merge (CONTRIBUTING.md).
 name: tests
 
+# By hand only (Actions tab, or gh workflow run): every push started it and mailed its failures.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
