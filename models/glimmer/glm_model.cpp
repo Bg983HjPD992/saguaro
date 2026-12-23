@@ -1533,10 +1533,16 @@ struct GlimmerModel::Impl {
                     run_segment(seg, mi, mb.stream);   // streams-only: the body, direct on the stream
                 }
             }
-            if (seg.kind == gg::kSegTpAttn) all_reduce(st, B_Y, m);
-            else if (seg.kind == gg::kSegTpFfn) all_reduce(st, B_DOWN, m);
-            else if (seg.kind == gg::kSegStage && seg.stage + 1 < (int) placement.stages.size())
-                handoff_phase(seg.stage);
+            // the host protocol the segment is followed by (glm_graphs.hpp's seg_protocol - the same
+            // function the test pins): the TP all-reduces, and the stage boundary's hand-off - carried
+            // by kSegStage AND by a TP stage's last kSegTpSandwich (REVIEW-RESULT's F1: without the TP
+            // trigger the payload is staged and consumed but never pushed)
+            switch (gg::seg_protocol(seg, (int) placement.stages.size(), st.layer_end - st.layer_begin)) {
+                case gg::kProtoAllReduceY: all_reduce(st, B_Y, m); break;
+                case gg::kProtoAllReduceDown: all_reduce(st, B_DOWN, m); break;
+                case gg::kProtoHandoff: handoff_phase(seg.stage); break;
+                default: break;
+            }
         }
         // the tail: the whole-step plan's head is inside the graph - drain, then the drafter; the
         // multi-segment plan's head comes last, after the drafter's taps have landed (the sources'

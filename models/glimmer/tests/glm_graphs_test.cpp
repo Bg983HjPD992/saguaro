@@ -1,9 +1,9 @@
 // The Glimmer decode step's graph route's decision (PLAN-gl-speed-graphs.md, the CPU-testable half): the
 // pure functions models/glimmer/glm_model.cpp's graph path takes - glm_graphs.hpp's graph_switch_value()
-// / graph_mode() / segment_plan() / graph_key_match() / segment_entry_xin() - pinned here with no card
-// and no device.  The device half of the route (the captured graphs' own replay on a card) is the
-// manager's card A/B, REPORT-gl-speed-graphs.md's; the lane's shape is glm_mmvq_route_test's (the
-// decision pinned on CPU, the kernels on a card).
+// / graph_mode() / segment_plan() / seg_protocol() / plan_protocols() / graph_key_match() /
+// segment_entry_xin() - pinned here with no card and no device.  The device half of the route (the
+// captured graphs' own replay on a card) is the manager's card A/B, REPORT-gl-speed-graphs.md's; the
+// lane's shape is glm_mmvq_route_test's (the decision pinned on CPU, the kernels on a card).
 //
 // What is pinned, and why it is the whole decision:
 //   * the switch - SAGUARO_GLM_GRAPHS: unset / 0 keeps the direct walk (the A/B's byte-identical arm);
@@ -14,6 +14,11 @@
 //     refusals - no device backend, a CPU-slice placement;
 //   * the segment plan - one stage of tp 1: the whole step as one segment (the plan's phrase); else one
 //     segment per tp-1 stage, three per layer of each TP stage, the head last; the CPU slice empty;
+//   * the protocol sequence - the host points the runner's replay loop drives (the runner and the test
+//     take the same seg_protocol): the TP stage's two all-reduces a layer, and the stage boundary's
+//     hand-off - carried by kSegStage AND by a TP stage's LAST kSegTpSandwich (REVIEW-RESULT's F1:
+//     without the TP trigger a TP source stage's payload is staged and consumed but never pushed, and
+//     the next stage reads a stale B_HAND - the plan's byte-identical bar fails on the TP2 x 2 layouts);
 //   * the key - the step's cells, the segment's split counts (compared exactly, never hashed: the split
 //     count is the bits), the workspace generation and the logits window all in the match;
 //   * the entry-state simulation - the residual buffer's state (B_X / B_X2) at each segment's entry:
@@ -235,10 +240,91 @@ static void test_entry_xin() {
     }
 }
 
+// ---- 6. the protocol sequence: the host points the runner's replay loop drives (REVIEW-RESULT's F1)
+static void test_protocols() {
+    // the whole step: the one graph carries it - no host protocol between segments
+    {
+        const int tp1[] = {1};
+        const int64_t one[] = {52};
+        const std::vector<SegSpec> p = segment_plan(1, tp1, one, false);
+        const std::vector<HostProto> proto = plan_protocols(p, 1, one);
+        CHECK(proto.size() == 1 && proto[0] == kProtoNone, "the whole step's segment carries no protocol");
+    }
+    // two tp-1 stages: the boundary's hand-off after the first stage's segment, none after the last
+    {
+        const int tp12[] = {1, 1};
+        const int64_t l[2] = {4, 4};
+        const std::vector<SegSpec> p = segment_plan(2, tp12, l, false);
+        const std::vector<HostProto> proto = plan_protocols(p, 2, l);
+        const HostProto expect[3] = {kProtoHandoff, kProtoNone, kProtoNone};
+        CHECK(proto.size() == 3, "two tp-1 stages: three segments");
+        for (size_t i = 0; i < proto.size(); ++i)
+            CHECK(proto[i] == expect[i], "tp-1 stages: segment %zu's protocol", i);
+    }
+    // one TP stage: the two all-reduces per layer, the sandwich none (the stage is last - no boundary)
+    {
+        const int tp2[] = {2};
+        const int64_t l3[] = {3};
+        const std::vector<SegSpec> p = segment_plan(1, tp2, l3, false);
+        const std::vector<HostProto> proto = plan_protocols(p, 1, l3);
+        CHECK(proto.size() == 10, "one TP stage: 3 per layer + the head");
+        for (int layer = 0; layer < 3; ++layer) {
+            CHECK(proto[(size_t) (layer * 3)] == kProtoAllReduceY, "TP layer %d: the attention's all-reduce", layer);
+            CHECK(proto[(size_t) (layer * 3 + 1)] == kProtoAllReduceDown, "TP layer %d: the FFN's all-reduce",
+                  layer);
+            CHECK(proto[(size_t) (layer * 3 + 2)] == kProtoNone, "TP layer %d: the closing sandwich", layer);
+        }
+        CHECK(proto[9] == kProtoNone, "the single TP stage's head carries no protocol");
+    }
+    // F1's shape: a TP stage followed by another stage (the tp lane's TP2 x 2) - the boundary's hand-off
+    // rides the TP stage's LAST kSegTpSandwich (its seg_handoff_out stages the payload into B_HAND; the
+    // push is this event).  A middle layer's sandwich carries none: the boundary is the stage's last.
+    {
+        const int tp22[] = {2, 2};
+        const int64_t l[2] = {3, 3};
+        const std::vector<SegSpec> p = segment_plan(2, tp22, l, false);
+        const std::vector<HostProto> proto = plan_protocols(p, 2, l);
+        const HostProto expect[19] = {
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 0, layer 0
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 0, layer 1
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoHandoff,  // stage 0, layer 2 - the boundary
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 1, layer 0
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 1, layer 1
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 1, layer 2 (last: no boundary)
+            kProtoNone,                                            // the head
+        };
+        CHECK(proto.size() == 19, "TP2 x 2: 9 + 9 + the head");
+        for (size_t i = 0; i < proto.size(); ++i)
+            CHECK(proto[i] == expect[i], "TP2 x 2: segment %zu's protocol", i);
+        // the boundary-carrying segment is the source stage's last sandwich: handoff_phase(seg.stage)
+        // pushes from it (stage 0's front member's B_HAND to stage 1's members)
+        CHECK(p[8].kind == kSegTpSandwich && p[8].stage == 0 && p[8].layer == 2,
+              "the TP2 x 2 boundary rides stage 0's last sandwich");
+    }
+    // the mixed placement (tp-1 stage then TP stage): the tp-1 source's boundary still fires, and the
+    // TP last stage's sandwich carries none (no stage follows it)
+    {
+        const int mix[] = {1, 2};
+        const int64_t l[2] = {2, 2};
+        const std::vector<SegSpec> p = segment_plan(2, mix, l, false);
+        const std::vector<HostProto> proto = plan_protocols(p, 2, l);
+        const HostProto expect[8] = {
+            kProtoHandoff,                                         // stage 0 (tp-1): the boundary
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 1, layer 0
+            kProtoAllReduceY, kProtoAllReduceDown, kProtoNone,     // stage 1, layer 1 (last: no boundary)
+            kProtoNone,                                            // the head
+        };
+        CHECK(proto.size() == 8, "the mixed placement: stage + TP per layer + the head");
+        for (size_t i = 0; i < proto.size(); ++i)
+            CHECK(proto[i] == expect[i], "mixed: segment %zu's protocol", i);
+    }
+}
+
 int main() {
     test_switch();
     test_mode();
     test_segment_plan();
+    test_protocols();
     test_key();
     test_entry_xin();
     std::printf("glm_graphs_test: %d checks, %d failed\n", g_checks, g_fail);

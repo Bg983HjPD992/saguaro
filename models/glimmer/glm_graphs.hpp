@@ -132,6 +132,51 @@ inline std::vector<SegSpec> segment_plan(int n_stages, const int* stage_tp, cons
     return out;
 }
 
+/// The host protocol a segment's replay is followed by (the runner's wiring, pure - glm_model.cpp's replay
+/// loop and the test take this one function): the TP stage's two all-reduces (kSegTpAttn -> B_Y, kSegTpFfn
+/// -> B_DOWN, the walk's :1095/:1105) and a stage boundary's hand-off.  The boundary is carried by
+/// kSegStage AND by a TP stage's LAST kSegTpSandwich - its seg_handoff_out stages the payload into the
+/// source's B_HAND, and the push / complete is this event.  Without the TP-stage trigger a TP source
+/// stage's payload is staged on the source card and consumed by the next stage, but never pushed: the
+/// destination runs on a stale B_HAND and greedy output diverges from the walk (REVIEW-RESULT's F1, the
+/// TP2 x 2 layout the card A/B's parity arm runs).  `stage_layers` is the segment's own stage's layer
+/// count (the plan's fact for seg.stage); a segment whose kind carries no protocol answers kProtoNone.
+enum HostProto : int {
+    kProtoNone = 0,          ///< nothing on the host follows the segment
+    kProtoAllReduceY = 1,    ///< the TP group's all-reduce of B_Y (after the attention segment)
+    kProtoAllReduceDown = 2, ///< the TP group's all-reduce of B_DOWN (after the FFN segment)
+    kProtoHandoff = 3,       ///< the stage hand-off's push / complete (after a boundary-carrying segment)
+};
+
+inline HostProto seg_protocol(const SegSpec& seg, int n_stages, int64_t stage_layers) {
+    switch (seg.kind) {
+        case kSegTpAttn:
+            return kProtoAllReduceY;
+        case kSegTpFfn:
+            return kProtoAllReduceDown;
+        case kSegStage:
+            return seg.stage + 1 < n_stages ? kProtoHandoff : kProtoNone;
+        case kSegTpSandwich:
+            // the boundary rides the stage's last layer's closing sandwich (its seg_handoff_out), and
+            // only when another stage follows (the last stage has no hand-off)
+            return (seg.layer + 1 == stage_layers && seg.stage + 1 < n_stages) ? kProtoHandoff : kProtoNone;
+        default:
+            return kProtoNone;   // kSegWhole (the head is inside) / kSegHead (the tail launches it)
+    }
+}
+
+/// The plan's whole protocol sequence, in plan order - the host points the runner's replay loop drives,
+/// pinned per plan family by the test (REVIEW-RESULT's F1 / N5: the runner's protocol wiring made a
+/// CPU-visible shape).  `stage_layers[si]` each stage's layer count (the segment_plan's input).
+inline std::vector<HostProto> plan_protocols(const std::vector<SegSpec>& segs, int n_stages,
+                                             const int64_t* stage_layers) {
+    std::vector<HostProto> out;
+    out.reserve(segs.size());
+    for (const SegSpec& s : segs)
+        out.push_back(seg_protocol(s, n_stages, stage_layers != nullptr ? stage_layers[s.stage] : 0));
+    return out;
+}
+
 /// One captured graph's baked facts (QFN's host_epoch's shape, generate.cpp:9498-9509: the captured graph
 /// bakes the buffers' bases, the split counts and the step's shape; when any moves the graph is stale and
 /// is re-captured, never replayed).  `splits` is the segment's layers' split-count vector (the policy's
