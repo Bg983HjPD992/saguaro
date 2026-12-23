@@ -251,6 +251,13 @@ sm::Status NcModel::bind(const BindInput& in) {
                 if (st.dev < 0 || st.dev >= dev::device_count())
                     return sm::Status::fail("nemochonk bind: the placement names card " + std::to_string(st.dev) + " of " +
                                             std::to_string(dev::device_count()));
+        for (const NcStage& st : place_.stages)
+            if (st.n_members() > 1)
+                return sm::Status::fail("nemochonk bind: the TP group's runtime walk is not landed yet - the "
+                                        "per-member state split and the per-sublayer reduce walk are the remaining "
+                                        "work (place_tp's booking and nc_tp_comm.hpp's in-pair Comm are landed), and "
+                                        "the pass would run the group's rank 0 alone and answer wrong; single / "
+                                        "layer_split are unaffected");
         if (g.n_kv_heads != 1) return sm::Status::fail("nemochonk: the sparse attention is MQA (one K/V head)");
         geo_.E = g.dim;
         geo_.S = g.n_stream;

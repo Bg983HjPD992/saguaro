@@ -535,6 +535,18 @@ int main() {
             unsetenv("NEMOCHONK_EP_SHARE");
         }
 
+        {
+            NcPlacement p;
+            CHECK(place(costs, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                      p.n() == 2 && p.stages[0].n_members() == 2,
+                  "tp-stages: the placement books two TP2 pair stages");
+            NcOptions o;
+            NcModel m(cfg, o, &p);
+            const sm::Status s = m.bind({});
+            CHECK(!s.ok && s.message.find("runtime walk") != std::string::npos,
+                  "tp-stages: bind refuses the un-landed walk by name: %s", s.message.c_str());
+        }
+
         // ---- a step past the planned scratch is refused, never grown
         {
             NcOptions o;
