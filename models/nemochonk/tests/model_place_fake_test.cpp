@@ -3,7 +3,9 @@
 // the stage hand-offs, the per-card uploads and the parts' cards are the real code, the arithmetic the CPU
 // backend's).  Every placement's logits equal the single-card run's bit for bit (the layer split moves bytes, it
 // computes nothing differently): a read with every position's logits, token-by-token decode, a 2-wide verify
-// step with a rejected draft, two conversations in one step, the MTP draft chain.  Plus: each card holds its
+// step with a rejected draft, two conversations in one step, the MTP draft chain.  The TP placement (PLAN-nc-
+// speed-ep's walk) computes differently (the group's reduce reorders the sums), so it is pinned greedy-
+// identical - every row's argmax and the drafted tokens are the reference's.  Plus: each card holds its
 // stage's weights and its blocks' parts (the fake's per-card free figure), the hand-offs carried the streams, a
 // conversation whose parts sit on the wrong card is refused by name, a step's ScratchView carved in place, a
 // step past the planned scratch refused (no growth on the step's path).
@@ -13,7 +15,9 @@
 #include "gpu_fake.hpp"
 #include "saguaro/mem/evictable.hpp"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -189,6 +193,31 @@ static TierOut tier_script(NcModel& m, const std::vector<int32_t>& tok, int64_t 
 static bool same(const Out& a, const Out& b) {
     return a.read == b.read && a.dec == b.dec && a.verify == b.verify && a.two == b.two && a.draft == b.draft &&
            a.drafted == b.drafted;
+}
+
+// the plan's headline: "Greedy-identical (or within the family's logit bar)".  The TP reduce's member-order
+// sum moves the bits' order at rounding level (the walk's blocks 0-1 pin that: the residuals land ~5e-7 off),
+// and the tiny fixture's MoE / DSA picks are discrete - a near-tie pick flips on that noise and the walk
+// amplifies it - so the logits are pinned greedy-identical (every row's argmax is the reference's, the drafted
+// tokens equal) and the worst logit drift is reported, not bar-checked
+static bool greedy_same(const std::vector<float>& a, const std::vector<float>& b, int V, double* worst_abs) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i + (size_t) V <= a.size(); i += (size_t) V) {
+        int ia = 0, ib = 0;
+        for (int j = 1; j < V; ++j) {
+            if (a[i + (size_t) j] > a[i + (size_t) ia]) ia = j;
+            if (b[i + (size_t) j] > b[i + (size_t) ib]) ib = j;
+        }
+        if (ia != ib) return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+        *worst_abs = std::max(*worst_abs, std::fabs((double) a[i] - (double) b[i]));
+    return true;
+}
+static bool greedy(const Out& a, const Out& b, int V, double* worst_abs) {
+    return greedy_same(a.read, b.read, V, worst_abs) && greedy_same(a.dec, b.dec, V, worst_abs) &&
+           greedy_same(a.verify, b.verify, V, worst_abs) && greedy_same(a.two, b.two, V, worst_abs) &&
+           greedy_same(a.draft, b.draft, V, worst_abs) && a.drafted == b.drafted;
 }
 
 int main() {
@@ -501,6 +530,117 @@ int main() {
             for (int i = 0; i < 64 && m.refill_experts() > 0; ++i) {}
             CHECK(took > 0 && n_ep() > 0 && all_in(), "take_back: EP on again, every expert resident (%d EP layers)", n_ep());
             CHECK(same(script(m, tok, "EP taken back"), ref), "after take_back: the single-card logits");
+        }
+
+        // ---- DS4_EP's share (PLAN-nc-speed-ep part 3): NEMOCHONK_EP_SHARE caps the partner's pool - at
+        // 0.25 the far card holds the quarter of each EP layer's experts the profile routes hottest (the
+        // pool's greedy pick, nc_ep.hpp's ep_select_pool), and the combine is still the single card's
+        // logits (the far's rows land where the owner's table has none, exactly once)
+        {
+            setenv("NEMOCHONK_EP_SHARE", "0.25", 1);
+            NcPlacement p;
+            CHECK(place(costs, row_plan(NcLayout::layer_split, {0, 1}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                      p.n() == 2,
+                  "EP share: placement");
+            NcOptions o;
+            o.residency = true;
+            NcModel m(cfg, o, &p);
+            CHECK(m.bind({}).ok, "EP share: bind");
+            NcExperts& X = *m.experts();
+            CHECK(X.ep_share() > 0.249 && X.ep_share() < 0.251, "the share read: %f", X.ep_share());
+            int checked = 0;
+            for (size_t li = 0; li < X.n_layers(); ++li) {
+                if (!X.ep((int) li)) continue;
+                const NcExperts::Layer& L = X.layer((int) li);
+                int far = 0;
+                for (size_t e = 0; e < L.n; ++e) far += X.dev_of((int) li, (int) e) == L.far_dev;
+                CHECK(far == (int) (L.n / 4), "layer %zu: the far card holds %d of %zu (the share's quarter)", li,
+                      far, L.n);
+                ++checked;
+            }
+            CHECK(checked > 0, "the share's pool checked on %d layers", checked);
+            CHECK(same(script(m, tok, "EP share 0.25"), ref), "EP share: the single-card logits");
+            unsetenv("NEMOCHONK_EP_SHARE");
+        }
+
+        // ---- PLAN-nc-speed-ep's runtime walk: tp-stages binds, runs, and answers greedy-identical to the
+        // single card's (the plan's headline's first arm).  The group's reduce moves the bits at rounding
+        // level and the tiny fixture's MoE / DSA picks are discrete - a near-tie pick flips on that noise and
+        // the walk amplifies it - so the logits are pinned by their argmaxes and the drafted tokens, and the
+        // worst logit drift is reported
+        {
+            NcPlacement p;
+            CHECK(place(costs, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), NcPlaceOpts{}, &p).empty() &&
+                      p.n() == 2 && p.stages[0].n_members() == 2,
+                  "tp-stages: the placement books two TP2 pair stages");
+            NcOptions o;
+            NcModel m(cfg, o, &p);
+            CHECK(m.bind({}).ok, "tp-stages: bind");
+            // books vs bound: every member's card holds its cut's weights + the member's scratch, and the
+            // members' weights add up to the model's (the booking's member share, nc_place.hpp's ceil, is the
+            // upper bound the cut lands under)
+            const std::vector<uint64_t> sw = m.stage_weight_bytes();
+            uint64_t sum = 0;
+            int rt = 0;
+            for (const NcStage& st : m.placement().stages)
+                for (int r = 0; r < st.n_members(); ++r, ++rt) {
+                    CHECK(sw[(size_t) rt] > 0, "tp-stages: member %d.%d holds weights", rt, r);
+                    CHECK(used(st.member_dev(r)) >= sw[(size_t) rt] + m.stage_scratch_bytes(rt),
+                          "tp-stages: card %d holds member %d.%d's weights + scratch", st.member_dev(r), rt, r);
+                    sum += sw[(size_t) rt];
+                }
+            CHECK(sum == m.weight_device_bytes(), "tp-stages: the members' weights add up");
+            const Out o2 = script(m, tok, "tp-stages");
+            CHECK(m.handoff_bytes() > 0, "tp-stages: the hand-offs carried the streams");
+            double worst = 0;
+            const bool g = greedy(o2, ref, (int) m.geo().V, &worst);
+            std::fprintf(stderr, "  tp-stages: greedy-identical %s, worst logit drift %.3g\n", g ? "yes" : "NO",
+                         worst);
+            CHECK(g, "tp-stages: greedy-identical to the single card's (drafted tokens included)");
+            // EP within a group (PLAN-nc-speed-ep's headline's MoE half): under the residency the group's
+            // members hold their halves of each MoE layer's routed experts by nc_ep.hpp's pool pick - the
+            // group's rank 1 the far card, rank 0 the owner - and both compute their picks at once with
+            // one in-pair combine (ops::ep_merge's order-independent merge), so the MoE blocks light both
+            // cards of the pair.  The combine adds no drift of its own (the far card computes the same
+            // expert rows the owner would have), so the run answers greedy-identical like the arm above
+            {
+                NcOptions eo;
+                eo.residency = true;
+                NcModel me(cfg, eo, &p);
+                CHECK(me.bind({}).ok, "tp-stages EP: bind");
+                NcExperts& X = *me.experts();
+                int n_ep = 0;
+                for (size_t li = 0; li < X.n_layers(); ++li) {
+                    const NcExperts::Layer& EL = X.layer((int) li);
+                    const int sb = me.placement().stage_of_block(EL.block);
+                    CHECK(sb >= 0 && me.placement().stages[(size_t) sb].n_members() == 2,
+                          "tp-stages EP: layer %zu (block %d) on a pair stage", li, EL.block);
+                    CHECK(X.ep((int) li), "tp-stages EP: layer %zu (block %d) runs EP within its group", li,
+                          EL.block);
+                    CHECK(EL.dev == me.placement().stages[(size_t) sb].member_dev(0) &&
+                              EL.far_dev == me.placement().stages[(size_t) sb].member_dev(1),
+                          "tp-stages EP: layer %zu owned by rank 0's card %d, the far is rank 1's %d", li,
+                          EL.dev, EL.far_dev);
+                    int nfar = 0;
+                    for (size_t e = 0; e < EL.n; ++e) nfar += X.dev_of((int) li, (int) e) == EL.far_dev;
+                    // the pool pick's share (NEMOCHONK_EP_SHARE's default 0.5, nc_ep.hpp): no profile,
+                    // the heats equal, the greedy takes the first half of the layer's experts
+                    CHECK(nfar == (int) (EL.n / 2) && nfar > 0,
+                          "tp-stages EP: layer %zu splits its %zu experts (%d on the far card)", li, EL.n,
+                          nfar);
+                    ++n_ep;
+                }
+                CHECK(n_ep > 0, "tp-stages EP: the group's MoE layers run EP");
+                for (int d = 0; d < 4; ++d)
+                    CHECK(X.resident(d) > 0, "tp-stages EP: card %d holds routed experts (the MoE blocks light it)",
+                          d);
+                const Out o3 = script(me, tok, "tp-stages EP");
+                double worst2 = 0;
+                const bool g2 = greedy(o3, ref, (int) me.geo().V, &worst2);
+                std::fprintf(stderr, "  tp-stages EP: greedy-identical %s, worst logit drift %.3g\n",
+                             g2 ? "yes" : "NO", worst2);
+                CHECK(g2, "tp-stages EP: greedy-identical to the single card's (drafted tokens included)");
+            }
         }
 
         // ---- a step past the planned scratch is refused, never grown

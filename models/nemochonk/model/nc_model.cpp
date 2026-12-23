@@ -33,24 +33,35 @@ namespace k = nemochonk::kernels;
 
 // ---------------------------------------------------------------------------------------------- the weights
 struct NcModel::Weights {
+    // One group member's view of a block's tensors (PLAN-nc-speed-ep's runtime walk): the replicated tensors
+    // whole on the member's card, the group's plan's cut tensors (nc_tp_comm.hpp's nc_tp_plan) as the
+    // member's share.  Blk::mem holds one per the block's stage's member (1 for single / layer_split); the
+    // MTP block's mem[0] is the last stage's rank 0's, whole.  hl / Cl / f_n are the member's local geometry
+    // (the whole geometry when the block does not run split).
+    struct MW {
+        const float *attn_read = nullptr, *attn_write = nullptr, *attn_mix = nullptr;
+        const float *ffn_read = nullptr, *ffn_write = nullptr, *ffn_mix = nullptr, *moe_read = nullptr;
+        const float *attn_norm = nullptr, *ffn_norm = nullptr, *pre_exp_norm = nullptr;
+        const float *qn_w = nullptr, *qn_b = nullptr, *kn_w = nullptr, *kn_b = nullptr;
+        ops::Mat iq, ik, iw;   // the DSA indexer (replicated: both members run it on the replicated residual)
+        // the mixer's / dense FFN's projections: the member's cut under a TP group, whole otherwise
+        ops::Mat q, kk, v, o, gate, alpha, beta, up, down;
+        const float *conv_w = nullptr, *ssm_a = nullptr, *dt_bias = nullptr, *ssm_norm = nullptr;
+        int64_t hl = 0;   // the member's heads (h / tp; h when the block does not run split)
+        int64_t Cl = 0;   // the member's local qkv channels (GDP; 0 when the block does not run split)
+        int64_t f_n = 0;  // the dense FFN's local rows (0: no dense FFN on the block)
+    };
     struct Blk {
         int index = -1;
         char mixer = 'g', ffn = 'n';
         bool mtp = false;
-        int slot = -1;   // the GDP or attention slot
-        const float *attn_read = nullptr, *attn_write = nullptr, *attn_mix = nullptr;
-        const float *ffn_read = nullptr, *ffn_write = nullptr, *ffn_mix = nullptr, *moe_read = nullptr;
-        const float *attn_norm = nullptr, *ffn_norm = nullptr, *pre_exp_norm = nullptr;
-        ops::Mat q, kk, v, o;                     // both mixers' projections
-        ops::Mat gate, alpha, beta;               // GDP
-        const float *conv_w = nullptr, *ssm_a = nullptr, *dt_bias = nullptr, *ssm_norm = nullptr;
-        ops::Mat iq, ik, iw;                      // DSA indexer
-        const float *qn_w = nullptr, *qn_b = nullptr, *kn_w = nullptr, *kn_b = nullptr;
-        ops::Mat up, down;                        // dense FFN
+        int slot = -1;   // the GDP or attention slot (logical for the trunk; the MTP block's is its flat slot)
+        std::vector<MW> mem;
         ops::MoeLayerPtr moe;
         int expert_li = -1;                       // the residency's layer (N1.3), -1 = the experts on the card
         // the pair split (nc_split.hpp): the projections' rows over this stage's card and its P2P partner; set,
-        // the Mats above keep the full shapes and no rows (w null)
+        // the Mats above keep the full shapes and no rows (w null).  The layer split's pair mechanism - not
+        // under a TP group (PLAN-nc-speed-ep's walk runs the block's members together, not across stages).
         std::unique_ptr<NcSplit> sp_in, sp_o, sp_up, sp_down;
         ops::Mat eh;                              // MTP
         const float *enorm = nullptr, *hnorm = nullptr, *shn = nullptr;
@@ -179,9 +190,11 @@ void* NcModel::raw(int slot, size_t bytes) {
     return st.base + st.plan.off[(size_t) slot];
 }
 
-void NcModel::to_stage(int s) {
-    cur_ = s;
-    dev::set_device(stages_[(size_t) s].dev);
+void NcModel::to_stage(int s) { to_member(stage_first(s)); }
+
+void NcModel::to_member(int m) {
+    cur_ = m;
+    dev::set_device(stages_[(size_t) m].dev);
 }
 
 void NcModel::stage_scratch(const sm::ScratchView* sv) {
@@ -200,7 +213,8 @@ std::vector<uint64_t> NcModel::stage_weight_bytes() const {
 
 size_t NcModel::handoff_bytes() const {
     size_t n = 0;
-    for (const auto& h : handoffs_) n += h ? h->moved() : 0;
+    for (const auto& hs : handoffs_)
+        for (const auto& h : hs) n += h ? h->moved() : 0;
     return n;
 }
 
@@ -251,6 +265,21 @@ sm::Status NcModel::bind(const BindInput& in) {
                 if (st.dev < 0 || st.dev >= dev::device_count())
                     return sm::Status::fail("nemochonk bind: the placement names card " + std::to_string(st.dev) + " of " +
                                             std::to_string(dev::device_count()));
+        // PLAN-nc-speed-ep's TP walk: the placement's groups are one width (tp / tp-stages book alike).
+        // The layer split's NcSplit pair split is the layer split's - a TP group's members run the block
+        // together, not across stages - so the booking prices it off.  The expert parallel IS wired within
+        // the group's pair (the MoE build's far assignment below: the group's rank 1 holds the pool pick's
+        // share of each MoE layer's routed experts, both compute their picks at once, one in-pair combine),
+        // so it stays priced on.
+        tp_w_ = 1;
+        for (const NcStage& st : place_.stages)
+            if (st.n_members() > 1) {
+                if (tp_w_ > 1 && st.tp != tp_w_)
+                    return sm::Status::fail("nemochonk bind: the placement's TP groups are not one width (" +
+                                            std::to_string(tp_w_) + " and " + std::to_string(st.tp) + ")");
+                tp_w_ = st.tp;
+            }
+        if (tp_w_ > 1) costs_.pair_split = false;
         if (g.n_kv_heads != 1) return sm::Status::fail("nemochonk: the sparse attention is MQA (one K/V head)");
         geo_.E = g.dim;
         geo_.S = g.n_stream;
@@ -276,27 +305,50 @@ sm::Status NcModel::bind(const BindInput& in) {
         geo_.has_mtp = g.has_mtp;
         if (geo_.C != g.gdp_channels()) return sm::Status::fail("nemochonk: the GDP channel count disagrees");
         mtp_on_ = cfg_.drafter && g.has_mtp;
-        layout_ = make_layout(g, opt_.kv_f32_ref, opt_.kv_f32_ref || opt_.keys_f32_ref, mtp_on_, opt_.windows, opt_.max_width);
+        layout_ = make_layout(g, opt_.kv_f32_ref, opt_.kv_f32_ref || opt_.keys_f32_ref, mtp_on_, opt_.windows,
+                              opt_.max_width, tp_w_);
         part_devs_ = part_devices(layout_, place_);
+        // the flattened member runtimes: one per card a stage names (PLAN-nc-speed-ep's walk drives a
+        // stage's members through their own scratch and cards; single / layer_split: one a stage)
         stages_.clear();
-        stages_.resize(place_.stages.size());
-        handoffs_.clear();
+        stage_first_.assign(place_.stages.size(), 0);
+        int nrt = 0;
+        {
+            int at = 0;
+            for (size_t si = 0; si < place_.stages.size(); ++si) {
+                stage_first_[si] = at;
+                at += place_.stages[si].n_members();
+            }
+            nrt = at;
+        }
+        stages_.resize((size_t) nrt);
+        handoffs_.resize(place_.stages.size());
+        tp_flags_.assign(place_.stages.size(), {});
+        tp_peers_.assign(place_.stages.size(), {});
         const int64_t ctx = opt_.max_context > 0 ? opt_.max_context : cfg_.max_context > 0 ? cfg_.max_context : g.context;
         for (size_t si = 0; si < place_.stages.size(); ++si) {
-            StageRt& rt = stages_[si];
             const NcStage& ps = place_.stages[si];
-            rt.dev = ps.dev;
             const ScratchShape sh = stage_shape(g, ps.b0, ps.b1, si + 1 == place_.stages.size(),
                                                 std::max(opt_.max_chunk, opt_.max_rows * opt_.max_width), opt_.max_rows,
                                                 ctx, opt_.score_budget);
-            rt.plan = plan_scratch(g, sh);
-            dev::OnDevice on(rt.dev);
-            rt.own = dev::Buf(rt.plan.total);
-            rt.base = rt.own.as<char>();
-            if (si + 1 < place_.stages.size())
-                handoffs_.push_back(std::make_unique<NcHandoff>(ps.handoff, ps.dev, place_.stages[si + 1].dev));
+            for (int r = 0; r < ps.n_members(); ++r) {
+                StageRt& rt = stages_[(size_t) stage_first_[si] + r];
+                rt.dev = ps.member_dev(r);
+                rt.stage = (int) si;
+                rt.rank = r;
+                rt.plan = plan_scratch(g, sh);
+                dev::OnDevice on(rt.dev);
+                rt.own = dev::Buf(rt.plan.total);
+                rt.base = rt.own.as<char>();
+            }
+            if (si + 1 < place_.stages.size()) {
+                const NcStage& nx = place_.stages[si + 1];
+                std::vector<std::unique_ptr<NcHandoff>>& hv = handoffs_[si];
+                for (int r = 0; r < nx.n_members(); ++r)   // the hand-off reaches every member of the next stage
+                    hv.push_back(std::make_unique<NcHandoff>(ps.handoff, ps.dev, nx.member_dev(r)));
+            }
         }
-        int up_stage = (int) place_.stages.size() - 1;   // the stage the uploads below are counted to
+        int up_rt = stage_first_.empty() ? 0 : stage_first_.back();   // the member runtime the uploads count to
 
         w_ = std::make_unique<Weights>();
         Weights& W = *w_;
@@ -332,12 +384,34 @@ sm::Status NcModel::bind(const BindInput& in) {
         };
         auto put = [&](const std::vector<float>& h) -> const float* {
             W.bufs.push_back(dev::upload(h.data(), h.size() * sizeof(float)));
-            if (dev::on_device()) stages_[(size_t) up_stage].weights += W.bufs.back().size();
+            if (dev::on_device()) stages_[(size_t) up_rt].weights += W.bufs.back().size();
             return W.bufs.back().as<const float>();
         };
         auto vec = [&](const std::string& n) -> const float* {
             hostvec(n);
             return put(W.host.back());
+        };
+        // a decoded f32 vector's slice / gathered rows uploaded (the per-head vectors and the conv's channel
+        // gather under a TP group: ssm_a / ssm_dt.bias's head slice, ssm_conv1d's local channels)
+        auto vec_slice = [&](const std::string& n, int64_t i0, int64_t n_i) -> const float* {
+            hostvec(n);
+            const std::vector<float>& h = W.host.back();
+            return put(std::vector<float>(h.begin() + i0, h.begin() + i0 + n_i));
+        };
+        auto vec_gather = [&](const std::string& n, const std::vector<std::pair<int64_t, int64_t>>& segs,
+                              int64_t row_floats) -> const float* {
+            hostvec(n);
+            const std::vector<float>& h = W.host.back();
+            int64_t nr = 0;
+            for (const auto& s : segs) nr += s.second;
+            std::vector<float> out((size_t) nr * (size_t) row_floats);
+            size_t at = 0;
+            for (const auto& [r0, cnt] : segs) {
+                std::memcpy(out.data() + at, h.data() + (size_t) r0 * (size_t) row_floats,
+                            (size_t) cnt * (size_t) row_floats * sizeof(float));
+                at += (size_t) cnt * (size_t) row_floats;
+            }
+            return put(out);
         };
         auto mm_shape = [&](int st, const ops::Mat& m, bool out = true) {
             ops::KernelScratchShape& k = stages_[(size_t) st].ks;
@@ -354,14 +428,91 @@ sm::Status NcModel::bind(const BindInput& in) {
                 throw std::runtime_error(n + ": ggml type " + std::to_string(t.type) +
                                          " has no dense matmul on this backend");
             W.bufs.push_back(dev::upload(tdata(n), moe::row_bytes(t.type, (size_t) m.in) * (size_t) m.out));
-            if (dev::on_device()) stages_[(size_t) up_stage].weights += W.bufs.back().size();
+            if (dev::on_device()) stages_[(size_t) up_rt].weights += W.bufs.back().size();
             m.w = W.bufs.back().get();
-            mm_shape(up_stage, m, n != "output.weight");   // (the whole head: no strided staging)
+            mm_shape(up_rt, m, n != "output.weight");   // (the whole head: no strided staging)
+            return m;
+        };
+        // one member's cut of a tensor, gathered on the host and uploaded to the member's card (PLAN-nc-speed-
+        // ep's walk): the row cut takes the rows' segments whole; the column cut takes each row's
+        // block-aligned column slice (the cut widths are whole at the published shapes' block sizes)
+        auto cut_rows = [&](const std::string& n, const std::vector<std::pair<int64_t, int64_t>>& segs,
+                            int rt) -> ops::Mat {
+            const maya::TensorInfo& t = info(n);
+            if (!ops::mat_supported(t.type))
+                throw std::runtime_error(n + ": ggml type " + std::to_string(t.type) +
+                                         " has no dense matmul on this backend");
+            const int64_t in = (int64_t) t.shape.at(0);
+            const size_t rb = moe::row_bytes(t.type, (size_t) in);
+            int64_t out = 0;
+            for (const auto& s : segs) out += s.second;
+            std::vector<uint8_t> h(rb * (size_t) out);
+            const uint8_t* const src = tdata(n);
+            size_t at = 0;
+            for (const auto& [r0, cnt] : segs) {
+                std::memcpy(h.data() + at, src + (size_t) r0 * rb, rb * (size_t) cnt);
+                at += rb * (size_t) cnt;
+            }
+            ops::Mat m;
+            m.type = t.type;
+            m.in = in;
+            m.out = out;
+            W.bufs.push_back(dev::upload(h.data(), h.size()));
+            if (dev::on_device()) stages_[(size_t) rt].weights += W.bufs.back().size();
+            m.w = W.bufs.back().get();
+            mm_shape(rt, m);
+            return m;
+        };
+        auto cut_cols = [&](const std::string& n, int64_t col0, int64_t ncols, int rt) -> ops::Mat {
+            const maya::TensorInfo& t = info(n);
+            if (!ops::mat_supported(t.type))
+                throw std::runtime_error(n + ": ggml type " + std::to_string(t.type) +
+                                         " has no dense matmul on this backend");
+            const int64_t in = (int64_t) t.shape.at(0);
+            const int64_t out = numel(t) / in;
+            size_t qk = 1, bb = 0, es = 0;
+            switch (t.type) {
+            case moe::kTypeF32: es = 4; bb = 4; break;
+            case moe::kTypeF16:
+            case moe::kTypeBF16: es = 2; bb = 2; break;
+            case moe::kTypeQ8_0: qk = moe::kQK_Q8_0; bb = moe::kBytesPerBlockQ8_0; break;
+            case moe::kTypeMXFP4: qk = moe::kQK_MXFP4; bb = moe::kBytesPerBlockMXFP4; break;
+            default:
+                throw std::runtime_error(n + ": the TP column cut has no host gather for ggml type " +
+                                         std::to_string(t.type));
+            }
+            if (col0 % (int64_t) qk != 0 || ncols % (int64_t) qk != 0)
+                throw std::runtime_error(n + ": the TP column cut [" + std::to_string(col0) + ", +" +
+                                         std::to_string(ncols) + ") is not block-aligned");
+            const size_t src_row = moe::row_bytes(t.type, (size_t) in);
+            std::vector<uint8_t> h;
+            const uint8_t* const src = tdata(n);
+            if (qk == 1) {
+                const size_t rowb = (size_t) ncols * es;
+                h.resize(rowb * (size_t) out);
+                for (int64_t r = 0; r < out; ++r)
+                    std::memcpy(h.data() + (size_t) r * rowb,
+                                src + (size_t) r * src_row + (size_t) col0 * es, rowb);
+            } else {
+                const int64_t b0 = col0 / (int64_t) qk, nb = ncols / (int64_t) qk;
+                const size_t rowb = (size_t) nb * bb;
+                h.resize(rowb * (size_t) out);
+                for (int64_t r = 0; r < out; ++r)
+                    std::memcpy(h.data() + (size_t) r * rowb, src + (size_t) r * src_row + (size_t) b0 * bb, rowb);
+            }
+            ops::Mat m;
+            m.type = t.type;
+            m.in = ncols;
+            m.out = out;
+            W.bufs.push_back(dev::upload(h.data(), h.size()));
+            if (dev::on_device()) stages_[(size_t) rt].weights += W.bufs.back().size();
+            m.w = W.bufs.back().get();
+            mm_shape(rt, m);
             return m;
         };
 
-        // rows [r0, r1) of a matrix onto the current card
-        auto mat_rows = [&](const std::string& n, int64_t r0, int64_t r1, int stage) -> ops::Mat {
+        // rows [r0, r1) of a matrix onto the current card (rt: the member runtime the rows count to)
+        auto mat_rows = [&](const std::string& n, int64_t r0, int64_t r1, int rt) -> ops::Mat {
             const maya::TensorInfo& t = info(n);
             ops::Mat m;
             m.type = t.type;
@@ -370,13 +521,14 @@ sm::Status NcModel::bind(const BindInput& in) {
             const size_t rb = moe::row_bytes(t.type, (size_t) m.in);
             W.bufs.push_back(dev::upload(static_cast<const uint8_t*>(file.tensor_data(t)) + (size_t) r0 * rb,
                                          rb * (size_t) m.out));
-            stages_[(size_t) stage].weights += W.bufs.back().size();
+            stages_[(size_t) rt].weights += W.bufs.back().size();
             m.w = W.bufs.back().get();
-            mm_shape(stage, m);
+            mm_shape(rt, m);
             return m;
         };
         // the pair partner of a stage: the other card of its P2P pair when that card is a stage too
-        auto far_stage = [&](int si) -> int { return pair_split_on() ? pair_partner(place_, si) : -1; };
+        // (the layer split's pairing - costs_.pair_split is off under a TP group)
+        auto far_stage = [&](int si) -> int { return costs_.pair_split ? pair_partner(place_, si) : -1; };
         const size_t split_T = (size_t) std::max(opt_.max_chunk, opt_.max_rows * opt_.max_width);
         // a group of weights over one input split by rows between the stage's card and its partner
         auto split = [&](const std::vector<std::string>& names, int stage, int fs) -> std::unique_ptr<NcSplit> {
@@ -388,9 +540,9 @@ sm::Status NcModel::bind(const BindInput& in) {
                 const maya::TensorInfo& t = info(n);
                 in = (int64_t) t.shape.at(0);
                 const int64_t out = numel(t) / in, cut = out / 2;
-                own.push_back(mat_rows(n, 0, cut, stage));
+                own.push_back(mat_rows(n, 0, cut, stage_first_[(size_t) stage]));
                 dev::OnDevice onf(place_.stages[(size_t) fs].dev);
-                far_rows.push_back(mat_rows(n, cut, out, fs));
+                far_rows.push_back(mat_rows(n, cut, out, stage_first_[(size_t) fs]));
             }
             auto sp = std::make_unique<NcSplit>();
             sp->init(place_.stages[(size_t) stage].dev, place_.stages[(size_t) fs].dev, std::move(own), std::move(far_rows),
@@ -405,12 +557,20 @@ sm::Status NcModel::bind(const BindInput& in) {
             m.out = numel(t) / m.in;
             return m;
         };
-        if (dev::on_device())
-            for (size_t a = 0; a < place_.stages.size(); a += 2)
+        if (dev::on_device()) {
+            for (size_t a = 0; a + 1 < place_.stages.size(); a += 2)
                 if (far_stage((int) a) >= 0) {
                     dev::peer_access(place_.stages[a].dev, place_.stages[a + 1].dev);
                     dev::peer_access(place_.stages[a + 1].dev, place_.stages[a].dev);
                 }
+            // PLAN-nc-speed-ep: the TP groups' members peer (the group's all-reduce copies peer to peer)
+            for (const NcStage& st : place_.stages)
+                for (int a = 0; a < st.n_members(); ++a)
+                    for (int b = a + 1; b < st.n_members(); ++b) {
+                        dev::peer_access(st.member_dev(a), st.member_dev(b));
+                        dev::peer_access(st.member_dev(b), st.member_dev(a));
+                    }
+        }
 
         {
             const maya::TensorInfo& e = info("token_embd.weight");
@@ -422,14 +582,17 @@ sm::Status NcModel::bind(const BindInput& in) {
         }
         {
             dev::OnDevice on(place_.head_dev());
+            up_rt = stage_first_.back();   // the head's whole weights count to the last stage's rank 0
             const maya::TensorInfo& ht = info("output.weight");
             const int64_t hin = (int64_t) ht.shape.at(0), hout = numel(ht) / hin;
-            const int ns = (int) stages_.size();
-            if (ns > 1 && head_split_on(ht.type)) {
+            const int ns = (int) place_.stages.size();
+            // (the vocab-row split is the layer split's; under a TP group the head stays whole on the last
+            // stage's rank 0 - the group's vocab split is glm_tp_vocab_rows' shape, a later step)
+            if (ns > 1 && head_split_on(ht.type) && tp_w_ == 1) {
                 const size_t rb = moe::row_bytes(ht.type, (size_t) hin);
                 for (int si = 0; si < ns; ++si) {
                     Weights::HeadPart hp;
-                    hp.dev = stages_[(size_t) si].dev;
+                    hp.dev = place_.stages[(size_t) si].dev;
                     hp.row0 = hout * si / ns;
                     const int64_t r1 = hout * (si + 1) / ns;
                     dev::OnDevice ond(hp.dev);
@@ -441,7 +604,8 @@ sm::Status NcModel::bind(const BindInput& in) {
                     hp.m.w = W.bufs.back().get();
                     hp.h = dev::Buf((size_t) kHeadTile * (size_t) hin * 4);
                     hp.lg = dev::Buf((size_t) kHeadTile * (size_t) hp.m.out * 4);
-                    stages_[(size_t) si].weights += W.bufs.back().size() + hp.h.size() + hp.lg.size();
+                    stages_[(size_t) stage_first_[(size_t) si]].weights +=
+                        W.bufs.back().size() + hp.h.size() + hp.lg.size();
                     W.head_parts.push_back(std::move(hp));
                 }
                 // the parts' logits tiles back on the head's caller (the last stage, the drafter's too), reserved
@@ -451,7 +615,7 @@ sm::Status NcModel::bind(const BindInput& in) {
                     if (hp.dev != hd && hd >= 0 && hd < 16) {
                         dev::OnDevice onh(hd);
                         hp.back[hd] = dev::Buf((size_t) kHeadTile * (size_t) hp.m.out * 4);
-                        stages_.back().weights += hp.back[hd].size();
+                        stages_[(size_t) stage_first_.back()].weights += hp.back[hd].size();
                     }
                 W.head.type = ht.type;
                 W.head.in = hin;
@@ -462,11 +626,11 @@ sm::Status NcModel::bind(const BindInput& in) {
             W.head_read = vec("hc_head_read.weight");
             W.out_norm = vec("output_norm.weight");
         }
-        for (size_t si = 0; si < stages_.size(); ++si) {   // the embedding's stream write, on every stage's card
-            dev::OnDevice on(stages_[si].dev);
-            up_stage = (int) si;
-            stages_[si].zero_mix = put(W.host.emplace_back((size_t) (geo_.S * geo_.S), 0.0f));   // kept: the CPU build borrows
-            stages_[si].ones = put(W.host.emplace_back((size_t) geo_.S, 1.0f));
+        for (size_t rt = 0; rt < stages_.size(); ++rt) {   // the embedding's stream write, on every member's card
+            dev::OnDevice on(stages_[rt].dev);
+            up_rt = (int) rt;
+            stages_[rt].zero_mix = put(W.host.emplace_back((size_t) (geo_.S * geo_.S), 0.0f));   // kept: the CPU build borrows
+            stages_[rt].ones = put(W.host.emplace_back((size_t) geo_.S, 1.0f));
         }
 
         const size_t max_T = (size_t) std::max(opt_.max_chunk, opt_.max_rows * opt_.max_width);
@@ -476,90 +640,201 @@ sm::Status NcModel::bind(const BindInput& in) {
         for (const loader::Block& b : g.blocks) {
             Weights::Blk& B = W.blk[(size_t) b.index];
             const std::string p = "blk." + std::to_string(b.index) + ".";
-            up_stage = place_.stage_of_block(b.index);
-            dev::OnDevice on_blk(place_.dev_of_block(b.index));
+            const int sb = place_.stage_of_block(b.index);
+            const NcStage& ps = place_.stages[(size_t) sb];
+            const int tpw = ps.n_members();
+            const bool tpr = tpw > 1 && !b.mtp;   // the block runs split over the group (PLAN-nc-speed-ep)
+            up_rt = stage_first_[(size_t) sb];
+            dev::OnDevice on_blk(ps.dev);
             B.index = b.index;
             B.mixer = b.mixer;
             {
-                ops::KernelScratchShape& ks = stages_[(size_t) up_stage].ks;
-                if (b.mixer == 'g' && opt_.gdp_chunk) {
-                    ks.gdp_rh = std::max<int64_t>(ks.gdp_rh, geo_.gs.h);
-                    ks.gdp_tier = opt_.gdp_tier >= 0 ? opt_.gdp_tier : (int) k::gdp_chunk_path();
+                // the kernels' scratch shapes of the block, full geometry (every member's upper bound)
+                for (int r = 0; r < tpw; ++r) {
+                    ops::KernelScratchShape& ks = stages_[(size_t) stage_first_[(size_t) sb] + r].ks;
+                    if (b.mixer == 'g' && opt_.gdp_chunk) {
+                        ks.gdp_rh = std::max<int64_t>(ks.gdp_rh, geo_.gs.h);
+                        ks.gdp_tier = opt_.gdp_tier >= 0 ? opt_.gdp_tier : (int) k::gdp_chunk_path();
+                    }
+                    if (b.mixer == 'd')
+                        ks.mqa_heads = geo_.nh, ks.mqa_dim = geo_.hd, ks.mqa_topk = geo_.topk;
                 }
-                if (b.mixer == 'd')
-                    ks.mqa_heads = geo_.nh, ks.mqa_dim = geo_.hd, ks.mqa_topk = geo_.topk;
             }
             B.ffn = b.ffn;
             B.mtp = b.mtp;
+            // the group's cut of this block (nc_tp_comm.hpp's nc_tp_plan), per member - the geometry per
+            // block kind: the GDP mixer's heads / householder copies, the DSA layer's query heads (its MQA
+            // K/V head whole and replicated, r = 0), the dense FFN's width
+            NcTpGeom tg;
+            tg.E = geo_.E;
+            tg.ff = b.ffn == 'd' ? numel(info(p + "ffn_up.weight")) / (int64_t) info(p + "ffn_up.weight").shape.at(0) : 0;
+            if (b.mixer == 'g') {
+                tg.h = geo_.gs.h;
+                tg.r = geo_.gs.r;
+                tg.d = geo_.gs.d;
+                tg.v = geo_.gs.v;
+            } else {
+                tg.h = geo_.nh;
+                tg.r = 0;
+                tg.d = geo_.hd;
+                tg.v = geo_.hd;
+            }
+            NcTpPlan tplan[kNcTpMax] = {};
+            for (int r = 0; r < tpw; ++r)
+                if (tpr && !nc_tp_plan(tg, tpw, r, &tplan[r]))
+                    return sm::Status::fail("nemochonk bind: block " + std::to_string(b.index) + " does not cut "
+                                            "whole over TP" + std::to_string(tpw) + " (heads " + std::to_string(tg.h) +
+                                            (tg.ff > 0 ? ", ffn " + std::to_string(tg.ff) : "") + ")");
+            // a weight split between the pair (sp set: the Mat keeps the shape, no rows) or whole on the stage's
+            // card - the layer split's pair mechanism, built on the block's stage's card as the original ran it
+            // (fs is -1 under a TP group: the walk's members run the block together, not across stages)
+            const int fs = b.mtp ? -1 : far_stage(sb);
+            if (fs >= 0) {
+                if (b.mixer == 'g')
+                    B.sp_in = split({p + "attn_q.weight", p + "attn_k.weight", p + "attn_v.weight",
+                                     p + "ssm_beta.weight", p + "ssm_alpha.weight", p + "attn_gate.weight"},
+                                    sb, fs);
+                else
+                    B.sp_in = split({p + "attn_q.weight", p + "attn_k.weight", p + "attn_v.weight",
+                                     p + "indexer.attn_k.weight", p + "indexer.proj.weight"},
+                                    sb, fs);
+                B.sp_o = split({p + "attn_output.weight"}, sb, fs);
+                if (b.ffn == 'd') {
+                    B.sp_up = split({p + "ffn_up.weight"}, sb, fs);
+                    B.sp_down = split({p + "ffn_down.weight"}, sb, fs);
+                }
+            }
+            const bool si = B.sp_in != nullptr;
+            const int nmem = b.mtp ? 1 : tpw;   // the MTP block runs on the last stage's rank 0 alone, whole
+            B.mem.resize((size_t) nmem);
             if (b.mtp) {
                 W.mtp_blk = b.index;
                 if (!mtp_on_) continue;
-                B.slot = layout_.n_attn - 1;
+                B.slot = (layout_.n_attn - 1) * tp_w_;   // the MTP block's flat attention slot
                 B.eh = mat(p + "nextn.eh_proj.weight");
                 B.enorm = vec(p + "nextn.enorm.weight");
                 B.hnorm = vec(p + "nextn.hnorm.weight");
                 B.shn = vec(p + "nextn.shared_head_norm.weight");
             } else {
                 B.slot = b.mixer == 'g' ? n_gdp++ : n_attn++;
-                B.attn_read = vec(p + "hc_attn_read.weight");
-                B.attn_write = vec(p + "hc_attn_write.weight");
-                B.attn_mix = vec(p + "hc_attn_mix.weight");
             }
-            B.attn_norm = vec(p + "attn_norm.weight");
-            const int fs = b.mtp ? -1 : far_stage(up_stage);
-            // a weight split between the pair (sp set: the Mat keeps the shape, no rows) or whole on the stage's card
-            auto mat_or = [&](const std::string& n, bool sp) { return sp ? shape_only(n) : mat(n); };
-            if (fs >= 0) {
-                if (b.mixer == 'g')
-                    B.sp_in = split({p + "attn_q.weight", p + "attn_k.weight", p + "attn_v.weight", p + "ssm_beta.weight",
-                                     p + "ssm_alpha.weight", p + "attn_gate.weight"},
-                                    up_stage, fs);
-                else
-                    B.sp_in = split({p + "attn_q.weight", p + "attn_k.weight", p + "attn_v.weight",
-                                     p + "indexer.attn_k.weight", p + "indexer.proj.weight"},
-                                    up_stage, fs);
-                B.sp_o = split({p + "attn_output.weight"}, up_stage, fs);
-            }
-            const bool si = B.sp_in != nullptr;
-            B.q = mat_or(p + "attn_q.weight", si);
-            B.kk = mat_or(p + "attn_k.weight", si);
-            B.v = mat_or(p + "attn_v.weight", si);
-            B.o = mat_or(p + "attn_output.weight", B.sp_o != nullptr);
-            if (b.mixer == 'g') {
-                B.gate = mat_or(p + "attn_gate.weight", si);
-                B.alpha = mat_or(p + "ssm_alpha.weight", si);
-                B.beta = mat_or(p + "ssm_beta.weight", si);
-                B.conv_w = vec(p + "ssm_conv1d.weight");
-                B.ssm_a = vec(p + "ssm_a.weight");
-                B.dt_bias = vec(p + "ssm_dt.bias");
-                B.ssm_norm = vec(p + "ssm_norm.weight");
-            } else {
-                B.iq = mat(p + "indexer.attn_q_b.weight");
-                B.ik = mat_or(p + "indexer.attn_k.weight", si);
-                B.iw = mat_or(p + "indexer.proj.weight", si);
-                B.qn_w = vec(p + "indexer.q_norm.weight");
-                B.qn_b = vec(p + "indexer.q_norm.bias");
-                B.kn_w = vec(p + "indexer.k_norm.weight");
-                B.kn_b = vec(p + "indexer.k_norm.bias");
-            }
-            if (b.ffn == 'n') continue;
-            B.ffn_norm = vec(p + "ffn_norm.weight");
-            if (!b.mtp) {
-                B.ffn_read = vec(p + "hc_ffn_read.weight");
-                B.ffn_write = vec(p + "hc_ffn_write.weight");
-                B.ffn_mix = vec(p + "hc_ffn_mix.weight");
-            }
-            if (b.ffn == 'd') {
-                if (fs >= 0) {
-                    B.sp_up = split({p + "ffn_up.weight"}, up_stage, fs);
-                    B.sp_down = split({p + "ffn_down.weight"}, up_stage, fs);
+            for (int r = 0; r < nmem; ++r) {
+                const int rt = stage_first_[(size_t) sb] + r;
+                dev::OnDevice on_mem(ps.member_dev(r));
+                up_rt = rt;
+                Weights::MW& M = B.mem[(size_t) r];
+                const NcTpPlan* tp = tpr ? &tplan[r] : nullptr;
+                M.hl = tp ? tp->heads_local : (b.mixer == 'g' ? geo_.gs.h : geo_.nh);
+                if (b.mixer == 'g') {
+                    const int64_t d = geo_.gs.d, v = geo_.gs.v, rr = geo_.gs.r;
+                    M.Cl = tp ? tp->heads_local * d + rr * tp->heads_local * (d + v) : geo_.C;
                 }
-                B.up = mat_or(p + "ffn_up.weight", B.sp_up != nullptr);
-                B.down = mat_or(p + "ffn_down.weight", B.sp_down != nullptr);
-                continue;
+                if (!b.mtp) {
+                    M.attn_read = vec(p + "hc_attn_read.weight");
+                    M.attn_write = vec(p + "hc_attn_write.weight");
+                    M.attn_mix = vec(p + "hc_attn_mix.weight");
+                }
+                M.attn_norm = vec(p + "attn_norm.weight");
+                // a weight split between the pair (sp set: the Mat keeps the shape, no rows) or whole
+                auto mat_or = [&](const std::string& n, bool sp) { return sp ? shape_only(n) : mat(n); };
+                if (b.mixer == 'g') {
+                    if (tp) {
+                        // the member's cut: q / gate / alpha's head rows, k / v / beta's r whole segments
+                        // (one per householder copy), o's input columns, the conv's local channels, the
+                        // per-head vectors' head slice
+                        const int64_t d = geo_.gs.d, v = geo_.gs.v, rr = geo_.gs.r, h0 = tp->h0, hl = tp->heads_local;
+                        std::vector<std::pair<int64_t, int64_t>> ksegs, vsegs, bsegs, csegs;
+                        csegs.push_back({h0 * d, hl * d});   // the conv's channels in the local qkv order:
+                        for (int64_t c = 0; c < rr; ++c) {   // [q | k (copy major) | v (copy major)]
+                            ksegs.push_back({(c * geo_.gs.h + h0) * d, hl * d});
+                            bsegs.push_back({c * geo_.gs.h + h0, hl});
+                        }
+                        for (int64_t c = 0; c < rr; ++c)
+                            csegs.push_back({geo_.gs.h * d + (c * geo_.gs.h + h0) * d, hl * d});
+                        for (int64_t c = 0; c < rr; ++c)
+                            vsegs.push_back({(c * geo_.gs.h + h0) * v, hl * v});
+                        for (int64_t c = 0; c < rr; ++c)
+                            csegs.push_back({geo_.gs.h * d + rr * geo_.gs.h * d + (c * geo_.gs.h + h0) * v, hl * v});
+                        M.q = cut_rows(p + "attn_q.weight", {{h0 * d, hl * d}}, rt);
+                        M.kk = cut_rows(p + "attn_k.weight", ksegs, rt);
+                        M.v = cut_rows(p + "attn_v.weight", vsegs, rt);
+                        M.beta = cut_rows(p + "ssm_beta.weight", bsegs, rt);
+                        M.alpha = cut_rows(p + "ssm_alpha.weight", {{h0, hl}}, rt);
+                        M.gate = cut_rows(p + "attn_gate.weight", {{h0 * v, hl * v}}, rt);
+                        M.conv_w = vec_gather(p + "ssm_conv1d.weight", csegs, geo_.gs.conv);
+                        M.ssm_a = vec_slice(p + "ssm_a.weight", h0, hl);
+                        M.dt_bias = vec_slice(p + "ssm_dt.bias", h0, hl);
+                        // ssm_norm: the loader's flat per-head form ({h * v_per_head} - gdp_out_norm reads a
+                        // head's v row at hh * v): the member's heads' rows
+                        M.ssm_norm = vec_slice(p + "ssm_norm.weight", h0 * geo_.gs.v, hl * geo_.gs.v);
+                        M.o = cut_cols(p + "attn_output.weight", tp->o_col0, tp->o_cols, rt);
+                    } else {
+                        M.q = mat_or(p + "attn_q.weight", si);
+                        M.kk = mat_or(p + "attn_k.weight", si);
+                        M.v = mat_or(p + "attn_v.weight", si);
+                        M.gate = mat_or(p + "attn_gate.weight", si);
+                        M.alpha = mat_or(p + "ssm_alpha.weight", si);
+                        M.beta = mat_or(p + "ssm_beta.weight", si);
+                        M.conv_w = vec(p + "ssm_conv1d.weight");
+                        M.ssm_a = vec(p + "ssm_a.weight");
+                        M.dt_bias = vec(p + "ssm_dt.bias");
+                        M.ssm_norm = vec(p + "ssm_norm.weight");
+                        M.o = mat_or(p + "attn_output.weight", B.sp_o != nullptr);
+                    }
+                } else {
+                    // the DSA layer: q's head rows cut (the member's query heads); the MQA K/V head and the
+                    // indexer replicated whole on every member (the pair split's group, where set, is the
+                    // layer split's own mechanism)
+                    if (tp) {
+                        M.q = cut_rows(p + "attn_q.weight", {{tp->h0 * geo_.hd, tp->heads_local * geo_.hd}}, rt);
+                        M.o = cut_cols(p + "attn_output.weight", tp->o_col0, tp->o_cols, rt);
+                        M.kk = mat(p + "attn_k.weight");
+                        M.v = mat(p + "attn_v.weight");
+                    } else {
+                        M.q = mat_or(p + "attn_q.weight", si);
+                        M.o = mat_or(p + "attn_output.weight", B.sp_o != nullptr);
+                        M.kk = mat_or(p + "attn_k.weight", si);
+                        M.v = mat_or(p + "attn_v.weight", si);
+                    }
+                    M.iq = mat(p + "indexer.attn_q_b.weight");
+                    M.ik = mat_or(p + "indexer.attn_k.weight", si);
+                    M.iw = mat_or(p + "indexer.proj.weight", si);
+                    M.qn_w = vec(p + "indexer.q_norm.weight");
+                    M.qn_b = vec(p + "indexer.q_norm.bias");
+                    M.kn_w = vec(p + "indexer.k_norm.weight");
+                    M.kn_b = vec(p + "indexer.k_norm.bias");
+                }
+                if (b.ffn == 'n') continue;
+                M.ffn_norm = vec(p + "ffn_norm.weight");
+                if (!b.mtp) {
+                    M.ffn_read = vec(p + "hc_ffn_read.weight");
+                    M.ffn_write = vec(p + "hc_ffn_write.weight");
+                    M.ffn_mix = vec(p + "hc_ffn_mix.weight");
+                }
+                if (b.ffn == 'd') {
+                    if (tp) {
+                        M.up = cut_rows(p + "ffn_up.weight", {{tp->f0, tp->f_n}}, rt);
+                        M.down = cut_cols(p + "ffn_down.weight", tp->f0, tp->f_n, rt);
+                        M.f_n = tp->f_n;
+                    } else {
+                        M.up = mat_or(p + "ffn_up.weight", B.sp_up != nullptr);
+                        M.down = mat_or(p + "ffn_down.weight", B.sp_down != nullptr);
+                    }
+                    continue;
+                }
+                // the MoE block's shortcut read: the pass's 'm' branch runs the block's MoE on the group's
+                // rank 0 (it reads mem[0]'s moe_read / pre_exp_norm; the far member needs no shortcut - it
+                // runs the expert rows the owner's front picked for it), so under a group the members past
+                // rank 0 skip the upload (the review's nit: wasted bytes per MoE block per member); at
+                // tp 1 the one member is rank 0, and the MTP block's pre_exp_norm (its own walk reads
+                // mem[0]'s) rides r == 0 as before
+                if (!b.mtp && r == 0) M.moe_read = vec(p + "hc_moe_read.weight");
+                if (r == 0 && has(p + "ffn_pre_exp_norm.weight")) M.pre_exp_norm = vec(p + "ffn_pre_exp_norm.weight");
             }
-            if (!b.mtp) B.moe_read = vec(p + "hc_moe_read.weight");
-            if (has(p + "ffn_pre_exp_norm.weight")) B.pre_exp_norm = vec(p + "ffn_pre_exp_norm.weight");
+            if (b.ffn != 'm') continue;   // (the member loop's 'd' continue only exits the loop: the MoE
+                                          // build is the 'm' blocks' alone)
+            up_rt = stage_first_[(size_t) sb];   // the MoE layer builds on the block's stage's rank 0
+            dev::OnDevice on_moe(ps.dev);
             moe::Layer Lm;
             moe::LayerParams& mp = Lm.p;
             mp.dim = (uint32_t) g.dim;
@@ -598,17 +873,22 @@ sm::Status NcModel::bind(const BindInput& in) {
                 ops::KernelScratchShape mk;
                 mk.moe_in = std::max<int64_t>(geo_.E, (int64_t) mp.latent);
                 mk.moe_items = (int64_t) max_T * (int64_t) mp.top_k * (int64_t) mp.ffn;
-                stages_[(size_t) up_stage].ks.merge(mk);
-                const int fsm = far_stage(up_stage);   // EP: the partner computes picks of this layer too
-                if (fsm >= 0) stages_[(size_t) fsm].ks.merge(mk);
+                stages_[(size_t) up_rt].ks.merge(mk);
+                const int fsm = far_stage(sb);   // EP: the partner computes picks of this layer too
+                if (fsm >= 0) stages_[(size_t) stage_first_[(size_t) fsm]].ks.merge(mk);
+                else if (costs_.ep && tpw == 2 && !b.mtp)
+                    // (the group's rank 1: under EP within a group its card runs the far experts, so its
+                    // kernels' scratch carries the layer's moe shapes too - reserved at bind, not grown
+                    // on the step's path)
+                    stages_[(size_t) stage_first_[(size_t) sb] + 1].ks.merge(mk);
             }
-            stages_[(size_t) up_stage].weights += ops::moe_device_bytes(*B.moe);
+            stages_[(size_t) up_rt].weights += ops::moe_device_bytes(*B.moe);
             if (res) {
                 const maya::TensorInfo& tu = info(p + "ffn_up_exps.weight");
                 const maya::TensorInfo& td = info(p + "ffn_down_exps.weight");
                 NcExperts::Layer el;
                 el.block = b.index;
-                el.dev = place_.dev_of_block(b.index);
+                el.dev = ps.dev;
                 el.t_up = Lm.t_up;
                 el.t_down = Lm.t_down;
                 el.n = mp.experts;
@@ -620,8 +900,22 @@ sm::Status NcModel::bind(const BindInput& in) {
                 el.map_down = Lm.down;
                 el.cache = card_ok;
                 {
-                    const int fsm = ep_on() ? pair_partner(place_, up_stage) : -1;
-                    if (fsm >= 0) el.far_dev = place_.stages[(size_t) fsm].dev;
+                    // EP's far card: under a TP group the group's rank 1 - the within-a-group split
+                    // (PLAN-nc-speed-ep: "half the routed experts on each card of the pair, both compute
+                    // their picks at once", the pool pick nc_ep.hpp's; a wider group keeps the experts
+                    // whole on rank 0 - the combine is the pair's).  Under the layer split the pair
+                    // partner's stage (H1's pairing).  The MTP block keeps its experts whole on the last
+                    // stage's rank 0 - it runs whole there.
+                    int far = -1;
+                    if (costs_.ep && !b.mtp) {
+                        if (tpw > 1) {
+                            if (tpw == 2) far = ps.member_dev(1);
+                        } else {
+                            const int fsm = pair_partner(place_, sb);
+                            if (fsm >= 0) far = place_.stages[(size_t) fsm].dev;
+                        }
+                    }
+                    if (far >= 0) el.far_dev = far;
                 }
                 B.expert_li = experts_->add_layer(el);
             }
@@ -641,13 +935,57 @@ sm::Status NcModel::bind(const BindInput& in) {
                 }
         }
         // the int8 MQA's workspace, reserved now on every card holding an attention block (nc_place.hpp
-        // stage_buffers books it): a first long read allocates nothing past the plan
-        for (size_t si = 0; si < stages_.size(); ++si) {
+        // stage_buffers books it): a first long read allocates nothing past the plan.  Under a TP group every
+        // member runs the mixer's attention, so every member's card reserves it (the MTP head's attention
+        // runs on the last stage's rank 0)
+        for (size_t si = 0; si < place_.stages.size(); ++si) {
             bool attn = false;
-            for (const loader::Block& b : g.blocks) attn |= b.mixer != 'g' && place_.stage_of_block(b.index) == (int) si;
+            for (const loader::Block& b : g.blocks)
+                attn |= b.mixer != 'g' && place_.stage_of_block(b.index) == (int) si;
+            attn |= mtp_on_ && si + 1 == place_.stages.size();
             if (!attn) continue;
-            dev::OnDevice on(stages_[si].dev);
-            ops::mqa_reserve(geo_.nh, geo_.hd, geo_.topk, opt_.mqa_splits, max_T);
+            for (int r = 0; r < place_.stages[si].n_members(); ++r) {
+                dev::OnDevice on(place_.stages[si].member_dev(r));
+                ops::mqa_reserve(geo_.nh, geo_.hd, geo_.topk, opt_.mqa_splits, max_T);
+            }
+        }
+        // PLAN-nc-speed-ep's TP groups' Comms (nc_tp_comm.hpp): one per member, the two-phase all-reduce's
+        // slots and flags - the receive slots on each member's card, the flags one host-visible array a
+        // stage (the stamps and the polls are the host's; the payload's ordering is the stream sync's)
+        for (size_t si = 0; si < place_.stages.size(); ++si) {
+            const NcStage& ps = place_.stages[si];
+            if (ps.n_members() < 2) continue;
+            const int n = ps.n_members();
+            const int64_t max_bytes = (int64_t) max_T * geo_.E * 4;   // the widest reduce: a pass's T x E partials
+            std::vector<int> devs;
+            tp_flags_[si].assign((size_t) n * 2, 0);
+            tp_peers_[si].assign((size_t) n, nullptr);
+            for (int r = 0; r < n; ++r) {
+                StageRt& rt = stages_[(size_t) stage_first_[si] + r];
+                dev::OnDevice on(rt.dev);
+                rt.tp_recv = dev::Buf((size_t) 2 * (size_t) n * (size_t) max_bytes);
+                tp_peers_[si][(size_t) r] = rt.tp_recv.get();
+                devs.push_back(rt.dev);
+            }
+            for (int r = 0; r < n; ++r) {
+                StageRt& rt = stages_[(size_t) stage_first_[si] + r];
+                NcTpCommConfig c;
+                c.rank = r;
+                c.size = n;
+                c.devs = devs;
+                c.links.assign((size_t) n, ps.within);
+                c.devices = &nc_device_api();
+                c.recv = rt.tp_recv.get();
+                c.peers_recv = tp_peers_[si].data();
+                c.flags = tp_flags_[si].data();
+                c.max_bytes = max_bytes;
+                c.slots = 2;
+                c.stall_polls = 1 << 20;   // the host drives the group's phases in order; the budget is a backstop
+                rt.comm = std::make_unique<NcTpComm>(c);
+                if (!rt.comm->valid())
+                    throw std::runtime_error("nemochonk bind: the TP group's Comm on card " +
+                                             std::to_string(rt.dev) + " is invalid");
+            }
         }
         if (mtp_on_) drafter_ = std::make_unique<NcDrafter>(*this);
         for (size_t si = 0; si < stages_.size(); ++si) {   // the kernels' scratch, fixed from here on
@@ -682,12 +1020,18 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
     if (!st.ok) return st;
     Meta& m = *r.v.meta;
     const StateLayout& L = layout_;
-    const size_t slot = L.gdp_slot_bytes(), ge = (size_t) L.gdp_elems * 4, ce = (size_t) L.conv_elems * 4;
+    // PLAN-nc-speed-ep: the GDP slots are flat (block slot x tp + member) under a TP placement - each the
+    // member's own state / conv share on the member's card
+    const size_t slot = L.gdp_slot_bytes_m(), ge = (size_t) L.gdp_elems_m * 4, ce = (size_t) L.conv_elems_m * 4;
+    auto gdp_dev = [&](size_t s) {
+        const int gi = (int) (s / (size_t) L.tp), rk = (int) (s % (size_t) L.tp);
+        return place_.stages[(size_t) place_.stage_of_block(L.gdp_blocks[(size_t) gi])].member_dev(rk);
+    };
     if (sv.pos < 0) return sm::Status::fail("nemochonk: a negative position");
     if (sv.pos == 0) {
         for (size_t i = 0; i < r.v.gdp.size(); ++i) {
             GdpSlot& g = r.v.gdp[i];
-            dev::OnDevice on(place_.dev_of_block(L.gdp_blocks[i]));
+            dev::OnDevice on(gdp_dev(i));
             dev::zero(g.state, ge);
             dev::zero(g.conv, ce);
         }
@@ -709,10 +1053,12 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
                                     std::string(m.rollback != 0 ? "replay" : "snapshot") +
                                     " rollback mode; this build rolls back by " + (replay ? "replay" : "snapshot") +
                                     "; restore the conversation under the mode that wrote it");
-        const int64_t hd = geo_.gs.h * geo_.gs.d, rhd = geo_.gs.r * hd, rhv = geo_.gs.r * geo_.gs.h * geo_.gs.v;
+        k::GdpShapes gs = geo_.gs;
+        gs.h /= L.tp;   // a slot is one member's under a TP group: its heads' share of the staged inputs and the state
+        const int64_t hd = gs.h * gs.d, rhd = gs.r * hd, rhv = gs.r * gs.h * gs.v;
         for (size_t i = 0; i < r.v.gdp.size(); ++i) {
             GdpSlot& g = r.v.gdp[i];
-            const int gdev = place_.dev_of_block(L.gdp_blocks[i]);
+            const int gdev = gdp_dev(i);
             dev::OnDevice on(gdev);
             const char* w = reinterpret_cast<const char*>(g.win) + (size_t) j * slot;
             if (!replay) {
@@ -731,8 +1077,8 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
             float* const o = replay_o(gdev);
             for (int64_t p = 0; p < j; ++p) {
                 const float* const st = base + slot / 4 + (size_t) p * (slot / 4);
-                k::gdp_step(g.state, st, st + hd, st + hd + rhd, st + hd + rhd + rhv, st + hd + rhd + rhv + geo_.gs.h,
-                            o, geo_.gs, 1, nullptr, 0, nullptr);
+                k::gdp_step(g.state, st, st + hd, st + hd + rhd, st + hd + rhd + rhv, st + hd + rhd + rhv + gs.h,
+                            o, gs, 1, nullptr, 0, nullptr);
             }
         }
         if (L.mtp) {
@@ -747,8 +1093,8 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
     m.win_n = 0;
     r.pos = sv.pos;
     r.n = n;
-    for (int a = 0; a < L.n_attn; ++a) {
-        const bool mtp_slot = L.mtp && a == L.n_attn - 1;
+    for (int a = 0; a < L.n_attn_slots(); ++a) {
+        const bool mtp_slot = L.mtp && a == L.n_attn_slots() - 1;
         const int64_t need = mtp_slot ? sv.pos + n - 1 : sv.pos + n;
         if (need > r.v.attn[(size_t) a].cells)
             return sm::Status::fail("nemochonk: conversation " + std::to_string(sv.conv) + "'s parts hold " +
@@ -772,20 +1118,28 @@ bool gdp_fused_env() {
 }
 }  // namespace
 
-// cur (T, E) in the pass's row-major order; y (T, E).  Rows x w tokens: a read is one row; a decode step's rows
-// all have the step's width.  The layer runs position-major (position j's rows adjacent) so the conv and the
-// recurrence step every row's state at once.
-void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector<Row>& rows, int T, bool window) {
+// cur (T, E) in the pass's row-major order; y (T, E) - the member's partial under a TP group (the pass's
+// in-pair all-reduce sums them).  Rows x w tokens: a read is one row; a decode step's rows all have the
+// step's width.  The layer runs position-major (position j's rows adjacent) so the conv and the recurrence
+// step every row's state at once.  Under a TP group (PLAN-nc-speed-ep) the member runs its heads' share:
+// its projections' cut, its conv's local channels, its own (d, hl, v) state - the recurrence is per head,
+// so the members' shares are the single card's per-head work, and only o_proj's output is a partial sum.
+void NcModel::gdp_layer(int blk, int rank, const float* cur, float* y, std::vector<Row>& rows, int T, bool window) {
     const Weights::Blk& B = w_->blk[(size_t) blk];
-    const k::GdpShapes& s = geo_.gs;
-    const int64_t E = geo_.E, C = geo_.C, h = s.h, d = s.d, v = s.v, r = s.r, K = s.conv;
+    const Weights::MW& M = B.mem[(size_t) rank];
+    const StateLayout& L = layout_;
+    const int tpw = (int) B.mem.size();
+    k::GdpShapes s = geo_.gs;
+    const int64_t E = geo_.E, C = M.Cl, h = M.hl, d = s.d, v = s.v, r = s.r, K = s.conv;
+    s.h = h;   // the member's heads: the recurrence's / the out-norm's row strides are the member's, not the
+               // whole group's (the kernels' heads come from the shapes alone)
     const int64_t hd = h * d, rhd = r * h * d, rhv = r * h * v, hv = h * v;
     const int R = (int) rows.size(), w = T / R;
     const bool perm = R > 1 && w > 1;
-    const StateLayout& L = layout_;
-    const size_t ge = (size_t) L.gdp_elems, ce = (size_t) L.conv_elems, slot = ge + ce;
+    const size_t ge = (size_t) L.gdp_elems_m, ce = (size_t) L.conv_elems_m, slot = ge + ce;
     // N2: the replay arm stages the window's scan inputs instead of snapshotting the state per position
     const bool replay = window && replay_on();
+    const int gi = B.slot * (tpw > 1 ? L.tp : 1) + (tpw > 1 ? rank : 0);   // the member's flat GDP slot
 
     const float* in = cur;
     if (perm) {   // row-major -> position-major: one strided copy a row (N1.2's fusion; was R x w copies)
@@ -806,8 +1160,8 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             const int64_t ld[6] = {C, C, C, 0, 0, 0};
             B.sp_in->run(in, ys, ld, T);
         } else {
-            const ops::MatOut outs[6] = {{&B.q, qkv, C},     {&B.kk, qkv + hd, C}, {&B.v, qkv + hd + rhd, C},
-                                         {&B.beta, beta, 0}, {&B.alpha, alpha, 0}, {&B.gate, gate, 0}};
+            const ops::MatOut outs[6] = {{&M.q, qkv, C},     {&M.kk, qkv + hd, C}, {&M.v, qkv + hd + rhd, C},
+                                         {&M.beta, beta, 0}, {&M.alpha, alpha, 0}, {&M.gate, gate, 0}};
             ops::matmul_multi(outs, 6, in, T);
         }
     }
@@ -852,7 +1206,7 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
     // the replay arm's window stages the scan inputs into the state slots (below), so a replay window keeps
     // the plain chain here - the fused prep's window conv slots are the plain path's own per-position copies
     if (fused && !replay && (w == 1 || (window && R == 1)))
-        prep_done = k::gdp_prep_fused(bconv, qkv, B.conv_w, q, kk, vv, beta, alpha, B.dt_bias, B.ssm_a,
+        prep_done = k::gdp_prep_fused(bconv, qkv, M.conv_w, q, kk, vv, beta, alpha, M.dt_bias, M.ssm_a,
                                       gg, s, R, w, 1e-6, geo_.decay_lo, geo_.decay_floor,
                                       (window && R == 1) ? rows[(size_t) 0].v.gdp[(size_t) gi].win
                                                          : nullptr,
@@ -864,11 +1218,11 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             float* seq = f(G_SEQ, (size_t) (w + K - 1) * C);
             dev::d2d(seq, bconv, ce * 4);
             dev::d2d(seq + ce, qkv, (size_t) w * C * 4);
-            ops::gdp_conv_seq(seq, B.conv_w, mix, w, C, K);
+            ops::gdp_conv_seq(seq, M.conv_w, mix, w, C, K);
             dev::d2d(bconv, seq + (size_t) w * C, ce * 4);
         } else {
             for (int j = 0; j < w; ++j) {
-                k::gdp_conv_step(bconv, qkv + (size_t) j * R * C, B.conv_w, mix + (size_t) j * R * C, R, C, K, nullptr);
+                k::gdp_conv_step(bconv, qkv + (size_t) j * R * C, M.conv_w, mix + (size_t) j * R * C, R, C, K, nullptr);
                 if (window)
                     for (int ri = 0; ri < R; ++ri)
                         dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot + ge, bconv + ri * ce,
@@ -882,7 +1236,7 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
         k::gdp_l2_norm(q, (int64_t) T * h, d, 1e-6, nullptr);
         k::gdp_l2_norm(kk, (int64_t) T * r * h, d, 1e-6, nullptr);
         k::gdp_beta_gate(beta, (int64_t) T * r * h, nullptr);
-        k::gdp_decay_prep(gg, alpha, B.dt_bias, B.ssm_a, T, h, geo_.decay_lo, geo_.decay_floor, nullptr);
+        k::gdp_decay_prep(gg, alpha, M.dt_bias, M.ssm_a, T, h, geo_.decay_lo, geo_.decay_floor, nullptr);
     }
 
     if (replay) {   // the window's positions' scan inputs, staged into the window's state slots (dead there in
@@ -904,8 +1258,10 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
     }
 
     const bool chunk_shape = d == k::kGdpChunkD && v == k::kGdpChunkV && r == k::kGdpChunkR;
-    // the chunked scan when it runs; it declines (shape, tier, no workspace) without writing o or the state
-    const bool chunked = !window && R == 1 && T > 1 && opt_.gdp_chunk && chunk_shape &&
+    // the chunked scan when it runs; it declines (shape, tier, no workspace) without writing o or the state.
+    // (a TP member runs the token steps for now - the chunk scan's workspace is booked at the whole head
+    // count; the per-head recurrence makes the members' shares exact either way)
+    const bool chunked = tpw == 1 && !window && R == 1 && T > 1 && opt_.gdp_chunk && chunk_shape &&
                          k::gdp_chunk_prefill(bstate, q, kk, vv, gg, beta, o, s, 1, T,
                                               opt_.gdp_tier >= 0 ? (k::GdpChunkTier) opt_.gdp_tier
                                                                  : k::gdp_chunk_path(),
@@ -940,10 +1296,10 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
         }
     float* normed = f(G_NORMED, (size_t) T * hv);
     if (fused && !replay)
-        k::gdp_out_norm_silu(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
+        k::gdp_out_norm_silu(o, gate, M.ssm_norm, normed, T, s, geo_.eps, nullptr);
     else {
         k::gdp_silu_inplace(gate, (int64_t) T * hv, nullptr);
-        k::gdp_out_norm(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
+        k::gdp_out_norm(o, gate, M.ssm_norm, normed, T, s, geo_.eps, nullptr);
     }
     auto o_proj = [&](float* dst) {
         if (B.sp_o) {
@@ -951,7 +1307,7 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             const int64_t ld[1] = {0};
             B.sp_o->run(normed, ys, ld, T);
         } else {
-            ops::matmul(B.o, normed, dst, T);
+            ops::matmul(M.o, normed, dst, T);   // (the member's input columns: the partial the group reduces)
         }
     };
     if (!perm) {
@@ -967,12 +1323,16 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
 
 // --------------------------------------------------------------------------------------------- the DSA layer
 // rows[i] covers tokens [off, off + n) of cur at store cells [pos, pos + n) of attention slot a.
-void NcModel::attn_layer(int blk, int a, const float* cur, float* y, const std::vector<Row>& rows, int T,
+void NcModel::attn_layer(int blk, int rank, const float* cur, float* y, const std::vector<Row>& rows, int T,
                          bool mtp_cells) {
     const Weights::Blk& B = w_->blk[(size_t) blk];
-    const int nh = geo_.nh, hd = geo_.hd, ih = geo_.ih, idim = geo_.idim, topk = geo_.topk;
+    const Weights::MW& M = B.mem[(size_t) rank];
+    // the member's query heads under a TP group (PLAN-nc-speed-ep); the MQA K/V head and the indexer are
+    // replicated - every member writes its own copy of the store and picks over it, identically
+    const int nh = (int) M.hl, hd = geo_.hd, ih = geo_.ih, idim = geo_.idim, topk = geo_.topk;
     const int64_t E = geo_.E;
     const StateLayout& L = layout_;
+    const int aslot = B.mtp ? B.slot : B.slot * L.tp + rank;   // the member's flat attention slot
     float* q = f(A_Q, (size_t) T * nh * hd);
     float* kk = f(A_K, (size_t) T * hd);
     float* vv = f(A_V, (size_t) T * hd);
@@ -990,13 +1350,13 @@ void NcModel::attn_layer(int blk, int a, const float* cur, float* y, const std::
             const int64_t ld[5] = {0, 0, 0, 0, 0};
             B.sp_in->run(cur, ys, ld, T);
         } else {
-            const ops::MatOut outs[5] = {{&B.q, q, 0}, {&B.kk, kk, 0}, {&B.v, vv, 0}, {&B.ik, ik0, 0}, {&B.iw, iw, 0}};
+            const ops::MatOut outs[5] = {{&M.q, q, 0}, {&M.kk, kk, 0}, {&M.v, vv, 0}, {&M.ik, ik0, 0}, {&M.iw, iw, 0}};
             ops::matmul_multi(outs, 5, cur, T);
         }
     }
-    ops::layer_norm_rows(ik0, B.kn_w, B.kn_b, ik, T, idim, geo_.dsa_eps);
-    ops::layer_norm_rows(cur, B.qn_w, B.qn_b, xq, T, E, geo_.dsa_eps);
-    ops::matmul(B.iq, xq, iq, T);
+    ops::layer_norm_rows(ik0, M.kn_w, M.kn_b, ik, T, idim, geo_.dsa_eps);
+    ops::layer_norm_rows(cur, M.qn_w, M.qn_b, xq, T, E, geo_.dsa_eps);
+    ops::matmul(M.iq, xq, iq, T);
     ops::scale(iw, (float) (1.0 / std::sqrt((double) idim * (double) ih)), (int64_t) T * ih);
 
     mqa::Config mc;
@@ -1007,7 +1367,7 @@ void NcModel::attn_layer(int blk, int a, const float* cur, float* y, const std::
     const size_t kv_row = L.kv_row();
     for (const Row& r : rows) {
         if (r.n <= 0) continue;
-        const AttnSlot& st = r.v.attn[(size_t) a];
+        const AttnSlot& st = r.v.attn[(size_t) aslot];
         const int n0 = (int) r.pos, n = r.n, off = r.off;
         char* kvb = static_cast<char*>(st.kv);   // under the host tier: position st.split's row
         if (n0 < st.split)
@@ -1069,7 +1429,7 @@ void NcModel::attn_layer(int blk, int a, const float* cur, float* y, const std::
         const int64_t ld[1] = {0};
         B.sp_o->run(o, ys, ld, T);
     } else {
-        ops::matmul(B.o, o, y, T);
+        ops::matmul(M.o, o, y, T);   // (the member's input columns: the partial the group reduces)
     }
 }
 
@@ -1079,7 +1439,7 @@ void NcModel::attn_layer(int blk, int a, const float* cur, float* y, const std::
 void NcModel::host_tier_attn(const AttnSlot& st, const float* q, const int* picks, int n0, int n, const mqa::Config& mc,
                              float* o) {
     const size_t kv_row = layout_.kv_row();
-    const int topk = mc.topk, hd = geo_.hd, nh = geo_.nh;
+    const int topk = mc.topk, hd = geo_.hd, nh = mc.heads;   // (the member's query heads under a TP group)
     const int ht = (int) (stages_[(size_t) cur_].plan.cap[A_HMAP] / (sizeof(int) * (size_t) topk));
     char* rows = static_cast<char*>(raw(A_HROWS, (size_t) ht * topk * kv_row));
     int* map_d = static_cast<int*>(raw(A_HMAP, (size_t) ht * topk * sizeof(int)));
@@ -1128,6 +1488,7 @@ void NcModel::host_tier_attn(const AttnSlot& st, const float* q, const int* pick
 // [off, off + n) at the head's store cells [pos, pos + n).  mh (M, E) = the shared head norm's rows.
 void NcModel::mtp_block(const float* emb, const float* hin, const std::vector<Row>& rows, int M, float* mh) {
     const Weights::Blk& B = w_->blk[(size_t) w_->mtp_blk];
+    const Weights::MW& M0 = B.mem[(size_t) 0];   // the MTP block runs whole on the last stage's rank 0
     const int64_t E = geo_.E;
     const float eps = geo_.eps;
     float* e = f(MT_E, (size_t) M * E);
@@ -1146,13 +1507,13 @@ void NcModel::mtp_block(const float* emb, const float* hin, const std::vector<Ro
     dev::copy2d(cat, 2 * E * 4, e, E * 4, E * 4, M);
     dev::copy2d(cat + E, 2 * E * 4, hh, E * 4, E * 4, M);
     ops::matmul(B.eh, cat, x, M);
-    ops::rms_norm_rows(x, B.attn_norm, cur, M, E, eps);
-    attn_layer(B.index, B.slot, cur, att, rows, M, true);
+    ops::rms_norm_rows(x, M0.attn_norm, cur, M, E, eps);
+    attn_layer(B.index, 0, cur, att, rows, M, true);
     ops::add(res, x, att, M * E);
-    ops::rms_norm_rows(res, B.ffn_norm, cur2, M, E, eps);
+    ops::rms_norm_rows(res, M0.ffn_norm, cur2, M, E, eps);
     const float* routed = cur2;
-    if (B.pre_exp_norm) {
-        ops::rms_norm_rows(x, B.pre_exp_norm, rout, M, E, eps);
+    if (M0.pre_exp_norm) {
+        ops::rms_norm_rows(x, M0.pre_exp_norm, rout, M, E, eps);
         routed = rout;
     }
     if (B.expert_li >= 0) {   // the lane's experts (the card has no rows for the type)
@@ -1506,95 +1867,186 @@ void NcModel::pass(std::vector<Row>& rows, const int32_t* tokens, int T, bool wi
     const int64_t E = geo_.E, S = geo_.S;
     const double eps = geo_.eps;
     const Weights& W = *w_;
-    to_stage(0);
-    float* x0 = f(S_EMB, (size_t) T * E);
-    float* streams = f(S_STREAMS, (size_t) T * S * E);
-    float* mid = f(S_MID, (size_t) T * S * E);
-    embed(tokens, T, x0);
-    dev::zero(mid, (size_t) T * S * E * 4);
-    k::hc_write(mid, stages_[0].zero_mix, stages_[0].ones, x0, streams, T, S, E, nullptr);   // the embedding on every stream
-    if (tap_) {
-        tap_("embd", x0, (size_t) T * E);
-        tap_("streams0", streams, (size_t) T * S * E);
+    // PLAN-nc-speed-ep's runtime walk: the working buffers of the current stage's members (a stage's scratch
+    // is per member runtime).  The group's members hold identical streams - the per-sub-layer reduces land
+    // the same bits on every member (the Comm's member-order sum, the replicated norms' one body) - so the
+    // stage hand-off reads rank 0's and the replicated parts run per member on the replicated residual.
+    int mx = 1;
+    for (const NcStage& st : place_.stages) mx = std::max(mx, st.n_members());
+    std::vector<float*> streams((size_t) mx), mid((size_t) mx), cur((size_t) mx), sh((size_t) mx),
+        fin((size_t) mx), y((size_t) mx);
+    auto rework = [&](int sb) {
+        const NcStage& ps = place_.stages[(size_t) sb];
+        for (int r = 0; r < ps.n_members(); ++r) {
+            to_member(stage_first(sb) + r);
+            streams[(size_t) r] = f(S_STREAMS, (size_t) T * S * E);
+            mid[(size_t) r] = f(S_MID, (size_t) T * S * E);
+            cur[(size_t) r] = f(S_CUR, (size_t) T * E);
+            sh[(size_t) r] = f(S_SHORT, (size_t) T * E);
+            fin[(size_t) r] = f(S_FIN, (size_t) T * E);
+            y[(size_t) r] = f(S_Y, (size_t) T * E);
+        }
+    };
+    // the group's all-reduce of the members' row-parallel partials: every member pushes, then every member
+    // completes (the two phases gl-speed-tp's walk runs; one host thread drives the group - the pushes'
+    // stream syncs and the flags' stamps order the payload, nc_tp_comm.hpp)
+    auto tp_reduce = [&](int m0, int tpw, std::vector<float*>& yy, size_t bytes) {
+        for (int r = 0; r < tpw; ++r) {
+            to_member(m0 + r);
+            if (!stages_[(size_t) cur_].comm->push_reduce(nullptr, yy[(size_t) r], bytes,
+                                                          saguaro::exec::DType::Float32))
+                throw std::runtime_error("nemochonk: the TP all-reduce's push refused on card " +
+                                         std::to_string(stages_[(size_t) cur_].dev));
+        }
+        for (int r = 0; r < tpw; ++r) {
+            to_member(m0 + r);
+            if (!stages_[(size_t) cur_].comm->complete_reduce(nullptr, yy[(size_t) r]))
+                throw std::runtime_error("nemochonk: the TP all-reduce refused on card " +
+                                         std::to_string(stages_[(size_t) cur_].dev));
+        }
+    };
+    int cur_sb = 0;
+    rework(0);
+    for (int r = 0; r < place_.stages[0].n_members(); ++r) {   // the embedding on every stream, every member
+        to_member(stage_first(0) + r);
+        float* x0 = f(S_EMB, (size_t) T * E);
+        embed(tokens, T, x0);
+        dev::zero(mid[(size_t) r], (size_t) T * S * E * 4);
+        k::hc_write(mid[(size_t) r], stages_[(size_t) cur_].zero_mix, stages_[(size_t) cur_].ones, x0,
+                    streams[(size_t) r], T, S, E, nullptr);
     }
-    float* cur = f(S_CUR, (size_t) T * E);
-    float* sh = f(S_SHORT, (size_t) T * E);
-    float* fin = f(S_FIN, (size_t) T * E);
-    float* y = f(S_Y, (size_t) T * E);
+    if (tap_) {
+        to_member(stage_first(0));
+        tap_("embd", f(S_EMB, (size_t) T * E), (size_t) T * E);
+        tap_("streams0", streams[0], (size_t) T * S * E);
+    }
     for (const Weights::Blk& B : W.blk) {
         if (B.mtp) continue;
         const int sb = place_.stage_of_block(B.index);
-        if (sb != cur_) {   // the stage hand-off: the three streams to the next card (nc_comm.hpp, exec's link)
-            if (sb != cur_ + 1) throw std::runtime_error("nemochonk: the placement's stages are not in block order");
-            const float* src = streams;
-            to_stage(sb);
-            float* dst = f(S_STREAMS, (size_t) T * S * E);
-            handoffs_[(size_t) cur_ - 1]->move(dst, src, (size_t) T * S * E * 4);
-            streams = dst;
-            mid = f(S_MID, (size_t) T * S * E);
-            cur = f(S_CUR, (size_t) T * E);
-            sh = f(S_SHORT, (size_t) T * E);
-            fin = f(S_FIN, (size_t) T * E);
-            y = f(S_Y, (size_t) T * E);
+        const NcStage& ps = place_.stages[(size_t) sb];
+        const int tpw = ps.n_members();
+        const int m0 = stage_first(sb);
+        if (sb != cur_sb) {   // the stage hand-off: the three streams to every member of the next stage
+            if (sb != cur_sb + 1) throw std::runtime_error("nemochonk: the placement's stages are not in block order");
+            const float* src = streams[0];   // rank 0's (the members' are identical after the reduces)
+            for (int r = 0; r < tpw; ++r) {
+                to_member(m0 + r);
+                handoffs_[(size_t) cur_sb][(size_t) r]->move(f(S_STREAMS, (size_t) T * S * E), src,
+                                                             (size_t) T * S * E * 4);
+            }
+            cur_sb = sb;
+            rework(sb);
         }
-        k::hc_read_norm(streams, B.attn_read, B.attn_norm, cur, T, S, E, eps, k::MmAct::None, nullptr);
-        if (B.ffn == 'm')
-            k::hc_read_norm(streams, B.moe_read, B.pre_exp_norm, sh, T, S, E, eps, k::MmAct::None, nullptr);
-        if (tap_) tap_("pre_attn_norm-" + std::to_string(B.index), cur, (size_t) T * E);
+        for (int r = 0; r < tpw; ++r) {   // the block's pre-norms, replicated: every member norms its streams
+            to_member(m0 + r);
+            const Weights::MW& M = B.mem[(size_t) r];
+            k::hc_read_norm(streams[(size_t) r], M.attn_read, M.attn_norm, cur[(size_t) r], T, S, E, eps,
+                            k::MmAct::None, nullptr);
+            if (B.ffn == 'm' && r == 0)   // (the MoE block's shortcut: the block's MoE runs on rank 0)
+                k::hc_read_norm(streams[0], M.moe_read, M.pre_exp_norm, sh[0], T, S, E, eps, k::MmAct::None, nullptr);
+        }
+        if (tap_) tap_("pre_attn_norm-" + std::to_string(B.index), cur[0], (size_t) T * E);
         MoeJob job;
-        if (B.expert_li >= 0) moe_start(B.index, sh, T, job);
+        if (B.expert_li >= 0) {
+            to_member(m0);
+            moe_start(B.index, sh[0], T, job);
+        }
         struct Join {   // a throw in the mixer still joins the lane
             MoeJob& j;
             ~Join() {
                 if (j.lane.joinable()) j.lane.join();
             }
         } join{job};
-        if (B.mixer == 'g') gdp_layer(B.index, B.slot, cur, y, rows, T, window);
-        else attn_layer(B.index, B.slot, cur, y, rows, T, false);
-        if (tap_) {
-            tap_("attn_norm-" + std::to_string(B.index), cur, (size_t) T * E);
-            tap_("mixer_out-" + std::to_string(B.index), y, (size_t) T * E);
+        if (B.mixer == 'g') {
+            for (int r = 0; r < tpw; ++r) {
+                to_member(m0 + r);
+                gdp_layer(B.index, r, cur[(size_t) r], y[(size_t) r], rows, T, window);
+            }
+        } else {
+            for (int r = 0; r < tpw; ++r) {
+                to_member(m0 + r);
+                attn_layer(B.index, r, cur[(size_t) r], y[(size_t) r], rows, T, false);
+            }
         }
-        k::hc_write(streams, B.attn_mix, B.attn_write, y, mid, T, S, E, nullptr);
+        if (tpw > 1) tp_reduce(m0, tpw, y, (size_t) T * E * 4);   // one in-pair reduce per sub-layer
+        if (tap_) {
+            tap_("attn_norm-" + std::to_string(B.index), cur[0], (size_t) T * E);
+            tap_("mixer_out-" + std::to_string(B.index), y[0], (size_t) T * E);
+        }
+        for (int r = 0; r < tpw; ++r) {
+            to_member(m0 + r);
+            const Weights::MW& M = B.mem[(size_t) r];
+            k::hc_write(streams[(size_t) r], M.attn_mix, M.attn_write, y[(size_t) r], mid[(size_t) r], T, S, E,
+                        nullptr);
+        }
         if (B.ffn == 'n') {
-            if (tap_) tap_("l_out-" + std::to_string(B.index), mid, (size_t) T * S * E);
-            std::swap(streams, mid);
+            if (tap_) tap_("l_out-" + std::to_string(B.index), mid[0], (size_t) T * S * E);
+            for (int r = 0; r < tpw; ++r) std::swap(streams[(size_t) r], mid[(size_t) r]);
             continue;
         }
-        k::hc_read_norm(mid, B.ffn_read, B.ffn_norm, fin, T, S, E, eps, k::MmAct::None, nullptr);
-        if (tap_) {
-            tap_("ffn_inp-" + std::to_string(B.index), fin, (size_t) T * E);
-            if (B.ffn == 'm') tap_("shortcut-" + std::to_string(B.index), sh, (size_t) T * E);
-        }
-        if (B.expert_li >= 0) {
-            moe_finish(B.index, fin, T, y, job);
-        } else if (B.ffn == 'm') {
-            ops::moe_run(*B.moe, fin, sh, (size_t) T, y);
+        if (B.ffn == 'm') {
+            // the MoE block: the router / latent / shared expert are replicated - the block's MoE runs on
+            // the group's rank 0 (under the residency its routed experts are split across the group's pair
+            // by nc_ep.hpp's pool pick - the far card is the group's rank 1, both compute their picks at
+            // once and the one in-pair combine lands the owner's slots), its output goes to the group's
+            // other members
+            to_member(m0);
+            k::hc_read_norm(mid[0], B.mem[0].ffn_read, B.mem[0].ffn_norm, fin[0], T, S, E, eps, k::MmAct::None,
+                            nullptr);
+            if (tap_) {
+                tap_("ffn_inp-" + std::to_string(B.index), fin[0], (size_t) T * E);
+                tap_("shortcut-" + std::to_string(B.index), sh[0], (size_t) T * E);
+            }
+            if (B.expert_li >= 0) moe_finish(B.index, fin[0], T, y[0], job);
+            else ops::moe_run(*B.moe, fin[0], sh[0], (size_t) T, y[0]);
+            for (int r = 1; r < tpw; ++r)
+                dev::d2d_peer(y[(size_t) r], stages_[(size_t) m0 + r].dev, y[0], stages_[(size_t) m0].dev,
+                              (size_t) T * E * 4);
         } else {
-            float* up = f(S_UP, (size_t) T * B.up.out);
-            const int64_t ld0[1] = {0};
-            if (B.sp_up) {
-                float* const ys[1] = {up};
-                B.sp_up->run(fin, ys, ld0, T);
-            } else {
-                ops::matmul(B.up, fin, up, T);
+            for (int r = 0; r < tpw; ++r) {   // the dense FFN: the group's plan's cut (column-parallel up,
+                to_member(m0 + r);            // row-parallel down, one in-pair reduce)
+                const Weights::MW& M = B.mem[(size_t) r];
+                k::hc_read_norm(mid[(size_t) r], M.ffn_read, M.ffn_norm, fin[(size_t) r], T, S, E, eps,
+                                k::MmAct::None, nullptr);
             }
-            k::ffn_relu2_clamp(up, (size_t) T * B.up.out, 16.0f, nullptr);
-            if (B.sp_down) {
-                float* const ys[1] = {y};
-                B.sp_down->run(up, ys, ld0, T);
-            } else {
-                ops::matmul(B.down, up, y, T);
+            if (tap_) tap_("ffn_inp-" + std::to_string(B.index), fin[0], (size_t) T * E);
+            for (int r = 0; r < tpw; ++r) {
+                to_member(m0 + r);
+                const Weights::MW& M = B.mem[(size_t) r];
+                float* up = f(S_UP, (size_t) T * M.up.out);
+                const int64_t ld0[1] = {0};
+                if (B.sp_up) {
+                    float* const ys[1] = {up};
+                    B.sp_up->run(fin[(size_t) r], ys, ld0, T);
+                } else {
+                    ops::matmul(M.up, fin[(size_t) r], up, T);
+                }
+                k::ffn_relu2_clamp(up, (size_t) T * M.up.out, 16.0f, nullptr);
+                if (B.sp_down) {
+                    float* const ys[1] = {y[(size_t) r]};
+                    B.sp_down->run(up, ys, ld0, T);
+                } else {
+                    ops::matmul(M.down, up, y[(size_t) r], T);
+                }
             }
+            if (tpw > 1) tp_reduce(m0, tpw, y, (size_t) T * E * 4);
         }
-        k::hc_write(mid, B.ffn_mix, B.ffn_write, y, streams, T, S, E, nullptr);
+        for (int r = 0; r < tpw; ++r) {
+            to_member(m0 + r);
+            const Weights::MW& M = B.mem[(size_t) r];
+            k::hc_write(mid[(size_t) r], M.ffn_mix, M.ffn_write, y[(size_t) r], streams[(size_t) r], T, S, E,
+                        nullptr);
+        }
         if (tap_) {
-            tap_("ffn_out-" + std::to_string(B.index), y, (size_t) T * E);
-            tap_("l_out-" + std::to_string(B.index), streams, (size_t) T * S * E);
+            tap_("ffn_out-" + std::to_string(B.index), y[0], (size_t) T * E);
+            tap_("l_out-" + std::to_string(B.index), streams[0], (size_t) T * S * E);
         }
     }
+    // the last stage: the output norm on the head's card (rank 0), the MTP entries behind it
+    const int last = (int) place_.stages.size() - 1;
+    to_member(stage_first(last));
     float* h = f(S_H, (size_t) T * E);
-    k::hc_read_norm(streams, W.head_read, W.out_norm, h, T, S, E, eps, k::MmAct::None, nullptr);
+    k::hc_read_norm(streams[0], W.head_read, W.out_norm, h, T, S, E, eps, k::MmAct::None, nullptr);
     if (tap_) tap_("result_norm", h, (size_t) T * E);
     if (mtp_on_) mtp_entries(rows, tokens, h, T, window, mtp_logits);
     for (Row& r : rows) {
@@ -1847,7 +2299,7 @@ sm::Status NcModel::draft(const sm::SeqView& row, int32_t anchor, int depth, std
     if (!bound_ || !mtp_on_) return sm::Status::fail("nemochonk: no MTP head bound");
     try {
         stage_scratch(nullptr);
-        to_stage((int) stages_.size() - 1);
+        to_stage((int) place_.stages.size() - 1);   // the drafter's card: the last stage's rank 0
         Row r;
         sm::Status st = bind_view(layout_, row.kv, r.v, &part_devs_);
         if (!st.ok) return st;
@@ -1860,7 +2312,7 @@ sm::Status NcModel::draft(const sm::SeqView& row, int32_t anchor, int depth, std
                  m.win_base + m.win_n == m.len && (row.pos > m.win_base || m.has_pend_win0))
             pend = r.v.mtp_h + (size_t) (1 + row.pos - m.win_base) * geo_.E;
         if (!pend) return {};   // nothing to draft from
-        const AttnSlot& ms = r.v.attn[(size_t) layout_.n_attn - 1];
+        const AttnSlot& ms = r.v.attn[(size_t) w_->blk[(size_t) w_->mtp_blk].slot];   // the MTP block's flat slot
         depth = (int) std::min<int64_t>(depth, ms.cells - (row.pos - 1));
         const int64_t E = geo_.E, V = geo_.V;
         float* hin = f(MT_HIN, (size_t) E);

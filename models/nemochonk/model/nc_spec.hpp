@@ -51,7 +51,10 @@ inline size_t stage_kernel_scratch(const NcPlacement& p, const NcCosts& c, const
     bool moe = false, gdp = false, attn = false;
     for (const NcBlockCost& bc : c.blocks) {
         const int sb = p.stage_of_block(bc.mtp ? p.n_trunk : bc.block);
-        moe |= bc.n_experts > 0 && (sb == s || (sb ^ 1) == s);   // (EP: the pair partner runs picks too)
+        // (EP: the pair partner runs picks too - a one-card stage's pairing only; a TP stage's members run
+        // the block together, no pair-partner booking)
+        moe |= bc.n_experts > 0 &&
+               (sb == s || ((sb ^ 1) == s && p.stages[(size_t) s].tp == 1 && p.stages[(size_t) sb].tp == 1));
         if (sb != s) continue;
         gdp |= bc.mixer == 'g';
         attn |= bc.mixer != 'g';
@@ -205,8 +208,19 @@ inline sm::ModelSpec describe_loaded(const loader::Loaded& L, bool mtp_on = true
         s.experts.push_back(e);
     }
 
-    // the state parts: nc_state.hpp's layout, one part per block (a layer split places each on its card)
-    const StateLayout lay = make_layout(g, false, false, mtp_on && ls.mtp, windows, 1 + kMaxDraftDepth);
+    // the state parts: nc_state.hpp's layout, one part per block (a layer split places each on its card;
+    // a TP placement's parts per member - PLAN-nc-speed-ep).  The layout's TP width comes from the
+    // placement's groups - which must be one width (bind refuses a mixed-width placement by name,
+    // nc_model.cpp); describe-only, but the guard keeps the spec honest about what bind will refuse: a
+    // mixed-width placement is described at the unsplit width (the parts every single / layer-split bind
+    // builds), not at stage 0's
+    int tp = 1;
+    if (placed && !placed->stages.empty()) {
+        tp = placed->stages[0].n_members();
+        for (const NcStage& st : placed->stages)
+            if (st.n_members() != tp) tp = 1;
+    }
+    const StateLayout lay = make_layout(g, false, false, mtp_on && ls.mtp, windows, 1 + kMaxDraftDepth, tp);
     s.state = state_parts(lay);
     if (placed) {
         const std::vector<int> devs = part_devices(lay, *placed);
@@ -239,6 +253,19 @@ inline sm::ModelSpec describe(const sm::ModelConfig& cfg) {
         costs.ep = NcModel::ep_on();
         NcPlacement pl;
         const std::string why = place_config(cfg, costs, L.geo, &pl, serving_balance(cfg, L.geo));
+        if (why.empty()) {
+            // a TP placement (PLAN-nc-speed-ep): the pair split is the layer split's pair mechanism - a
+            // group's members run the block together, not across stages - so the booking prices it off.
+            // The expert parallel is wired within the group's pair (bind's MoE build: the group's rank 1
+            // is the far card of each MoE layer's pool pick, both members compute their picks at once),
+            // so it stays priced on for a pair group; a wider group keeps the experts whole on rank 0
+            // (priced off - the member booking's whole-experts line)
+            for (const NcStage& st : pl.stages)
+                if (st.n_members() > 1) {
+                    costs.pair_split = false;
+                    if (st.n_members() != 2) costs.ep = false;
+                }
+        }
         sm::ModelSpec s = describe_loaded(L, cfg.drafter, cfg.drafter || cfg.lookup, why.empty() ? &pl : nullptr);
         if (!cfg.drafter) s.caps.drafts.clear();   // the drafter off: its parts left the layout above
         if (why.empty()) {

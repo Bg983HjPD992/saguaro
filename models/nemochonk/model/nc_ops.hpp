@@ -66,6 +66,16 @@ void layer_norm_rows(const float* x, const float* w, const float* b, float* y, i
 void add(float* y, const float* a, const float* b, int64_t n);   // y = a + b (y may alias a or b)
 void scale(float* x, float s, int64_t n);
 
+// ---- the TP group's all-reduce sum (PLAN-nc-speed-ep; nc_tp_comm.hpp's complete_reduce): out[i] = the
+// members' partials added in MEMBER ORDER (parts.p[0] .. parts.p[nm - 1], ik2's --tp invariant: the same
+// bits on every member so the replicated parts stay identical).  The body is one order on every backend
+// (the glm_tp_sum.inc rule, saguaro/q1-gl-speed-tp:models/glimmer/kernels/glm_tp_sum.inc:24-29); `stream`
+// the card's stream (null: the current one)
+struct NcTpPartsF32 {
+    const float* p[8] = {};   // kNcTpMax's bound (nc_tp_comm.hpp): a group of at most 8 needs no device-side array
+};
+void tp_sum_f32(const NcTpPartsF32& parts, int64_t nm, float* out, int64_t n, void* stream);
+
 // ---- the GDP conv over a read's chunk in one launch (N1.2's fusion): seq ((T + K - 1), C) = the conv history's
 // K - 1 rows then the chunk's qkv rows; out (T, C)[t] from seq rows t .. t + K - 1 - kernels/gdp_body.inc's
 // gdp_conv_elem per channel, the step kernel's own op order (bit for bit the token-by-token conv)

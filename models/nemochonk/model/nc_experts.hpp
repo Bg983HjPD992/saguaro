@@ -111,6 +111,9 @@ public:
     bool save_profile(const std::string& path) const;
     bool load_profile(const std::string& path);
     const ExpertStats& stats() const { return st_; }
+    // DS4_EP's share (NEMOCHONK_EP_SHARE, nc_ep.hpp): the partner's pool for the owner's experts takes this
+    // share of the expert room; read lazily at the first layer that runs EP (read_ep_share), the pool pick's cap
+    double ep_share() const { return ep_share_; }
     int64_t resident(int dev) const;   // experts in the card's cache
     int64_t in_ram() const;
     size_t n_layers() const { return L_.size(); }
@@ -128,6 +131,7 @@ private:
     // layers fits the two pools' allocated slots again - the experts that change card move, the rest stay
     void ep_off(int dev);
     bool ep_on(int dev);
+    void read_ep_share();   // NEMOCHONK_EP_SHARE, parsed once at the first EP use (a no-EP build never reads it)
     void fill_free(Pool& P);   // the pool's free slots: the hottest misses of the layers it serves, no eviction
     double heat(int li, int e) const { return use_[(size_t) li][(size_t) e]; }
 
@@ -144,6 +148,8 @@ private:
     std::vector<int> dirty_;
     std::unique_ptr<Gw> gw_;
     ResidencyOpts o_;
+    double ep_share_ = 0.5;   // DS4_EP's share (NEMOCHONK_EP_SHARE, read at the first EP use; the pool pick's cap)
+    bool ep_share_read_ = false;
     std::string path_;
     int fd_ = -1;
     bool all_resident_ = true;

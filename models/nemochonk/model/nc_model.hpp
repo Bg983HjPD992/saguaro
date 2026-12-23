@@ -38,6 +38,7 @@
 #include "nemochonk/model/nc_place.hpp"
 #include "nemochonk/model/nc_scratch.hpp"
 #include "nemochonk/model/nc_state.hpp"
+#include "nemochonk/model/nc_tp_comm.hpp"
 #include "saguaro/model/model.hpp"
 
 #include <cstdint>
@@ -85,12 +86,23 @@ struct NcOptions {
     bool overlap = true;       // the lane's experts beside the mixer (the shortcut read routes before it)
 };
 
-// Each state part's card under a placement (nc_place.hpp): a block's parts on its block's card, the MTP head's
-// and mtp_h on the last stage's, nc_meta host (-1).
+// Each state part's card under a placement (nc_place.hpp): a block's parts on its block's stage's card - under a
+// TP placement (PLAN-nc-speed-ep) the part's own group member's card (a GDP part is one member's head share, a
+// DSA block's K/V / indexer parts the group's replicated copies) -, the MTP head's and mtp_h on the last
+// stage's rank 0, nc_meta host (-1).
 inline std::vector<int> part_devices(const StateLayout& L, const NcPlacement& p) {
     std::vector<int> d;
-    for (const PartDesc& pd : L.parts)
-        d.push_back(pd.tier == sm::Tier::host ? -1 : pd.block >= 0 ? p.dev_of_block(pd.block) : p.head_dev());
+    for (const PartDesc& pd : L.parts) {
+        if (pd.tier == sm::Tier::host) {
+            d.push_back(-1);
+            continue;
+        }
+        if (pd.block < 0) {
+            d.push_back(p.head_dev());
+            continue;
+        }
+        d.push_back(p.stages[(size_t) p.stage_of_block(pd.block)].member_dev(pd.member));
+    }
     return d;
 }
 
@@ -136,7 +148,8 @@ public:
     // and the manager's A/B read): replay_on()'s answer
     bool gdp_replay_active() const { return replay_on(); }
     size_t weight_device_bytes() const;
-    // the bound placement, each state part's card, and the bytes each stage's card holds (weights + scratch)
+    // the bound placement, each state part's card, and the bytes each member runtime's card holds (weights +
+    // scratch; the flattened stages_ order - one per card a stage names, PLAN-nc-speed-ep)
     const NcPlacement& placement() const { return place_; }
     const std::vector<int>& part_devs() const { return part_devs_; }
     std::vector<uint64_t> stage_weight_bytes() const;
@@ -170,7 +183,8 @@ public:
     // (NEMOCHONK_HEAD_ONE=1: on the last card); price()'s callers set NcCosts::head_split from it
     static bool head_split_on(uint32_t head_type);
     // the card build's pair split of each P2P pair's projections (NEMOCHONK_PAIR_SPLIT=0: off) and expert
-    // parallel over the pair (NEMOCHONK_EP=0: off; needs the pair split's pairing); NcCosts::pair_split / ep
+    // parallel over the pair (NEMOCHONK_EP=0: off; the layer split's pair partner's stage, or - under a
+    // TP group - the group's own rank 1, the within-a-group split); NcCosts::pair_split / ep
     static bool pair_split_on();
     static bool ep_on();
 
@@ -184,8 +198,8 @@ private:
     float* replay_o(int dev);
     void pass(std::vector<Row>& rows, const int32_t* tokens, int T, bool window, float* logits,
               bool all_logits, float* mtp_logits);
-    void gdp_layer(int blk, int g, const float* cur, float* y, std::vector<Row>& rows, int T, bool window);
-    void attn_layer(int blk, int a, const float* cur, float* y, const std::vector<Row>& rows, int T,
+    void gdp_layer(int blk, int rank, const float* cur, float* y, std::vector<Row>& rows, int T, bool window);
+    void attn_layer(int blk, int rank, const float* cur, float* y, const std::vector<Row>& rows, int T,
                     bool mtp_cells);
     void mtp_entries(std::vector<Row>& rows, const int32_t* tokens, const float* h, int T, bool window,
                      float* mtp_logits);
@@ -205,10 +219,13 @@ private:
     bool stream_in(int li, int T, MoeJob& j);   // a read's lane experts streamed to the card; false: the lane
     float* f(int slot, size_t n);
     void* raw(int slot, size_t bytes);
-    void to_stage(int s);       // the pass's current stage (its card and its scratch)
+    void to_stage(int s);       // the pass's current stage (its rank 0's card and scratch)
+    void to_member(int m);      // the pass's current member runtime (a TP stage's member r's card and scratch)
     void stage_scratch(const sm::ScratchView* sv);   // a step's ScratchView carved where it fits
     struct StageRt {
         int dev = 0;
+        int stage = 0;   // the placement stage this member runtime belongs to
+        int rank = 0;    // the member's rank in the stage's group (0 for a one-card stage)
         ScratchPlan plan;
         dev::Buf own;
         char* base = nullptr;
@@ -216,9 +233,14 @@ private:
         const float *zero_mix = nullptr, *ones = nullptr;
         ops::KernelScratchShape ks;   // the kernels' scratch shapes of the card's layers (reserved at bind)
         size_t kscratch = 0;
+        // PLAN-nc-speed-ep's TP group: this member's Comm and its receive slots (the flags and the peers'
+        // slot arrays are the stage's, shared by its members - nc_tp_comm.hpp's protocol)
+        std::unique_ptr<NcTpComm> comm;
+        dev::Buf tp_recv;
     };
     void reserve_kernel_scratch();   // this host thread's kernel scratch on every stage card (cheap when held)
     uint64_t kscratch_gen_ = 0;
+    int stage_first(int s) const { return stage_first_[(size_t) s]; }
 
     sm::ModelConfig cfg_;
     NcOptions opt_;
@@ -233,8 +255,15 @@ private:
     bool have_place_ = false;
     NcCosts costs_;
     std::vector<int> part_devs_;
+    // PLAN-nc-speed-ep: the placement's TP width (1: single / layer_split - one runtime a stage; > 1: every
+    // stage's group has that many member runtimes, stage_first_[s] the first).  stages_ is the flattened
+    // member runtimes (one per card a stage names), cur_ indexes them.
+    int tp_w_ = 1;
+    std::vector<int> stage_first_;
     std::vector<StageRt> stages_;
-    std::vector<std::unique_ptr<NcHandoff>> handoffs_;
+    std::vector<std::vector<std::unique_ptr<NcHandoff>>> handoffs_;   // [stage][the next stage's member]
+    std::vector<std::vector<uint64_t>> tp_flags_;   // [TP stage] the group's delivery flags (host-visible)
+    std::vector<std::vector<void*>> tp_peers_;      // [TP stage] every member's receive slots
     int cur_ = 0;
     dev::Buf argmax_d_;   // the drafter's pick on its card
     std::vector<dev::Buf> gdp_o_;   // N2's replay readout seats, one per card (replay_o)

@@ -368,6 +368,24 @@ void scale(float* x, float s, int64_t n) {
     ck("scale");
 }
 
+__global__ void tp_sum_kernel(NcTpPartsF32 parts, int64_t nm, float* out, int64_t n) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    // the member order fixed (glm_tp_sum.inc:24-29's body, nc_ops_cpu.cpp's twin): parts.p[0] first, the
+    // adds in order - every member lands the same bits.  The peers' partials are the group's receive
+    // slots, readable through UVA (peer access enabled, the probe's job)
+    float a = parts.p[0][i];
+    for (int64_t j = 1; j < nm; ++j) a += parts.p[j][i];
+    out[i] = a;
+}
+
+void tp_sum_f32(const NcTpPartsF32& parts, int64_t nm, float* out, int64_t n, void* stream) {
+    (void) stream;   // the file's launches ride the null stream (streams are the engine's / P9's wiring)
+    if (n <= 0) return;
+    tp_sum_kernel<<<blocks_for(n, 256), 256>>>(parts, nm, out, n);
+    ck("tp_sum");
+}
+
 void kv_store(std::int8_t* code, long long code_stride, float* scale, long long scale_stride, const float* kk,
               const float* v, int64_t rows, int dim) {
     if (rows <= 0) return;
