@@ -5,9 +5,11 @@
 PLAN-nc-n1-7-setup.md (ref/PLAN-nemochonk.md row N1.7; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12
 revised) and the 12-22 quant menu (PLAN-nc-gl-quant-menu.md): the catalog's entries (the published files, the
 HF-API revision + sha256 pins, the importable-as-published sets, no Saguaro-made quant), the menu (Nano's first
-screen + \"more published files\"; Flash not offered until a REPORT shows it ran on our engine; UD-IQ2_XXS /
-UD-IQ3_XXS held until nc-gl-quant-types lands their IQ4_XS / Q3_K tensors; no mmproj downloads - text only in
-this release), the per-host offer (mangonel / mortar / Paul P40 / Mac with the plan's section-6 profiles; the
+screen + \"more published files\"; Flash not offered until a REPORT shows it ran on our engine; UD-IQ2_XXS held
+(its two IQ4_XS tensors are dense and the card build's dense path does not read them yet - nc-gl-quant-types
+merged 12-23, the GPU dense dispatcher wiring is the manager's open decision), UD-IQ3_XXS importable as published
+since 12-23 (PLAN-int-14w.md: its Q3_K tensors are expert tensors the MoE path reads on the card); no mmproj
+downloads - text only in this release), the per-host offer (mangonel / mortar / Paul P40 / Mac with the plan's section-6 profiles; the
 per-host defaults TODO markers until the G3 rows exist), the download notice and the licence install (section 2:
 LICENSE.mistral5 next to the model, condition 2's MaaS / >$1B clause), the sha pinning (Q2/Q11: a published
 file, pinned by revision and sha256, never re-quantized - the gate holds every file the tree has not pinned, and
@@ -137,17 +139,20 @@ class TestCatalogEntries(unittest.TestCase):
                 self.assertTrue(NC.pinned(e), f"{e['name']} is not pinned")
 
     def test_the_menu_offers_nano_only_and_holds_the_iq_files(self):
-        # (PLAN-nc-gl-quant-menu.md 12-22: Flash stays out until a REPORT shows it ran on our engine; UD-IQ2_XXS
-        #  (two IQ4_XS tensors) and UD-IQ3_XXS (six Q3_K expert tensors) wait for nc-gl-quant-types - neither
-        #  type is in the engine's moe_types.hpp type_supported(); their pins stay on record in "held_types")
+        # (PLAN-nc-gl-quant-menu.md 12-22: Flash stays out until a REPORT shows it ran on our engine. UD-IQ3_XXS
+        #  left the hold on 12-23 (PLAN-int-14w.md): nc-gl-quant-types merged, Q3_K is in moe_types.hpp's
+        #  type_supported(), and its six Q3_K tensors are expert tensors - the MoE path reads them on the card -
+        #  so it is importable as published. UD-IQ2_XXS stays held: its two IQ4_XS tensors are DENSE, and the
+        #  card build's dense path (kernels/mm.cu's MmWeight / nc_ops_gpu.cu) takes F32 / BF16 / Q8_0 only; the
+        #  GPU dense dispatcher's wiring is the manager's open decision (REPORT-nc-gl-quant-types.md section 5).
+        #  The held file's pin stays on record in "held_types")
         self.assertEqual(list(NC.offered_models()), ["nano"])
         self.assertIs(NC.models()["flash"]["offered"], False)
         held = NC.held("nano")
         self.assertEqual(held["repo"], "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF")
         self.assertRegex(held["revision"], r"^[0-9a-f]{40}$")
         self.assertEqual(sorted(held["files"]),
-                         ["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
-                          "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf"])
+                         ["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"])
         for path, pin in held["files"].items():
             self.assertIsInstance(pin, list)
             self.assertIsInstance(pin[0], int)
@@ -155,6 +160,14 @@ class TestCatalogEntries(unittest.TestCase):
         imp = {(e["repo"], e["name"]) for e in NC.importable("nano")}
         for path in held["files"]:
             self.assertNotIn((held["repo"], path), imp, f"{path} is held, not importable")
+        # (UD-IQ3_XXS returned on 12-23: importable as published, its pin unchanged from the hold's record)
+        returned = [e for e in NC.importable("nano")
+                    if e["name"] == "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf"]
+        self.assertEqual(len(returned), 1)
+        self.assertEqual(returned[0]["repo"], "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF")
+        self.assertEqual(returned[0]["size"], 41400149536)
+        self.assertEqual(returned[0]["sha256"],
+                         "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29")
         # (the menu's sizes: the main file's, the MTP head beside it)
         self.assertAlmostEqual(NC.main_gb("nano", "mxfp4"), 53.38, places=2)
         self.assertAlmostEqual(NC.drafter_gb("nano", "mxfp4"), 3.53, places=2)
@@ -193,8 +206,8 @@ class TestCatalogEntries(unittest.TestCase):
 
     def test_the_importable_files_are_the_published_ones_q2_q11(self):
         # (Q2/Q11: importable as published - --import-model matches a local copy by size and sha256 against
-        #  every published GGUF: the packs' files and the \"others\" files, each pinned.  The 12-22 menu's held
-        #  files (UD-IQ2_XXS / UD-IQ3_XXS) are not importable until nc-gl-quant-types merges)
+        #  every published GGUF: the packs' files and the \"others\" files, each pinned.  UD-IQ3_XXS joined
+        #  \"others\" on 12-23 (PLAN-int-14w.md); UD-IQ2_XXS stays held and is not importable)
         for name in ("nano", "flash"):
             n_packs = sum(len(p["files"]) for p in NC.packs(name).values())
             n_others = sum(len(o.get("files") or {}) for o in NC.others(name).values())
@@ -284,7 +297,8 @@ class TestPerHostOffer(unittest.TestCase):
         # (PLAN-nc-n1-7-setup.md: \"Per-host defaults stay TODO markers until the G3 rows exist (the manager
         #  fills them)\" - no host's default is set yet, on either geometry; Paul's nano host carries Q12
         #  revised's ud_iq2_xxs naming as \"named\", which is a decision on record, not the default's fill -
-        #  the 12-22 menu holds that file until nc-gl-quant-types, and the record says so)
+        #  the 12-22 menu holds that file (still held on 12-23: its IQ4_XS tensors are dense and the card
+        #  build's dense path does not read them yet), and the record says so)
         for name in ("nano", "flash"):
             for host in NC.hosts(name):
                 d = NC.default_for(host, name)

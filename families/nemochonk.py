@@ -37,8 +37,12 @@ QUANTS = {"manifest": None,
           "shown": None,
           "keys": None,                  # (the 12-22 menu's packs: mxfp4 / q2_k / ud_q2_k_xl / ud_q3_k_xl /
                                          #  ud_q8_k_xl on Nano - the first screen q2_k + mxfp4, the rest under
-                                         #  \"more published files\"; ud_iq2_xxs / ud_iq3_xxs held until
-                                         #  nc-gl-quant-types; Flash unoffered, its packs on record - the
+                                         #  \"more published files\"; ud_iq2_xxs held (its IQ4_XS tensors are
+                                         #  dense; the card build's dense path does not read them yet -
+                                         #  nc-gl-quant-types merged 12-23, the GPU dispatcher wiring is the
+                                         #  manager's open decision), ud_iq3_xxs importable as published since
+                                         #  12-23 (PLAN-int-14w.md: its Q3_K tensors are expert tensors the MoE
+                                         #  path reads on the card); Flash unoffered, its packs on record - the
                                          #  catalog's, every file pinned; the per-host defaults are TODO
                                          #  markers until the G3 rows exist)
           "default": None}
