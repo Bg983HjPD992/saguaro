@@ -2785,6 +2785,23 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(host_arena_test PRIVATE maya_gpu_fake maya_warnings)
   add_test(NAME host_arena_test COMMAND host_arena_test)
   set_tests_properties(host_arena_test PROPERTIES TIMEOUT 120)
+  # PLAN-rt-device-arena item 4: the DeviceArena's CPU test on gpu::fake - grow, shrink, reuse, the
+  # addresses staying, fragmentation over 10K random grow / release, a refusal answered by the give-way,
+  # a release that waits for the step's fence, and the accounting equal to what is backed.  Two things
+  # make it more than a bookkeeping test: the ops are the REAL backends (runtime/mem/src/
+  # device_arena_backend.cpp) compiled against the fake's compat shim first on the include path (the
+  # gpu_fake_binding_selftest_test pattern), so the driver's entry-point resolution and the granule's
+  # map / access / unmap / release are the code the card would run; and every write and read goes
+  # THROUGH the arena's addresses, which the fake resolves only where a granule is actually mapped.
+  # No GPU, no CUDA toolkit, no engine (the host_arena_test pattern); the top `include` is for the
+  # compiled give-way table the Broker reads.
+  add_executable(device_arena_test runtime/mem/tests/device_arena_test.cpp
+    runtime/mem/src/device_arena.cpp runtime/mem/src/device_arena_backend.cpp)
+  target_include_directories(device_arena_test PRIVATE
+    src/gpu/fake/compat src/gpu/fake runtime/mem/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(device_arena_test PRIVATE maya_gpu_fake maya_warnings Threads::Threads)
+  add_test(NAME device_arena_test COMMAND device_arena_test)
+  set_tests_properties(device_arena_test PROPERTIES TIMEOUT 120)
   # p3-foreign-pressure step 4 (PLAN-migration P3 item 11; MEM-9, MEM-11, SCHED-11; D-008, D-038): the
   # pressure path's CPU test on gpu::fake - the fake foreign process (grab_vram / release_vram) is the
   # game-pressure case the plan names.  The pure decisions (the foreign figure, qe4's shrink restated on
@@ -3490,7 +3507,11 @@ target_link_libraries(saguaro_host PUBLIC saguaro_wire maya_sample maya_mem_plan
 add_executable(saguaro-model app/model_host/main.cpp)
 target_link_libraries(saguaro-model PRIVATE saguaro_host nemochonk_model glimmer_model maya_warnings)
 if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
-  target_sources(saguaro-model PRIVATE runtime/mem/src/part_memory_device.cpp runtime/mem/src/backend_cuda.cpp)
+  # (PLAN-rt-device-arena item 3: the DeviceArena's backends - the CUDA VMM ops and the HIP dynamic pool -
+  # compile in every GPU build, so the HIP syntax check and the CUDA build see them; nothing calls them
+  # yet, the library only, as the plan says.)
+  target_sources(saguaro-model PRIVATE runtime/mem/src/part_memory_device.cpp runtime/mem/src/backend_cuda.cpp
+                   runtime/mem/src/device_arena_backend.cpp)
   target_compile_definitions(saguaro-model PRIVATE SAGUARO_HOST_DEVICE=1)
   target_include_directories(saguaro-model PRIVATE ${_maya_gpu_include_directories})
   target_link_libraries(saguaro-model PRIVATE ${_maya_gpu_runtime_target})
