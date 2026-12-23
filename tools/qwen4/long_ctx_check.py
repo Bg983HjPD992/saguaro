@@ -169,6 +169,11 @@ def error_text(e: Exception) -> str:
     return str(e)
 
 
+# every turn of a grown conversation is asked the same way: Qwen4's template writes the thinking level into the prompt's
+# first line, so one turn with another setting shares no prefix with the rest and is read again from 0
+THINK_OFF = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
 def answer_of(resp: dict) -> tuple:
     """(text, finish_reason, prompt_tokens, completion_tokens) of a chat completion."""
     c = (resp.get("choices") or [{}])[0]
@@ -300,7 +305,7 @@ def grow_conv(port: int, model: str, tag: int, goal: int, a) -> tuple:
             return hist, prompt_n, turns, None, f"the conversation never reached {goal} tokens in {cap} turns"
         try:
             resp = chat(port, {"model": model, "messages": hist, "temperature": 0,
-                               "max_tokens": a.grow_tokens}, a.timeout)
+                               "max_tokens": a.grow_tokens, **THINK_OFF}, a.timeout)
         except Exception as e:   # noqa: BLE001 - a failed request is the step's verdict to classify
             return hist, prompt_n, turns, error_text(e), None
         text, finish, pt, ct = answer_of(resp)
@@ -331,16 +336,19 @@ def needle_turn(port: int, model: str, hist: list, a) -> tuple:
     name, so a bigger budget is a guess (rc1 guessed 256 and lost).  The question asks for one line of
     verbatim recall, which needs no thinking: with it off the 256 budget is honestly enough, the answer
     finishes with stop, and a finish=length here is then a true truncation (or a refusal in disguise) -
-    which still FAILS (the plan; release_gate.longctx_needle_verdict is unchanged).  Returns
+    which still FAILS (the plan; release_gate.longctx_needle_verdict is unchanged).  The growth turns are sent the
+    same way (THINK_OFF), so this turn continues them; how much of it the server reused is printed.  Returns
     (why, text, err, pt, ct)."""
     msgs = list(hist) + [{"role": "user", "content": NEEDLE_QUESTION}]
     try:
         resp = chat(port, {"model": model, "messages": msgs, "temperature": 0,
-                           "max_tokens": a.needle_tokens,
-                           "chat_template_kwargs": {"enable_thinking": False}}, a.timeout)
+                           "max_tokens": a.needle_tokens, **THINK_OFF}, a.timeout)
     except Exception as e:   # noqa: BLE001
         return None, "", error_text(e), None, None
     text, finish, pt, ct = answer_of(resp)
+    reused = ((resp.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens")
+    if isinstance(reused, int) and isinstance(pt, int):
+        print(f"NOTE the needle turn reused {reused} of its {pt} prompt tokens", flush=True)
     return RG.longctx_needle_verdict(finish, ct, a.needle_tokens, text, NEEDLE), text, None, pt, ct
 
 

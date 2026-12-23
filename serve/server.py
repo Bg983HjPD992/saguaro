@@ -4345,30 +4345,49 @@ class RateSampler:
     """PLAN-f8: one per-second rate - the tokens actually finished in the last second (read: booked by the drivers'
     hooks; write: emitted), one sample a second, 0 in a second in which nothing advanced.  `cum` is the monotonic
     count the drivers book into; a sample is what was booked since the previous sample over the time since it (no
-    window averaging: a steady read's figure moves by the engine's beat - 4 or 5 beats land in a second)."""
-    __slots__ = ("cum", "rate", "at", "an")
+    window averaging: a steady read's figure moves by the engine's beat - 4 or 5 beats land in a second).
+    An engine that books whole chunks only (Metal: 2,048 tokens every ~4 s) finishes nothing in most seconds: a booking
+    that took more than a second (`took`, by the engine's own clock) is a chunk.  Its rate is the chunk over that time,
+    not over the one second it landed in, and it stands until the next one is overdue."""
+    __slots__ = ("cum", "rate", "at", "an", "last", "chunk")
 
     def __init__(self):
         self.cum, self.rate = 0, 0.0
         self.at, self.an = None, 0                    # the window's start: (time, count)
+        self.last, self.chunk = None, None            # when the last chunk landed; its (tokens, start)
 
-    def book(self, d, now):
+    def book(self, d, now, took=0.0, of=0, own=True):
+        """`d` tokens done now.  `took`: the seconds the last `of` tokens took, by the engine's clock (0: not said).
+        own=False: the engine total, over several reads."""
         if d <= 0:
             return
+        if took <= RATE_SAMPLE_S:
+            self.chunk = None
+        elif self.chunk and self.cum > self.an:         # (several in one sample: one read's own ran one after another,
+            self.chunk = (self.chunk[0] + of,           #  several reads' beside each other)
+                          self.chunk[1] - took if own else min(self.chunk[1], now - took))
+        else:                                           # (the total: another read's chunk may have landed in between)
+            self.chunk = (of, now - took if own else max(now - took, self.last or 0.0))
+        if self.chunk:
+            self.last = now
         if self.at is None or (self.cum == self.an and now - self.at > RATE_SAMPLE_S):
             self.at = now      # (a stale baseline - nothing booked since a sample long ago: the gap is not this
             #  work's.  The booking itself counts in the window it opens: it stands for the beat of work before it)
         self.cum += d
 
-    def sample(self, now) -> int:
-        """Take a sample if a second has passed since the window's start; returns the tokens it counted (0: none)."""
+    def sample(self, now, going=True) -> int:
+        """Take a sample if a second has passed since the window's start; returns the tokens it counted (0: none).
+        `going`: the work is still under way (a chunk's rate does not outlast it)."""
         if self.at is None or now - self.at < RATE_SAMPLE_S:
             return 0
         d = self.cum - self.an
         if d <= 0:
-            self.rate, self.at = 0.0, now
+            if not (going and self.chunk and now - self.last <= 1.5 * (self.last - self.chunk[1])):   # (none due yet)
+                self.rate = 0.0
+            self.at = now
             return 0
-        self.rate = d / (now - self.at)
+        long = self.last - self.chunk[1] if self.chunk else 0.0
+        self.rate = self.chunk[0] / long if long > RATE_SAMPLE_S else d / (now - self.at)
         self.at, self.an = now, self.cum
         return d
 
@@ -4449,6 +4468,8 @@ class RequestStat:
         self.rs_read, self.rs_write = RateSampler(), RateSampler()
         self.read_book_hw, self.read_book_leg = 0, False   # f8: the read tokens booked so far (high-water mark) and
         #  whether a new admission leg has just started (its first step below the mark is a re-read: counted anew)
+        self.read_book_ms, self.read_book_at = 0.0, 0     # the engine's clock of this read (read_eng_ms) at the last
+        #  booking that moved it, and the read tokens then: a step without a clock is covered by the next one with it
         self.read_cur = None        # its read interval in Service.reads while one runs (closed when the answer starts)
         self.at_engine = False                            # it holds an engine place now (a fair slice lets it go)
         self.engine_t0 = None                             # when the engine took it (the real read time starts here)

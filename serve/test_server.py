@@ -1887,11 +1887,12 @@ class MayaOwnReadFields(unittest.TestCase):
             self.assertEqual(stat.read_pos, 3154)                         # only the read's own tokens
             self.assertEqual(svc._read_counted(stat), 3154)
             self.assertEqual((stat.read_eng_n, stat.read_eng_ms), (3154, 7900.0))   # its own pair
-            # PLAN-f8: the live rate is the per-second sample of the tokens that landed - the engine pair is
-            # the row's figure when the read closes, not the live one
+            # the live rate: the chunks that landed over the engine's own time for them, not over the second they
+            # landed in (both lines at once here: the total only knows the longer one's time)
             t[0] += 1.0
-            self.assertAlmostEqual(svc._prefill_tok_s(), 3154.0)
-            self.assertAlmostEqual(svc._own_read_rate(stat, t[0], 3154), 3154.0)
+            self.assertAlmostEqual(svc._own_read_rate(stat, t[0], 3154), 0.0)      # (no sample yet)
+            self.assertAlmostEqual(svc._prefill_tok_s(), 3154 / 5.0)
+            self.assertAlmostEqual(svc._own_read_rate(stat, t[0], 3154), 3154 / 7.9)
 
     def test_maya_ling_prints_the_pair_on_every_pp_line(self):
         """(was a pin over ling_main.cu's three PP format strings; P1 item 7: it runs them.)

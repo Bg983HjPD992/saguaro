@@ -85,14 +85,15 @@ class MetricsTracker:
         flight's booked tokens; every token emitted) and each chat's own read and write.  Between samples the last
         value stands; a second in which nothing advanced reads 0.  The peaks are the highest samples seen, ungated:
         peak_prefill / peak_decode one chat's own, the *_engine ones the totals."""
-        d = self.service._rs_read.sample(now)                   # (each peak keeps the tokens its second counted)
+        going = [st for st in self.service.running if st.first_token is None and (st.read_cur or (0, 0, 0))[2] is None]
+        d = self.service._rs_read.sample(now, bool(going))   # (each peak keeps the tokens its second counted)
         if d:
             self._note_peak_read(self.service._rs_read.rate, d, now, engine=True)
         d = self.service._rs_write.sample(now)
         if d:
             self._note_peak(self.service._rs_write.rate, d, now, engine=True)
         for st in self.service.running:
-            d = st.rs_read.sample(now)
+            d = st.rs_read.sample(now, st in going)
             if d:
                 self._note_peak_read(st.rs_read.rate, d, now)
             d = st.rs_write.sample(now)
@@ -113,8 +114,14 @@ class MetricsTracker:
         d = n_read - stat.read_book_hw
         if d > 0:
             stat.read_book_hw = n_read
-            stat.rs_read.book(d, now)
-            self.service._rs_read.book(d, now)
+            ms = getattr(stat, "read_eng_ms", None) or 0.0      # (the engine's clock of this read: no pause, no staging)
+            if ms < stat.read_book_ms or n_read < stat.read_book_at:   # (read again: its clock starts over)
+                stat.read_book_ms, stat.read_book_at = 0.0, 0
+            took, of = (ms - stat.read_book_ms) / 1000.0, n_read - stat.read_book_at
+            if took > 0:
+                stat.read_book_ms, stat.read_book_at = ms, n_read
+            stat.rs_read.book(d, now, took, of)
+            self.service._rs_read.book(d, now, took, of, own=False)
 
     def _book_write(self, stat, n, now):
         """(status_lock held; PLAN-f8) the write counterpart of _book_read: the answer's tokens so far, n."""

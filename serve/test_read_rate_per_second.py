@@ -221,8 +221,8 @@ class SingleChunkRead(Base):
 
     def test_an_engine_without_beats_lands_the_read_where_it_can(self):
         """The fallback, pinned: an engine that prints no RHB (a pre-P124v one) gives the server nothing until
-        its BRA - the read's tokens are then booked in the second the BRA lands (the sample is honest about
-        WHEN the server learned them; the engine-side beat fix is what makes the series smooth - PLAN-f8)."""
+        its BRA - the read's tokens are then booked in the second the BRA lands, at the rate they were read at
+        (3000 in the engine's own 6 s), never as 3000 in one second."""
         eng = ReadingEngine(self.svc)
         c = self.reading(sid="c")
         eng.watch(7, c)
@@ -240,11 +240,62 @@ class SingleChunkRead(Base):
             if v:
                 break
         self.assertIsNotNone(v)
-        self.assertGreaterEqual(v, 3000.0)              # (the window is a second or less: never under the count)
-        while self.t[0] < t_bra + 1.5:                  # the chat's own grid samples a second after its booking
+        self.assertAlmostEqual(v, 500.0, delta=1.0)
+        while self.t[0] < t_bra + 2.5:                  # the chat's own grid samples a second after its booking
             self.tick()
             self.live()
-        self.assertAlmostEqual(c.read_rate_1s, 3000.0, delta=1.0)   # the chat's window starts at its booking
+        self.assertAlmostEqual(self.svc.totals["peak_prefill"]["tok_s"], 500.0, delta=1.0)
+        self.assertEqual(self.live()["prefill_tok_s"], 0.0)         # (the read is over: its rate does not stand on)
+
+
+class WholeChunks(Base):
+    """Metal: no beat inside a chunk - 2,048 tokens land every ~4 s (the M2 Max at 126,976 of 260,827 tokens, 12-23: the
+    log said 2,033 tok/s in the second a chunk landed and nothing in the others, for a read of ~500)."""
+
+    CHUNK, MS = 2048, 4096                              # 500 tok/s
+
+    def read(self, eng, it, slot, n, ms0=0):
+        """One chunk: 16 quiet polls, then its line; the engine total's series and the chat's own rate."""
+        out = []
+        for i in range(16):
+            self.t[0] += self.MS / 16000.0
+            if i == 15:
+                eng.feed(slot, self.hb(slot, n * self.CHUNK, 65536, 0, 0, 40, ms0 + n * self.MS, self.CHUNK, n * self.CHUNK))
+                self.assertIsNone(eng.step(it, slot))
+            out.append(self.live()["prefill_tok_s"])
+        return out
+
+    def test_the_rate_is_the_chunk_over_its_own_time(self):
+        eng = ReadingEngine(self.svc)
+        a = self.reading(sid="a")
+        eng.watch(7, a)
+        it = eng.wait(7)
+        series = [v for n in range(1, 9) for v in self.read(eng, it, 7, n)]
+        first = next(i for i, v in enumerate(series) if v)
+        self.assertLess(first, 2 * 16)
+        self.assert_series(series[first:], 500.0, skip=0)            # steady: no 2,048, and no 0 between the chunks
+        self.assertAlmostEqual(self.row("a")["prefill_tok_s"], 500.0, delta=1.0)
+        for k in ("peak_prefill", "peak_prefill_engine"):
+            self.assertAlmostEqual(self.svc.totals[k]["tok_s"], 500.0, delta=1.0)
+        self.assertEqual(self.svc._read_counted(a), 8 * self.CHUNK)
+        for _ in range(28):                                          # 7 s without a chunk: it has stalled
+            self.tick()
+            v = self.live()["prefill_tok_s"]
+        self.assertEqual(v, 0.0)
+
+    def test_a_pause_is_not_read_time(self):
+        eng = ReadingEngine(self.svc)
+        a = self.reading(sid="a")
+        eng.watch(7, a)
+        it = eng.wait(7)
+        for n in (1, 2, 3):
+            self.read(eng, it, 7, n)
+        self.t[0] += 60.0                                            # held (another chat goes first): the engine's clock stands
+        self.live()
+        self.read(eng, it, 7, 4)
+        self.t[0] += 1.0
+        self.live()
+        self.assertAlmostEqual(self.row("a")["prefill_tok_s"], 500.0, delta=1.0)
 
 
 class DecodeBesideARead(Base):
