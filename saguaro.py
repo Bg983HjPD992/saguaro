@@ -13857,10 +13857,11 @@ def set_up_qwen4_mac(a, prev: dict, pc: dict) -> Path | None:
     models = models_folder(a, inst)
     d = qwen4_dir(a, models, m, q)
     ok(f"model folder: {d}")
-    # (the arena without the reader: it comes off once the reader is there, step 8)
+    # (arena_bare: without the picture reader, should step 8 not get it - its room is the arena's, up to the engine's limit)
+    bare = None if arena is None else arena if not pics else \
+        min(arena + Q4F.METAL_VISION_GIB, qwen4_compiled_metal_arena_gib(ws[0], ram, False))
     return set_up_qwen4_compiled_metal(a, prev, pc, m, q, ctx, models, d, draft=draft, pics=pics,
-                                       arena=None if arena is None else arena + (Q4F.METAL_VISION_GIB if pics else 0.0),
-                                       budget=budget, rb_menu=rb_menu)
+                                       arena=arena, arena_bare=bare, budget=budget, rb_menu=rb_menu)
 
 
 def write_flat_profile(path: Path, n_layers: int, n_expert: int, slots: int = 64) -> None:
@@ -13885,6 +13886,8 @@ QWEN4_COMPILED_METAL_KV_CELL = 13280             # (bytes a cell: 10 attention l
 # arena of what Metal's share leaves (SAGUARO_METAL_ARENA_GB); shard 1 less its 40 layers' experts: UD-Q4_K_XL 2.6 + 0.5
 QWEN4_COMPILED_METAL_DENSE_GIB = 3.1
 QWEN4_COMPILED_METAL_ARENA_SPARE_GIB = 1.0       # (left in Metal's share beside the arena)
+QWEN4_COMPILED_METAL_GPU_HELD_GIB = 10.25        # (every Metal buffer beside the arena, M2 Max 32 GB: 9.1 GB before it, 1.9 after)
+QWEN4_COMPILED_METAL_GPU_ROOM_GIB = 2.8          # (what the engine keeps free of the GPU's working set: mac_facts.hpp's kGpuRoom)
 QWEN4_COMPILED_METAL_RAM_KEEP_GIB = 7.0          # (the RAM macOS keeps: the engine's arena_keep, 15% of the RAM at least)
 QWEN4_COMPILED_METAL_RAM_SPARE_GIB = 4.0         # (RAM beside the arena: K/V, the save floor; M2 Max 32 GB at 4.0 kept 1.8 GB free on a 40K read)
 QWEN4_COMPILED_METAL_ARENA_MIN_GIB = 4.0         # (M2 Max, UD-IQ3_XXS with a 4 GB arena: 84% of lookups hit, 31.7 tok/s drafted)
@@ -13960,16 +13963,19 @@ def qwen4_compiled_metal_streams(m: str, q: str, ws: float, ram: float) -> bool:
 def qwen4_compiled_metal_arena_gib(ws: float, ram: float, pics: bool) -> float:
     """The streamed expert arena (GiB): Metal's share (min(ws, METAL_SHARE of the RAM)) less
     QWEN4_COMPILED_METAL_ARENA_SPARE_GIB, and no more than the RAM macOS's keep and QWEN4_COMPILED_METAL_RAM_SPARE_GIB
-    leave, less what saguaro-qfn holds beside it and the picture reader (32 GB, UD-Q4_K_XL: 13.4 GiB with
-    pictures at any context)."""
+    leave, less what saguaro-qfn holds beside it and the picture reader; and never more than the engine itself takes: the
+    working set less its Metal buffers and the room it keeps free (32 GB, UD-Q4_K_XL: 11.9 GiB at any context)."""
     held = QWEN4_COMPILED_METAL_DENSE_GIB + QWEN4_COMPILED_METAL_FIXED_GIB + (Q4F.METAL_VISION_GIB if pics else 0.0)
     ram_room = ram - max(QWEN4_COMPILED_METAL_RAM_KEEP_GIB, 0.15 * ram) - QWEN4_COMPILED_METAL_RAM_SPARE_GIB
-    return min(min(ws, Q4F.METAL_SHARE * ram) - QWEN4_COMPILED_METAL_ARENA_SPARE_GIB, ram_room) - held
+    share = min(ws, Q4F.METAL_SHARE * ram)
+    return min(min(share - QWEN4_COMPILED_METAL_ARENA_SPARE_GIB, ram_room) - held,
+               share - QWEN4_COMPILED_METAL_GPU_HELD_GIB - QWEN4_COMPILED_METAL_GPU_ROOM_GIB)
 
 
 def set_up_qwen4_compiled_metal(a, prev: dict, pc: dict, m: str, q: str, ctx: int, models: Path, d: Path,
                                 draft: bool = False, pics: bool = False, arena: float | None = None,
-                                budget: float | None = None, rb_menu: dict | None = None) -> Path | None:
+                                arena_bare: float | None = None, budget: float | None = None,
+                                rb_menu: dict | None = None) -> Path | None:
     """The compiled Qwen4 path on a Mac, steps 3-9: QFN's Metal engine (build-metal/qfn/saguaro-qfn, the one
     Qwen3.8-Flash-Next runs on), the files, QFN's pack of shard 1 (iq_pack --compat-bf16), the config:
     QFN's Metal arguments with every expert resident (SAGUARO_METAL_STREAM=0), or with `arena` GiB the experts
@@ -14018,8 +14024,8 @@ def set_up_qwen4_compiled_metal(a, prev: dict, pc: dict, m: str, q: str, ctx: in
        ("on (the picture tower, mmproj-F16, read on the GPU)" if mmproj is not None else
         "off (--no-vision)" if getattr(a, "no_vision", False) else "off"))
     # streaming: the engine's choice written (not an old config's); an arena set by hand (not the one the setup wrote) kept
-    if arena is not None and mmproj is not None:
-        arena -= Q4F.METAL_VISION_GIB
+    if arena is not None and mmproj is None:
+        arena = arena_bare
     if rb_menu and pics and mmproj is None:   # (no reader after all: its room is the arena's, on the page too)
         rb_menu["recipe"]["held"] = round(rb_menu["recipe"]["held"] - Q4F.METAL_VISION_GIB, 2)
     arena_gb = None if arena is None else f"{arena * 2 ** 30 / 1e9:.1f}"

@@ -541,6 +541,10 @@ class Setup(unittest.TestCase):
         self.assertEqual(maya.family_target("qwen4"), maya.QFN_TARGET)
         self.assertIn("qwen4", maya.PARALLEL_FAMILIES)
         self.assertIsNone(maya.family_unavailable("qwen4", "metal"))   # (saguaro-qfn)
+        # the streamed arena the setup writes is one the engine takes as it is (3 GB of the GPU's working set stays free)
+        for ws in (26.8e9 / 2 ** 30, 0.85 * 32):   # (what Metal reports there; what the setup reads)
+            for pics in (True, False):
+                self.assertAlmostEqual(maya.qwen4_compiled_metal_arena_gib(ws, 32, pics) * 2 ** 30 / 1e9, 12.8, places=1)
         self.assertIsNotNone(maya.family_unavailable("hy4", "metal"))
         self.assertIsNone(maya.family_unavailable("qwen4", "cuda"))
         self.assertIn("pictures", maya.qwen4_about())
@@ -1451,8 +1455,7 @@ class Metal(unittest.TestCase):
             self.assertEqual(c["env"]["SAGUARO_METAL_STREAM"], "1")
         self.assertEqual(q4["args"][-1], "--vision")
         self.assertNotIn("--vision", q4t["args"])
-        self.assertAlmostEqual(float(q4["env"]["SAGUARO_METAL_ARENA_GB"]) + 1.2 * 2 ** 30 / 1e9,
-                               float(q4t["env"]["SAGUARO_METAL_ARENA_GB"]), delta=0.11)   # (the reader's room: the arena's)
+        self.assertEqual(q4["env"]["SAGUARO_METAL_ARENA_GB"], q4t["env"]["SAGUARO_METAL_ARENA_GB"])   # (the GPU's room binds both)
         self.assertIn("experts: streamed from the SSD", out5)
 
     def test_compiled_path_pictures_memory(self):
@@ -1540,8 +1543,8 @@ class Metal(unittest.TestCase):
         by hand; an arena under QWEN4_COMPILED_METAL_ARENA_MIN_GIB: the pictures go off when that leaves the room
         (32 GB, UD-Q4_K_XL beside a big reader), else the setup stops (16 GB)."""
         ram_room = 32 - 7.0 - maya.QWEN4_COMPILED_METAL_RAM_SPARE_GIB
-        arena = min(0.78 * 32 - 1.0, ram_room) - 3.1 - 3.3
-        self.assertAlmostEqual(maya.qwen4_compiled_metal_arena_gib(0.85 * 32, 32, True), arena - 1.2, places=3)
+        arena = min(min(0.78 * 32 - 1.0, ram_room) - 3.1 - 3.3 - 1.2, 0.78 * 32 - 10.25 - 2.8)   # (the GPU's room binds, pictures or not)
+        self.assertAlmostEqual(maya.qwen4_compiled_metal_arena_gib(0.85 * 32, 32, True), arena, places=3)
         self.assertAlmostEqual(maya.qwen4_compiled_metal_arena_gib(0.85 * 32, 32, False), arena, places=3)
         st = maya.qwen4_compiled_metal_streams
         self.assertTrue(st("35b-a3b", "ud-q4_k_xl", 0.85 * 32, 32))
