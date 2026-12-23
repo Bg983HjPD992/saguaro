@@ -6,6 +6,7 @@
 #
 #   CFG=/path/to/<model>.json ./tools/card_tests/layer_pause.sh
 #   ./tools/card_tests/layer_pause.sh --out scratch/layer-pause-2   # write under a different folder
+#   ./tools/card_tests/layer_pause.sh --keep-work                   # the session saves stay (debugging)
 #
 # What it does: a test copy of the card model config on port 8092 with its OWN session dir, its OWN engine
 # log and the api_key dropped (the readiness poll and the requests send none) - everything it writes lands
@@ -44,13 +45,17 @@
 # request was within FIRST_TOKEN_S, the reads summed to the prompt, and phase L's answer equals phase C's
 # (64 tokens, temperature 0 - an uninterrupted read's answer to the same prompt).  No benchmarks, nothing
 # destructive.  It waits until the port is free before starting, and on exit kills whatever still holds the
-# port (the server's child engine can outlive the launcher).  Needs: curl + a python (the install's .venv).
+# port (the server's child engine can outlive the launcher) and deletes the step's own session saves
+# (PLAN-g4-pressure-cleanup - the logs, prompts and JSON stay; --keep-work keeps the saves too).  Needs: curl
+# + a python (the install's .venv).
 set -u -o pipefail
 
 OUT=scratch/layer-pause
+KEEP_WORK=
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) OUT=${2:?--out wants a folder}; shift 2 ;;
+        --keep-work) KEEP_WORK=1; shift ;;
         *) echo "unknown argument: $1 (see the header)"; exit 1 ;;
     esac
 done
@@ -78,6 +83,9 @@ REQUIRE_LAYER=${REQUIRE_LAYER:-1}     # 0: a cut need not land between layers (t
 ANSWER_TOKENS=${ANSWER_TOKENS:-64}
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT_DIR" || exit 1
+. "$(dirname "${BASH_SOURCE[0]}")/health.sh"   # (health_status / step_sessions_clean / step_room_check;
+                                               #  card_hold_take: PLAN card-hold - sourced up here so the
+                                               #  cleanup of an early fail has the helpers)
 DIR=$OUT
 SERVE_LOG="$DIR/serve.log"
 ELOG="$DIR/engine.log"                # the engine's own stderr, kept inside the out folder (never the install's log)
@@ -91,10 +99,15 @@ port_pids() {   # whatever still holds the port (a previous run's engine child o
 server_pid() { [ -f "$DIR/serve.pid" ] && cat "$DIR/serve.pid" || true; }
 
 cleanup() {   # on exit the port is ours again: kill the server and whatever still holds it (its engine child).
-              # only once WE started one - a failure before that must leave a live server on the port alone
-    [ -f "$DIR/serve.pid" ] || return 0
-    kill "$(server_pid)" 2>/dev/null
-    for p in $(port_pids); do kill "$p" 2>/dev/null; done
+              # only once WE started one - a failure before that must leave a live server on the port alone.
+              # And the step's own session saves go when the step ends, PASS or FAIL (PLAN-g4-pressure-
+              # cleanup): the logs, prompts and JSON stay under $DIR; --keep-work keeps the saves too
+    if [ -f "$DIR/serve.pid" ]; then
+        kill "$(server_pid)" 2>/dev/null
+        for p in $(port_pids); do kill "$p" 2>/dev/null; done
+        for _ in $(seq 1 6); do kill -0 "$(server_pid)" 2>/dev/null || break; sleep 1; done
+    fi
+    step_sessions_clean "$DIR" "$KEEP_WORK"
     true
 }
 
@@ -135,7 +148,6 @@ start_server() {   # (also used for phase C's fresh engine: the same config, an 
         --config "$CFG_T" --port "$PORT" >>"$SERVE_LOG" 2>&1 &
     echo $! > "$DIR/serve.pid"
 }
-. "$(dirname "${BASH_SOURCE[0]}")/health.sh"   # (card_hold_take: PLAN card-hold)
 card_hold_take "layer_pause.sh" "card test layer_pause.sh"   # (PLAN card-hold: production stays off the cards)
 start_server
 trap cleanup EXIT

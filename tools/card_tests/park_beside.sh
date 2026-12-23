@@ -35,7 +35,8 @@
 # The engine kind comes from the config's exe: only ds4 and mm3 have the off-thread park this tests; any
 # other engine is refused politely.  SAGUARO_TEST_EXE= runs a built engine instead of the installed one.
 # Everything writes under --out; on exit whatever still holds the port is killed (the engine child outlives
-# its launcher).
+# its launcher) and the arms' own session saves are deleted (PLAN-g4-pressure-cleanup - the logs, prompts
+# and JSON stay; --keep-work keeps the saves too).
 #
 # At SIZE 16000 a DeepSeek conversation parks 0.03 GB in 0.0 s and a MiniMax one 1.26 GB in 0.7 s - hidden
 # under C's own ~3 s prompt read, so the arms' gap columns come out similar; the PARK is what matters at
@@ -46,6 +47,7 @@
 #   ARMS=on SIZE=120000 ./tools/card_tests/park_beside.sh --out scratch/pb-1     # the DS4 run to watch
 #   ARMS=on SIZE=100000 CFG=saguaro-mm3.json ./tools/card_tests/park_beside.sh   # the MiniMax run to watch
 #   CFG=saguaro-some.json PORT=8095 SAGUARO_TEST_EXE=build/qfn/saguaro-ds4 ./tools/card_tests/park_beside.sh
+#   ./tools/card_tests/park_beside.sh --keep-work                       # the session saves stay (debugging)
 #
 # Needs: the model already set up, curl + a python (the install's .venv is used when present), a loaded card.
 # The parsing/stats half is unit-tested without a GPU by tools/card_tests/test_park_beside.py.
@@ -53,9 +55,11 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 OUT=scratch/park-beside-card
+KEEP_WORK=
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) OUT=${2:?--out wants a folder}; shift 2 ;;
+        --keep-work) KEEP_WORK=1; shift ;;
         *) echo "unknown argument: $1 (see the header)"; exit 1 ;;
     esac
 done
@@ -101,9 +105,13 @@ port_pids() {   # whatever still holds the port (a previous run's engine child o
     true
 }
 
-cleanup() {   # on exit the port is ours again: kill the server and whatever still holds it (its engine child)
-    [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null
-    for p in $(port_pids); do kill "$p" 2>/dev/null; done
+cleanup() {   # on exit the port is ours again: kill the server and whatever still holds it (its engine child).
+              # And the arms' own session saves go when the step ends, PASS or FAIL (PLAN-g4-pressure-
+              # cleanup): the logs, prompts and JSON stay under $WORK; --keep-work keeps the saves too
+    if [ -n "$SRV_PID" ]; then kill "$SRV_PID" 2>/dev/null || true; fi
+    for p in $(port_pids); do kill "$p" 2>/dev/null || true; done
+    local arm
+    for arm in $ARMS; do step_sessions_clean "$WORK/$arm" "$KEEP_WORK"; done
     true
 }
 trap cleanup EXIT
