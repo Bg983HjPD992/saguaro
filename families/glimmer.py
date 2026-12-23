@@ -33,9 +33,10 @@ QUANTS = {"manifest": None,
           "keys": None,                  # (one default pack on every host - Q5; the Q8_0 pack is mangonel's extra)
           "default": None}
 
-VISION = {"note": "the 1.8B vision tower's mmproj, streamed per encode on every host, never resident (Q9); the "
-                  "default pack carries it, and where an encode's activations do not fit beside the contexts the "
-                  "picture encodes on the CPU"}
+VISION = {"note": "not in this release: the model host serves no pictures (serve/model_host.py refuses them; "
+                  "PLAN-nc-gl-quant-menu.md 12-22), so the 1.8B vision tower's mmproj is not downloaded and the "
+                  "family is text only - pictures (and the tower's video) come later; the mmproj GGUFs stay "
+                  "published and pinned in the catalog's held_types for when the host serves pictures"}
 
 DRAFTER = {"dflash2": "the DFlash-2 drafter (Q4_K), the pack's second file (the host's --mtp / mtp_pack); "
                       "--drafting off / on"}

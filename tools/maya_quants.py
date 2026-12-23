@@ -204,7 +204,9 @@ OTHERS = {("deepseek", "gguf-q8"): "UD-Q8_K_XL", ("deepseek", "gguf-q4"): "UD-Q4
           # (NemoChonk's packs: the catalog's own keys, tools/nemochonk/models.json - the geometry is the config's
           #  installer "nemochonk_geometry", beside them; NemoChonk's configs read as "mistral5", family_of's.
           #  The 12-22 menu's packs (PLAN-nc-gl-quant-menu.md); ud_q4_k_xl / ud_iq2_xxs stay for configs written
-          #  before the menu - ud_q4_k_xl left the packs, ud_iq2_xxs is held until nc-gl-quant-types)
+          #  before the menu - ud_q4_k_xl left the packs, ud_iq2_xxs is held (its two IQ4_XS tensors are dense and the
+          #  card build's dense path does not read them yet; nc-gl-quant-types merged 12-23, the GPU dense dispatcher
+          #  wiring is the manager's open decision - tools/nemochonk/models.json's held_types))
           ("mistral5", "mxfp4"): "MXFP4", ("mistral5", "q2_k"): "Q2_K",
           ("mistral5", "ud_q2_k_xl"): "UD-Q2_K_XL", ("mistral5", "ud_q3_k_xl"): "UD-Q3_K_XL",
           ("mistral5", "ud_q8_k_xl"): "UD-Q8_K_XL",

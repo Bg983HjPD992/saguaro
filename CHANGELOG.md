@@ -131,6 +131,34 @@ on every host, not release candidates.
   `SAGUARO_METAL_ARENA_GB` to fit (the figures are in the 1.4.0 section above).
 - Release gate tools: the clock check reads the driver's lock first (a locked card sags below the pin under load),
   and p3_exit, the G4 residency pin and the host-alias fix landed with them.
+- The setup's new-model menus are the same on every PC. NemoChonk Nano offers its five published files (the first
+  screen's Q2_K and MXFP4 from ggml-org, and under "more published files" unsloth's UD-Q2_K_XL, UD-Q3_K_XL and
+  UD-Q8_K_XL); Muse Glimmer 1.5 30B offers six packs (the first screen's Meta INT4 Q4_K - the default - unsloth's
+  UD-Q5_K_M and ggml-org's Q8_0, and under "more published files" Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL), each pack
+  the model file plus its drafter. Every entry shows its size and whether it fits this PC; a file too big warns and
+  asks to confirm, and is never refused. Text only in this release - the model host serves no pictures and no
+  picture encoder is downloaded. NemoChonk Flash is not offered yet: nobody has run it on Saguaro's engine.
+- Glimmer's DFlash-2 drafter runs end to end: drafts are verified against the model, and the engine's done line
+  reports the drafter's acceptance per position.
+- More published files are readable. The engines now read the weight formats the low-bit unsloth files use:
+  NemoChonk adds Q3_K and IQ4_XS, Glimmer adds IQ2_XXS, IQ3_XXS, IQ3_S, IQ2_S, IQ4_XS and BF16. NemoChonk's
+  UD-IQ3_XXS and Glimmer's BF16 and UD-IQ4_XS files are therefore importable as published (`--import-model`);
+  the menus are unchanged. Still held (refused at load, the file named): NemoChonk's UD-IQ2_XXS - its IQ4_XS
+  tensors are dense and the card build's dense path does not read them yet - Glimmer's remaining IQ2/IQ3,
+  UD-Q2_K_XL and UD-Q3_K_XL files, the NVFP4 files (Blackwell-only) and every picture encoder.
+- Tesla P40: the faster expert kernels are on by default (`p40_expert`; Qwen4's Q5_K and Q6_K experts, #34).
+  Without them a P40 loses 14-22 % of its answer speed. `"p40_expert": false` in the config's `"settings"` block
+  turns them off, and the answers then match the plain kernel's (the 1.4.0 section above).
+- Tesla P40: the `--vram-elastic` give path runs again (the P40 elastic-start fix). The engine's memory yield now
+  fires exactly where the expert give would run, so the give a P40 config asks for happens instead of being
+  refused, and the expert cache opens in VMM as on the other cards.
+- The Qwen engine build compiles its own headers first: the engine's own include directory now comes ahead of the
+  top-level one, so a stale top-level header can no longer shadow the engine's.
+- Release gate tools: the gate's resumable batch runs stamp every recorded line with the tree, the config and the
+  build and move another tree's, config's or build's lines aside before the first run (a batch no longer resumes
+  stale lines); the gate's steps clean up the session saves they write and refuse a full disk before the card
+  protocol (a full disk no longer fails a later step with a misleading "auto session cap 0 MiB"); and the
+  long-context check runs with thinking off.
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
