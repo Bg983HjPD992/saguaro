@@ -31,8 +31,12 @@
 // graph only replays at the split count it was captured with (the device-side pick that would drop the
 // re-capture cadence is a follow-up; see REPORT-gl-speed-graphs.md).
 //
-// The switch.  SAGUARO_GLM_GRAPHS (read in glm_model.cpp, registered in serve/env_switches.py and
-// config/env_reads_allow.txt): unset or 0 keeps today's walk exactly (the byte-identical arm the A/B
+// The switch.  SAGUARO_GLM_GRAPHS (read in glm_model.cpp under models/ - outside both env tools' scan
+// trees, tools/gen_env_switch_table.py's TREES and tools/check_env_ban.py's C++ half being src/ +
+// engines/, so there is nothing to register in serve/env_switches.py / config/env_reads_allow.txt;
+// check_env_ban and gen_env_switch_table --check are both rc 0 with the read present, the same profile
+// as the nemochonk model's direct env reads - a model reading its own knob; REPORT-gl-speed-graphs.md's
+// "Where the read lives"): unset or 0 keeps today's walk exactly (the byte-identical arm the A/B
 // compares against); 1 takes graphs where the card allows them; 2 forces graphs even pre-Volta (the P40
 // experiment - ref/UPSTREAM-glimmer.md:477-480's open question 2: whether Pascal graph replay measures
 // worse than the async-stream-only arm is a card question).  The pre-Volta arm is the reference's own
