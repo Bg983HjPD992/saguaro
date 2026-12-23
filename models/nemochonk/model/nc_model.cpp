@@ -240,7 +240,7 @@ sm::Status NcModel::bind(const BindInput& in) {
         }
         const loader::Geometry& g = loaded_->geo;
         costs_ = price(*loaded_, mtp_loaded_.get());
-        costs_.head_split = head_split_on(costs_.head_type);
+        costs_.head_split = head_split_on(costs_.head_type, costs_.head_in);
         costs_.pair_split = pair_split_on();
         costs_.ep = ep_on();
         if (!have_place_) {
@@ -443,6 +443,13 @@ sm::Status NcModel::bind(const BindInput& in) {
                 throw std::runtime_error(n + ": ggml type " + std::to_string(t.type) +
                                          " has no dense matmul on this backend");
             const int64_t in = (int64_t) t.shape.at(0);
+            // the row cut's same question (moe::rows_cut_ok, PLAN-nc-tp-col-cut): the rows go whole, so
+            // the type must have rows and the row's width a whole number of its blocks for the stride
+            // (row_bytes) to be exact - every type the dense path reads answers yes at the published
+            // shapes; the throw stays as the last guard
+            if (!moe::rows_cut_ok(t.type, in))
+                throw std::runtime_error(n + ": the row cut has no host gather for ggml type " +
+                                         std::to_string(t.type) + " at " + std::to_string(in) + " columns");
             const size_t rb = moe::row_bytes(t.type, (size_t) in);
             int64_t out = 0;
             for (const auto& s : segs) out += s.second;
@@ -470,36 +477,30 @@ sm::Status NcModel::bind(const BindInput& in) {
                                          " has no dense matmul on this backend");
             const int64_t in = (int64_t) t.shape.at(0);
             const int64_t out = numel(t) / in;
-            size_t qk = 1, bb = 0, es = 0;
-            switch (t.type) {
-            case moe::kTypeF32: es = 4; bb = 4; break;
-            case moe::kTypeF16:
-            case moe::kTypeBF16: es = 2; bb = 2; break;
-            case moe::kTypeQ8_0: qk = moe::kQK_Q8_0; bb = moe::kBytesPerBlockQ8_0; break;
-            case moe::kTypeMXFP4: qk = moe::kQK_MXFP4; bb = moe::kBytesPerBlockMXFP4; break;
-            default:
+            // the block size and the bytes from the shared type table (moe::row_bytes / the k-quant block
+            // constants), not a literal per type (PLAN-nc-tp-col-cut): qk values a block carries (1 for the
+            // element-wise types), bb bytes a block takes (row_bytes at one block - an element-wise type's
+            // element), src_row bytes a source row takes.  Every type the dense path reads gathers whole
+            // blocks; the K-quants' blocks are 256 wide
+            const size_t qk = moe::block_width(t.type);
+            if (qk == 0)
                 throw std::runtime_error(n + ": the TP column cut has no host gather for ggml type " +
                                          std::to_string(t.type));
-            }
-            if (col0 % (int64_t) qk != 0 || ncols % (int64_t) qk != 0)
+            // the same question the planner asked before it chose the pair (moe::col_cut_ok, place_tp's
+            // check): the throw stays as the last guard - a placement forced past the planner is refused
+            // here by name, never cut silently
+            if (!moe::col_cut_ok(t.type, in, col0, ncols))
                 throw std::runtime_error(n + ": the TP column cut [" + std::to_string(col0) + ", +" +
                                          std::to_string(ncols) + ") is not block-aligned");
+            const size_t bb = moe::row_bytes(t.type, qk);
             const size_t src_row = moe::row_bytes(t.type, (size_t) in);
-            std::vector<uint8_t> h;
+            const int64_t b0 = col0 / (int64_t) qk, nb = ncols / (int64_t) qk;
+            const size_t rowb = (size_t) nb * bb;
+            std::vector<uint8_t> h(rowb * (size_t) out);
             const uint8_t* const src = tdata(n);
-            if (qk == 1) {
-                const size_t rowb = (size_t) ncols * es;
-                h.resize(rowb * (size_t) out);
-                for (int64_t r = 0; r < out; ++r)
-                    std::memcpy(h.data() + (size_t) r * rowb,
-                                src + (size_t) r * src_row + (size_t) col0 * es, rowb);
-            } else {
-                const int64_t b0 = col0 / (int64_t) qk, nb = ncols / (int64_t) qk;
-                const size_t rowb = (size_t) nb * bb;
-                h.resize(rowb * (size_t) out);
-                for (int64_t r = 0; r < out; ++r)
-                    std::memcpy(h.data() + (size_t) r * rowb, src + (size_t) r * src_row + (size_t) b0 * bb, rowb);
-            }
+            for (int64_t r = 0; r < out; ++r)
+                std::memcpy(h.data() + (size_t) r * rowb,
+                            src + (size_t) r * src_row + (size_t) b0 * bb, rowb);
             ops::Mat m;
             m.type = t.type;
             m.in = ncols;
@@ -588,7 +589,7 @@ sm::Status NcModel::bind(const BindInput& in) {
             const int ns = (int) place_.stages.size();
             // (the vocab-row split is the layer split's; under a TP group the head stays whole on the last
             // stage's rank 0 - the group's vocab split is glm_tp_vocab_rows' shape, a later step)
-            if (ns > 1 && head_split_on(ht.type) && tp_w_ == 1) {
+            if (ns > 1 && head_split_on(ht.type, hin) && tp_w_ == 1) {
                 const size_t rb = moe::row_bytes(ht.type, (size_t) hin);
                 for (int si = 0; si < ns; ++si) {
                     Weights::HeadPart hp;
@@ -2097,8 +2098,13 @@ float* NcModel::replay_o(int dev) {
     return gdp_o_[seat].as<float>();
 }
 
-bool NcModel::head_split_on(uint32_t head_type) {
-    return dev::on_device() && ops::mat_supported(head_type) && !std::getenv("NEMOCHONK_HEAD_ONE");
+bool NcModel::head_split_on(uint32_t head_type, int64_t head_in) {
+    // the split head's rows are gathered whole by row_bytes (the head_parts upload): the same question as
+    // the row cut's (moe::rows_cut_ok, PLAN-nc-tp-col-cut) - the type has rows and the row's width a whole
+    // number of its blocks (the K-quants' 256; the published heads' dim is) - so the booking (head_on from
+    // costs_.head_split) and the bind's split agree for every type either answers yes for
+    return dev::on_device() && ops::mat_supported(head_type) && moe::rows_cut_ok(head_type, head_in) &&
+           !std::getenv("NEMOCHONK_HEAD_ONE");
 }
 
 // the head over n rows of h (on the current stage's card) into lg (any card or the host): the split parts each

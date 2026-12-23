@@ -370,6 +370,22 @@ if(MAYA_BUILD_TESTS)
       add_test(NAME nemochonk_gdp_replay_tp_test COMMAND nemochonk_gdp_replay_tp_test)
       set_tests_properties(nemochonk_gdp_replay_tp_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
                            LABELS nemochonk)
+      # PLAN-nc-tp-col-cut: K-quant dense weights under a card pair - the fault's card-free stand-in first
+      # (the stock tiny's Q6_K column-cut tensors: the planner picks the pair, bind refuses at the cut),
+      # then the fix's arms (the planner refuses a pair it cannot cut by name; the TP-aligned tiny's
+      # Q4_K / Q5_K / Q6_K / IQ4_XS cut tensors run greedy-identical to the single card's; the booking
+      # counts the cut bytes exactly; the split head's Q6_K rows run bit-identical under the layer split)
+      add_executable(nemochonk_tp_kq_test tests/tp_kq_test.cpp ${NEMOCHONK_MODEL_FAKE_SRC})
+      target_compile_definitions(nemochonk_tp_kq_test PRIVATE NEMOCHONK_MODEL_GPU=1 NEMOCHONK_MODEL_FAKE=1)
+      target_include_directories(nemochonk_tp_kq_test PRIVATE ${PROJECT_SOURCE_DIR}/src/gpu/fake/compat
+                                 ${PROJECT_SOURCE_DIR}/src/gpu/fake ${PROJECT_SOURCE_DIR}/models
+                                 ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/third_party/ggml)
+      target_link_libraries(nemochonk_tp_kq_test PRIVATE maya_gpu_fake nemochonk_mtp nemochonk_kernels
+                            nemochonk_moe nemochonk_ref maya_artifact maya_sample maya_mem_planner maya_exec_comm
+                            maya_warnings)
+      add_test(NAME nemochonk_tp_kq_test COMMAND nemochonk_tp_kq_test)
+      set_tests_properties(nemochonk_tp_kq_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
+                           LABELS nemochonk)
     endif()
     # nc-mtp-second-file: the two-file layout on the tiny goldens - the main pack without the MTP block + the
     # MTP block's own GGUF (either name map) give the one-file pack's logits, entries, greedy stream and drafts

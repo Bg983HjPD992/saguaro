@@ -77,9 +77,14 @@ def tokens(n: int = 40, seed: int = SEED + 1, vocab: int | None = None) -> list:
 
 
 def write(path, layout: str = "mx", names_map: str = "blk", geo: Geometry | None = None,
-          seed: int = SEED) -> pathlib.Path:
+          seed: int = SEED, kq: dict | None = None) -> pathlib.Path:
+    """kq (PLAN-nc-tp-col-cut's fixtures): blk-name suffix -> a K-quant / IQ type name; the matching
+    tensors' rows are whole 256-blocks become random super-blocks of that type (gguf.kq_blocks), the
+    others keep the layout's type - a K-quant tensor's row width must be a whole number of blocks, so
+    on the stock tiny's geometry (E = 128) the row-cut tensors cannot carry one and stay as they are."""
     geo = geo or tiny()
     vals = _values(geo, seed)
+    rng = np.random.default_rng(seed + 777)   # the K-quant blocks' draws, separate from the values'
     w = gguf.Writer()
     for k, v, t in gguf_metadata(geo, f"NemoChonk tiny {layout}"):
         w.add(k, v, t)
@@ -90,12 +95,17 @@ def write(path, layout: str = "mx", names_map: str = "blk", geo: Geometry | None
     for s in names.specs(geo):
         v, mx = vals[s.blk]
         name = s.blk if names_map == "blk" else names.orig_name(geo, s)
-        _add_tensor(w, s, v, mx, name, layout)
+        _add_tensor(w, s, v, mx, name, layout, kq, rng)
     return w.write(path)
 
 
-def _add_tensor(w, s, v, mx, name: str, layout: str) -> None:
+def _add_tensor(w, s, v, mx, name: str, layout: str, kq: dict | None = None, rng=None) -> None:
     """One spec's tensor under its name, in the layout's value grid (write / write_trunk / write_mtp share it)."""
+    if kq and not s.expert and s.shape:
+        for suffix, t in kq.items():
+            if s.blk.endswith(suffix) and s.shape[0] % 256 == 0:
+                w.add_tensor(name, s.shape, t, gguf.kq_blocks(t, int(np.prod(s.shape)), rng))
+                return
     if layout == "f32":
         w.add_tensor(name, s.shape, "F32", gguf.encode("F32", v))
     elif s.expert:

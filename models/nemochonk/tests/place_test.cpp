@@ -545,6 +545,36 @@ static void tp_rows() {
         CHECK(!why2.empty() && why2.find("not a P2P pair") != std::string::npos, "tp without all-peer refused: %s",
               why2.c_str());
     }
+    // ---- PLAN-nc-tp-col-cut: the planner refuses a pair whose member's column range is not a whole
+    // number of the type's blocks.  Nano's shapes: the GDP attn_output's 1536 columns (24 heads x 64)
+    // cut whole over TP2 (the member's 768 are three 256-blocks) and not over TP4 (384 are one and a
+    // half); the DSA attn_output (16 x 256 = 4096) and the dense FFN's down (12288) cut whole over both.
+    // The refusal names the tensor; the pair is not chosen (allow_tp's answer, off).
+    {
+        NcCosts cc = c;
+        for (NcBlockCost& b : cc.blocks) {
+            if (b.mtp) continue;
+            b.tp_o_type = nemochonk::moe::kTypeQ6_K;
+            b.tp_o_in = b.mixer == 'g' ? 1536 : 4096;
+            if (b.ffn == 'd') {
+                b.tp_d_type = nemochonk::moe::kTypeQ6_K;
+                b.tp_d_in = 12288;
+            }
+        }
+        ex::TopologyFacts t = mangonel();
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if (i != j) t.links.p2p_gbs[i][j] = 10.0;   // every pair peers
+        NcPlacement p;
+        const std::string why = place(cc, row_plan(NcLayout::tp, {0, 1}), t, o, &p);
+        CHECK(why.empty() && p.n() == 1 && p.stages[0].tp == 2, "Nano's shapes cut whole over TP2: %s",
+              why.c_str());
+        NcPlacement p4;
+        const std::string why4 = place(cc, row_plan(NcLayout::tp, {0, 1, 2, 3}), t, o, &p4);
+        CHECK(!why4.empty() && why4.find("blk.0.attn_output.weight") != std::string::npos &&
+                  why4.find("TP4") != std::string::npos,
+              "TP4 refuses the GDP attn_output, naming it: %s", why4.c_str());
+    }
     // ---- the refusals: a pair without P2P, a stage that is not a pair, more stages than blocks
     {
         ex::TopologyFacts t = mangonel();

@@ -56,6 +56,32 @@ inline bool type_supported(uint32_t t) {
            t == kTypeQ5_K || t == kTypeQ6_K;
 }
 
+// the column cut's block width: the values one block of the ggml type carries - 1 for the element-wise
+// types (F32 / F16 / BF16), the format's block for the quantised ones (Q8_0 / MXFP4's 32, the K-quants'
+// and IQ's 256).  Exactly the types row_bytes carries rows for (type_supported); 0 for any other.
+inline size_t block_width(uint32_t type) {
+    switch (type) {
+    case kTypeF32:
+    case kTypeF16:
+    case kTypeBF16: return 1;
+    case kTypeQ8_0: return kQK_Q8_0;
+    case kTypeMXFP4: return kQK_MXFP4;
+    case kTypeIQ3_S: return kQK_IQ3_S;
+    case kTypeQ2_K: return kQK_Q2_K;
+    case kTypeIQ2_XXS: return kQK_IQ2_XXS;
+    case kTypeIQ2_XS: return kQK_IQ2_XS;
+    case kTypeIQ3_XXS: return kQK_IQ3_XXS;
+    case kTypeIQ1_S: return kQK_IQ1_S;
+    case kTypeIQ2_S: return kQK_IQ2_S;
+    case kTypeQ3_K: return kQK_Q3_K;
+    case kTypeIQ4_XS: return kQK_IQ4_XS;
+    case kTypeQ4_K: return kQK_K;
+    case kTypeQ5_K: return kQK_K;
+    case kTypeQ6_K: return kQK_K;
+    default: return 0;
+    }
+}
+
 // bytes a row of n values takes (n a multiple of the format's block; 0 = unsupported or n 0)
 inline size_t row_bytes(uint32_t type, size_t n) {
     switch (type) {
@@ -78,6 +104,27 @@ inline size_t row_bytes(uint32_t type, size_t n) {
     case kTypeQ6_K: return n / kQK_K * kBytesPerBlockQ6_K;
     default: return 0;
     }
+}
+
+// PLAN-nc-tp-col-cut's one question: can this tensor's columns [col0, col0 + ncols) be cut - gathered
+// whole by a tensor-parallel group's member?  A tp=N group's member range is [rank * in/N, + in/N)
+// (nc_tp_plan's o / f cut: the o_proj's input columns, the dense FFN down's input columns), so the
+// planner asks col_cut_ok of that range before it chooses a pair, and nc_model.cpp's cut_cols asks it
+// of the plan's own range as its last guard.  The gather takes whole blocks of the ggml type (the
+// element-wise types' block is one value; Q8_0 / MXFP4's 32; the K-quants' and IQ's 256 - block_width):
+// false when the type has no rows, the range is empty or past the row, or either end is not a whole
+// number of blocks.
+inline bool col_cut_ok(uint32_t type, int64_t in, int64_t col0, int64_t ncols) {
+    const size_t qk = block_width(type);
+    if (qk == 0 || in <= 0 || col0 < 0 || ncols <= 0 || col0 + ncols > in) return false;
+    return col0 % (int64_t) qk == 0 && ncols % (int64_t) qk == 0;
+}
+
+// The same question for a row cut (cut_rows takes the rows whole): the type must have rows and the row's
+// width must be a whole number of its blocks for the row stride (row_bytes) to be exact.
+inline bool rows_cut_ok(uint32_t type, int64_t in) {
+    const size_t qk = block_width(type);
+    return qk > 0 && in > 0 && in % (int64_t) qk == 0;
 }
 
 struct LayerParams {

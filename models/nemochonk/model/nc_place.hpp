@@ -81,8 +81,20 @@ struct NcBlockCost {
     // every member holds tp_split / tp of it plus the block's whole dense (the norms, the DSA layer's MQA
     // k/v and the indexer, the MoE block's router / latent / shared expert - replicated, both members run
     // them on the replicated residual).  Exact for the types whose rows are whole at the cut width (F32 /
-    // BF16 always; Q8_0 when the member's width is a multiple of its 32-block - the published shapes are)
+    // BF16 always; Q8_0 when the member's width is a multiple of its 32-block - the published shapes are;
+    // the K-quants' 256-block likewise once place_tp has refused the pairs that do not cut - PLAN-nc-tp-
+    // col-cut: the member's gather is row_bytes at the cut width, whole / tp of it exactly when the
+    // member's width is a whole number of the type's blocks)
     uint64_t tp_split = 0;
+    // PLAN-nc-tp-col-cut: the block's column-cut tensors (nc_tp_plan's o / f cut) with the ggml type and
+    // the input width the group's members would gather: attn_output.weight (every trunk block), the dense
+    // FFN's ffn_down.weight ('d' blocks); input 0 when the block carries none.  place_tp asks
+    // moe::col_cut_ok of the member's range (in / tp wide) before it chooses a pair - a member's columns
+    // must be a whole number of the type's blocks (the K-quants' 256) or the cut has no host gather
+    uint32_t tp_o_type = UINT32_MAX;
+    int64_t tp_o_in = 0;
+    uint32_t tp_d_type = UINT32_MAX;
+    int64_t tp_d_in = 0;
 };
 
 struct NcCosts {
@@ -213,6 +225,21 @@ inline NcCosts price(const loader::Loaded& L, const loader::MtpLoaded* M = nullp
             } else {
                 bc->dense += bytes;
                 if (tp_split_tensor(bc->mixer, name, *ti, g.gdp_qk_heads)) bc->tp_split += bytes;
+                // PLAN-nc-tp-col-cut: the block's column-cut tensors with the type and the input width the
+                // group's members would gather (place_tp asks moe::col_cut_ok of the member's range before
+                // it chooses a pair)
+                const auto ends = [&name](const char* s) {
+                    const size_t n = std::strlen(s);
+                    return name.size() >= n && name.compare(name.size() - n, n, s) == 0;
+                };
+                const int64_t in = ti->shape.empty() ? 0 : (int64_t) ti->shape[0];
+                if (ends("attn_output.weight")) {
+                    bc->tp_o_type = ti->type;
+                    bc->tp_o_in = in;
+                } else if (ends("ffn_down.weight")) {
+                    bc->tp_d_type = ti->type;
+                    bc->tp_d_in = in;
+                }
             }
         } else if (name == "token_embd.weight") {
             c.embedding += bytes;
@@ -581,6 +608,31 @@ inline std::string place_tp(const NcCosts& c, const ex::Plan& plan, const ex::To
                            " are not a P2P pair (" + std::string(ex::comm_name(k)) +
                            "; the group's all-reduce needs one - an NVLink group's Comm is NCCL's, a later row)";
             }
+    // PLAN-nc-tp-col-cut: the group's column cuts must gather whole blocks.  A member's column range of a
+    // block's column-cut tensor (attn_output's input columns, the dense FFN down's - nc_tp_plan's o / f
+    // cut) is [rank * in/tp, + in/tp); when the group's width does not divide the width, or the member's
+    // width is not a whole number of the type's blocks (the K-quants' 256), cut_cols has no host gather
+    // for it.  The planner does not choose a pair it knows it cannot cut: one line naming the tensor, the
+    // caller's refusal (PLAT-5) - never a load that refuses because of our own plan.
+    for (const NcBlockCost& b : c.blocks) {
+        if (b.mtp) continue;   // the MTP block runs whole on the last stage's rank 0
+        const std::string pf = "blk." + std::to_string(b.block) + ".";
+        auto cut_ok = [](uint32_t type, int64_t in, int64_t w) {
+            return in > 0 && in % w == 0 && moe::col_cut_ok(type, in, 0, in / w);
+        };
+        for (const auto& g : groups) {
+            const int64_t w = (int64_t) g.size();
+            if (w <= 1) continue;
+            if (b.tp_o_in > 0 && !cut_ok(b.tp_o_type, b.tp_o_in, w))
+                return "tp: " + pf + "attn_output.weight (" + maya::ggml_type_name(b.tp_o_type) + ", " +
+                       std::to_string(b.tp_o_in) + " columns) does not cut whole over TP" + std::to_string(w) +
+                       " - the member's columns are not a whole number of the type's block";
+            if (b.tp_d_in > 0 && !cut_ok(b.tp_d_type, b.tp_d_in, w))
+                return "tp: " + pf + "ffn_down.weight (" + maya::ggml_type_name(b.tp_d_type) + ", " +
+                       std::to_string(b.tp_d_in) + " columns) does not cut whole over TP" + std::to_string(w) +
+                       " - the member's columns are not a whole number of the type's block";
+        }
+    }
     // the cut: tp-stages cuts the trunk over the pair stages; tp is one stage over every block
     std::vector<int> cuts;
     if (is_tp_stages) {

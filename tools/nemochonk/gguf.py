@@ -271,6 +271,28 @@ def q8_0_decode(raw: bytes, n: int) -> np.ndarray:
     return (q * d).reshape(-1)[:n]
 
 
+# the K-quant / IQ super-blocks' f16 scale(s) at their byte offsets (moe_cpu_lane_test's kq_weights' shape):
+# a fixture weight of these types needs only to decode deterministically and finite, not to hold real
+# values - the codes stay random bytes, the scales are set small and finite (Q6_K keeps d last)
+KQ_SCALE_AT = {"Q4_K": (0, 2), "Q5_K": (0, 2), "Q6_K": (208,), "IQ4_XS": (0,)}
+
+
+def kq_blocks(type_name: str, n: int, rng) -> bytes:
+    """n values (a whole number of 256-blocks) as random super-blocks of type_name with the block's
+    f16 scale(s) set small and finite - the deterministic-fixture stand-in for a real quantization."""
+    if type_name not in KQ_SCALE_AT:
+        raise ValueError(f"no fixture blocks for {type_name}")
+    be, bb = BLOCK[type_name]
+    if n % be:
+        raise ValueError(f"{type_name}: {n} elements is not a whole number of {be}-blocks")
+    out = bytearray(rng.integers(0, 256, size=(n // be) * bb, dtype=np.uint8).tobytes())
+    for i in range(n // be):
+        for o in KQ_SCALE_AT[type_name]:
+            d = np.float16(np.float32(0.02) * np.float32(rng.uniform(-1.0, 1.0)))
+            out[i * bb + o: i * bb + o + 2] = d.tobytes()
+    return bytes(out)
+
+
 def decode(type_name: str, raw: bytes, shape) -> np.ndarray:
     """Raw tensor bytes -> float32 array in numpy order (reversed GGUF shape)."""
     n = int(np.prod(shape))
