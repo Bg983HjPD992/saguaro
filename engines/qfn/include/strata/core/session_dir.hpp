@@ -80,6 +80,7 @@ struct FetchJob {
     std::vector<int32_t> ids;               // the request's tokens (32-bit, as the files hold them)
     bool cvec = true;                       // the request's steering mode
     int64_t beat = 0;                       // only a file deeper than this is read (0: the deepest there is)
+    bool landed_only = false;               // a file a save is being written to is passed over, not waited for
     uint64_t seq = 0;                       // the queue order it was submitted in
     // the pool thread's result, written before the promise is set (a reader that sees `ready()` sees these)
     std::optional<SavedConversation> image;
@@ -244,8 +245,11 @@ public:
     // written) is not lost: it lives on in the writer's queue, and is taken from there when it beats the files - a
     // queued write is dropped, a running one cancelled (claim) - and returned whole (every checkpoint, no read).
     // *in_ram says which: true for such an image (it has no file: a caller that cannot use it should keep it).
+    // `landed_only`: a file a save is being written to is passed over instead of waited for without a limit (the caller
+    // gave up on that save, wait_turn_save); any other file the prompt continues is still read.
     std::optional<SavedConversation> fetch(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& imgs,
-                                           bool cvec, int64_t beat, int64_t& tokens, bool* in_ram = nullptr);
+                                           bool cvec, int64_t beat, int64_t& tokens, bool* in_ram = nullptr,
+                                           bool landed_only = false);
     // How far the folder - its files, and the writer's queued and running images - continues `ids`, without reading
     // anything (the index and the images' tokens only): for a caller deciding where a request goes (a batch slot's
     // admission takes the path that fetches only when this beats what the slots hold).
@@ -268,7 +272,7 @@ public:
     // most `limit`.  Off the folder's lock `step` runs between two looks: the caller's own work (the batch's windows)
     // or a short sleep; false from it gives up.  A save still waiting out its delay is not waited for: its place still
     // holds the conversation.
-    enum class TurnWait { none, over, gave_up };   // nothing to wait for / look in the folder again / read the prompt
+    enum class TurnWait { none, over, gave_up };   // nothing to wait for / look in the folder again / fetch landed_only
     TurnWait wait_turn_save(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& imgs, bool cvec,
                             int64_t beat, std::chrono::milliseconds limit, const std::function<bool()>& step);
     // F10: queue the file a request's prompt continues for the reader pool (the stdin reader calls this when a
@@ -276,7 +280,7 @@ public:
     // still on another request).  nullptr when the folder has no reader pool (fetch_threads 0) or the ids are
     // empty; the queue is bounded - past its cap the oldest queued job is dropped (its request never came).
     // The job's result is what fetch() would return for these ids: the same read, the same bytes.
-    FetchJobPtr submit_fetch(const std::vector<int32_t>& ids, bool cvec, int64_t beat = 0);
+    FetchJobPtr submit_fetch(const std::vector<int32_t>& ids, bool cvec, int64_t beat = 0, bool landed_only = false);
     // F10: the request whose tokens are `ids` takes its job.  A settled one (a pool thread already read it) comes
     // back ready; a pending one is claimed and stays for a pool thread to read, and the request waits on it.  Jobs
     // queued before a pending one and not claimed are dropped (their requests have gone by: refused, or read beside
@@ -362,7 +366,7 @@ private:
     // image whose request never arrives is never lost (its write goes on).
     bool fetch_run(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& imgs, bool cvec,
                    int64_t beat, SavedConversation& out, int64_t& tokens, bool& in_ram, const char* why,
-                   bool take_back = true);
+                   bool take_back = true, bool landed_only = false);
     // `transient`: the read failed for a reason that is not the file's (not enough RAM right now): keep the file
     bool read_file(const std::string& path, SavedConversation& image, std::string& error, bool request,
                    bool* transient = nullptr) const;

@@ -706,18 +706,54 @@ int main() {
         got = sd.fetch(more, {}, false, 0, t);
         check(got && t == 4000 && same(cut.s, *got) && sd.files() == 1, "resume race: the newer save is what it continues");
 
-        // the save is lost on the way (the exit's drop: the queued one goes, the running one stops at its next block)
-        cut.turn(4000, 4400, 31);
+        // given up while its newer save is queued behind another conversation's write: the file it has is still read
+        cut.turn(4000, 4200, 31);
+        Live big;
+        big.turn(0, 2500, 91);
         stalled = 0; stall = true;
+        queue(sd, big, std::make_shared<SessionTurnTrack>(), 1, 0);
+        until_stalled();
         queue(sd, cut, tr, 4, 4000);
+        const std::vector<int32_t> late_ids = longer(cut);
+        check(sd.wait_turn_save(late_ids, {}, false, 0, milliseconds(60), nap) == TurnWait::gave_up,
+              "resume race: a save queued behind another conversation's is given up at the limit");
+        got = sd.fetch(late_ids, {}, false, 0, t, nullptr, true);
+        check(got && t == 4000, "resume race: given up, it continues from the file that is there");
+        stall = false;
+        sd.flush();
+        got = sd.fetch(late_ids, {}, false, 0, t);
+        check(got && t == 4200 && same(cut.s, *got), "resume race: the save given up on still lands");
+
+        // given up while its own file is being written to: that file is passed over at once, not waited for
+        cut.turn(4200, 4300, 31);
+        stalled = 0; stall = true;
+        queue(sd, cut, tr, 5, 4200);
+        until_stalled();
+        {
+            std::atomic<bool> back{false};
+            std::thread free_it([&] {   // (without landed_only the fetch would wait for ever: the test fails, not hangs)
+                for (int i = 0; i < 5000 && !back.load(); ++i) std::this_thread::sleep_for(milliseconds(1));
+                stall = false;
+            });
+            got = sd.fetch(longer(cut), {}, false, 0, t, nullptr, true);
+            check(!got && stall.load(), "resume race: given up, a file being written to is not waited for");
+            back = true;
+            free_it.join();
+        }
+        sd.flush();
+
+        // the save is lost on the way (the exit's drop: the queued one goes, the running one stops at its next block)
+        cut.turn(4300, 4400, 31);
+        stalled = 0; stall = true;
+        queue(sd, cut, tr, 6, 4300);
         until_stalled();
         cut.turn(4400, 4800, 31);
-        queue(sd, cut, tr, 5, 4400);
+        queue(sd, cut, tr, 7, 4400);
         check(sd.wait_turn_save(longer(cut), {}, false, 0, milliseconds(20000), [&] {
                   if (stall.exchange(false)) sd.drop_queued();
                   return nap();
               }) == TurnWait::over && heard("it did not land"), "resume race: a dropped save ends the wait");
-        check(sd.best_tokens(longer(cut), {}, false) == 4000, "resume race: ... at what the file still holds");
+        check(sd.best_tokens(longer(cut), {}, false) == 4300, "resume race: ... at what the file still holds");
     }
     {   // the same with a save the disk refuses, and with one still waiting out its delay
         using TurnWait = SessionDir::TurnWait;
