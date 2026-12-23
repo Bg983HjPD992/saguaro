@@ -18,7 +18,7 @@
   One gaming GPU or a multi-card server: what doesn't fit on the cards runs from RAM and SSD. Your AI, fully local.
 </p>
 
-<p align="center"><sub>On the way in a 1.4.x release: <a href="docs/models/glimmer.md">Muse Glimmer 1.5 30B</a> - Meta's dense 30B, pictures and video - and <a href="docs/models/nemochonk.md">NemoChonk</a> - Mistral 5 Nano and Flash. What each is and what it needs: their pages.</sub></p>
+<p align="center"><sub>New in 1.4.0, text only and not fully tuned yet: <a href="docs/models/glimmer.md">Muse Glimmer 1.5 30B</a> - Meta's dense 30B - and <a href="docs/models/nemochonk.md">NemoChonk</a> - Mistral 5 Nano and Flash. NVIDIA and AMD, not the Mac. What each needs: their pages.</sub></p>
 
 <br>
 
