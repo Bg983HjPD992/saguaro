@@ -104,12 +104,14 @@ def new_row(setting, value, **kw) -> dict:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{setting}: a measurement row needs the value it was measured at")
     row = {"setting": setting.strip(), "value": value.strip()}
-    for field in FIELDS[2:] + OPTIONAL:
+    for field in FIELDS[2:] + ("origin",):
         got = kw.get(field)
         if got is None or (isinstance(got, str) and not got.strip()):
             row[field] = NOT_MEASURED
         else:
             row[field] = str(got).strip()
+    if kw.get("note"):
+        row["note"] = str(kw["note"]).strip()
     for field, known in (("card_class", CARD_CLASSES), ("workload", WORKLOADS), ("origin", ORIGINS)):
         if row[field] not in known and row[field] != NOT_MEASURED:
             raise ValueError(f"{setting}: {field} {row[field]!r} is not one of {known}")
@@ -181,7 +183,8 @@ def problems(data: dict, root: Path = ROOT) -> list:
                 out.append(f"{where}: {field} is missing or empty")
         for field, known in (("card_class", CARD_CLASSES), ("workload", WORKLOADS), ("origin", ORIGINS)):
             value = row.get(field)
-            if isinstance(value, str) and value.strip() and value.strip() not in known:
+            if isinstance(value, str) and value.strip() and value.strip() not in known \
+                    and value.strip() != NOT_MEASURED:
                 out.append(f"{where}: {field} {value.strip()!r} is not one of {known}")
         if "note" in row and not isinstance(row["note"], str):
             out.append(f"{where}: note is not a string")
@@ -194,6 +197,97 @@ def problems(data: dict, root: Path = ROOT) -> list:
                 out.append(f"{where}: the source names "
                            f"{str(source).split(',', 1)[0].strip()!r}, which does not exist")
     return out
+
+
+def append_row(row: dict, path=None) -> dict:
+    """THE writer: one row into the table - the only function that writes data/setting-measurements.json
+    (PLAN-settings-quality-page-2 item 2; tools/qfn/kl.py, tools/qfn/speed.py and the card-window
+    runner's tools/gate/run.py all reach the file through here).
+
+    The row is normalised first (new_row: every field present, "not measured" where the run gave
+    nothing), the table is read as it stands, the row is appended and the whole table is checked before
+    anything is written - a row that would make the file unreadable, or a file that cannot be read at
+    all, stops the write and leaves the table as it was.  The write itself is a temp file renamed over
+    the table, so a killed run never leaves half a file.  Returns the row that went in."""
+    if not isinstance(row, dict):
+        raise ValueError("append_row takes a row")
+    unknown = sorted(set(row) - set(FIELDS) - set(OPTIONAL))
+    if unknown:
+        raise ValueError(f"the row carries fields the schema does not have: {unknown}")
+    row = new_row(row.get("setting"), row.get("value"),
+                  **{k: v for k, v in row.items() if k not in ("setting", "value")})
+    path = Path(path) if path is not None else MEASUREMENTS_PATH
+    data = load(path) if path.exists() else empty()
+    data["measurements"].append(row)
+    bad = problems(data)
+    if bad:
+        raise ValueError("the row would not pass the table's own checks: " + "; ".join(bad))
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return row
+
+
+def today():
+    """Today, as the row's `date` (a run's own date; the ISO shape the file's other dates use)."""
+    import datetime
+    return datetime.date.today().isoformat()
+
+
+def tree_commit(root=ROOT) -> str:
+    """The checked-out tree's commit - the row's `commit` (which tree the number came from); NOT_MEASURED
+    when git cannot say (an export without a .git, a box without git)."""
+    import subprocess
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return NOT_MEASURED
+    sha = done.stdout.strip()
+    return sha if done.returncode == 0 and sha else NOT_MEASURED
+
+
+def add_record_args(ap, prog: str = "") -> None:
+    """The --record options every measuring tool carries (the plan's "an option that appends a row to
+    it"): the table's path, the setting and the value the run measured, and the run's own facts the tool
+    cannot know.  The numbers themselves (speed, KL, top-1, date, commit, source) come from the run's
+    result, never from the command line - a hand-typed figure is what this table exists to replace."""
+    g = ap.add_argument_group("recording a measurement (PLAN-settings-quality-page-2)")
+    g.add_argument("--record", metavar="PATH", default=None,
+                   help="append this run's row to the measurements table (data/setting-measurements.json "
+                        "is the shipped one; a test or another box names its own)")
+    g.add_argument("--record-setting", default=None, metavar="KEY",
+                   help="the config/settings.toml key this run measures (with --record)")
+    g.add_argument("--record-value", default=None, metavar="VALUE",
+                   help="the value it was measured at, in the page's words (with --record)")
+    g.add_argument("--record-card", default=None, metavar="CLASS",
+                   help=f"the card class this run measured on (one of {', '.join(CARD_CLASSES)})")
+    g.add_argument("--record-model", default=None, metavar="NAME", help="the model this run loaded")
+    g.add_argument("--record-quant", default=None, metavar="QUANT", help="the pack's quant")
+    g.add_argument("--record-workload", default=None, metavar="WORKLOAD",
+                   help=f"what the speed figure is (one of {', '.join(WORKLOADS)})")
+    g.add_argument("--record-who", default=None, metavar="WHO",
+                   help="who ran it: 'us', or a contributor with the issue / PR number")
+    g.add_argument("--record-note", default=None, metavar="TEXT",
+                   help="one sentence of what the number does and does not say")
+
+
+def record_options(a) -> dict:
+    """The row's fields the --record-* options named, as new_row()'s keyword arguments."""
+    return {"card_class": getattr(a, "record_card", None), "model": getattr(a, "record_model", None),
+            "quant": getattr(a, "record_quant", None), "workload": getattr(a, "record_workload", None),
+            "who": getattr(a, "record_who", None), "note": getattr(a, "record_note", None)}
+
+
+def record_ready(a) -> str | None:
+    """Why --record cannot run (None when it can): the option needs the setting and the value."""
+    if not getattr(a, "record", None):
+        return None
+    if not getattr(a, "record_setting", None):
+        return "--record needs --record-setting KEY (the config/settings.toml key this run measures)"
+    if not getattr(a, "record_value", None):
+        return "--record needs --record-value VALUE (the value this run measured)"
+    return None
 
 
 def main(argv=None) -> int:
