@@ -732,6 +732,19 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
 }
 
 // --------------------------------------------------------------------------------------------- the GDP layer
+// R2's one switch (the family's idiom, pair_split_on's arm below): the fused decode chain on unless
+// NEMOCHONK_GDP_FUSED=0; read once per process.  NcOptions::gdp_fused is the programmatic arm (the
+// tests and the harness).
+namespace {
+bool gdp_fused_env() {
+    static const bool on = [] {
+        const char* e = std::getenv("NEMOCHONK_GDP_FUSED");
+        return !(e && e[0] == '0');
+    }();
+    return on;
+}
+}  // namespace
+
 // cur (T, E) in the pass's row-major order; y (T, E).  Rows x w tokens: a read is one row; a decode step's rows
 // all have the step's width.  The layer runs position-major (position j's rows adjacent) so the conv and the
 // recurrence step every row's state at once.
@@ -789,37 +802,58 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             dev::d2d(wn, bstate + ri * ge, ge * 4);
             dev::d2d(wn + ge, bconv + ri * ce, ce * 4);
         }
-    if (R == 1 && !window && w > 1 && opt_.seq_conv) {
-        // a read's conv in one launch (N1.2's fusion; the step kernel's per-channel op order, bit for bit):
-        // [the conv history | the chunk's qkv rows], every output from its K taps, the last K - 1 rows the new history
-        float* seq = f(G_SEQ, (size_t) (w + K - 1) * C);
-        dev::d2d(seq, bconv, ce * 4);
-        dev::d2d(seq + ce, qkv, (size_t) w * C * 4);
-        ops::gdp_conv_seq(seq, B.conv_w, mix, w, C, K);
-        dev::d2d(bconv, seq + (size_t) w * C, ce * 4);
-    } else {
-        for (int j = 0; j < w; ++j) {
-            k::gdp_conv_step(bconv, qkv + (size_t) j * R * C, B.conv_w, mix + (size_t) j * R * C, R, C, K, nullptr);
-            if (window)
-                for (int ri = 0; ri < R; ++ri)
-                    dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot + ge, bconv + ri * ce,
-                             ce * 4);
-        }
-    }
-    k::gdp_silu_inplace(mix, (int64_t) T * C, nullptr);
+    // R2's fused decode chain (kernels/gdp.hpp's fused section): the prep's one launch replaces the
+    // conv loop / silu / split copies / the two l2 / beta / decay launches, and the step's one launch
+    // replaces the per-position step loop - the state rides in registers across the positions and the
+    // window's conv / state slots are written from inside (the per-position dev::d2d copies replaced).
+    // The switch: NcOptions::gdp_fused and NEMOCHONK_GDP_FUSED=0 both force the plain chain below
+    // (bit-identical either way - tests/gdp_fused_test.cpp).  The fused prep takes the decode step
+    // (w == 1, any rows) and the verify window (rows == 1, whose slots are one row's); a read's
+    // w > 1 keeps the plain chain (its conv is seq_conv's or the loop's, and the fused prep would
+    // serialise the chunk into one block).  The fused step takes every step-loop shape but a window
+    // over several rows (its window slots are one row's), which keeps the plain loop's per-position
+    // copies.  Both entries decline what they do not cover, and a decline falls to the plain path.
+    const bool fused = opt_.gdp_fused && gdp_fused_env();
     float* q = f(G_Q, (size_t) T * hd);
     float* kk = f(G_K, (size_t) T * rhd);
     float* vv = f(G_V, (size_t) T * rhv);
-    dev::copy2d(q, hd * 4, mix, C * 4, hd * 4, T);
-    dev::copy2d(kk, rhd * 4, mix + hd, C * 4, rhd * 4, T);
-    dev::copy2d(vv, rhv * 4, mix + hd + rhd, C * 4, rhv * 4, T);
-    k::gdp_l2_norm(q, (int64_t) T * h, d, 1e-6, nullptr);
-    k::gdp_l2_norm(kk, (int64_t) T * r * h, d, 1e-6, nullptr);
     float* gg = f(G_GG, (size_t) T * h);
-    k::gdp_beta_gate(beta, (int64_t) T * r * h, nullptr);
-    k::gdp_decay_prep(gg, alpha, B.dt_bias, B.ssm_a, T, h, geo_.decay_lo, geo_.decay_floor, nullptr);
-
     float* o = f(G_O, (size_t) T * hv);
+    bool prep_done = false;
+    if (fused && (w == 1 || (window && R == 1)))
+        prep_done = k::gdp_prep_fused(bconv, qkv, B.conv_w, q, kk, vv, beta, alpha, B.dt_bias, B.ssm_a,
+                                      gg, s, R, w, 1e-6, geo_.decay_lo, geo_.decay_floor,
+                                      (window && R == 1) ? rows[(size_t) 0].v.gdp[(size_t) gi].win
+                                                         : nullptr,
+                                      (int64_t) slot, nullptr);
+    if (!prep_done) {
+        if (R == 1 && !window && w > 1 && opt_.seq_conv) {
+            // a read's conv in one launch (N1.2's fusion; the step kernel's per-channel op order, bit for bit):
+            // [the conv history | the chunk's qkv rows], every output from its K taps, the last K - 1 rows the new history
+            float* seq = f(G_SEQ, (size_t) (w + K - 1) * C);
+            dev::d2d(seq, bconv, ce * 4);
+            dev::d2d(seq + ce, qkv, (size_t) w * C * 4);
+            ops::gdp_conv_seq(seq, B.conv_w, mix, w, C, K);
+            dev::d2d(bconv, seq + (size_t) w * C, ce * 4);
+        } else {
+            for (int j = 0; j < w; ++j) {
+                k::gdp_conv_step(bconv, qkv + (size_t) j * R * C, B.conv_w, mix + (size_t) j * R * C, R, C, K, nullptr);
+                if (window)
+                    for (int ri = 0; ri < R; ++ri)
+                        dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot + ge, bconv + ri * ce,
+                                 ce * 4);
+            }
+        }
+        k::gdp_silu_inplace(mix, (int64_t) T * C, nullptr);
+        dev::copy2d(q, hd * 4, mix, C * 4, hd * 4, T);
+        dev::copy2d(kk, rhd * 4, mix + hd, C * 4, rhd * 4, T);
+        dev::copy2d(vv, rhv * 4, mix + hd + rhd, C * 4, rhv * 4, T);
+        k::gdp_l2_norm(q, (int64_t) T * h, d, 1e-6, nullptr);
+        k::gdp_l2_norm(kk, (int64_t) T * r * h, d, 1e-6, nullptr);
+        k::gdp_beta_gate(beta, (int64_t) T * r * h, nullptr);
+        k::gdp_decay_prep(gg, alpha, B.dt_bias, B.ssm_a, T, h, geo_.decay_lo, geo_.decay_floor, nullptr);
+    }
+
     const bool chunk_shape = d == k::kGdpChunkD && v == k::kGdpChunkV && r == k::kGdpChunkR;
     // the chunked scan when it runs; it declines (shape, tier, no workspace) without writing o or the state
     const bool chunked = !window && R == 1 && T > 1 && opt_.gdp_chunk && chunk_shape &&
@@ -828,14 +862,22 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
                                                                  : k::gdp_chunk_path(),
                                               nullptr);
     if (!chunked) {
-        for (int j = 0; j < w; ++j) {
-            const size_t b0 = (size_t) j * R;
-            k::gdp_step(bstate, q + b0 * hd, kk + b0 * rhd, vv + b0 * rhv, gg + b0 * h, beta + b0 * r * h,
-                        o + b0 * hv, s, R, nullptr, 0, nullptr);
-            if (window)
-                for (int ri = 0; ri < R; ++ri)
-                    dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot, bstate + ri * ge,
-                             ge * 4);
+        bool step_done = false;
+        if (fused && (!window || R == 1))
+            step_done = k::gdp_step_fused(bstate, q, kk, vv, gg, beta, o, s, R, w, nullptr, 0,
+                                          (window && R == 1) ? rows[(size_t) 0].v.gdp[(size_t) gi].win
+                                                             : nullptr,
+                                          (int64_t) slot, nullptr);
+        if (!step_done) {
+            for (int j = 0; j < w; ++j) {
+                const size_t b0 = (size_t) j * R;
+                k::gdp_step(bstate, q + b0 * hd, kk + b0 * rhd, vv + b0 * rhv, gg + b0 * h, beta + b0 * r * h,
+                            o + b0 * hv, s, R, nullptr, 0, nullptr);
+                if (window)
+                    for (int ri = 0; ri < R; ++ri)
+                        dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot, bstate + ri * ge,
+                                 ge * 4);
+            }
         }
     }
     if (R > 1)
@@ -844,8 +886,12 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].conv, bconv + ri * ce, ce * 4);
         }
     float* normed = f(G_NORMED, (size_t) T * hv);
-    k::gdp_silu_inplace(gate, (int64_t) T * hv, nullptr);
-    k::gdp_out_norm(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
+    if (fused)
+        k::gdp_out_norm_silu(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
+    else {
+        k::gdp_silu_inplace(gate, (int64_t) T * hv, nullptr);
+        k::gdp_out_norm(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
+    }
     auto o_proj = [&](float* dst) {
         if (B.sp_o) {
             float* const ys[1] = {dst};

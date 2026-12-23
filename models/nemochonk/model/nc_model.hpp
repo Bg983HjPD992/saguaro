@@ -66,6 +66,11 @@ struct NcOptions {
     // until their own card parity passes; -1: the card's best (gdp_chunk_path)
     int gdp_tier = 0;
     bool gdp_chunk = true;     // a read's GDP recurrence through the chunked WY scan (kernels/gdp_chunk), else token steps
+    bool gdp_fused = true;     // R2's fused decode chain (kernels/gdp.hpp's fused section): the decode step's
+                               // conv / silu / split / l2 / beta / decay chain and the per-position step loop in
+                               // one prep + one step launch, the state in registers and the window's snapshots
+                               // from inside; NEMOCHONK_GDP_FUSED=0 forces the plain chain (bit-identical either
+                               // way, tests/gdp_fused_test.cpp)
     bool windows = true;       // steps wider than one token keep the verify window (gdp_window.* parts)
     int64_t max_context = 0;   // the context the indexer's score tile is planned for (0: cfg.max_context, else trained)
     bool seq_conv = true;      // a read's GDP conv in one launch over the chunk (N1.2's fusion), else token steps
