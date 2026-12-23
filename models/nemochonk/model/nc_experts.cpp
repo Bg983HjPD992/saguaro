@@ -11,8 +11,13 @@
 #include <sstream>
 #include <stdexcept>
 
+#if defined(_WIN32)
+#include <fcntl.h>   // O_RDONLY (the CRT's own; MSVC's fcntl.h carries it)
+#include <io.h>      // _open / _read / _lseeki64 / _close
+#else
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 namespace nemochonk::model {
 
@@ -21,6 +26,24 @@ namespace mem = saguaro::mem;
 namespace {
 constexpr int kChunk = kExpertChunk;
 
+#if defined(_WIN32)
+// Windows: the CRT's own descriptor calls - the same fd-shaped interface (io.h's _open / _read / _lseeki64 /
+// _close); a seek then a read loop, under the pool's mutex (host_rows holds mu_ across the read: no other
+// path moves this fd's position).  _lseeki64's offset is 64-bit: the GGUF runs past 2 GiB.
+bool pread_all(int fd, uint8_t* dst, size_t n, uint64_t off) {   // QFN's pread_full
+    if (_lseeki64(fd, (long long) off, SEEK_SET) < 0) return false;
+    while (n) {
+        const unsigned want = (unsigned) std::min<size_t>(n, (size_t) 1 << 30);
+        const int r = _read(fd, (char*) dst, want);
+        if (r <= 0) return false;
+        dst += r, n -= (size_t) r, off += (uint64_t) r;
+    }
+    return true;
+}
+// a handle is not inherited by a child unless told so: no O_CLOEXEC's job here
+int open_expert_file(const std::string& path) { return _open(path.c_str(), O_RDONLY); }
+void close_expert_file(int fd) { _close(fd); }
+#else
 bool pread_all(int fd, uint8_t* dst, size_t n, uint64_t off) {   // QFN's pread_full
     while (n) {
         const ssize_t r = ::pread(fd, dst, n, (off_t) off);
@@ -29,6 +52,9 @@ bool pread_all(int fd, uint8_t* dst, size_t n, uint64_t off) {   // QFN's pread_
     }
     return true;
 }
+int open_expert_file(const std::string& path) { return ::open(path.c_str(), O_RDONLY | O_CLOEXEC); }
+void close_expert_file(int fd) { ::close(fd); }
+#endif
 }  // namespace
 
 struct NcExperts::Pool {
@@ -77,7 +103,7 @@ struct NcExperts::Gw {
 
 NcExperts::NcExperts() : gw_(std::make_unique<Gw>(this)) {}
 NcExperts::~NcExperts() {
-    if (fd_ >= 0) ::close(fd_);
+    if (fd_ >= 0) close_expert_file(fd_);
 }
 
 std::vector<mem::Evictable*> NcExperts::evictables() { return {&gw_->ram, &gw_->vram}; }
@@ -344,8 +370,8 @@ void NcExperts::build(const ResidencyOpts& o, const std::string& path) {
         std::memcpy(r.data(), L.map_up + (size_t) rest[i].e * L.up_e, L.up_e);
         std::memcpy(r.data() + L.up_e, L.map_down + (size_t) rest[i].e * L.down_e, L.down_e);
     }
-    if (fd_ >= 0) ::close(fd_);
-    fd_ = path.empty() ? -1 : ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd_ >= 0) close_expert_file(fd_);
+    fd_ = path.empty() ? -1 : open_expert_file(path);
     for (size_t li = 0; li < nl; ++li) publish((int) li);
 }
 

@@ -8,7 +8,13 @@
 #include <fstream>
 #include <string>
 
-#include <unistd.h>
+#if defined(_WIN32)
+#include <process.h>   // _getpid: the unique tree name (the CRT's own)
+#define TEST_GETPID() _getpid()
+#else
+#include <unistd.h>   // the unique tree name's getpid
+#define TEST_GETPID() ::getpid()
+#endif
 
 using namespace saguaro::mem;
 namespace fs = std::filesystem;
@@ -48,8 +54,7 @@ int main() {
         check(!parse_psi_some_total_us("some avg10=0.00 total=12x\n"), "a malformed total: unknown");
         check(!read_psi_some_total_us("/nonexistent/pressure/memory"), "an unreadable file: unknown");
     }
-    const char* tmp = std::getenv("TMPDIR");
-    const fs::path root = fs::path(tmp && *tmp ? tmp : "/tmp") / ("host_signals_test." + std::to_string(::getpid()));
+    const fs::path root = fs::temp_directory_path() / ("host_signals_test." + std::to_string(TEST_GETPID()));
     fs::remove_all(root);
     {   // the swap-out reader: pages x the page size
         write(root / "vmstat", "pswpin 10\npswpout 300\n");

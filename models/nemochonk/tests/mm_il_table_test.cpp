@@ -13,8 +13,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#if !defined(_WIN32)
 #include <sys/wait.h>
-#include <unistd.h>
+#include <unistd.h>   // the scenario re-runs fork / execv this binary (read-once statics need a fresh process)
+#endif
 
 namespace {
 int fails = 0, checks = 0;
@@ -214,6 +216,8 @@ int main(int argc, char** argv) {
         return fails ? 1 : 0;
     }
 
+#if !defined(_WIN32)   // (the scenario re-run is fork / execv - POSIX-only; the Windows build does not compile
+    // the tests - MAYA_BUILD_TESTS=OFF on every Windows path - and the re-run stays out of its reach)
     struct Case {
         const char* name;
         const char* il;      // NEMOCHONK_MMVQ_IL, or nullptr to unset
@@ -246,4 +250,8 @@ int main(int argc, char** argv) {
     }
     std::printf(rc ? "mm_il_table_test: %d scenario(s) FAILED\n" : "mm_il_table_test: OK\n", rc);
     return rc ? 1 : 0;
+#else
+    std::printf("mm_il_table_test: the scenario re-run needs fork / execv (POSIX); this build has none\n");
+    return 0;
+#endif
 }

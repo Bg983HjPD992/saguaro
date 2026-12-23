@@ -19,8 +19,6 @@
 #include "glimmer/kernels/glm_tp_comm.hpp"
 #include "maya/kernels/glimmer_linear.hpp"
 
-#include <unistd.h>
-
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

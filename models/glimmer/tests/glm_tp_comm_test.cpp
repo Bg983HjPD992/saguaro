@@ -23,7 +23,12 @@
 
 #include "maya/kernels/f16_bits.hpp"
 
+#if defined(_WIN32)
+#include <fcntl.h>   // _O_BINARY: the captured stderr stays byte for byte
+#include <io.h>      // _pipe / _dup / _dup2 / _close / _read: the CRT's own capture calls
+#else
 #include <unistd.h>
+#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -230,6 +235,23 @@ std::vector<ex::CommKind> all_links(int size, ex::CommKind k) {
 template <typename F>
 std::string capture_stderr(F fn) {
     std::fflush(stderr);
+#if defined(_WIN32)
+    int fds[2];
+    if (_pipe(fds, 4096, _O_BINARY) != 0) return "<pipe failed>";
+    const int backup = _dup(2);
+    _dup2(fds[1], 2);
+    fn();
+    std::fflush(stderr);
+    _dup2(backup, 2);
+    _close(backup);
+    _close(fds[1]);
+    std::string out;
+    char buf[4096];
+    int n = 0;
+    while ((n = _read(fds[0], buf, sizeof buf)) > 0) out.append(buf, (size_t) n);
+    _close(fds[0]);
+    return out;
+#else
     int fds[2];
     if (pipe(fds) != 0) return "<pipe failed>";
     const int backup = dup(2);
@@ -245,6 +267,7 @@ std::string capture_stderr(F fn) {
     while ((n = read(fds[0], buf, sizeof buf)) > 0) out.append(buf, (size_t) n);
     close(fds[0]);
     return out;
+#endif
 }
 
 struct Rng {
