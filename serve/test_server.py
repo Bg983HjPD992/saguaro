@@ -2824,12 +2824,18 @@ class KeyPriority(unittest.TestCase):
         from serve.server import key_entries
         for bad in ("urgent", "background", "idle", 5, True, {"p": 1}):    # any value that is not the three names
             with self.assertRaises(ValueError, msg=repr(bad)) as cm:
-                key_entries([{"key": "agents", "priority": bad}])
-            self.assertIn("agents", str(cm.exception))                      # names the key ...
+                key_entries(["plain-key", {"key": "sk-secret", "name": "agents", "priority": bad}])
+            self.assertIn("api_key entry 2 ('agents')", str(cm.exception))  # names the entry ...
+            self.assertNotIn("sk-secret", str(cm.exception))                # ... never its key ...
             self.assertIn('priority: "high", "normal" or "low"', str(cm.exception))   # ... and the allowed names
         with self.assertRaises(ValueError) as cm:                           # max_priority is checked the same way
-            key_entries([{"key": "agents", "max_priority": "urgent"}])
-        self.assertIn("agents", str(cm.exception))
+            key_entries([{"key": "sk-secret", "max_priority": "urgent"}])
+        self.assertIn("api_key entry 1: max_priority", str(cm.exception))
+        self.assertNotIn("sk-secret", str(cm.exception))
+        for name in (None, "sk-secret", "my sk-secret key"):                # max_rank too; a name that holds the key
+            with self.assertRaises(ValueError) as cm:
+                key_entries({"key": "sk-secret", "name": name, "max_rank": 12})
+            self.assertEqual(str(cm.exception), "api_key entry 1: max_rank: an integer 0-9")
 
     def test_each_step_of_the_order(self):
         from serve.server import PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_NORMAL
