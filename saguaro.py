@@ -9890,8 +9890,11 @@ def ds4_drafter_step(a, d: Path, quant: str | None = None, model: str = DS4) -> 
     """The DSpark drafter in d (beside the GGUFs' folders, shared by both): downloaded when it is not there, then made
     the GGUF path's formats (tools/ds4/drafter_pack.py: dspark.bin) - its three shards are removed after that.  A quant
     with its own drafter (ds4_quant_drafter) gets that one instead, and SAGUARO_DS4_DRAFTER=<name> (ds4_alt_drafter)
-    wins over both while the cards compare drafters.  1214 (model): unsloth's dflash GGUF instead, converted by
-    drafter_pack_gguf.py (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs without it."""
+    wins over both while the cards compare drafters.  unsloth's GGUFs (gguf-*, the UD sizes and UD-Q8 / UD-Q4) take
+    DeepSeek's own checkpoint's drafter (ds4_drafter_model), never the Maya repo's shared one (PLAN-ds4-1017-unsloth
+    step 3); the Maya quants and a quant-less call keep the Maya repo's.  1214 (model): unsloth's dflash GGUF instead,
+    converted by drafter_pack_gguf.py (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs
+    without it."""
     if model == DS4_1214:
         return ds4_1214_drafter_step(a, d)
     alt = ds4_alt_drafter()
@@ -9913,8 +9916,10 @@ def ds4_drafter_step(a, d: Path, quant: str | None = None, model: str = DS4) -> 
     if (d / "dspark.bin").is_file() and (d / "dspark.json").is_file():
         ok(f"the DSpark drafter: {d / 'dspark.bin'}")
         return True
-    mm = ds4_maya_drafter_model()
-    if mm is not None:                                  # (Saguaro's: ready to use, nothing to convert)
+    # unsloth's GGUFs (gguf-*): DeepSeek's own checkpoint's drafter below, never the Maya repo's shared one
+    # (PLAN-ds4-1017-unsloth step 3); the Maya quants and a quant-less call keep the Maya repo's.
+    mm = None if (quant or "").startswith("gguf-") else ds4_maya_drafter_model()
+    if mm is not None:                                  # (the Maya repo's: ready to use, nothing to convert)
         want = [d / n for n in mm["files"]]
         if any(file_incomplete(mm, f) for f in want) and not offer_download(a, "the DSpark drafter", d, want, mm):
             warn("the DSpark drafter was not downloaded: the model runs without it")
