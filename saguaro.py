@@ -4992,6 +4992,15 @@ def do_update(a) -> int:
         say("No installed configs: there is nothing to rebuild. The code is at "
             f"{ref} ({now}); set a model up with {ME} --setup.")
         return 0
+    # (D-063 / GitHub #34: the rename table and the deleted names are derived ONCE per run, not per config -
+    #  the two repo sources cost ~0.6 s together (the server.py ast is the bulk) and the loop below runs per
+    #  config; a source that cannot be read warns and skips the migration for this run rather than aborting
+    #  the update - both are repo files, so the try is belt-and-braces)
+    try:
+        ren_table, ren_deleted = migrate_renamed_env.sources()
+    except (OSError, ValueError) as e:
+        ren_table = ren_deleted = None
+        warn(f"the renamed env switches' sources cannot be read ({e}): their env entries stay for this run")
     failed, skipped = [], []
     for p in paths:
         cfg = read_json(p)
@@ -5012,8 +5021,12 @@ def do_update(a) -> int:
         #  pass runs (its unknown-key report would otherwise carry them twice): 1.4 ignores the old env
         #  names, so a config still carrying SAGUARO_SPEC_PIPE=1 lost the switch silently.  The rename table
         #  is derived from config/settings.toml, never hand-copied; tools/migrate_renamed_env.py owns the
-        #  rules, and a value already set in the settings block wins.)
-        ren_cfg, ren_changes = migrate_renamed_env.migrate(cfg)
+        #  rules, and a value already set in the settings block wins.  The table and the deleted names were
+        #  derived once above the loop, not per config.)
+        if ren_table is None:
+            ren_cfg, ren_changes = cfg, []
+        else:
+            ren_cfg, ren_changes = migrate_renamed_env.migrate(cfg, ren_table, ren_deleted)
         ren = migrate_renamed_env.changed(ren_changes)
         if ren:
             cfg = ren_cfg

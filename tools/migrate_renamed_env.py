@@ -110,6 +110,20 @@ def deleted_names(root: Path | None = None) -> dict:
     raise ValueError(f"{SERVER_PY}: no DELETED_ENV_NAMES assignment found")
 
 
+_SOURCES: tuple | None = None       # (the derived pair, once per process: see sources())
+
+
+def sources() -> tuple:
+    """(the rename table, the deleted names), derived ONCE per process: the two derivations read the repo's
+    own sources - config/settings.toml and the 874 KB serve/server.py (ast) - together ~0.6 s (the review's
+    F3: callers that migrate many configs, --update looping over every config one, paid that per config).
+    migrate()'s table / deleted arguments still override."""
+    global _SOURCES
+    if _SOURCES is None:
+        _SOURCES = (rename_table(), deleted_names())
+    return _SOURCES
+
+
 def _get_path(settings: dict, path: str):
     """The value at a settings block's dotted path, None when the path is absent (the block's own tables
     are read as they stand)."""
@@ -204,8 +218,10 @@ def migrate(cfg: dict, table: dict | None = None, deleted: dict | None = None) -
     key moves or goes (the original is untouched), the same dict when nothing changed.  A key with no
     renamed home and no deleted-name record is left to tools/migrate_live_config.py's pass (its own
     report carries it); keys of neither kind carry no Change here."""
-    table = rename_table() if table is None else table
-    deleted = deleted_names() if deleted is None else deleted
+    if table is None or deleted is None:
+        src_table, src_deleted = sources()
+        table = src_table if table is None else table
+        deleted = src_deleted if deleted is None else deleted
     env = cfg.get("env")
     if not isinstance(env, dict):
         return cfg, []
