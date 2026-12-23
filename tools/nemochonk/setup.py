@@ -8,10 +8,14 @@ download notice; this module reads them and gates them.  The family is one, the 
 menu (PLAN-nc-gl-quant-menu.md): Nano carries the offer - the first screen's packs (the catalog's
 "first_screen") plus "more published files" for the rest (first_screen() / more_packs() below) - and Flash is
 not offered yet (its catalog section carries "offered": false until a REPORT shows Flash ran on our engine;
-offered_models() filters it).  Files whose tensor types the engine does not support yet (UD-IQ2_XXS's two
-IQ4_XS tensors, UD-IQ3_XXS's six Q3_K expert tensors - neither type is in models/nemochonk/moe/moe_types.hpp's
-type_supported() until nc-gl-quant-types merges) sit in the catalog's "held_types": held() below reads them,
-and neither packs() nor importable() offers them - the pins wait on record.  No mmproj downloads: the model
+offered_models() filters it).  Files whose tensor types the engine does not support on the card sit in the
+catalog's "held_types": held() below reads them, and neither packs() nor importable() offers them - the pins
+wait on record.  UD-IQ3_XXS left the hold on 12-23 (PLAN-int-14w.md): nc-gl-quant-types merged, Q3_K is in
+models/nemochonk/moe/moe_types.hpp's type_supported(), and its six Q3_K tensors are expert tensors - the MoE
+path reads them on the card - so it is importable as published (the menu stays as it is).  UD-IQ2_XXS stays
+held: its two IQ4_XS tensors are dense, and the card build's dense path (kernels/mm.cu's MmWeight /
+nc_ops_gpu.cu) takes F32 / BF16 / Q8_0 only - wiring the GPU dense dispatcher to the MoE library is the
+manager's open decision (REPORT-nc-gl-quant-types.md section 5).  No mmproj downloads: the model
 host serves no pictures in this release, text only.  The engine is Saguaro's model host (saguaro-model, the
 family's Model - models/nemochonk - registered in it, app/model_host/main.cpp); the fit is the host's
 `--plan --json` (ENGINE below), the figures here are the published files' own, read from the GGUF headers
@@ -68,10 +72,17 @@ def offered_models() -> dict:
 
 
 def held(name: str) -> dict:
-    """The model's "held_types" - published files whose tensor types the engine does not support yet (Nano's
-    UD-IQ2_XXS / UD-IQ3_XXS: IQ4_XS / Q3_K, until nc-gl-quant-types merges; PLAN-nc-gl-quant-menu.md 12-22):
-    {repo, revision, files: {path: [size, sha256]}}.  Neither offered nor importable until then - the engine
-    would refuse the files at load; the pins stay on record for their return."""
+    """The model's "held_types" - published files whose tensor types the engine does not support on the card yet
+    (Nano's UD-IQ2_XXS: its two IQ4_XS tensors are dense, and the card build's dense path - kernels/mm.cu's
+    MmWeight / nc_ops_gpu.cu - takes F32 / BF16 / Q8_0 only; IQ4_XS is in moe_types.hpp's type_supported() since
+    nc-gl-quant-types merged and the CPU dense path reads it through moe::dense_mm, but the GPU dense dispatcher
+    does not route it yet - the manager's open decision, REPORT-nc-gl-quant-types.md section 5.  UD-IQ3_XXS left
+    this hold on 12-23 (PLAN-int-14w.md): its Q3_K tensors are expert tensors the MoE path reads on the card, so
+    it is importable as published now; the menu stays as it is): {repo, revision, files: {path: [size, sha256]}}.
+    The two Nano mmproj pins joined the hold on
+    12-23 (REVIEW-RESULT F2; PLAN-int-14w.md: every mmproj stays held - the model host serves no pictures in
+    this release, text only), pins byte-identical.  Neither offered nor importable while held - the engine would
+    refuse the files at load; the pins stay on record for their return."""
     h = model(name).get("held_types") or {}
     return {k: v for k, v in h.items() if not k.startswith("_")}
 
@@ -115,8 +126,9 @@ def default_for(host: str, name: str) -> dict:
     """The host's default pack for `name` - a TODO marker until the G3 rows exist (the manager fills the
     catalog; PLAN-nc-n1-7-setup.md: \"Per-host defaults stay TODO markers until the G3 rows exist\").  The
     marker carries \"pack\": None; is_default_filled() says when a pack is set.  A host a decision already
-    names (Paul's ud_iq2_xxs, Q12 revised - held 12-22 by PLAN-nc-gl-quant-menu.md until nc-gl-quant-types
-    lands the IQ4_XS part) carries it in \"named\", which is not the default's fill."""
+    names (Paul's ud_iq2_xxs, Q12 revised - held 12-22 by PLAN-nc-gl-quant-menu.md, still held on 12-23: the
+    file's two IQ4_XS tensors are dense and the card build's dense path does not read them yet, see held())
+    carries it in \"named\", which is not the default's fill."""
     h = hosts(name).get(host)
     if h is None:
         raise KeyError(f"no host {host!r} for {name} in {CATALOG.name} (known: " + ", ".join(hosts(name)) + ")")

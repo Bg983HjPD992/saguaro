@@ -123,18 +123,27 @@ class TestCatalogEntries(unittest.TestCase):
         self.assertAlmostEqual(GL.main_gb("ud_q6_k_xl"), 26.25, places=2)
 
     def test_the_held_files_are_not_offered_and_not_importable(self):
-        # (PLAN-nc-gl-quant-menu.md: files the engine's supported() cannot read (IQ2..IQ3 / Q2_K_XL / Q3_K_XL /
-        #  UD-IQ4_XS / BF16, until nc-gl-quant-types), the NVFP4 files (Blackwell-only) and every mmproj (text
-        #  only in this release) are held - pinned on record, offered nowhere, importable nowhere)
+        # (PLAN-nc-gl-quant-menu.md, updated 12-23 (PLAN-int-14w.md): nc-gl-quant-types merged - supported()
+        #  now carries IQ2_XXS / IQ3_XXS / IQ3_S / IQ2_S / IQ4_XS / BF16, and the BF16 files and UD-IQ4_XS left
+        #  the hold into others() - importable as published, the menu unchanged.  Still held: the remaining
+        #  IQ2..IQ3 / Q2_K_XL / Q3_K_XL files (the 12-22 record of the group's types includes IQ2_XS 17 /
+        #  IQ1_S 19 / MXFP4 39, which supported() still lacks; the per-file headers are not on record in the
+        #  worktree), the NVFP4 files (Blackwell-only) and every mmproj (text only in this release) - pinned on
+        #  record, offered nowhere, importable nowhere)
         held = GL.held()
         self.assertEqual({k: len(v["files"]) for k, v in held.items()},
-                         {"meta-models": 1, "ggml-org": 4, "unsloth": 15})
+                         {"meta-models": 1, "ggml-org": 2, "unsloth": 12})
         held_names = {path for o in held.values() for path in o["files"]}
         offered_names = {e["name"] for e in GL.offered()}
         importable_names = {e["name"] for e in GL.importable()}
         self.assertFalse(held_names & offered_names, "a held file is offered")
         self.assertFalse(held_names & importable_names, "a held file is importable")
         self.assertFalse(any("mmproj" in n for n in offered_names), "an mmproj is offered (text only)")
+        # (the files that returned on 12-23 are importable, pins unchanged from the hold's record)
+        returned = {"Muse-Glimmer-1.5-30B-BF16.gguf", "dflash-Muse-Glimmer-1.5-30B-BF16.gguf",
+                    "dflash/dflash-Muse-Glimmer-1.5-30B-BF16.gguf", "Muse-Glimmer-1.5-30B-UD-IQ4_XS.gguf"}
+        self.assertTrue(returned <= importable_names, "a returned file is not importable")
+        self.assertFalse(returned & held_names, "a returned file is still held")
         # (the held pins are the [size, sha256] form, the manager's)
         for o in held.values():
             self.assertRegex(o["revision"], r"^[0-9a-f]{40}$")
@@ -180,7 +189,8 @@ class TestCatalogEntries(unittest.TestCase):
     def test_the_importable_files_are_the_published_ones_q5(self):
         # (Q5: importable as published - --import-model matches a local copy by size and sha256 against every
         #  published GGUF the engine can read: every pack's two files and the ggml-org / unsloth files, each
-        #  pinned.  The held files are not importable until nc-gl-quant-types merges their types.)
+        #  pinned.  nc-gl-quant-types merged 12-23 (PLAN-int-14w.md) and returned the BF16 files and UD-IQ4_XS
+        #  from the hold into others; the still-held files are not importable.)
         imp = GL.importable()
         self.assertEqual(len(imp), 2 * len(GL.packs())
                          + len(GL.others()["ggml-org"]["files"]) + len(GL.others()["unsloth"]["files"]))

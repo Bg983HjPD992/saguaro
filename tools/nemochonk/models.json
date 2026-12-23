@@ -1,5 +1,5 @@
 {
-  "_": "NemoChonk in the stock setup (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7, sections 2/3/6/9; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12 revised; the 12-22 quant menu, PLAN-nc-gl-quant-menu.md). One family, two geometries - Nano (95.2B-A7B) and Flash (422B-A24B). The 12-22 menu: Nano carries the offer - first screen Q2_K + MXFP4 (ggml-org), \"more published files\" unsloth's UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL - and Flash is not offered yet (no REPORT shows Flash ran on our engine; the data stays pinned so it returns as published). UD-IQ2_XXS (two IQ4_XS tensors) and UD-IQ3_XXS (six Q3_K expert tensors) sit in \"held_types\" until nc-gl-quant-types lands those types - neither type is in the engine's moe_types.hpp type_supported(); UD-Q4_K_XL left the packs on 12-22 (the same composition as the MXFP4 file) into \"others\". No mmproj downloads - the model host serves no pictures in this release, text only. Every file offered or importable is a published one, pinned by Hugging Face revision and sha256 read from the HF API on 2026-12-20 (the tree entries at each repo's main; the lfs oid is the file's sha256) - Saguaro makes no quant of its own (Q2/Q11), nothing here is re-quantized. The footprint figures are the GGUF headers' own (ref/gguf-headers-nemochonk.md, read by range request - metadata only); the engine's --plan --json (N1.1) is the fit authority once it ships. Per-host defaults are TODO markers until the G3 rows exist (the manager fills them). The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to the model and the download notice carries condition 2's MaaS / >$1B clause (section 2). The community files (Xylolabs', magnitudedev's, unsloth's other quants) sit in \"others\" as importable as published (--import-model matches them by size and sha256).",
+  "_": "NemoChonk in the stock setup (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7, sections 2/3/6/9; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12 revised; the 12-22 quant menu, PLAN-nc-gl-quant-menu.md). One family, two geometries - Nano (95.2B-A7B) and Flash (422B-A24B). The 12-22 menu: Nano carries the offer - first screen Q2_K + MXFP4 (ggml-org), \"more published files\" unsloth's UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL - and Flash is not offered yet (no REPORT shows Flash ran on our engine; the data stays pinned so it returns as published). UD-IQ2_XXS (two IQ4_XS tensors, dense) sits in \"held_types\": IQ4_XS is in moe_types.hpp's type_supported() since nc-gl-quant-types, but the card build's dense path (kernels/mm.cu's MmWeight / nc_ops_gpu.cu's matmul) takes F32 / BF16 / Q8_0 only and does not route IQ4_XS yet - the manager's open decision (REPORT-nc-gl-quant-types.md section 5); UD-IQ3_XXS (six Q3_K expert tensors) left the hold on 12-23 into \"others\", importable as published (the MoE path reads Q3_K on the card); UD-Q4_K_XL left the packs on 12-22 (the same composition as the MXFP4 file) into \"others\". No mmproj downloads - the model host serves no pictures in this release, text only. Every file offered or importable is a published one, pinned by Hugging Face revision and sha256 read from the HF API on 2026-12-20 (the tree entries at each repo's main; the lfs oid is the file's sha256) - Saguaro makes no quant of its own (Q2/Q11), nothing here is re-quantized. The footprint figures are the GGUF headers' own (ref/gguf-headers-nemochonk.md, read by range request - metadata only); the engine's --plan --json (N1.1) is the fit authority once it ships. Per-host defaults are TODO markers until the G3 rows exist (the manager fills them). The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to the model and the download notice carries condition 2's MaaS / >$1B clause (section 2). The community files (Xylolabs', magnitudedev's, unsloth's other quants) sit in \"others\" as importable as published (--import-model matches them by size and sha256).",
  "family": "nemochonk",
  "engine": {
   "target": "saguaro-model",
@@ -182,19 +182,23 @@
     "mxfp4"
    ],
    "held_types": {
-    "_": "PLAN-nc-gl-quant-menu (12-22): files whose tensor types are not in the engine's moe_types.hpp type_supported() yet - UD-IQ2_XXS carries two IQ4_XS tensors, UD-IQ3_XXS six Q3_K expert tensors, and neither type is in the list (verified at models/nemochonk/moe/moe_types.hpp). Held until nc-gl-quant-types' IQ4_XS / Q3_K part merges: then offered and importable again (the pins stay on record here); until then neither offered nor importable - the engine would refuse the files at load. UD-IQ2_XXS was Paul's named file (Q12 revised); the 12-22 plan supersedes that for the menu - the host's \"named\" record beside it notes the hold",
+    "_": "PLAN-nc-gl-quant-menu (12-22): files whose tensor types the engine does not support yet. UD-IQ2_XXS stays held: its two IQ4_XS tensors are DENSE (attn / mixer) tensors, and the dense path the card build reads (kernels/mm.cu's MmWeight, nc_ops_gpu.cu's matmul) takes F32 / BF16 / Q8_0 only - IQ4_XS is in moe_types.hpp's type_supported() since nc-gl-quant-types (12-23) and the CPU dense path reads it through moe::dense_mm, but the GPU dense dispatcher does not route it to the MoE library's dense kernel yet; wiring that is the manager's open decision (REPORT-nc-gl-quant-types.md section 5). Its dense part also carries Q4_K / Q5_K / Q6_K tensors (ref/gguf-headers-nemochonk.md), which the GPU dense path takes no more than IQ4_XS. UD-IQ3_XXS left the hold on 12-23 (PLAN-int-14w.md): its six Q3_K tensors are EXPERT tensors, the MoE path reads Q3_K on the card too (moe_gpu.cu's expert dispatch), and moe_types.hpp's type_supported() carries Q3_K since nc-gl-quant-types - it is importable as published now (the menu stays as it is). The two Nano mmproj files (mmproj-BF16.gguf / mmproj-F16.gguf) left \"others\" into this hold on 12-23 (REVIEW-RESULT F2; PLAN-int-14w.md: every mmproj stays held - the model host serves no pictures in this release, text only, so no mmproj is offered, downloaded or importable until the host serves pictures), their pins byte-identical to the ones they left. The pins stay on record for the held files' return.",
     "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
     "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
-    "files": {
-     "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf": [
-      26760020512,
-      "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839"
-     ],
-     "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf": [
-      41400149536,
-      "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29"
-     ]
-    }
+     "files": {
+      "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf": [
+       26760020512,
+       "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839"
+      ],
+      "mmproj-BF16.gguf": [
+       3375479264,
+       "6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b"
+      ],
+      "mmproj-F16.gguf": [
+       3339516384,
+       "35d858593cc3a0e5a235e830a02a1aa01956e7f9ffc515475902eef2ae8776c0"
+      ]
+     }
    },
    "others": {
     "unsloth": {
@@ -210,14 +214,6 @@
        3858659584,
        "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4"
       ],
-      "mmproj-BF16.gguf": [
-       3375479264,
-       "6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b"
-      ],
-      "mmproj-F16.gguf": [
-       3339516384,
-       "35d858593cc3a0e5a235e830a02a1aa01956e7f9ffc515475902eef2ae8776c0"
-      ],
       "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf": [
        3530492736,
        "634a6f417421b99bc16e02e1844e55b352406de3adbbd84e4df6fbb536ba69ce"
@@ -225,9 +221,13 @@
       "mtp/mtp-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf": [
        5113063712,
        "fd94a3c4b2356cc464654dba3e5be4dce522ee69fc35f9d073be4e8e92fc0869"
+      ],
+      "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf": [
+       41400149536,
+       "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29"
       ]
      },
-     "_": "unsloth's other Nano quants, importable as published. UD-Q4_K_XL left the packs on 12-22 (PLAN-nc-gl-quant-menu: the same composition as ggml-org's MXFP4 file - MXFP4 experts, Q8_0 dense, no Q4_K tensor - so it is not offered twice); a copy on hand is still matched by --import-model. UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL are packs of the menu now, so they are not listed twice here. The mmproj files stay pinned for the same reason: the model host serves no pictures in this release, so nothing of the tower is downloaded"
+      "_": "unsloth's other Nano quants, importable as published. UD-Q4_K_XL left the packs on 12-22 (PLAN-nc-gl-quant-menu: the same composition as ggml-org's MXFP4 file - MXFP4 experts, Q8_0 dense, no Q4_K tensor - so it is not offered twice); a copy on hand is still matched by --import-model. UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL are packs of the menu now, so they are not listed twice here. The two mmproj files left this list into \"held_types\" on 12-23 (REVIEW-RESULT F2; PLAN-int-14w.md: every mmproj stays held - the model host serves no pictures in this release, text only, so nothing of the tower is offered, downloaded or importable until the host serves pictures). UD-IQ3_XXS joined on 12-23 (PLAN-int-14w.md): its six Q3_K tensors are expert tensors, and the MoE path - which reads Q3_K on the card since nc-gl-quant-types - is the path they take."
     }
    },
    "hosts": {
@@ -273,7 +273,7 @@
       "_": "TODO (G3): the fastest published file that fits and passes the KL bar, picked from the G3 runs on our engine (Ken Q2; PLAN-nc-n1-7-setup.md: the manager fills them)",
       "pack": null
      },
-     "named": "ud_iq2_xxs (Q12 revised, 2026-12-19; held 12-22 by PLAN-nc-gl-quant-menu.md until nc-gl-quant-types lands the IQ4_XS part)"
+     "named": "ud_iq2_xxs (Q12 revised, 2026-12-19; held 12-22 by PLAN-nc-gl-quant-menu.md, still held on 12-23: nc-gl-quant-types landed IQ4_XS in type_supported(), but the file's two IQ4_XS tensors are dense and the card build's dense path does not read them yet - see held_types)"
     },
     "mac": {
      "cards": [

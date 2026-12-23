@@ -7,10 +7,13 @@ and the download notice; this module reads them and gates them.  The 12-22 menu 
 published packs on every PC - the first screen's Meta INT4 Q4_K (the default, Meta's trained recipe), unsloth's
 UD-Q5_K_M and ggml-org's Q8_0, and beside them Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL under "more published files"
 (first_screen() / more_packs() below) - each pack the model file + the DFlash-2 drafter, no mmproj: the model
-host serves no pictures in this release, text only.  Files the engine's supported() cannot read (the IQ2..IQ3 /
-Q2_K_XL / Q3_K_XL / UD-IQ4_XS / BF16 files, until nc-gl-quant-types merges their types), the NVFP4 files
+host serves no pictures in this release, text only.  Files the engine's supported() still cannot read (the
+remaining IQ2..IQ3 / Q2_K_XL / Q3_K_XL files - the 12-22 record of the group's types includes IQ2_XS / IQ1_S /
+MXFP4, which supported() still lacks; the per-file headers are not on record in the worktree), the NVFP4 files
 (Blackwell-only) and every mmproj sit in the catalog's "held_types": held() below reads them, and neither
-packs() nor importable() offers them - the pins wait on record.  The engine is the model host (saguaro-model:
+packs() nor importable() offers them - the pins wait on record.  nc-gl-quant-types merged (12-23,
+PLAN-int-14w.md): supported() now carries IQ2_XXS / IQ3_XXS / IQ3_S / IQ2_S / IQ4_XS / BF16, and the BF16 files
+and UD-IQ4_XS left the hold into "others" - importable as published, the menu unchanged.  The engine is the model host (saguaro-model:
 GL1.1's Model on the 1.4 runtime, the family registered in it as NemoChonk is) - host_config() below is the
 config it serves; the fit is the host's `--plan` (the family's placement, ENGINE below), the figures here are
 the plan's pre-engine ones (ref/PLAN-glimmer.md §§3/6).  The family is registered (families/glimmer.py, the
@@ -128,10 +131,12 @@ def more_packs() -> list:
 
 def held() -> dict:
     """The catalog's \"held_types\" - files the engine cannot read in this release, per repo: {repo-id:
-    {\"repo\", \"revision\", \"files\": {path: [size, sha256]}}}.  The IQ2..IQ3 / Q2_K_XL / Q3_K_XL / UD-IQ4_XS /
-    BF16 files (glimmer_linear.hpp's supported() lacks their types until nc-gl-quant-types merges), the NVFP4
-    files (Blackwell-only) and every mmproj (text only in this release): neither offered nor importable; the
-    pins stay on record for their return."""
+    {\"repo\", \"revision\", \"files\": {path: [size, sha256]}}}.  The remaining IQ2..IQ3 / Q2_K_XL / Q3_K_XL
+    files (the 12-22 record of the group's types includes IQ2_XS 17 / IQ1_S 19 / MXFP4 39, which glimmer_linear.hpp's
+    supported() still lacks; nc-gl-quant-types merged 12-23 and carried IQ2_XXS / IQ3_XXS / IQ3_S / IQ2_S / IQ4_XS /
+    BF16 - the BF16 files and UD-IQ4_XS left the hold into others()), the NVFP4 files (Blackwell-only) and every
+    mmproj (text only in this release): neither offered nor importable; the pins stay on record for their
+    return."""
     return {k: v for k, v in catalog().get("held_types", {}).items() if not k.startswith("_")}
 
 
@@ -161,7 +166,8 @@ def drafter_gb(pack_name: str) -> float:
 def importable() -> list:
     """Every published GGUF file --import-model can match a local copy against (Q5: importable as published,
     never re-quantized): every pack's files and every ggml-org / unsloth \"others\" file - only files the
-    engine's supported() reads (the held files are not importable until nc-gl-quant-types merges), each
+    engine's supported() reads (the held files are not importable; nc-gl-quant-types merged 12-23 and returned
+    the BF16 files and UD-IQ4_XS from the hold into others()), each
     {\"name\", \"size\", \"sha256\", \"repo\", \"revision\"}.  The gate holds any file not pinned() - an unpinned
     one is never matched or offered."""
     keys = ("name", "size", "sha256", "repo", "revision")

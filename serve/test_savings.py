@@ -107,15 +107,19 @@ class OfferedFamilies(unittest.TestCase):
     """P1: every family the setup offers (saguaro.py's FAMILIES) serves model names that resolve - through
     PriceBook.reference, the path the Saved line takes - to exactly one entry of data/api-prices.json, its
     own and no other's, so the Saved line is right out of the box.  The names are read from the setup's own
-    constants and the qfn catalog (tools/qfn/download.json): a rename there fails here until the price file
+    constants, the qfn catalog (tools/qfn/download.json) and the two model-host families' catalogs
+    (tools/nemochonk/models.json, tools/glimmer/models.json): a rename there fails here until the price file
     follows.  Qwen4-35B-A3B is not in FAMILIES (an agent model the manager runs) but the plan prices it too;
     CYBER-FROST-3.8-PS, the qfn family's third-party fine-tune quant, is pinned unpriced on purpose - no
-    source lists an API price for it and a price is never invented (REPORT-p1-pricing-defaults.md)."""
+    source lists an API price for it and a price is never invented (REPORT-p1-pricing-defaults.md) - and so
+    is Muse Glimmer (the price table has no source for it; it counts tokens only)."""
 
     def served(self):
         """(family -> the model names the setup's configs serve it under), from the setup's own constants."""
         import saguaro as maya                          # (importing the setup script is clean: no side effects)
         qfn = json.loads((ROOT / "tools" / "qfn" / "download.json").read_text(encoding="utf-8"))
+        nc = json.loads((ROOT / "tools" / "nemochonk" / "models.json").read_text(encoding="utf-8"))
+        gl = json.loads((ROOT / "tools" / "glimmer" / "models.json").read_text(encoding="utf-8"))
         names = {"glm": [maya.MODEL_NAME],
                  "deepseek": [maya.DS4_MODEL_NAME, maya.DS4_ABL_MODEL_NAME],
                  "minimax": [maya.MM3_MODEL_NAME],
@@ -124,7 +128,12 @@ class OfferedFamilies(unittest.TestCase):
                  "ling": [maya.LING_MODEL_NAME],
                  "ik2": [maya.IK2_MODEL_NAME],
                  "ernie": [maya.ERNIE_MODEL_NAME],
-                 "qwen4": [maya.Q4F.model(k)["name"] for k in maya.Q4F.released()]}   # (a setup family since 1.2.9)
+                 "qwen4": [maya.Q4F.model(k)["name"] for k in maya.Q4F.released()],  # (a setup family since 1.2.9)
+                 # (the two model-host families, registered in FAMILIES by setup-nc-gl-offer: NemoChonk serves
+                 #  its two geometries' catalog names - each resolves to its own price entry below; Muse Glimmer
+                 #  serves its catalog name, unpriced on purpose)
+                 "nemochonk": [nc["models"]["nano"]["name"], nc["models"]["flash"]["name"]],
+                 "glimmer": [gl["name"]]}
         return maya, qfn, names
 
     def test_every_offered_family_resolves_to_exactly_its_own_entry(self):
@@ -134,7 +143,10 @@ class OfferedFamilies(unittest.TestCase):
         maya, qfn, names = self.served()
         self.assertEqual(set(names), set(maya.FAMILIES))            # (every offered family is in the table)
         # (family -> the price file's entry its names resolve to: every offered family has one - P1 gave ling
-        #  and ernie theirs a source behind it, the REPORT's table has each figure's URL and date)
+        #  and ernie theirs a source behind it, the REPORT's table has each figure's URL and date.  NemoChonk's
+        #  two geometries have two entries each - the block below resolves them from the family's own catalog;
+        #  Muse Glimmer has no entry - no source lists an API price for it, and a price is never invented:
+        #  the assertion below pins it unpriced, as CYBER-FROST-3.8-PS is)
         own = {"glm": "glm-5.3-flash", "deepseek": "deepseek-v4.1-flash", "minimax": "minimax-m3.1-flash",
                "qfn": "qwen3.8-flash", "hy4": "hy4-flash", "ik2": "inkling-2-mini",
                "ling": "ling-3.2-air", "ernie": "ernie-5.5-flash-preview", "qwen4": "qwen4-35b-a3b"}
@@ -151,11 +163,18 @@ class OfferedFamilies(unittest.TestCase):
             self.assertEqual([n for n, p in doc["prices"].items() if re.search(p["match"], name, re.I)],
                              ["qwen4-35b-a3b"], name)
             self.assertEqual((book.reference(name) or {}).get("openrouter"), "qwen/qwen4-35b-a3b", name)
+        # (Muse Glimmer: unpriced on purpose - no source lists an API price for it, and a price is never
+        #  invented; its served name fits no entry's match and resolves to nothing, so the Saved line counts
+        #  its tokens only, as it does CYBER-FROST-3.8-PS's)
+        gl_name = names["glimmer"][0]
+        self.assertEqual([n for n, p in doc["prices"].items() if re.search(p["match"], gl_name, re.I)], [],
+                         gl_name)
+        self.assertIsNone(book.reference(gl_name), gl_name)
         # (NemoChonk Nano / Flash: one family, two geometries - the plan prices both (PLAN-nc-n1-7-setup.md;
         #  OpenRouter's list of 2026-12-20 prices mistral-5-nano at 0.042/0.005/0.12 and mistral-5-flash at
-        #  0.084/0.01/0.24 per 1M).  The family is not in FAMILIES yet (N1.1 registers it), so the names are
-        #  read from the family's own catalog: each geometry's name - the catalog's, the published name with
-        #  "-Preview", and a quant-suffixed one - resolves to exactly its own entry and no other's)
+        #  0.084/0.01/0.24 per 1M).  setup-nc-gl-offer registered the family in FAMILIES, and the names the
+        #  configs serve are the family's own catalog's: each geometry's name - the catalog's, the published
+        #  name with "-Preview", and a quant-suffixed one - resolves to exactly its own entry and no other's)
         nc = json.loads((ROOT / "tools" / "nemochonk" / "models.json").read_text(encoding="utf-8"))
         for mkey, entry in (("nano", "nemochonk-nano"), ("flash", "nemochonk-flash")):
             name = nc["models"][mkey]["name"]
