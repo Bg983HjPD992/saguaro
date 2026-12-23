@@ -502,6 +502,12 @@ class GateTest(unittest.TestCase):
                                      lock_run=lambda: (0, not_active))
         self.assertIn("cannot be read", why)
         self.assertEqual(note, "clocks: unknown")
+        # the CSV form (SAGUARO_CLOCK_LOCK_CMD's query) floors at cards too (nit N1): one "Active" row for a
+        # 2-card config cannot vouch for every card - unknown, and the under-load live CSV then refuses
+        why, note = G.clocks_refusal(fake_cfg(), "mangonel", lambda: (0, UNDER_LOAD),
+                                     lock_run=lambda: (0, "Active\n"))
+        self.assertIn("cannot be read", why)
+        self.assertEqual(note, "clocks: unknown")
 
     def test_clocks_lock_state_reads_the_shapes(self):
         self.assertTrue(G.clocks_lock_state(0, LOCKED_Q, 1590, cards=2))
@@ -515,6 +521,11 @@ class GateTest(unittest.TestCase):
         # the event-reason query's CSV form: every card "Active" vouches; "Not Active" vouches for nothing
         self.assertTrue(G.clocks_lock_state(0, "Active\nActive\n", 1590))
         self.assertIsNone(G.clocks_lock_state(0, "Active\nNot Active\n", 1590))
+        # ... and the CSV form floors at cards like the -q form does (the branch review's nit N1): fewer rows
+        # than cards cannot vouch for every card - unknown, the fallback decides
+        self.assertIsNone(G.clocks_lock_state(0, "Active\n", 1590, cards=2))
+        self.assertTrue(G.clocks_lock_state(0, "Active\nActive\n", 1590, cards=2))
+        self.assertIsNone(G.clocks_lock_state(0, "Active\n", 1590, cards=4))
         # a "Clock Policy" line that says locked vouches; one that says unlocked contradicts
         policy = "GPU 0\n    Clock Policy\n        Clock State                      : Locked\n"
         self.assertTrue(G.clocks_lock_state(0, policy, 1590))

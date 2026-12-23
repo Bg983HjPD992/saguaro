@@ -519,7 +519,8 @@ def clocks_lock_state(rc, output: str, pin_mhz: float | None = None, cards: int 
     anything else - a failed command, no pin named, no answer, fewer blocks than `cards`, a block with no
     evidence - is unknown, and unknown falls to the live-clock reading (clocks_state).  The CSV form of
     `--query-gpu=clocks_event_reasons.applications_clocks_setting` (one answer per card) is read too: every
-    card "Active" vouches; "Not Active" vouches for nothing (the same -ac caveat)."""
+    card "Active" vouches - fewer rows than `cards` is unknown, the -q form's own floor - and "Not Active"
+    vouches for nothing (the same -ac caveat)."""
     if rc != 0 or pin_mhz is None:
         return None
     lines = (output or "").splitlines()
@@ -527,6 +528,8 @@ def clocks_lock_state(rc, output: str, pin_mhz: float | None = None, cards: int 
     if vals and all(re.match(r"^(active|not active|no info|n/a)$", v) for v in vals):
         # the event-reason CSV form: only "Active" vouches, and "Not Active" vouches for nothing either way
         # (the reason is the -ac setting's, not -lgc's) - unknown, the fallback decides
+        if cards is not None and len(vals) < cards:
+            return None                           # fewer rows than cards: it cannot vouch for every card
         return True if all(v == "active" for v in vals) else None
     if not vals:
         return None
