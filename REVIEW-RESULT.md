@@ -1,213 +1,173 @@
-# REVIEW-RESULT - int-14v (the 1.4.0-rc1 integration: beta.16 + the gate-tool fixes + the PSS docs note) - round 2, at the fix tip
+VERDICT: FIX-FIRST
 
-MERGE
+# REVIEW-RESULT - tools-suite-fast
 
-Read-only review of `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` (344d46594 - the fix pass's
-tip: the six --no-ff merges including branch 5's re-merge at its tip and the sixth branch's merge, the
-task-paper drops, the CHANGELOG, the corrected REPORT, FIX-REPORT and the nit-N1 follow-up) against
-PLAN-int-14v.md, REPORT-int-14v.md and FIX-REPORT.md. This is the re-review after round 1's FIX-FIRST
-(b33c91da7): every FIX-FIRST ground is fixed and verified first-hand, every plan item is done, and the
-plan's checks were re-run at this tip. The diff is clean - the remaining items are all pre-existing,
-environmental, the standard task-branch state, or the manager's (the GPU runs, the rc1 tag), so the
-verdict is MERGE with no nits. Nothing here is a manager action, a missing tool or a scope decision, so
-no BLOCKED.md is owed.
+Reviewed `git diff f1664b3052..HEAD` on `saguaro/q1-tools-suite-fast` (3 commits: f74e2f7848 runner+docs,
+9d875f4b50 wait_saved poll, 59f252ca7e hip_syntax_check -j) against PLAN-tools-suite-fast.md and
+REPORT-tools-suite-fast.md. Reviewer runs, all CPU-only, all inside this worktree: the HIP syntax check
+(mandated, run to completion myself - see below) and one full parallel-suite re-run for independent
+confirmation. No GPU anything: no CUDA/HIP test binary, no engine, no nvidia-smi.
 
-## Findings
+## Verdict ground (one blocking finding)
 
-### FIX-FIRST
+**F1 - a test flipped ok -> failed under the new parallel default, root cause unidentified: the plan's
+"same pass/skip/fail set" is not met.** `test_page_check.RealPage.test_every_page_load_passes`
+(tools/test_page_check.py:286-295) is ok in the serial baseline (scratch/serial_results.txt:2502) and
+failed in all three valid parallel runs (scratch/parallel_results.txt:2502, parallel_results3.txt,
+parallel_results4.txt; failure text scratch/par_run3.err:4-19: "chromium exited -6" on all 4 pages).
+The report discloses it honestly - "This one is NOT explained" / "Root cause not identified"
+(REPORT-tools-suite-fast.md:124,129; :191-194) - and re-diffing the two verdict lists confirms exactly
+3 differing lines of 4453 (below). But the plan requires "same count, same pass/skip/fail set as the
+serial run", and the plan's own mechanism for a module that cannot share the machine ("run alone, listed
+by name with the reason") was not applied: REPORT section 3 concludes the list is "none, by construction"
+while this test is the counter-example - it passes alone (108.5 s, REPORT:127-129) and fails only in the
+pool child context, 4/4, at any scheduling position. A test that went from answered to fails is
+FIX-FIRST and goes to the manager, whatever the reason given.
 
-None. Round 1's three FIX-FIRST findings, each re-verified at this tip:
+Coder-fixable, two concrete paths (so no BLOCKED.md):
+1. Finish the decisive experiment: scratch/repro_pool.py (mimics the pool parent - capture_output pipes,
+   ThreadPoolExecutor, per-worker env - and is the one harness that kept the failure's context) hung past
+   900 s and was killed inconclusive (REPORT:199-201). Re-run it to completion, or bisect the pool-child
+   context directly: capture_output vs inherited fds, pool thread vs bare subprocess.Popen, the per-worker
+   TMPDIR under the repo's scratch/ vs the system temp (the workers' TMPDIR differs from serial's - serial
+   leaves TMPDIR unset; repro_chrome3.sh reproduced the env AND the 8-module storm WITHOUT the pool parent
+   and passed, so the disruptor is inside the pool parent's child context, not the load).
+2. Or put test_page_check on the plan's own run-alone path (a serial/alone module list in run_tests.py),
+   verify it passes there inside the framework, and list it by name with the reason - which is exactly
+   what the plan's clause 1 asks for.
 
-1. **The sixth branch `saguaro/q1-contributing-settings` (round 1 finding 1) - FIXED.** Merged --no-ff at
-   its tip fb0fad6a5: 1e103aa6f (`git merge-base --is-ancestor saguaro/q1-contributing-settings HEAD`:
-   yes), its REPORT paper dropped at 6c39935b2 (the task-paper rule; the branch carries no
-   REVIEW-RESULT.md - verified via git ls-tree). The CHANGELOG decision (no bullet - a contributor-facing
-   doc rewrite is neither the plan's one named user-visible item nor a gate-tool fix) is disclosed in the
-   merge commit, REPORT-int-14v.md section 2 and FIX-REPORT.md; the plan's bullet list stays exactly one
-   user-visible bullet + the one internal line, as written.
-2. **Branch 5 merged at a stale tip (round 1 finding 2) - FIXED.** Re-merged --no-ff at the branch tip
-   359f32ee1: 8711278c5; 7fc505513 is now an ancestor of HEAD (verified). Its three pieces are in HEAD and
-   in the code: the timing guard's lock-first read (`GATERUN.clocks_verdict(facts["clocks_lock"], ...)`,
-   tools/p3_exit.py:719), the this-run's-file measured dump with GATE_START (tools/p3_exit.py:251-286,
-   GATE_START at :286; the old `ls -t | head -1` is gone from the code), and the REFUSE-tail block
-   (tools/p3_exit.py:1015-1021). The REVIEW-RESULT.md add/add conflict kept HEAD's integration review (the
-   branch's is a task paper and leaves the tree; its substance - nit N1 - is folded per finding 3, its
-   observations O1/O2/L1 are recorded in the report's row 5 and sections 5-6). tools/p3_exit.py and
-   tools/test_p3_exit.py auto-merged with both behaviours kept - verified in the code (HEAD's arena-na
-   FAIL-dependency wording and the host-alias here-check comment, plus the branch's lock-first guard /
-   this-run's dump / REFUSE tail). The branch's REPORT paper dropped at 9ec33ee49.
-3. **The plan's nit rule for branch 5 (round 1 finding 3) - FIXED.** N1 was the only nit any branch
-   carried. The follow-up 03b46ebb7 floors the event-reason CSV form at cards like the -q path does
-   (tools/gate/run.py:531-532 - fewer rows than cards cannot vouch for every card: unknown, the live-clock
-   fallback decides), pinned at both ends in tools/gate/test_gate_run.py: the unit floor
-   (test_clocks_lock_state_reads_the_shapes, :512 - one "Active" row for cards=2 and cards=4 unknown, two
-   rows for cards=2 vouch) and the end-to-end (test_the_event_reason_reading_vouches_only_when_active,
-   :490 - a lone "Active" row on the 2-card fake config refuses unknown, never "clocks: locked"). PERF-6
-   preserved: the floor only ever turns a would-be vouch into unknown, never the reverse. tools.gate.
-   test_gate_run re-run here: 83 OK.
-
-### Nits
-
-None. Round 1's report nit (the stale branch-3/5 REVIEW-RESULT claims) was corrected in a99b54f1f and
-verified in the corrected report: row 3 now carries the round-2 re-review ed413097c (MERGE, no new nits)
-and the FIX-REPORT paper 1ec0c0b8e as task papers, row 5 carries the re-merge and the N1 fix, and the
-provenance note matches the branch refs.
-
-### INFO (no action asked)
-
-- I1 (carried) tools/test_repo_tidy is red at this tip solely on the three tracked task papers
-  (REPORT-int-14v.md, REVIEW-RESULT.md, FIX-REPORT.md) - the repo's standard task-branch state; they drop
-  at the manager's merge (re-run here, log scratch/review-repo-tidy.log).
-- I2 The tools suite re-run at this tip (log scratch/review-tools-suite.log): Ran 4436, FAILED
-  (failures=4, errors=1, skipped=86). Every failure is outside the diff or environmental: the known base
-  pair test_rename_upstream.RealTree x2 (pre-existing - the rename residue it lists touches none of the
-  diff's files); test_repo_tidy (I1); `test_setup_dash.Start.test_a_start_runs_the_engine_on_the_screen`
-  (the pre-existing host-state error the fix pass diagnosed - the test reads the machine's real card-hold
-  folder, zero diff 712723e10..HEAD across every file in the traceback, the module errors identically run
-  alone; the hold folders are outside this worktree and were not touched; the follow-up is the manager's,
-  REPORT section 6 Q4); and `test_setup_dash.IdleScreen.test_ready_and_quiet_slows_the_timers_and_lays_out_
-  rarely` - NEW against the fix pass's run of the SAME tip (theirs failures=3), a load-induced flake, not
-  a regression: it passes run alone at this tip (45 tests, only the Start error above), the same code
-  passed in the fix pass's run, the assertion is wall-clock dependent (a 1.6 s pilot pause against the
-  quiet-counter's ~1 s idle transition, tools/setup_tui.py:62,209 - DRAIN_S 0.05 vs IDLE_DRAIN_S 0.25,
-  the 0.05 != 0.25 it reported is the app simply not having gone quiet in the pause window under the
-  suite's load), and the diff touches none of the traceback's files (setup_tui.py, setup.py, saguaro.py,
-  test_setup_dash.py). The suite's other "FAIL:" text lines are echoed generated-script output inside
-  passing tests, as the report says.
-- I3 (carried) The plan's premise "all are tools/docs; no engine change" (PLAN-int-14v.md:3) did not
-  hold: p3-exit-arena-na carries one engine line - the serve-setup INFO `kv_host_arena=%d`
-  (engines/qfn/src/program/generate.cpp:18370, once at serve setup, inside the pregrow-wiring block) -
-  disclosed by the report and verified (round 1's I3; the HIP check compiles engines/qfn 264/264 clean
-  with it).
-- I4 (carried) The "D-061" citation is loose (no record in the tree; the underlying fact - the arena off
-  by default - is verified in layer.cpp's host_arena_on). Left as INFO by the fix pass; nothing asked.
-- I5 The CHANGELOG's "Fixed since beta.16" block (CHANGELOG.md:208-216, top of the 1.4.0-beta prerelease
-  section's lists) matches the house pattern (676571cc9's "Fixed since beta.7" went in the same place)
-  with the plan's exact shape: one user-visible bullet (the PSS/smaps note, GitHub #33) + one internal
-  "Release gate tools: ..." line. VERSION has no diff (stays 1.4.0-beta.16, verified).
-- I6 No CUDA build: the plan names none (its Checks line names the tools suite, the serve modules
-  touched, tools/check_env_ban.py and test_repo_tidy), and the diff's only C++ change (generate.cpp's
-  INFO line) compiles clean under the HIP syntax check. The HIP check was run first-hand here and never
-  deferred (the table below).
-
-## Verified first-hand (evidence, this review)
-
-- The merge structure: six true --no-ff merges (each has 2 parents) in the plan's order - b06186136
-  (docs-pss-stall @24ead632b), 974e1ed94 (p3-exit-arena-na @320f53049), 1f02eaf8c (g4-pin-residency
-  @ae0cfea9d), 674ca90ea (gate-host-alias @503817adb), 8711278c5 (gs-clock-under-load @359f32ee1, the
-  re-merge after 891870764's b943c5048), 1e103aa6f (contributing-settings @fb0fad6a5). Five of the six
-  branch refs are ancestors of HEAD; the g4-pin-residency branch sits beyond the merged ae0cfea9d by two
-  task papers only (1ec0c0b8e FIX-REPORT, ed413097c the round-2 review - MERGE, no new nits; verified via
-  git show --stat), nothing to fold.
-- Both conflicts resolved in favour of both behaviours: 674ca90ea's run_host docstring carries HEAD's
-  arena-na FAIL-dependency wording AND the branch's host_is_here here-check comment (tools/p3_exit.py:936-
-  944, `ssh = ssh or RG.ssh_run` auto-merged); 8711278c5's p3_exit.py/test_p3_exit.py auto-merge keeps
-  both sides (verified in the code, finding 2 above).
-- The clock layering (tools/gate/run.py:509-674): the driver's lock reading answers first
-  (clocks_lock_state, every shape the plan names plus the event-reason CSV with N1's cards floor), the
-  live CSV is the fallback, both silent -> unknown -> the refusal names BOTH readings and the fix
-  (:665-669); clocks_verdict layers them with the source named (:620-633); the timing guard uses the same
-  verdict (tools/p3_exit.py:719). PERF-6 preserved: unknown still refuses, no fabricated lock, and the
-  N1 floor only ever withholds a vouch.
-- arena_off's four signals (tools/p3_exit.py:781-822): the engine's report, then the step facts'
-  presence, then the config's two arms (env SAGUARO_KV_HOST_ARENA first char "1" / memory_mode
-  dedicated - matching layer.cpp:1348-1355's host_arena_on and generate.cpp:3434's dedicated read), then
-  the hard rule stands on any missing or erroneous signal; the N/A row carries the reason and
-  host_verdict counts N/A as settled (tools/p3_exit.py:884-894). The config-hash probe matches the
-  gate's own result naming (tools/gate/run.py:284 sha256-16 vs the dump's hashlib probe,
-  tools/p3_exit.py:257-259).
-- The tests really exercise the change: the dependency graph is one edge, gs -> everything, pinned in
-  both directions (a g1 FAIL leaves the independent checks running, a gs FAIL voids all with the reason);
-  arena_off pinned by ArenaNotApplicable incl. the probe run against fake configs; the measured dump
-  pinned by MeasuredDump against real bash (stale never rides, this run's does, a refused run dumps
-  nothing); the residency pin pinned via the script's real heredocs (tools/test_card_tools.py); the host
-  alias pinned with gethostname/subprocess faked. No test changed from answered to refused; the one
-  replaced test (FAIL-stops-run) is strictly stronger; the one narrowed assertion ("nvidia-smi" ->
-  "--query-gpu=memory.used") is directed with compensating new assertions (the branch review's O1 - no
-  re-litigation owed).
-- Feature-OFF paths unchanged: with the lock reading silent (the test seam's default (None, "")) the
-  live-clock fallback is the unchanged old path; cardrun.test_config's pin_residency defaults OFF so
-  every other step's config path is unchanged; host_is_here keeps the tools' name among the aliases and
-  falls back to (host,) for unknown hosts, so ssh_run's here-check is the old one for every name but the
-  aliases.
-- serve/qfn_engine.py: zero diff; no serve/ path in the diff at all (git diff --name-only), so the
-  report's "no serve module touched" is verified. No generated file touched.
-- No locks or threads introduced (the lock runner is a sequential subprocess with a 30 s timeout,
-  tools/gate/run.py:604-617; collect_facts' new read is one more sequential ssh); no nested lock
-  acquisition anywhere in the diff; the new prints are flush=True single-process line prints.
-- No secrets in the diff (the api_key hits are the test copy dropping the key and a fixture's dummy);
-  no new out-of-repo runtime paths (the /opt/... and /tmp/... strings in the diff are test-fixture data
-  or the pre-existing /tmp/paul.hold convention).
-- Commit hygiene: no Co-Authored-By / Claude-Session / Assisted-by trailers in 712723e10..HEAD (grepped);
-  author Ken Sanislo only; named-path commits, never git add -A.
-
-## Checks run here (CPU only, one at a time, sanctioned venv python)
-
-| check | result |
-|---|---|
-| tools suite `python -m unittest discover -s tools -p 'test_*.py'` | Ran 4436, FAILED (failures=4, errors=1, skipped=86) - every failure explained in I2: the known base pair x2, repo_tidy on the tracked papers, the pre-existing host-state Start error, and one load-flake IdleScreen failure that passes alone at this tip; no failure touches anything the diff changed (log scratch/review-tools-suite.log) |
-| serve suite modules touched | NONE - 0 serve/ paths in the diff (verified), so no serve module was run |
-| tools/check_env_ban.py | rc 0 - 3139 reads, all in the allowlist (2282 pairs), matching the report (log scratch/review-check-env-ban.log) |
-| tools.test_repo_tidy | 1 test, red at tip solely on the three tracked task papers (I1; log scratch/review-repo-tidy.log) |
-| HIP syntax check `python tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` | rc 0 - app 2/2, engines/qfn 264/264, ggml 56/56, models/ 35/35, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75, tools/ 2/2 clean for gfx1201 (646/646), compile-only, matching the report's record exactly; never deferred (log scratch/review-hip-syntax-check.log) |
-| CUDA build | not run: the plan names none (I6); the diff's only C++ change compiles clean under the HIP check above |
-| fix-relevant modules, one at a time | tools.test_p3_exit 89 OK; tools.gate.test_gate_run 83 OK - both matching the fix pass's counts (logs in the suite log's modules; the two re-run here directly) |
-
-## GPU tests left to the manager
-
-None created by this integration (tools/docs + one engine INFO line; the HIP check is compile-only). The
-branches' own card-side runs stay with the branches' managers, in REPORT-int-14v.md section 5's order:
-
-1. the G4 residency pin's on-card runs (REPORT-g4-pin-residency, in the branch's history);
-2. the gs-clock-under-load clock work: the busy-host gate run on mangonel (a locked card under load - the
-   fix's whole point; expected still REFUSE under load on 620.70.06, passing idle), the locked-card
-   `nvidia-smi -q -d CLOCK` re-probe after an llm-gpu-clocks lock, the llm-gpu-clocks range's semantics
-   (+ SAGUARO_CLOCK_LOCK_CMD wiring if read-only - the manager's production-ops call, the branch review's
-   O2), and p3_exit on mangonel (the ssh PATH for the lock fact, --dry-run, the real --only gs refusal
-   behaviour); plus the note that a driver reload clears the -lgc lock;
-3. p3_exit's arena N/A on a real arena-off engine;
-4. the rc1 tag itself (VERSION bump + gate runs on every host) is the manager's, at tag time - and the
-   CHANGELOG block's placement under a 1.4.0-rc1 heading is theirs to adjust (REPORT section 6 Q3).
-
-Plus the fix pass's Q4 follow-up (the manager's call, not a branch run): tools/test_setup_dash.py's Start
-test isolation flaw - it reads the machine's real card-hold folder, so it errors on any host whose hold
-folder carries an expired/ended hold file (I2); point it at a scratch folder via SAGUARO_HOLD_DIR or
-clean the host's hold folder.
+Note for the manager: the serial baseline is itself red on this tree (3 failed + 1 errored, all
+pre-existing: rename_upstream x2, repo_tidy, the IdleScreen wall-clock flake - REPORT:106-111), so both
+modes exit nonzero today; the blocking issue is not the exit code but the unexplained ok->failed flip the
+new default introduces.
 
 ## Plan conformance
 
-| # | Plan item | Status |
-|---|-----------|--------|
-| 1 | --no-ff merge saguaro/q1-docs-pss-stall | done - b06186136 (papers dropped 846f6cd65); its review is MERGE with two informational notes, nothing to fix |
-| 2 | --no-ff merge saguaro/q1-p3-exit-arena-na | done - 974e1ed94 (paper dropped 001aef5ab); the branch carries no REVIEW-RESULT.md (verified via git ls-tree) |
-| 3 | --no-ff merge saguaro/q1-g4-pin-residency | done - 1f02eaf8c (paper dropped 53d90fa25); round-1 nits were folded ON the branch (22590a705, ae0cfea9d); the branch's later commits are task papers only (1ec0c0b8e, ed413097c the round-2 review: MERGE, no new nits - verified), nothing to fold |
-| 4 | --no-ff merge saguaro/q1-gate-host-alias | done - 674ca90ea (the run_host docstring conflict resolved keeping both behaviours - verified; paper dropped f9445a7d0); no REVIEW-RESULT.md (verified) |
-| 5 | --no-ff merge saguaro/q1-gs-clock-under-load | done - first merge 891870764 (b943c5048), re-merged at the tip 359f32ee1 in 8711278c5 (7fc505513 now in HEAD - is-ancestor verified, its three pieces in the code); paper dropped 9ec33ee49 |
-| 6 | --no-ff merge saguaro/q1-contributing-settings | done - 1e103aa6f (fb0fad6a5 tip, is-ancestor verified; the CHANGELOG no-bullet decision disclosed); paper dropped 6c39935b2 |
-| 7 | each branch's REVIEW-RESULT.md nits: small ones fixed in a follow-up commit, the rest listed | done - branch 5's N1 was the only nit any branch carried, fixed in 03b46ebb7 (floor + both pins, verified); branch 1's review MERGE with two informational notes; branch 3's round-2 review MERGE, no new nits; branches 2, 4, 6 carry no REVIEW-RESULT.md (verified via git ls-tree); nothing left to list |
-| 8 | CHANGELOG 1.4.0 "Fixed since beta.16": one bullet per user-visible item (the PSS/smaps note) + at most one internal "release gate tools: ..." line | done - 9cf7ef517 (I5); the block's rc1 placement is the manager's (Q3) |
-| 9 | VERSION stays 1.4.0-beta.16 | done - no VERSION diff (verified) |
-| 10 | checks: tools suite, failures vs the base only | done - re-run here (I2): the known base pair + the tracked-papers repo_tidy + the pre-existing host-state error + one load flake; no failure touches the diff |
-| 11 | checks: serve suite modules touched | done - none touched (0 serve/ paths in the diff, verified) |
-| 12 | checks: tools/check_env_ban.py | done - re-run here rc 0 (3139/2282) |
-| 13 | checks: test_repo_tidy | done - red solely on the tracked task papers (I1, the standard task-branch state, papers drop at the merge) |
-| 14 | CPU only | done - every run here CPU-only; the HIP check compile-only; no GPU/engine/nvidia-smi |
-| 15 | Commit; REPORT-int-14v.md (merges, conflicts, checks, nits left) | done - 8d7a8f8c2, corrected in a99b54f1f (the branch-6 row, the branch-5 re-merge row, the stale branch-3/5 claims, the nit-rule record, the fix-tip checks); the fix pass's account in FIX-REPORT.md (344d46594) |
+| # | PLAN item | status | evidence |
+|---|-----------|--------|----------|
+| 1 | MEASURE first: per-module wall+CPU time, list the 20 slowest | done | f74e2f7848; REPORT section 1; scratch/module_times.txt (224 lines; re-sorted it - the report's top-20 table matches exactly) |
+| 2 | Parallel processes, -j default min(8, cpus/4), each worker its own temp dir and ports | done | f74e2f7848; tools/run_tests.py:73-77 (default_jobs), :215-296 (run_parallel), per-worker TMPDIR/SAGUARO_HOLD_DIR under scratch/ (:233-240); all 7 `.bind((` calls in tools/ use ephemeral port 0 (re-grepped by reviewer) |
+| 3 | Modules that cannot share the machine run alone, listed by name with the reason | done as written, incomplete in fact | REPORT section 3 answers "none, by construction" - but F1 shows test_page_check cannot pass in the pool child context; the plan's run-alone mechanism is the natural fix and was not applied |
+| 4 | Replace real sleeps/timeouts in the slowest tests, test meaning kept | done | 9d875f4b50; tools/qwen4/long_ctx_check.py:243,269 (poll param; last sleep capped at the remaining timeout, no busy-loop); harness poll=0.01 (tools/qwen4/test_long_ctx_check.py:225); every other fixed sleep kept with a documented meaning (REPORT section 4); other wait_saved callers (long_ctx_check.py:628, prepare_long_session.py:190) unchanged, default poll=2.0 keeps the live cadence |
+| 5 | Every test still runs: same count, same pass/skip/fail set, proven by comparing the two lists | comparison done; same-set NOT met | --results-out lists verified by reviewer's own diff: 4450 of 4453 lines identical, the 3 differing lines itemised under F2; the three parallel lists are mutually identical (diff 0 lines); EXPECTED/GOT self-check proven working (scratch/par_run.out "EXPECTED 4436, GOT 4292" caught the defective first run); but see F1 - the sets differ on a real test |
+| 6 | tools/hip_syntax_check.py: -j default min(8, cpus/4) unless given | done | 59f252ca7e; tools/hip_syntax_check.py:551-558 (default=None resolved after parse_args, so an explicit -j wins; help text states the rule) |
+| 7 | Same files checked (the HIP check actually run) | done | REVIEWER RAN IT MYSELF: `python3 tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16 --build-dir scratch/review-hip-syntax` -> rc 0, "app 2 of 2, engines/qfn 264 of 264, ggml 56 of 56, models/ 35 of 35, runtime/ 14 of 14, scratch 6 of 6, src/ 192 of 192, tests/ 75 of 75, tools/ 2 of 2 HIP compiles clean for gfx1201" = 646/646, stderr empty (scratch/review_hip_check.out/.err, 2026-12-23 01:56) - byte-identical to the coder's recorded run (scratch/hip_check.out). Compile-syntax only: no GPU run, no engine, no link |
+| 8 | Commit per part | done | 3 commits, one per part, named paths, no attribution trailers (verified: 0 Co-Authored-By/Claude-Session/Assisted-by matches in f1664b3052..HEAD) |
+| 9 | REPORT with before/after times | done | REPORT section 7: serial 1668.0 s vs parallel 315.9-343.3 s (4.9-5.3x); the par_run{2,3,4}.out summary lines match the report verbatim (reviewer re-grepped them); serial_run.err carries "Ran 4436 tests in 1668.048s / FAILED (failures=3, errors=1, skipped=86)" |
+| 10 | CUDA build | not required | the plan names no CUDA build and the diff contains no CUDA/CMake code change (only the HIP syntax tool's -j default); none run, none owed |
 
-Rules checked: PERF-6 (spec.lock:136 - the clock check's layered reading still refuses unknown and never
-fabricates a lock: both readings silent -> the refusal naming both, tools/gate/run.py:665-669, and N1's
-floor only withholds a vouch, pinned by test_gate_run's 83) and PERF-9 (spec.lock:139 - the arena-off
-N/A keeps the hard rule whenever the arena is on or any signal is absent or erroneous,
-tools/p3_exit.py:781-822's four signals, pinned by ArenaNotApplicable); plans/arch-next/SPEC-saguaro.md
-and ref/SPEC-saguaro.md absent from this worktree (verified), ids from spec.lock per house precedent.
+Rules checked: none touched (the diff touches no file pinned to any spec.lock rule - no spec.lock line
+names run_tests/hip_syntax/long_ctx/RELEASE-CHECKS, reviewer-grepped - and none of the four changed python
+files carries an @rule tag; plans/arch-next/SPEC-saguaro.md and ref/SPEC-saguaro.md are absent from this
+worktree, verified: plans/ tracks no files, ref/ two, neither the spec)
 
-REVIEW-RESULT.md the only file written and committed (named-path add -f past the shared info/exclude that
-names it, the house pattern); no code/plan/config/test/fixture/generated file edited; no BLOCKED.md (no
-FIX-FIRST ground here, round 1's all fixed); no GPU/engine/nvidia-smi/CUDA/HIP test binary (the HIP check
-is compile-only); the two /data/llm/toolchains paths appear only as the brief's HIP command's tool
-arguments; no path outside the worktree read, listed or written (the card-hold folders the I2 Start error
-points at were not touched); scratch/ for every log (review-tools-suite.log, review-check-env-ban.log,
-review-repo-tidy.log, review-hip-syntax-check.log, review-p3exit.diff, review-layerpause.diff,
-review-test-p3exit.diff); relative paths only; no cd, no git stash, no pkill -f/pgrep -f; no sub-agents;
-no questions asked; no Co-Authored-By/Claude-Session/Assisted-by lines; no git add -A; nothing pushed (the
-manager's).
+## Findings by severity
+
+### Blocking
+
+- **F1** (above): test_page_check.RealPage.test_every_page_load_passes ok->failed under the pool default,
+  4/4, root cause unidentified - plan clause "same pass/skip/fail set" unmet; fix paths listed.
+
+### Nits (fix alongside F1; none blocking alone)
+
+- **F2** - REPORT-tools-suite-fast.md:115 is internally inconsistent and its enumeration is wrong: "4451 of
+  4453 lines identical. The three differing lines" then lists glimmer/page_load/page_check. Reviewer's own
+  diff: 3 lines differ -> **4450** identical; glimmer.test_loader has NO differing line between the two
+  lists (its item, REPORT:117-120, explains the 86-vs-85 unittest-vs-list skip accounting, not a
+  difference); the actual third differing line is test_setup_dash.IdleScreen (errored->ok - the baseline's
+  flake passing, REPORT:130 treats it separately as "the fourth"). Correct statement: 4450/4453 identical;
+  differing = page_load (skip-reason string only, same skipped verdict: 40 vs 0 DOM bytes), page_check
+  (ok->failed, F1), IdleScreen (errored->ok).
+- **F3** - docs/RELEASE-CHECKS.md:173-175 (committed): "4451 of 4453 lines came out identical ... the two
+  that differ being the suite's two machine-load-sensitive tests" - at line level 3 lines differ (4450
+  identical); "two that differ" holds only at verdict level (the page_load line differs in its reason
+  string only). Align the committed wording with the corrected report statement.
+- **F4** - tools/run_tests.py:223: `tempfile.mkdtemp(dir=str(ROOT / "scratch"))` without creating scratch/
+  first. scratch/ is git-ignored and untracked (0 tracked files under it), so on a fresh clone the
+  suite's one documented command (docs/RELEASE-CHECKS.md:163) crashes FileNotFoundError in the parent
+  before any test runs - the old serial path used the system temp and worked. One-line fix:
+  `(ROOT / "scratch").mkdir(parents=True, exist_ok=True)` before the mkdtemp.
+- **F5** - tools/run_tests.py:53-54: the MODULE_TIMEOUT comment says a module that hits the cap "is
+  reported, not cut" - inaccurate: `subprocess.run(..., timeout=MODULE_TIMEOUT)` (tools/run_tests.py:245)
+  kills the child on timeout; the except branch then reports it as crashed. The behaviour (3600 s hang-net
+  vs ~340 s slowest module) is fine; fix the comment.
+- **F6** - tools/run_tests.py:228: `lock = __import__("threading").Lock()` - import threading at the top
+  with the other stdlib imports. Cosmetic.
+- **F7** - the new -j default has no test: tools/test_hip_syntax_check.py (21 tests) never exercises the
+  default resolution (no -j/cpu_count/default mention); both the coder's and the reviewer's check runs pass
+  an explicit -j 16, so the default path itself is unexercised by anything. The change is two trivial
+  lines; optionally add a default-resolution test. (The parallel runner itself is exercised end-to-end by
+  the equivalence runs - the plan's proof vehicle, not unit tests, is its verification: acceptable.)
+- **F8** (record only) - commit 59f252ca7e's message says "the CUDA compiler form named in the plan"; the
+  plan names no CUDA form (the harness prompt does). No code impact; noted so the record is not misread.
+
+### Verified clean (checked, no finding)
+
+- Generated file: serve/qfn_engine.py untouched - the diff touches exactly 5 files (run_tests.py,
+  hip_syntax_check.py, long_ctx_check.py, test_long_ctx_check.py, docs/RELEASE-CHECKS.md).
+- Feature OFF unchanged: the --serial/-j 1 path keeps the old one-process run; the summary goes out
+  verdict_line() (tools/run_tests.py:164-168) to the import-time stdout - the same object the old bare
+  print() wrote to; VerdictResult only records verdicts; --results-out is opt-in. Byte-identical verdict
+  line in the normal case.
+- Locks/threads: one non-reentrant threading.Lock (tools/run_tests.py:228), used only in flat
+  `with lock:` blocks in the worker threads (:250, :255) - no nested acquire; verdicts/totals updated
+  under it; per-module stderr prints are single calls.
+- stdout interleaving: the run's verdict line goes out verdict_line() from the main thread after the pool
+  joins (:288), and each child emits its verdict/summary lines through its own import-time stdout
+  (:200-207) - the test_check_non_linux TwoRunsAtOnce redirect_stdout leak (REPORT section 2, defect 2)
+  can no longer swallow the run's reporting in either mode. A reason containing a TAB would truncate in
+  the child's line protocol (parts[2], :252) - latent only: no line in either verdict list has >3 fields
+  (reviewer-checked), and multi-line reasons would break the line protocol the same way in both modes.
+- Equivalence artifacts re-verified by the reviewer: the three parallel lists mutually identical (diff 0
+  lines); serial-vs-parallel diff = the 3 lines of F2; both modes carry the 13 SetupFlow tests under BOTH
+  discovery names (26 lines: test_setup_qfn.SetupFlow.* + tools.test_setup_qfn.SetupFlow.* in each list -
+  module_units' file dedup, tools/run_tests.py:84-127, keeps the file's own name as the unit while the
+  imported class travels with the importing module, exactly as serial has them); the 4453-vs-4436 count
+  accounting (subtest lines) is consistent in both modes.
+- Crash/hang handling: rc not in (0,1) or rc==1 with 0 verdicts -> crashed list -> nonzero exit + named
+  in the summary (:259-262, :283-290); a module losing its SUMMARY line under-counts and trips the
+  EXPECTED/GOT note (:281-283) - fail-safe, and the self-check earned its place (par_run.out).
+- No paths outside the repo in committed code: worker dirs under ROOT/scratch; the HIP toolchain paths are
+  CLI arguments (unchanged behaviour); no secrets in the diff.
+- Commit hygiene: per-part commits on named paths; no attribution trailers; branch local - pushing is the
+  manager's job per the brief, not a finding.
+
+## GPU tests left to the manager
+
+None from this plan: the tools suite is CPU-only by construction (suite docstring; 7 ephemeral-port binds;
+model/GPU tests self-skip - REPORT section 3, re-verified by grep). The HIP syntax check - run by both the
+coder and this reviewer - is -fsyntax-only: no GPU run, no link, no engine. The plan names no CUDA build
+and none was run. GPU/engine verification lives outside tools/ and is untouched here.
+
+## Reviewer runs (this review)
+
+- HIP syntax check (mandated, never deferred): rc 0, 646/646 "HIP compiles clean for gfx1201", stderr
+  empty - scratch/review_hip_check.out/.err, 2026-12-23 01:56, identical to the coder's scratch/hip_check.out.
+- Parallel-suite re-run (independent confirmation of the runner and of F1):
+  `/opt/llm/saguaro/.venv/bin/python tools/run_tests.py --results-out scratch/review_parallel_results.txt`
+  (default -j, = 8 on this 40-cpu box) -> rc 1, `tools: 4436 tests in 613.3s - 4343 ok, 86 skipped,
+  7 failed` (scratch/review_suite.out, 2026-12-23 02:10; scratch/review_suite.err). The EXPECTED/GOT
+  self-check did not trip (4436 = the discovery count); the verdict line came out through verdict_line()
+  as designed. Verdict list 4453 lines; my diff against the serial baseline (scratch/review_diff_mine.txt)
+  carries 6 differing lines:
+  1. test_page_check.RealPage.test_every_page_load_passes ok -> failed - "chromium exited -6" on all 4
+     pages again (scratch/review_suite.err:4-13): F1 confirmed on the current machine state, the 5th pool
+     reproduction (coder's 4/4 + this one).
+  2. test_setup_dash.IdleScreen errored -> ok - the baseline's flake passing, as in the coder's three runs
+     and repo history.
+  3. card_tests.test_page_load skip-reason string (40 vs 0 DOM bytes), same skipped verdict - as in the
+     coder's runs.
+  4-6. test_p40_sweep_disk.SweepDiskTest.test_ctrl_c_trap_removes_every_session_folder ok -> failed
+     ("0 != 130 : NOT-REACHED", scratch/review_suite.err:208-214) and the two test_setup_tui.Screen
+     ctrl_c Textual tests ok -> failed (asyncio/Textual timing tracebacks) - NOT in the coder's runs and
+     attributable to this review's machine contention: two other sessions' HIP checks were compiling
+     concurrently through my run (93 clang -fsyntax-only processes from the other worktrees measured at
+     01:41, 32 still running at my suite's end 02:10), and both modules are the suite's documented
+     timing-sensitive ones (test_setup_tui
+     was already "a transient Textual timing flake" in the coder's own measure run, REPORT:48-49). Load
+     flakes, not code regressions; recorded for transparency, together with the wall time (613.3 s vs the
+     coder's 315.9-343.3 s on an idle box - the tail was test_port_batch at 613.0 s under the same
+     contention). The serial side of the equivalence proof was verified as recorded rather than re-run
+     (28 min): serial_run.err carries "Ran 4436 tests in 1668.048s / FAILED (failures=3, errors=1,
+     skipped=86)" and serial_results.txt's 4 non-ok lines are exactly the tree's documented ones
+     (rename_upstream x2, repo_tidy, IdleScreen - reviewer-grepped).
