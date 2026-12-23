@@ -157,7 +157,8 @@ void nemochonk_cases() {
                 if (ok.devices[i].need > ok.devices[k].need) k = i;
             const size_t o = (k + 1) % 4;
             sm::ModelSpec sc = four;
-            sc.placement->devices[k].scratch_bytes = 64ull << 20;
+            // on top of what the model books itself (a CUDA build's fused mixer books its own; a CPU build none)
+            sc.placement->devices[k].scratch_bytes += 64ull << 20;
             const mem::PlanResult with = card_plan(sc, devs, *m, 4096);
             CHECK(with.devices.size() == 4 && with.devices[k].must == ok.devices[k].must + (64ull << 20) &&
                       with.devices[o].must == ok.devices[o].must,
