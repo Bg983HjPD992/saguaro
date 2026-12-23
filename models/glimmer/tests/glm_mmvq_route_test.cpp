@@ -4,8 +4,8 @@
 // parity (the routed kernels' own output) is glm_mmvq_device_test's, labelled glimmer-device and run on a card.
 //
 // What is pinned, and why it is the whole decision:
-//   * the switch - SAGUARO_GLM_MMVQ=0 (on=false) forces the per-row kernel for every shape (the card A/B's
-//     old-kernel arm);
+//   * the switch - SAGUARO_GLM_MMVQ unset (the rc2 default: off until the card window measures it) or =0
+//     (on=false) forces the per-row kernel for every shape (the card A/B's old-kernel arm);
 //   * the window - rows 1..kRouteMaxRows (4) route; 0 and 5+ keep the per-row kernel (the reads' wider window
 //     and the empty call are not the decode GEMVs this lane serves);
 //   * the types - every quant type native_mmvq reads routes; the two element types (F32 0, F16 1) and any

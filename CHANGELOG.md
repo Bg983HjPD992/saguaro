@@ -176,6 +176,10 @@ on every host, not release candidates.
   (#36, thanks to StrikeDeader). In StrikeDeader's own test the same 15,270-token request went from 10.6 s to 1.0 s.
 - Qwen: the engine no longer hangs when the picture encoder stops while a prompt is being read (#37, thanks to
   StrikeDeader). The read and the encoder's VRAM waited for each other until the stall watch ended the engine after 60 s.
+- New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's
+  decode MMVQ route), `NEMOCHONK_MMVQ_IL=1` (the decode GEMVs' rows-a-warp tables), `NEMOCHONK_GDP_FUSED=1` (GDP's
+  fused decode chain) and `NEMOCHONK_GDP_ROLLBACK=replay` (GDP's verify rollback by replay). With nothing set the
+  1.4.0-rc1 paths run; each path answers the same bits as the other.
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 

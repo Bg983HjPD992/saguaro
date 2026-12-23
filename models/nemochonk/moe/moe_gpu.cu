@@ -1235,7 +1235,8 @@ void launch_gemv(int epi, const GemvArgs& a, unsigned items, cudaStream_t s) {
     // an item, so their lookup's row count is 1 and their cell is the output rows a warp (gemv_mx_rows_
     // kernel's RPW: 2 / 4, or 1 the per-row kernel); the dense Q8_0's is the token count and its cell the
     // activation rows (gemv_kernel's R: 1 / 4 / 8, guarded to cover them - mm_il_table.hpp's rows_valid).
-    // 0 - no table, NEMOCHONK_MMVQ_IL=0, or a cell no kernel of the type takes - the old dispatch below runs
+    // 0 - no table, the switch off (unset, the rc2 default, or NEMOCHONK_MMVQ_IL=0), or a cell no kernel of
+    // the type takes - the old dispatch below runs
     // bit for bit (QFN's decline-to-native_mmvq shape, native_mmvq.cu:3532-3535).  Every cell is bitwise
     // these kernels' output whatever it says (docs/MMVQ_IL_TABLE.md:6-8's rule).
     constexpr int tt = WT == kTypeMXFP4 ? kernels::il_table::kTypeMXFP4
