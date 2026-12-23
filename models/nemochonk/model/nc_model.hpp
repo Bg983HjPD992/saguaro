@@ -127,6 +127,9 @@ public:
     const Geo& geo() const { return geo_; }
     const StateLayout& layout() const { return layout_; }
     const NcOptions& options() const { return opt_; }
+    // N2: the rollback mode this model's verify windows run under (the test's assertion that the arm engaged,
+    // and the manager's A/B read): replay_on()'s answer
+    bool gdp_replay_active() const { return replay_on(); }
     size_t weight_device_bytes() const;
     // the bound placement, each state part's card, and the bytes each stage's card holds (weights + scratch)
     const NcPlacement& placement() const { return place_; }

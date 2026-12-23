@@ -290,6 +290,14 @@ if(MAYA_BUILD_TESTS)
     target_link_libraries(nemochonk_model_test PRIVATE nemochonk_model nemochonk_ref maya_warnings)
     add_test(NAME nemochonk_model_test COMMAND nemochonk_model_test)
     set_tests_properties(nemochonk_model_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures LABELS nemochonk)
+    # N2: the verify rollback's replay arm against the snapshot arm's - the accepted state bit-identical on
+    # random inputs (the kernel's premise through the staged layout, the two arms over one golden's flow, the
+    # save / restore under the replay arm, the mode refusal)
+    add_executable(nemochonk_gdp_replay_test tests/gdp_replay_test.cpp)
+    target_link_libraries(nemochonk_gdp_replay_test PRIVATE nemochonk_model nemochonk_ref maya_warnings)
+    add_test(NAME nemochonk_gdp_replay_test COMMAND nemochonk_gdp_replay_test)
+    set_tests_properties(nemochonk_gdp_replay_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
+                     LABELS nemochonk)
     # N1.2: the placement, pure - the pack's prices, exec::choose's rows mapped to the family's stages, the cut
     add_executable(nemochonk_place_test tests/place_test.cpp)
     target_link_libraries(nemochonk_place_test PRIVATE nemochonk_ref maya_artifact maya_exec_comm maya_mem_planner maya_sample
