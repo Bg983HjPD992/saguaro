@@ -245,7 +245,7 @@ class Logs:
         return self.text_since((0, 0))
 
 
-def wait_saved(logs: Logs, mark: tuple, expected: int, timeout: float):
+def wait_saved(logs: Logs, mark: tuple, expected: int, timeout: float, poll: float = 2.0):
     """The conversation's turn save reaching the engine's saved-conversation folder (the serve path's
     write-behind: the save lands seconds after the turn, ckpt_reuse_bench's docstring): a sess_event=turn_
     saved/wrote line or the engine's "turn save (...)" line with the conversation's token count (>= expected -
@@ -254,7 +254,9 @@ def wait_saved(logs: Logs, mark: tuple, expected: int, timeout: float):
     position count (same count rule) or DS4's "wrote a conversation to" line (no count: any write inside the
     conversation's own window counts - the mark is taken before its last turn).  The matched line, or None
     when it never came.  `mark` is taken before the conversation's last (needle) turn, so the save that lands
-    after it is in the scanned text from the first poll."""
+    after it is in the scanned text from the first poll.  `poll` is the look-every-`poll`-seconds cadence:
+    2.0 s on the live path (the save lands seconds after the turn); a test over a fixed log passes its own -
+    the poll changes how often the text is read, never what counts as the save (PLAN-tools-suite-fast.md)."""
     end = time.time() + timeout
     while time.time() < end:
         text = logs.text_since(mark)
@@ -269,7 +271,7 @@ def wait_saved(logs: Logs, mark: tuple, expected: int, timeout: float):
                 return m.group(0)
         for m in DS4_SAVE_RE.finditer(text):
             return m.group(0)
-        time.sleep(2.0)
+        time.sleep(min(poll, max(0.0, end - time.time())))
     return None
 
 

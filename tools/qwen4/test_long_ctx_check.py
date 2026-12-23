@@ -220,7 +220,9 @@ class WaitSavedEngines(TempDir):
             return self.text
 
     def wait(self, text, expected=1049000):
-        return LCC.wait_saved(self.FakeLogs(text), (0, 0), expected, 0.05)
+        # (the fixed log's poll is the test's own: the 2.0 s live cadence would make every "never comes"
+        #  case below cost a full 2 s - PLAN-tools-suite-fast.md's shorter-poll, the match rule unchanged)
+        return LCC.wait_saved(self.FakeLogs(text), (0, 0), expected, 0.05, poll=0.01)
 
     def test_qfn_lines(self):
         self.assertIsNotNone(self.wait("INFO sess_event=turn_saved sess_tokens=1049000"))

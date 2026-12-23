@@ -255,5 +255,19 @@ class PrepareTests(unittest.TestCase):
         self.assertFalse((self.work / "bin").exists())
 
 
+class DefaultJobsTests(unittest.TestCase):
+    def test_default_jobs_is_min_8_quarter_the_cores_with_a_floor_of_1(self):
+        # (the -j default the plan gave the check, extracted to default_jobs() so it can be pinned here:
+        #  min(8, cpus/4), at least 1, and the `or 4` fallback when cpu_count() is None -
+        #  PLAN-tools-suite-fast.md.  main() fills it in only when -j was not given, so an explicit -j wins.)
+        real = os.cpu_count
+        try:
+            for cpus, want in [(1, 1), (2, 1), (4, 1), (8, 2), (16, 4), (32, 8), (40, 8), (None, 1)]:
+                os.cpu_count = lambda c=cpus: c
+                self.assertEqual(H.default_jobs(), want, f"with cpus={cpus}")
+        finally:
+            os.cpu_count = real
+
+
 if __name__ == "__main__":
     unittest.main()

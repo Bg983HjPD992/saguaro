@@ -541,6 +541,12 @@ def sweep(db: Path, jobs: int, tmp: Path) -> tuple:
     return counts, fails
 
 
+def default_jobs() -> int:
+    """-j's default: min(8, cpus/4) (PLAN-tools-suite-fast.md) - the check's compiles are CPU-bound, and more
+    than a quarter of the cores just contends."""
+    return max(1, min(8, (os.cpu_count() or 4) // 4))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--rocm", default=os.environ.get("SAGUARO_HIP_SYNTAX_ROCM") or os.environ.get("ROCM_PATH")
@@ -548,10 +554,14 @@ def main() -> int:
     ap.add_argument("--arch", default="gfx1201")
     ap.add_argument("--ggml", default=str(REPO / "third_party" / "llama.cpp"),
                     help="llama.cpp checkout (default third_party/llama.cpp)")
-    ap.add_argument("-j", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("-j", type=int, default=None,
+                    help="parallel compiles (default min(8, cpus/4): the check's compiles are CPU-bound, and "
+                         "more than a quarter of the cores just contends - PLAN-tools-suite-fast.md)")
     ap.add_argument("--build-dir", default=str(REPO / "scratch" / "hip-syntax"),
                     help="the configure's folder (wiped each run); its stand-ins and temp files live under it")
     a = ap.parse_args()
+    if a.j is None:                       # (PLAN-tools-suite-fast.md: -j defaults to min(8, cpus/4) unless given)
+        a.j = default_jobs()
     rocm, ggml, work = Path(a.rocm).absolute(), Path(a.ggml).absolute(), Path(a.build_dir).absolute()
     work.mkdir(parents=True, exist_ok=True)
 
