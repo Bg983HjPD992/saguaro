@@ -193,6 +193,19 @@ void ep_assign_layer(const NcExperts::Layer& L, const std::vector<double>& use, 
 
 }  // namespace
 
+// DS4_EP's share, read once at the first use (build()'s assign_far and ep_on()'s re-derivation both run
+// it before the pool pick): a malformed NEMOCHONK_EP_SHARE refuses here - a configuration that never runs
+// EP never reads it (the review's nit)
+void NcExperts::read_ep_share() {
+    if (ep_share_read_) return;
+    ep_share_read_ = true;
+    if (const char* sv = std::getenv("NEMOCHONK_EP_SHARE")) {
+        if (!ep_share_ok(sv))
+            throw std::runtime_error(std::string("NEMOCHONK_EP_SHARE=") + sv + ": 0.05 .. 0.95");
+        ep_share_ = nemochonk::model::ep_share(sv);
+    }
+}
+
 void NcExperts::build(const ResidencyOpts& o, const std::string& path) {
     o_ = o;
     path_ = path;
@@ -215,13 +228,11 @@ void NcExperts::build(const ResidencyOpts& o, const std::string& path) {
     }
     if (!o.profile.empty()) load_profile(o.profile);
     // DS4_EP's share (SAGUARO_DS4_EP_SHARE's figure, ds4_model.cu:18530-18536): the partner's pool for the
-    // owner's experts takes this share of the expert room - NEMOCHONK_EP_SHARE, 0.05 .. 0.95, default 0.5
+    // owner's experts takes this share of the expert room - NEMOCHONK_EP_SHARE, 0.05 .. 0.95, default 0.5.
+    // The env is read lazily, at the first layer that actually runs EP (read_ep_share's callers): a
+    // malformed value must not throw for a single / no-EP configuration that would never touch the share
+    // (the review's nit); the refusal shape is ds4_model.cu:18531-18534's
     ep_share_ = 0.5;
-    if (const char* sv = std::getenv("NEMOCHONK_EP_SHARE")) {
-        if (!ep_share_ok(sv))
-            throw std::runtime_error(std::string("NEMOCHONK_EP_SHARE=") + sv + ": 0.05 .. 0.95");
-        ep_share_ = nemochonk::model::ep_share(sv);
-    }
     // expert parallel (DS4_EP's scheme, nc_ep.hpp): each EP layer's experts into the far card's pool by the
     // profile's routing share, the most-routed first while they fit the share's cap - both cards compute
     // their picks at once and the owner's slots take the far's rows where its own table has none
@@ -233,6 +244,7 @@ void NcExperts::build(const ResidencyOpts& o, const std::string& path) {
                 L_[li].far_dev = -1;
                 continue;
             }
+            read_ep_share();
             ep_assign_layer(L_[li], use_[li], ep_share_, far_[li]);
         }
     };
@@ -583,6 +595,7 @@ bool NcExperts::ep_on(int dev) {
             std::find(cand.begin(), cand.end(), li) == cand.end())
             cand.push_back(li);
     // the assignment build() made: the share-capped pool pick (ep_assign_layer, DS4_EP's scheme)
+    read_ep_share();
     std::vector<std::vector<char>> nf(L_.size());
     for (size_t li : cand) ep_assign_layer(L_[li], use_[li], ep_share_, nf[li]);
     auto target = [&](size_t li, size_t e) {
