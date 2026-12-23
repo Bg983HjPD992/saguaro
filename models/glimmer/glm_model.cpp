@@ -1373,7 +1373,12 @@ struct GlimmerModel::Impl {
                 break;
             case gg::kSegTpSandwich: {
                 seg_sandwich2(mb, st.layer_begin + seg.layer, stream);
-                if (seg.layer + 1 == st.layer_end - st.layer_begin && seg.stage + 1 < n_stages)
+                // stage on the front member only: handoff_phase pushes from the front member's B_HAND
+                // (every member's residual is identical after the stage's all-reduces), so the other
+                // members' staging copies are redundant device work at every boundary - the walk stages
+                // from the front alone (:1127), so this keeps the two alike (REVIEW-RESULT's N3)
+                if (mi == (int) st.members.front() && seg.layer + 1 == st.layer_end - st.layer_begin &&
+                    seg.stage + 1 < n_stages)
                     seg_handoff_out(mb, stream);
                 break;
             }
