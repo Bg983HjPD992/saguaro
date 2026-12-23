@@ -10,6 +10,11 @@
 // a two-row width-2 step and the drafter's proposals after a read.  Also the declaration's parts per
 // member, the ScratchView workspace (bitwise vs the owned one) and the planner-sized bind (nothing grows
 // on a step inside the plan's rows).
+//
+// PLAN-gl-speed-tp's two rows: TP2 x 2's logits vs TP4's within the family's bar (the wide pack's two
+// 4-card layouts compared directly - the row splits cut the dots differently, so the sums differ by a
+// few ulps), and the layout key - place_config over mangonel's 2+2 facts: TP2 x 2 the default, TP4
+// selectable by row, the refusals by name.
 #include "glimmer/ref/fixture.hpp"
 
 #include "glimmer/glm_mem.hpp"
@@ -27,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -280,6 +286,8 @@ int main() {
               {"tp4", {{0, 1, 2, 3}}, {6}, 0, false, ex::CommKind::HostBounce},
               {"tp2 x 2", {{0, 1}, {2, 3}}, {3, 6}, 0, false}}},
         };
+        // every layout's logits, by "<pack>/<layout>" - the TP2 x 2 vs TP4 comparison below (PLAN-gl-speed-tp)
+        std::map<std::string, std::vector<float>> runs;
         for (const Pack& pk : packs) {
             auto ref = bind(pk.file, nullptr);
             if (!ref) continue;
@@ -319,6 +327,7 @@ int main() {
                           pk.file, l.name, (long long) rep);
                 const Run got = run(*m, pl, toks);
                 if (!got.ok) continue;
+                runs[std::string(pk.file) + "/" + l.name] = got.logits;
                 const double w = worst_rel(got.logits, base.logits);
                 const bool same = got.logits == base.logits;
                 std::printf("%-24s %-22s cards %d  logits %s (worst rel %.3g)  drafts %s\n", pk.file, l.name, pl.n(),
@@ -332,6 +341,70 @@ int main() {
                 const std::vector<uint64_t> mb = m->member_bytes();
                 CHECK((int) mb.size() == pl.n(), "%s %s: a byte line per card", pk.file, l.name);
             }
+        }
+
+        // ---- PLAN-gl-speed-tp: TP2 x 2 vs TP4 - the two 4-card layouts on the wide pack agree within
+        // the family's documented bar (the E1 1e-5 every layout grades at): the row splits (o, down) cut
+        // the dots differently (TP4 four ways, TP2 x 2 two ways a stage), so their member-order sums
+        // land a few ulps apart - never bitwise, always inside the bar the one-card comparison holds.
+        {
+            const auto t22 = runs.find("tiny-glimmer-wide.gguf/tp2 x 2");
+            const auto t4 = runs.find("tiny-glimmer-wide.gguf/tp4");
+            CHECK(t22 != runs.end() && t4 != runs.end(), "the wide pack ran TP2 x 2 and TP4");
+            if (t22 != runs.end() && t4 != runs.end()) {
+                const double w = worst_rel(t22->second, t4->second);
+                std::printf("wide: tp2 x 2 vs tp4 worst rel %.3g (bar %.0e)\n", w, BAR);
+                CHECK(w <= BAR, "TP2 x 2's logits are within the %.0e bar of TP4's: %.3g", BAR, w);
+            }
+        }
+
+        // ---- the layout key (PLAN-gl-speed-tp: "keep TP4 selectable") - place_config, the host's route
+        // (the config's cards + facts + layout row -> the placement), on the wide pack's geometry over
+        // mangonel's 2+2 facts: the empty layout is exec::choose's answer (TP2 x 2 on the socket pairs),
+        // "mangonel-tp2x2" and "mangonel-tp4" place their rows, an unknown row and TP4 on too few cards
+        // refuse by name.
+        {
+            const gl::Pack wp = gl::load_pack(fixture("tiny-glimmer-wide.gguf"), "", "");
+            auto cfg4 = [&] {
+                sm::ModelConfig cfg;
+                cfg.devices = {0, 1, 2, 3};
+                for (int d = 0; d < 4; ++d) {
+                    ex::DeviceFact f;
+                    f.id = d;
+                    f.name = "Tesla T4";
+                    f.vram_bytes = 15ull << 30;
+                    f.numa_node = d / 2;
+                    f.cc_major = 7;
+                    f.cc_minor = 5;
+                    cfg.topology.devices.push_back(f);
+                }
+                cfg.topology.links.p2p_gbs = {{0, 10.0, 0, 0}, {10.0, 0, 0, 0}, {0, 0, 0, 10.0}, {0, 0, 10.0, 0}};
+                cfg.topology.links.host_gbs = 5.0;
+                return cfg;
+            };
+            auto place_row = [&](const std::string& lay, sg::GlmPlacement* out) {
+                sm::ModelConfig cfg = cfg4();
+                cfg.layout = lay;
+                return sg::place_config(cfg, wp, false, out);
+            };
+            sg::GlmPlacement p;
+            CHECK(place_row("", &p).empty() && p.layout == sg::GlmLayout::tp_stages && p.n() == 4,
+                  "the empty layout on mangonel's 2+2 facts is exec::choose's TP2 x 2");
+            CHECK(place_row("mangonel-tp2x2", &p).empty() && p.layout == sg::GlmLayout::tp_stages &&
+                      p.stages[0].tp == 2 && p.stages[0].within == ex::CommKind::Peer &&
+                      p.stages[0].handoff == ex::CommKind::HostBounce,
+                  "mangonel-tp2x2: TP2 inside each pair (Peer), the hand-off across the sockets (bounce)");
+            CHECK(place_row("mangonel-tp4", &p).empty() && p.layout == sg::GlmLayout::tp && p.stages.size() == 1 &&
+                      p.stages[0].tp == 4 && p.stages[0].within == ex::CommKind::HostBounce,
+                  "mangonel-tp4 stays selectable: one stage of four, its all-reduce crossing the sockets");
+            CHECK(!place_row("no-such-row", &p).empty(), "an unknown layout row refuses by name");
+            sm::ModelConfig two = cfg4();
+            two.devices = {0, 1};
+            two.topology.devices.resize(2);
+            two.layout = "mangonel-tp4";
+            const std::string e2 = sg::place_config(two, wp, false, &p);
+            CHECK(!e2.empty() && e2.find("mangonel-tp4") != std::string::npos,
+                  "TP4 on two cards refuses, naming the row: %s", e2.c_str());
         }
 
         // ---- the ScratchView workspace (one card) and the planner-sized bind
