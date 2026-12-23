@@ -4319,10 +4319,152 @@ def refresh_vision(cfg: dict, moved_aside: bool = False) -> bool:
     return True
 
 
-def checkout_ref(ref: str | None) -> str:
+# (update-stale-shadow, 12-22 mangonel production 1.3.13 -> 1.4.0-rc1: `--update --ref v1.4.0-rc1` died in the
+#  QFN build - 83 errors in pinned.cu, "PadMap is undefined" and the load_experts_ranges overload - because an
+#  UNTRACKED include/strata/ (Nov 18, a hand-made install's copy) sat at the top of the tree, and the engine's
+#  build adds engines/qfn/../../include to its include path, so the stale core/pinned.hpp there shadowed the
+#  tracked engines/qfn/include/strata/core/pinned.hpp.  git walks right over an untracked leftover - the checkout
+#  never touches one, and the dirty check below (--untracked-files=no) never sees it - but the compiler does not
+#  know it is a leftover: it resolves every header through the build's include roots, and the leftover wins
+#  wherever its path matches a tracked header's.  1.3.x installs made by the old copy-in deploys can carry such
+#  leftovers (also many untracked files under engines/qfn/ from the old subtree), so the update's checkout moves
+#  the ones that sit on a build include or source path - or that would shadow a tracked path through one - into
+#  .update-aside-<date>/ at the install's root: kept, never deleted, one line per move naming what moved.)
+
+BUILD_PATH_ROOTS = ("include", "src")     # the top's own build include / source dirs; every engines/<x>/include
+                                          #  and engines/<x>/src joins them (the engine trees' own)
+RUNTIME_INCLUDE_ROOTS = ("runtime/mem/include", "runtime/mem", "runtime/platform/include",
+                         "runtime/sample/include")   # the runtime's include dirs the QFN build puts on its include
+                                          #  path (engines/qfn/CMakeLists.txt): a leftover under one of these
+                                          #  shadows a tracked header through them the same way - the search
+                                          #  reaches them before the engine's own include dir
+
+
+def _build_path_roots(root: Path) -> list[str]:
+    """The tree's build include / source roots relative to root: include/, src/, and every engines/<x>/include/
+    and engines/<x>/src/ - the directories the builds resolve headers and sources through."""
+    roots = list(BUILD_PATH_ROOTS)
+    engines = root / "engines"
+    if engines.is_dir():
+        for d in sorted(p for p in engines.iterdir() if p.is_dir()):
+            roots += [f"engines/{d.name}/include", f"engines/{d.name}/src"]
+    return roots
+
+
+def _include_roots(root: Path) -> list[str]:
+    """The roots a compiler searches for headers, relative to root: the build path roots above plus the runtime's
+    include dirs (RUNTIME_INCLUDE_ROOTS)."""
+    return _build_path_roots(root) + list(RUNTIME_INCLUDE_ROOTS)
+
+
+def _root_under(rel: str, roots: list[str]) -> str | None:
+    """The longest of roots that rel sits strictly under, or None (a root is a directory: rel == root is not
+    under it - a file NAMED like a root is not in it)."""
+    best = None
+    for r in roots:
+        if rel.startswith(r + "/") and (best is None or len(r) > len(best)):
+            best = r
+    return best
+
+
+def _aside_unit(u: str, tracked_dirs: set, root: str) -> str:
+    """What moves for the untracked file u (which sits under the build root `root`): the topmost folder above it
+    that holds no tracked file, and never above `root` itself (a leftover folder goes whole - one move, one line,
+    and no empty folder left in the include path - but the tree around it stays), or u itself when its folder
+    holds tracked files (that folder stays - the tracked files are in it)."""
+    d = u.rsplit("/", 1)[0]                       # u's folder (at or below root)
+    top = ""
+    while d:
+        if d in tracked_dirs:
+            break                                 # this folder holds tracked files: it stays
+        top = d
+        if d == root:
+            break                                 # the tree around the leftover folder stays
+        d = d.rsplit("/", 1)[0] if "/" in d else ""
+    return top or u
+
+
+def stale_shadows(dry: bool = False) -> list[str]:
+    """The update's checkout's untracked leftovers that sit on a build include or source path (include/*,
+    engines/*/include/*, engines/*/src/*, src/*) or that would shadow a tracked path through one of the roots a
+    build includes (update-stale-shadow, above).  Each one moves into ROOT/.update-aside-<date>/ at its own
+    relative path - kept, never deleted - and one line names it; dry lists the same subjects and moves nothing
+    (the --check run's list).  Returns the relative paths moved (or, dry, that would move)."""
+    r = _git(ROOT, "ls-files", "-z")
+    o = _git(ROOT, "ls-files", "--others", "--exclude-standard", "-z")
+    if r.returncode or o.returncode:
+        fail(f"git can't list this folder's tracked / untracked files ({_git_last(r.stderr or o.stderr)}): the "
+             "update cannot tell a leftover from a source file", f"run {ME} --update again")
+    tracked = [p for p in r.stdout.split("\0") if p]
+    untracked = [p for p in o.stdout.split("\0") if p]
+    if not untracked:
+        return []
+    src_roots = _build_path_roots(ROOT)
+    inc_roots = _include_roots(ROOT)
+    tracked_dirs = set()                           # every folder that holds a tracked file, for _aside_unit
+    for t in tracked:
+        d = t.rsplit("/", 1)[0] if "/" in t else ""
+        while d:
+            tracked_dirs.add(d)
+            d = d.rsplit("/", 1)[0] if "/" in d else ""
+    by_root = {r: set() for r in inc_roots}        # a tracked path's shape under each include root: what a
+    for t in tracked:                              #  leftover under another root shadows
+        r = _root_under(t, inc_roots)
+        if r:
+            by_root[r].add(t[len(r) + 1:])
+    moves: list[tuple[str, str]] = []              # (the path that moves, the reason's line)
+    for u in untracked:
+        r = _root_under(u, src_roots)
+        if r:
+            moves.append((_aside_unit(u, tracked_dirs, r),
+                          "an untracked leftover on a build include / source path"))
+            continue
+        r = _root_under(u, inc_roots)
+        if r is None:
+            continue
+        rel = u[len(r) + 1:]
+        for other, rels in by_root.items():
+            if other != r and rel in rels:
+                moves.append((_aside_unit(u, tracked_dirs, r),
+                              f"an untracked leftover that would shadow the tracked {other}/{rel} "
+                              "through a build include path"))
+                break
+    if not moves:
+        return []
+    aside = ROOT / f".update-aside-{time.strftime('%Y-%m-%d')}"
+    units: dict[str, str] = {}                     # the path that moves -> the reason (a leftover folder goes
+    for unit, why in moves:                        #  whole: its first file's reason names the move)
+        units.setdefault(unit, why)
+    out = []
+    for unit, why in sorted(units.items()):
+        out.append(unit)
+        if dry:
+            say(f"  would move {unit} aside: {why} (kept in {aside.name}/, not deleted - nothing moved: "
+                "this run only checks)")
+            continue
+        dst = aside / unit
+        if dst.exists():                           # (a same-day earlier run asided this path: keep both)
+            i = 1
+            while dst.with_name(f"{dst.name}.{i}").exists():
+                i += 1
+            dst = dst.with_name(f"{dst.name}.{i}")
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(ROOT / unit), str(dst))
+        except OSError as e:
+            fail(f"could not move the untracked leftover {unit} aside ({e.strerror or e}): the update would build "
+                 "against it", f"move {unit} aside by hand (any folder out of the tree), then run {ME} --update again")
+        say(f"  moved {unit} aside: {why}; it is kept at {dst.relative_to(ROOT)}, not deleted")
+    return out
+
+
+def checkout_ref(ref: str | None, dry: bool = False) -> str:
     """The git half of --update (and of --setup --ref: a beta / development branch sets up exactly like a release,
     the owner's rule - only the ref differs): refuse a folder changed by hand, fetch, check out the ref (default:
-    the latest release tag) and say what moved.  Returns the ref checked out."""
+    the latest release tag) and say what moved.  Returns the ref checked out.  dry: after the checkout, the
+    untracked leftovers stale_shadows names are listed, not moved (a --check run's list - the checkout itself is
+    not a dry run's: --setup --check --ref has always checked the ref out, and --update --check has always run
+    the update's build half)."""
     if not (ROOT / ".git").exists():
         fail("this folder is not a git checkout, so it cannot move itself to a ref",
              "download the new release into a new folder and set it up there (docs/SETUP.md)")
@@ -4355,6 +4497,9 @@ def checkout_ref(ref: str | None) -> str:
             if r.returncode:
                 fail(f"this folder can't move straight to {ref}'s tip ({_git_last(r.stderr)}); update it by hand: "
                      "git pull", f"reconcile the folder with origin/{ref}, then run {ME} --update --ref {ref} again")
+    # (update-stale-shadow: the untracked leftovers on the build's include / source paths - or that would shadow
+    #  a tracked header through one - go aside now, before any engine build reads them; a --check run lists them)
+    stale_shadows(dry)
     after = _git(ROOT, "rev-parse", "--short", "HEAD").stdout.strip() or "?"
     ok(f"Saguaro {before} -> {after} ({ref}); VERSION {installed_version(ROOT) or '?'}")
     return ref
@@ -4955,7 +5100,10 @@ def do_update(a) -> int:
     # re-exec'd run reads it from the environment (its own HEAD is already the new ref); None when HEAD has not
     # moved, and so there is nothing to put back
     prev_ref = os.environ.pop("SAGUARO_UPDATE_FROM", None) or None
-    ref = checkout_ref(a.ref)
+    # (update-stale-shadow: --check lists the untracked leftovers the checkout would move aside instead of moving
+    #  them; the rest of this run goes on as it always has - --update --check has always run the update's build
+    #  half.  getattr: the test drives of do_update build their args without the flag)
+    ref = checkout_ref(a.ref, dry=bool(getattr(a, "check", False)))
     now = _git(ROOT, "rev-parse", "--short", "HEAD").stdout.strip() or "?"
     moved = bool(running) and _git(ROOT, "rev-parse", "HEAD").stdout.strip() != running
     # the checkout moved the code under this process: the rest of the update (which configs move, what is rebuilt)
@@ -16553,9 +16701,10 @@ def main() -> int:
     if a.ref:
         if not a.setup:
             ap.error("--ref goes with --update or --setup")
-        checkout_ref(a.ref)                               # (a setup at a branch / tag: the checkout moves there
-                                                          #  first, then the normal setup - a beta branch sets up
-                                                          #  exactly like a release, the owner's rule)
+        checkout_ref(a.ref, dry=a.check)                     # (a setup at a branch / tag: the checkout moves there
+                                                              #  first, then the normal setup - a beta branch sets up
+                                                              #  exactly like a release, the owner's rule; --check
+                                                              #  lists the untracked leftovers, moves none)
     version = maya_version()
     say(f"Saguaro {saguaro_version(version)} - {', '.join(FAMILY_SHOWN[f] for f in FAMILIES[:-1])} or "
         f"{FAMILY_SHOWN[FAMILIES[-1]]} on your own GPU(s).")

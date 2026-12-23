@@ -55,6 +55,13 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../runtime/platform/include)
 # tools/gen_tuning_table.py) that nv_defaults.cpp / arch_defaults.cpp read instead of their hand-written
 # switches.  Directory scope on purpose, as the Ledger's above: the engine, its tests and the benches all
 # compile the lookups.
+# (update-stale-shadow, 12-22 mangonel: the engine's own include dir joins the path HERE, ahead of the top's
+#  (../../include, just below): CMake puts the directory-scope entries on a target's compile line before the
+#  target's own (target_include_directories appends), and the engine's own include is added by the targets
+#  below - so a stale UNTRACKED include/strata/ left by a hand-made install at the top of the tree shadowed
+#  this tree's strata/core/pinned.hpp through the path below (83 errors in pinned.cu).  The same dir the
+#  targets carry themselves, only earlier; no header path exists in both trees, so nothing else moves.)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../include)
 
 # The fat-binary target list (PLAN-p6-kernel-registry, P6 item 2): the build's CUDA/HIP target list

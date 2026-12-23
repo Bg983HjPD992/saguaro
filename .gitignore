@@ -12,6 +12,9 @@ bench/micro/*.txt
 !serve/testdata/*.log
 !tools/card_tests/testdata/page_load/*/*.log
 build*/
+# the --update checkout moves stale untracked leftovers that shadowed the build's include paths into
+# .update-aside-<date>/ (saguaro.py's stale_shadows): kept, never deleted, but not source either
+.update-aside-*/
 pack/
 logs/
 __pycache__/
