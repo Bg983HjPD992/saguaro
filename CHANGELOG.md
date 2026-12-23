@@ -123,6 +123,8 @@ on every host, not release candidates.
   64 GB of RAM or more. It recommended 1M, then refused it at the last step. It now recommends a context
   that fits, 512K or 256K.
 - Setup no longer crashes on a config whose `"gpu"` is a plain number (`1` instead of `[1]`).
+- After a cancelled `--update`, the next one builds the engine and the picture reader again. Before, it could say
+  "up to date" and keep the old ones under the new version.
 - Web page: one damaged chat in the browser's storage no longer stops the page from starting (#38). It is skipped with a
   note, the other chats load, and the model's name and the tools no longer wait on the chat store.
 - MCP tools: a call that leaves the server's name off (`replace_in_file` for `workstation__replace_in_file`, as Qwen4

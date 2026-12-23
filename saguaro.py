@@ -4850,6 +4850,21 @@ def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | 
     return verdict, ""
 
 
+def files_before(*paths) -> dict:
+    """Small records (build stamps) as they are before a build: path -> bytes, None for a file that is not there."""
+    return {p: p.read_bytes() if p.is_file() else None for p in paths}
+
+
+def put_files_back(kept: dict) -> None:
+    """files_before's records back as they were: a record the build wrote where there was none goes."""
+    for p, data in kept.items():
+        if data is None:
+            p.unlink(missing_ok=True)
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+
+
 def restore_engine_prev(p_name: str, exe: Path, aside: Path | None, backup: Path | None,
                         lib_stage: list, stamp_before: bytes | None) -> Path | None:
     """The files from before go back (do_update's failed-build restore, shared with the CTX-8 cancel - D-033's
@@ -5399,6 +5414,10 @@ def do_update(a) -> int:
             failed.append(p)
             continue
         stamp_before = STAMP.read_bytes() if STAMP.exists() else None      #  the config's exe says: a relative or
+        # (the engine's own record and clean marker, build/<target>.stamp and .clean: --update's "up to date" reads
+        #  them, so they go back with the engine; and the picture reader's stamp, with the reader)
+        own = engine_stamp_target(cfg)
+        engine_records = files_before(*([BUILD / f"{own}.stamp", BUILD / f"{own}.clean"] if own else []))
         exe_before = old.read_bytes() if old.is_file() else None             #  symlinked path must back the same
         #  file the build swaps)
         # The engine from before, kept where the build cannot take it with the folder it rebuilds (#805's rule: a
@@ -5415,6 +5434,7 @@ def do_update(a) -> int:
                 lib_stage.append((lib, stage_update_prev(lib, stage)))
         vis = cfg.get("vision")
         vexe = Path(str(vis["exe"])).resolve() if isinstance(vis, dict) and vis.get("exe") else None
+        reader_records = files_before(*([QFN_VSTAMP if vexe.name.startswith("vision-qfn") else VSTAMP] if vexe else []))
         vold, vaside = vexe, None
         vbackup = None
         if vexe is not None and vexe.is_file():                # (the reader from before, kept as the engine's: a
@@ -5480,11 +5500,13 @@ def do_update(a) -> int:
         if broken:
             if phase == "engine":
                 aside = restore_engine_prev(p.name, exe, aside, backup, lib_stage, stamp_before)
+                put_files_back(engine_records)
                 vaside = restore_reader_aside(p.name, vexe, vaside)
             else:
                 # (the engine was built and stays - its copy from before goes with the staging folder; only the
                 #  reader goes back to the one from before)
                 vaside = restore_reader_prev(p.name, vexe, vaside, vbackup)
+                put_files_back(reader_records)
             shutil.rmtree(stage, ignore_errors=True)          # (the copies from before have done their work)
             clear_aside(aside, p.name)                        # (the files from before, moved aside because a
             clear_aside(vaside, p.name)                       #  process ran them: gone when nothing holds them)
@@ -5527,7 +5549,9 @@ def do_update(a) -> int:
                      f"{UPDATE_BLOCKED}, the server shows it under /health until an update completes")
                 write_update_blocked_note(p, verdict, why_stopped)
                 aside = restore_engine_prev(p.name, exe, aside, backup, lib_stage, stamp_before)
+                put_files_back(engine_records)
                 vaside = restore_reader_prev(p.name, vexe, vaside, vbackup)
+                put_files_back(reader_records)
                 if prev_ref:
                     r = _git(ROOT, "checkout", prev_ref)    # (D-033's "stay": the checkout goes back to the
                     if r.returncode:                        #  ref this run moved it from - the old release

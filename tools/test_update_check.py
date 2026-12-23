@@ -257,6 +257,53 @@ class UpdatePlanCheck(unittest.TestCase):
         self.assertEqual(len(note["choices"]), 3)
         self.assertFalse((inst.build / SG.UPDATE_PREV_DIR).exists())
 
+    def test_the_update_after_a_cancelled_one_builds_the_engine_again(self):
+        """(the cancel put the engine and MAYA-BUILD.json back but left the new build/<target>.stamp: the next --update
+        read "up to date" from it and kept the old engine under the new version.)"""
+        inst = FakeInstall(self.tmp / "prod")
+        record, marker = inst.build / "maya.stamp", inst.build / "maya.clean"
+        for before in (None, b'{"stamp": "from-before"}'):          # (no record yet, as 1.3.x's older engines; and one)
+            for f in (record, marker):
+                f.unlink(missing_ok=True) if before is None else f.write_bytes(before)
+            inst.invalid()
+            built = []
+            self.assertEqual(inst.run_update(built, ask_answer="3")[0], 1)
+            self.assertEqual(built, ["maya"])
+            for f in (record, marker):
+                self.assertEqual(f.read_bytes() if f.exists() else None, before, f.name)
+        inst.verdict, inst.rc = dict(inst.VALID), 0
+        built = []
+        self.assertEqual(inst.run_update(built)[0], 0)
+        self.assertEqual(built, ["maya"])
+        self.assertNotEqual(inst.exe["glm"].read_text(), "engine-glm-before")
+
+    def test_a_cancel_puts_the_picture_readers_stamp_back_with_the_reader(self):
+        """(else the next --update takes the old reader for the new one and never compiles it.)"""
+        for folder, name in (("build-vision", "vision-glm"), ("build-vision-qfn", "vision-qfn")):
+            for before in (None, b'{"src": "old-reader"}'):
+                with self.subTest(reader=name, stamp=before):
+                    inst = FakeInstall(self.tmp / f"{name}-{before is None}")
+                    inst.invalid()
+                    vexe = inst.root / folder / "bin" / name
+                    vexe.parent.mkdir(parents=True)
+                    vexe.write_text("reader-before")
+                    vstamp = inst.root / folder / "MAYA-BUILD.json"
+                    if before is not None:
+                        vstamp.write_bytes(before)
+                    cfg = json.loads(inst.configs["glm"].read_text())
+                    inst.configs["glm"].write_text(json.dumps({**cfg, "vision": {"exe": str(vexe)}}))
+
+                    def build(*_a, **_k):
+                        vexe.write_text("reader-after")
+                        vstamp.write_text('{"src": "new"}')
+                        return True
+                    with patch.object(SG, "compile_vision", side_effect=build) as a, \
+                            patch.object(SG, "compile_vision_qfn", side_effect=build) as b:
+                        self.assertEqual(inst.run_update([], ask_answer="3")[0], 1)
+                    self.assertEqual(a.call_count + b.call_count, 1)         # (the reader was built, then taken back)
+                    self.assertEqual(vexe.read_text(), "reader-before")
+                    self.assertEqual(vstamp.read_bytes() if vstamp.exists() else None, before)
+
     def test_an_invalid_config_unattended_stops_without_asking(self):
         """(D-033's unattended half: --yes (or a service, or no tty) - the update stops before switching without
         asking, the files from before go back, and the note says the choice needed (the log names it too)."""
