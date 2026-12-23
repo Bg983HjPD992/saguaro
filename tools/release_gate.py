@@ -2150,10 +2150,11 @@ if (-not $hold) { Write-Output "the engine file could not be held"; exit 1 }
 $cfg = Join-Path $BETA "scratch\\gate-update-config.json"
 New-Item -ItemType Directory -Force -Path (Split-Path $cfg) | Out-Null
 $exe_abs = (Resolve-Path $exe).Path
-[System.IO.File]::WriteAllText($cfg, (@{ exe = $exe_abs; backend = "cuda" } | ConvertTo-Json))
 $stampPath = "build\\MAYA-BUILD.json"
 $stamp = Get-Content $stampPath -Raw | ConvertFrom-Json
 if (-not $stamp) { Write-Output "no build stamp ($stampPath): the setup step builds the engine"; exit 1 }
+# (lib_dirs as the setup writes them: without CUDA's folder the update's plan check cannot start the engine)
+[System.IO.File]::WriteAllText($cfg, (@{ exe = $exe_abs; backend = "cuda"; lib_dirs = @($stamp.lib_dirs) } | ConvertTo-Json))
 $stamp.src = "0000000000000000000000000000000000000000"   # staled on purpose: the update must rebuild
 [System.IO.File]::WriteAllText((Resolve-Path $stampPath).Path, ($stamp | ConvertTo-Json -Depth 6))
 # an engine source touched, so the rebuild has something to do: the checkout is already at the ref the setup
