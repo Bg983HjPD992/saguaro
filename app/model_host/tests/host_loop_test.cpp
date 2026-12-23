@@ -17,11 +17,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <unistd.h>   // the draft-line case's stderr capture (pipe / dup2): the tests are POSIX-only here
 
 namespace sm = saguaro::model;
 using namespace saguaro;
@@ -523,6 +526,103 @@ void cases(bool device) {
         CHECK(a.ev.s[1].finish == "error" && !a.ev.s[1].error.empty());
         CHECK(b.ev.s[1].finish == "stop");
         CHECK(b.ev.s[1].toks == toy::toy_greedy(p2, 50, ref[5]));
+    }
+    {   // nc-gl-draft-measure: the per-request draft line finish() prints - the fields the card tool reads
+        // (tools/card_tests/draft_measure.py parses exactly this shape): tokens, steps, drafts offered and
+        // accepted, the acceptance by position summing to them, and the solo-step timing fields.
+        auto capture = [](const std::function<void()>& run) {
+            std::string text;
+            std::fflush(stderr);
+            int fds[2] = {-1, -1};
+            const int saved = dup(STDERR_FILENO);
+            if (pipe(fds) == 0 && saved >= 0) {
+                dup2(fds[1], STDERR_FILENO);
+                close(fds[1]);
+                run();
+                std::fflush(stderr);
+                dup2(saved, STDERR_FILENO);
+                char buf[4096];
+                ssize_t got;
+                while ((got = read(fds[0], buf, sizeof(buf))) > 0) text.append(buf, (size_t) got);
+            }
+            if (saved >= 0) close(saved);
+            if (fds[0] >= 0) close(fds[0]);
+            return text;
+        };
+        auto num_after = [](const std::string& s, const std::string& key) -> long long {
+            const size_t p = s.find(key);
+            if (p == std::string::npos) return -1;
+            size_t i = p + key.size();
+            while (i < s.size() && s[i] == ' ') ++i;
+            return std::strtoll(s.c_str() + i, nullptr, 10);
+        };
+        auto done_line = [](const std::string& text) {
+            const size_t p = text.find("[host] slot 0 done");
+            if (p == std::string::npos) return std::string();
+            const size_t e = text.find('\n', p);
+            return text.substr(p, e == std::string::npos ? std::string::npos : e - p);
+        };
+        Rig r(device, 2, 3);
+        r.submit(0, p1, 30);
+        const std::string text = capture([&] { r.run(); });
+        const std::string line = done_line(text);
+        CHECK(!line.empty());
+        CHECK(line.find("(length)") != std::string::npos);
+        CHECK(line.find("30 tokens") != std::string::npos);
+        CHECK(num_after(line, "drafts ") == r.ev.s[0].accepted);
+        CHECK(num_after(line, " of ") == r.ev.s[0].offered);
+        long long steps = -1;
+        {   // "N tokens in T ms, S steps;"
+            const size_t c = line.find(" ms, ");
+            CHECK(c != std::string::npos);
+            if (c != std::string::npos) steps = std::strtoll(line.c_str() + c + 5, nullptr, 10);
+        }
+        CHECK(steps > 0);
+        {   // "S solo steps:" - the figure sits BEFORE the key (unlike the ones num_after reads)
+            long long solo = -1;
+            const size_t p = line.find("solo steps:");
+            CHECK(p != std::string::npos);
+            if (p != std::string::npos) {
+                size_t i = p;
+                while (i > 0 && line[i - 1] == ' ') --i;
+                const size_t d0 = i;
+                while (i > 0 && line[i - 1] >= '0' && line[i - 1] <= '9') --i;
+                if (i < d0) solo = std::strtoll(line.c_str() + i, nullptr, 10);
+            }
+            CHECK(solo == steps);   // one row the whole time: every step was solo
+        }
+        CHECK(line.find("verify ") != std::string::npos && line.find(" ms/step, draft ") != std::string::npos);
+        // the acceptance by position: every pair's sums are the request's accepted / offered
+        {
+            const size_t p = line.find("accepted by position ");
+            CHECK(p != std::string::npos);
+            long long ok_sum = 0, tested_sum = 0;
+            size_t i = p + std::string("accepted by position ").size();
+            const size_t e = line.find(';', i);
+            CHECK(e != std::string::npos);
+            bool any = false;
+            while (i < e) {
+                long long d = -1, ok = -1, tested = -1;
+                int used = 0;
+                const int got = std::sscanf(line.c_str() + i, "%lld:%lld/%lld%n", &d, &ok, &tested, &used);
+                if (got != 3 || d < 1 || ok < 0 || tested < 0 || ok > tested) break;
+                ok_sum += ok;
+                tested_sum += tested;
+                any = true;
+                i += (size_t) used;
+                while (i < e && line[i] == ' ') ++i;
+            }
+            CHECK(any);
+            CHECK(ok_sum == r.ev.s[0].accepted);
+            CHECK(tested_sum == r.ev.s[0].offered);
+        }
+        Rig off(device, 2, 0);
+        off.submit(0, p1, 30);
+        const std::string off_line = done_line(capture([&] { off.run(); }));
+        CHECK(!off_line.empty());
+        CHECK(off_line.find("drafts 0 of 0 accepted") != std::string::npos);
+        CHECK(off_line.find("accepted by position none") != std::string::npos);
+        CHECK(off_line.find("verify ") != std::string::npos);   // the plain step still carries its time
     }
 }
 
