@@ -116,6 +116,9 @@ The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answ
 on every host, not release candidates.
 
 **1.4.0-rc2 - fixed since rc1**
+- Tools: the engine runs of `tools/qfn/kl.py`, `tools/qfn/speed.py`, the calibration and `--bench` now use the config's
+  `"settings"` block, as the server does (#33). Before, every key in the block was off in those runs, so a comparison
+  of such a key measured nothing.
 - A prompt read or an answer pausing about half a second to a second, once a minute, with one card sitting idle:
   something on the host reading PSS or `/proc/<pid>/smaps` of the engine's process (Proxmox's ksmtuned runs
   `ps -C kvm -o pss` every ~61 s, and some monitoring agents do the same) blocks the engine's launching thread.

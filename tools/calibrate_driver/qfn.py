@@ -105,30 +105,38 @@ def decide(off: float, on: float, min_gain: float = MIN_GAIN) -> str:
     return "on" if off > 0 and on > off * (1.0 + min_gain) else "off"
 
 
-def start_qfn_engine(cfg: dict):
+def start_qfn_engine(cfg: dict, config_path=None):
     """`start_engine` for both calibration harnesses: the draft family's hands it the config of the side it measures,
     the strata family's the args list; either way it starts QFN the way its server does (serve/server.py's start_qfn):
     the batch driver serve/qfn_engine.py, its engine_args (the config's, the layer split, --batch from "parallel",
-    --pool-cores, the draft settings) and its child_env."""
+    --pool-cores, the draft settings), the config's "settings" block as --settings-file when `config_path` names the
+    config on disk (the path, never the values - GitHub #33: without it a key in the block is OFF in the calibration
+    too), and its child_env."""
 
     def start(side):
         c = dict(side) if isinstance(side, dict) else {**cfg, "args": list(side)}
         c = {**c, "args": [str(x) for x in c.get("args") or []]}
         from serve import qfn_engine as QE
-        return QE.StrataEngine(c["exe"], QE.engine_args(c), cwd=c.get("cwd"), log=c.get("log"), env=QE.child_env(c))
+        argv = QE.engine_args(c)
+        if config_path is not None:
+            import settings_schema
+            argv += settings_schema.qfn_settings_args(c, config_path)
+        return QE.StrataEngine(c["exe"], argv, cwd=c.get("cwd"), log=c.get("log"), env=QE.child_env(c))
 
     return start
 
 
-def run(cfg: dict, say=print, start_engine=None) -> dict:
+def run(cfg: dict, say=print, start_engine=None, config_path=None) -> dict:
     """Both sides measured, without the drafts first: {"off": {...}, "on": {...}, "keep": "on" or "off", "gain":
     the drafts' speed over no-drafting's - 1}.  `start_engine(cfg)` returns a started engine (a stand-in in
     tests).  Raises when a side could not be measured.
     The harness's sustained-speed numbers are this family's (MIN_TOKENS/DOC_TOKENS) for the two sides' runs, as
     the old tool set them on the harness module; the harness itself is reached through calibrate_draft, so the
-    patches a test sets there (requests, measure) reach this run exactly as the old module-global calls did."""
+    patches a test sets there (requests, measure) reach this run exactly as the old module-global calls did.
+    `config_path` (the config's file on disk) is what the started engine's "settings" block is read from when this
+    run builds its own start_engine - None leaves the block off, as before."""
     if start_engine is None:
-        start_engine = start_qfn_engine(cfg)
+        start_engine = start_qfn_engine(cfg, config_path)
     saved = D.MIN_TOKENS, D.DOC_TOKENS
     D.MIN_TOKENS, D.DOC_TOKENS = MIN_TOKENS, DOC_TOKENS
     res: dict = {}

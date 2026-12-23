@@ -11,6 +11,21 @@ and the memory split (VRAM in use, the engine's RSS, its RAM-tier and GPU-cache 
 import argparse, json, os, pathlib, re, subprocess, sys, threading, queue, time
 
 IM_START = 248045
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import settings_schema  # noqa: E402  tools/settings_schema.py: the settings schema - qfn_settings_args, the one
+#  --settings-file builder the server and every engine-starting tool share (GitHub #33: a key in a config's
+#  "settings" block never reaches the engine unless the run carries the config's path)
+
+
+def engine_cmd(cfg, config_path, extra):
+    """The sweep's engine start: the config's own args, then the config's "settings" block as --settings-file
+    (the config's absolute path, never the values - the one builder tools/settings_schema.py's
+    qfn_settings_args, as the server's start uses), then the run's extra --arg entries.  A bad "settings"
+    block raises settings_schema.SettingsError before anything spawns (GitHub #33: without the flag a key
+    in the block is OFF in this sweep too)."""
+    return [cfg["exe"], "--serve", *cfg["args"], *settings_schema.qfn_settings_args(cfg, config_path), *extra]
 
 
 def vram_used_mib(cfg):
@@ -57,7 +72,10 @@ def main():
         if key == "CUDA_VISIBLE_DEVICES":
             env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     env.update({k: str(v) for k, v in (cfg.get("env") or {}).items()})
-    cmd = [cfg["exe"], "--serve", *cfg["args"], *a.arg]
+    try:
+        cmd = engine_cmd(cfg, a.config, a.arg)
+    except settings_schema.SettingsError as e:   # a bad "settings" block stops the sweep before the engine spawns
+        raise SystemExit(f"{a.config}: config_invalid: " + "; ".join(str(p) for p in e.problems)) from e
     out = pathlib.Path(a.out)
     log = open(out.with_suffix(".engine.log"), "w")
     vram0 = vram_used_mib(cfg)

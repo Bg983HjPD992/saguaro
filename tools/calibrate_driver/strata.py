@@ -117,14 +117,24 @@ class Session:
             self.rate()
 
 
-def run(cfg: dict, say=print, start_engine=None) -> dict:
+def run(cfg: dict, say=print, start_engine=None, config_path=None) -> dict:
     """Measure on the engine `cfg` describes; returns {"settings": {flag: value}, "report": {...}}.
-    `start_engine(args)` returns a started engine (serve.server.StrataEngine or a stand-in in tests)."""
+    `start_engine(args)` returns a started engine (serve.server.StrataEngine or a stand-in in tests).
+    `config_path` (the config's file on disk) is what the started engine's "settings" block is read from when this
+    run builds its own start_engine - the one builder tools/settings_schema.py's qfn_settings_args appends
+    --settings-file <the absolute path>, the path never the values (GitHub #33: without it a key in the block is
+    OFF in the tuning sweep too, and the kept --pcie-frac / --spec-min-p / --pool-workers are measured with the
+    block off); None leaves the block off, as before.  A bad block raises SettingsError before the first start."""
     if start_engine is None:
         from serve.server import StrataEngine, child_env
+        settings_argv: list = []
+        if config_path is not None:
+            import settings_schema
+            settings_argv = settings_schema.qfn_settings_args(cfg, config_path)
 
         def start_engine(args):
-            return StrataEngine(cfg["exe"], args, cwd=cfg.get("cwd"), log=cfg.get("log"), env=child_env(cfg))
+            return StrataEngine(cfg["exe"], list(args) + settings_argv, cwd=cfg.get("cwd"), log=cfg.get("log"),
+                                env=child_env(cfg))
     import strata_tokenizer as ST
     tpath = Path(cfg["tokenizer"])
     vocab = json.loads((tpath / "vocab.json").read_text(encoding="utf-8"))

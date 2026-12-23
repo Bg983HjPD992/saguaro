@@ -7728,7 +7728,7 @@ def qfn_hardware_calibration(cfg_path: Path) -> bool:
     log = cfg.get("log")
     since = os.path.getsize(log) if log and os.path.isfile(log) else 0
     try:
-        res = CALH.run(cfg, say=say, start_engine=CQ.start_qfn_engine(cfg))
+        res = CALH.run(cfg, say=say, start_engine=CQ.start_qfn_engine(cfg, cfg_path))
     except Exception as e:                             # never stops a setup or a start: the config's settings stay
         warn(f"the tuning did not finish ({e}): the config's settings stay")
         why = CAL.engine_error(log, since)
@@ -7775,7 +7775,7 @@ def qfn_draft_calibration(cfg_path: Path) -> bool | None:
     log = cfg.get("log")
     since = os.path.getsize(log) if log and os.path.isfile(log) else 0
     try:
-        res = CQ.run(cfg, say=say)
+        res = CQ.run(cfg, say=say, config_path=cfg_path)
     except Exception as e:                             # the config stays as it was
         warn(f"the drafter could not be measured ({e}): nothing changed - Saguaro keeps its current choice; "
              f"{ME} --speed-calibration tries again")
@@ -8687,16 +8687,26 @@ def bench_build_dir(cfg: dict) -> Path | None:
     return exe.parent.parent if (exe.parent.parent / "CMakeCache.txt").exists() else None
 
 
-def bench_start_command(cfg: dict, tok=None) -> tuple:
+def bench_start_command(cfg: dict, tok=None, config_path=None) -> tuple:
     """--bench's engine command and environment: QFN's batch driver started the way its server starts it
     (serve/server.py's start_qfn -> serve/qfn_engine.py: its engine_args - the config's args, the layer split,
-    --batch from "parallel", --pool-cores, the draft settings - and its child_env; with `tok` its reasoning-effort
-    arguments too), every other family the line driver's command (serve/server.py's engine_args)."""
+    --batch from "parallel", --pool-cores, the draft settings - the config's "settings" block as --settings-file
+    when `config_path` names the config on disk (the path, never the values; GitHub #33: without it a key in the
+    block is OFF in the bench too), and its child_env; with `tok` its reasoning-effort arguments too), every other
+    family the line driver's command (serve/server.py's engine_args)."""
     if config_family(cfg) == "qfn":
         from serve import qfn_engine as QE
         exe = cfg["exe"] if Path(cfg["exe"]).is_absolute() else str(Path(cfg.get("cwd") or ROOT) / cfg["exe"])
         effort = (QE.effort_end_args(cfg, exe, tok) or []) if tok is not None else []
-        return [exe, "--serve"] + QE.engine_args(cfg) + effort, QE.child_env(cfg)
+        argv = QE.engine_args(cfg) + effort
+        if config_path is not None:
+            try:
+                argv += settings_schema.qfn_settings_args(cfg, config_path)
+            except settings_schema.SettingsError as e:
+                fail("the config's settings block is invalid (config_invalid: "
+                     + "; ".join(str(p) for p in e.problems) + ")",
+                     "fix the block (config/settings.toml, docs/SETTINGS.md), then run --bench again")
+        return [exe, "--serve"] + argv, QE.child_env(cfg)
     import serve.server as SV
     return [cfg["exe"], "--serve"] + SV.engine_args(cfg), SV.child_env(cfg)
 
@@ -9001,7 +9011,7 @@ def _bench_held(cfg_path, cfg, version, compare, rounds, wait_min, lock_ok, toke
             #  the user's own folder is neither read nor written by the bench.  defect 2: with --bench-out the
             #  folder sits under that DIR, not under the Saguaro folder being benchmarked.)
             bcfg = MB.bench_session_conversations(cfg, config_family(cfg), out_dir)
-            cmd, env = bench_start_command(bcfg, tok)  # (QFN's batch driver as its server starts it; the rest: SV's)
+            cmd, env = bench_start_command(bcfg, tok, cfg_path)  # (QFN's batch driver as its server starts it, the config's settings block with it; the rest: SV's)
             here = start(bcfg, cmd, env, "")
             before = MB.learned_listing(ROOT, cfg)
             run = MB.run_session(here, chats, prompts, warm, "", say,
@@ -9157,7 +9167,10 @@ def bench_compare(cfg, cfg_path, spec, rounds, start, chats, prompts, warm, base
         other side, on the same pack - kept (12-01 release sweep: from round 2 on, the 2K / 8K prompts "read" a
         handful of new tokens and printed ~7 tok/s; the user's own conversation folders stay untouched)."""
         c = MB.throwaway_conversations(ocfg if side == "other" else cfg, conv / f"{tag}-{side}", family)
-        cmd, env = bench_start_command(c, tok)
+        # (the settings block both sides read is the user's config's - ocfg only remaps the exe and cwd, so
+        #  cfg_path serves both and the two sides' commands stay equal but for the mapped exe and the session's
+        #  own folder, the 11-30 mortar fault's guard)
+        cmd, env = bench_start_command(c, tok, cfg_path)
         return start(c, cmd, env, "" if side == "this" else "-other")
     learned = MB.LearnedState(ROOT, cfg, work / "learned-snapshot")
     runs = {"this": [], "other": []}

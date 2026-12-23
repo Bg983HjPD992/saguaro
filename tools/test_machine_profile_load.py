@@ -184,7 +184,7 @@ class DriverWritesLoaderFinds(unittest.TestCase):
         cfg = {"model_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL", "args": ["--pack", "p"]}
         cards = lambda *a, **k: [("0x10de", "0x1eb8")] * 4
         with tempfile.TemporaryDirectory() as d, patch.object(PF, "drm_nvidia_cards", cards), \
-                patch.object(DM_STRATA, "run", lambda c, say=print, start_engine=None: self.RESULT):
+                patch.object(DM_STRATA, "run", lambda c, say=print, start_engine=None, config_path=None: self.RESULT):
             notes = []
             CDV.run_family("strata", cfg, say=lambda *a, **k: None, profile_dir=d, driver_major=MAJOR,
                            date=DATE, note=notes.append)
@@ -203,7 +203,7 @@ class DriverWritesLoaderFinds(unittest.TestCase):
     def test_a_device_flag_the_config_does_not_name_is_said(self):
         with tempfile.TemporaryDirectory() as d, \
                 patch.object(PF, "drm_nvidia_cards", lambda *a, **k: [("0x10de", "0x1eb8")]), \
-                patch.object(DM_STRATA, "run", lambda c, say=print, start_engine=None: self.RESULT):
+                patch.object(DM_STRATA, "run", lambda c, say=print, start_engine=None, config_path=None: self.RESULT):
             notes = []
             CDV.run_family("strata", {"model_name": "m"}, say=lambda *a, **k: None, profile_dir=d,
                            device="nv:custom", driver_major=MAJOR, date=DATE, note=notes.append)

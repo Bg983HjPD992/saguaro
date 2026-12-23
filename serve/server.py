@@ -12251,15 +12251,13 @@ def qfn_settings_args(cfg: dict, config_path) -> list[str]:
     UPDATE 1, D-041): --settings-file <absolute path of the model config>,
     and the engine reads only the "settings" block itself (engines/qfn/include/strata/core/settings_file.hpp).
     A config without the block is valid (every 1.3.10 config passes) and still carries the flag - the engine's
-    reader defaults the block, so the feature-off path is the behaviour it has always had."""
-    problems = settings_schema.validate_config(cfg)
-    if problems:
-        raise ConfigInvalid("config_invalid: " + "; ".join(str(p) for p in problems))
+    reader defaults the block, so the feature-off path is the behaviour it has always had.  The argv itself is
+    tools/settings_schema.py's qfn_settings_args - the one implementation the tools that start the engine from
+    a config share (GitHub #33: a key in the block never reaches the engine unless the run carries it)."""
     try:
-        settings_schema.resolve(cfg.get("settings") or {})   # the block resolves; its values stay the engine's to read
-    except settings_schema.SettingsError as e:               # (belt: resolve refuses what validate refuses)
+        return settings_schema.qfn_settings_args(cfg, config_path)
+    except settings_schema.SettingsError as e:               # the block's problems: the load stops as ConfigInvalid
         raise ConfigInvalid("config_invalid: " + "; ".join(str(p) for p in e.problems)) from e
-    return ["--settings-file", os.path.abspath(str(config_path))]
 
 
 def start_qfn(cfg: dict, tok, config_path, vmem_file: Path | None = None):

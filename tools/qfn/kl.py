@@ -31,6 +31,11 @@ TAIL = 1024
 TOK_DIR = os.environ.get("QFN_TOKENIZER", "/opt/llm/models/Qwen3.8-Flash-Next-UD-Q4_K_XL/pack/tokenizer")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = str(ROOT / "engines" / "qfn")
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import settings_schema  # noqa: E402  tools/settings_schema.py: the settings schema - qfn_settings_args, the one
+#  --settings-file builder the server and every engine-starting tool share (GitHub #33: a key in a config's
+#  "settings" block never reaches the engine unless the run carries the config's path)
 # The prompt sources, repo-relative and fixed (every host at this commit builds the same set): the operations
 # docs, the CI's YAML, the design notes - concatenated, each prompt takes its `head` tokens from the front.
 OPS_DOCS = ["docs/USING.md", "docs/SETUP.md", "docs/TUNING.md", "docs/TROUBLESHOOTING.md",
@@ -215,7 +220,7 @@ def cmd_build(a):
 
 
 # ------------------------------------------------------------------------------------------------ run
-def engine_cmd(cfg, short_read):
+def engine_cmd(cfg, short_read, config_path=None):
     src, args, i = list(cfg["args"]), [], 0
     while i < len(src):
         if src[i] in DROP_VALUE:
@@ -225,7 +230,10 @@ def engine_cmd(cfg, short_read):
         i += 1
     if len(cfg.get("gpu") or []) > 1 and "--layer-split" not in args:
         args += ["--layer-split", str(cfg.get("layer_split") or "auto")]
-    return [cfg["exe"], "--serve", *args, *FIXED, "--short-read", str(short_read)]
+    cmd = [cfg["exe"], "--serve", *args, *FIXED, "--short-read", str(short_read)]
+    if config_path is not None:   # GitHub #33: the config's "settings" block reaches the engine as its path
+        cmd += settings_schema.qfn_settings_args(cfg, config_path)   # (the block, never the values; a bad block stops here)
+    return cmd
 
 
 def cmd_run(a):
@@ -251,7 +259,10 @@ def cmd_run(a):
                 "SAGUARO_DUMP_FIRST_LOGITS": str(out / "first")})
     if st.get("im_end") is not None:   # the logpos extra column's id: the engine's own default is Qwen3.8's
         env["SAGUARO_LOGPOS_EXTRA"] = str(st["im_end"])
-    cmd = engine_cmd(cfg, st["short_read"]) + a.arg
+    try:
+        cmd = engine_cmd(cfg, st["short_read"], a.config) + a.arg
+    except settings_schema.SettingsError as e:   # a bad "settings" block stops the run before the engine spawns
+        raise SystemExit(f"{a.config}: config_invalid: " + "; ".join(str(p) for p in e.problems)) from e
     print("engine:", " ".join(cmd), flush=True)
     print("env:", " ".join(f"{k}={v}" for k, v in sorted(env.items()) if k.startswith(("SAGUARO_", "CUDA_", "HIP_"))), flush=True)
     if a.dry_run:

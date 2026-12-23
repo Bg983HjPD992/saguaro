@@ -388,9 +388,6 @@ KEY_PINS = {
         "reasoning_budget_tokens": K("thinking_budget"),
         "reasoning_effort": K("reasoning_effort"),
         "sampling": K("sampling"),
-        "settings": X("the settings block itself - the mechanism's entry (qfn_settings_args validates and "
-                      "resolves the block before the engine spawns; the block's name is the schema's "
-                      "container, not an entry)"),
         "slot_save_path": K("slot_save_path"),
         "thinking_budget": K("thinking_budget"),
         "threads": K("vision.threads"),
@@ -443,6 +440,13 @@ KEY_PINS = {
     "engines/qfn/strata_control/draft_layer.py": {
         "args": X(ENGINE_ARGS),
         "mtp": K("mtp"),
+    },
+    "tools/settings_schema.py": {
+        # (GitHub #33: the block's read moved here with the --settings-file builder - serve/server.py's
+        #  qfn_settings_args is now a thin wrapper over it, and every engine-starting tool shares this one)
+        "settings": X("the settings block itself - the mechanism's entry (qfn_settings_args validates and "
+                      "resolves the block before the engine spawns; the block's name is the schema's "
+                      "container, not an entry)"),
     },
 }
 

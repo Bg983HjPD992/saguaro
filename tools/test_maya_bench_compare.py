@@ -503,7 +503,7 @@ class CompareRunsTheSeveralAtOnceRounds(unittest.TestCase):
         with _no_subprocess(), \
                 patch.object(maya, "ROOT", root), \
                 patch.object(maya.S, "cpu_info", return_value=("a CPU", 0)), \
-                patch.object(maya, "bench_start_command", lambda c, tok=None: (["fake-exe"], {})), \
+                patch.object(maya, "bench_start_command", lambda c, tok=None, config_path=None: (["fake-exe"], {})), \
                 patch.object(maya, "installed_version", return_value="1.2.5"), \
                 patch.object(MB, "other_root", return_value=other), \
                 patch.object(MB, "start_command", side_effect=_barred), \

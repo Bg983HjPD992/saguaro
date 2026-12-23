@@ -101,8 +101,8 @@ def _recording_builder(recorded):
     from serve import qfn_engine as QE
     real = maya.bench_start_command
 
-    def builder(cfg, tok=None):
-        cmd, env = real(cfg, tok)
+    def builder(cfg, tok=None, config_path=None):
+        cmd, env = real(cfg, tok, config_path)
         a = [str(x) for x in cfg.get("args") or []]
         folder = Path(a[a.index("--session-dir") + 1]) if "--session-dir" in a[:-1] else None
         state = ((folder.is_dir(), sorted(p.name for p in folder.iterdir()))
