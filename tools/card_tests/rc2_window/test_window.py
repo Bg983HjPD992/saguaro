@@ -82,7 +82,7 @@ class WindowCase(unittest.TestCase):
         self.layouts = self.dir / "layouts.json"
         self.layouts.write_text(json.dumps([
             {"name": "default", "chats": [1]},
-            {"name": "tp2x2", "chats": [1], "keys": {"layout": "tp-stages"}}]))
+            {"name": "tp2x2", "chats": [1, 2], "keys": {"layout": "tp-stages"}}]))
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -140,12 +140,22 @@ class TestFullRun(WindowCase):
         self.assertTrue((self.out / "logs" / "switches.log").is_file())
         sw = done["switches"]["switches"][0]
         self.assertTrue(sw["identical"])
-        self.assertEqual(sw["verdict"], "ON by default")
+        # the verdict must follow the recorded numbers (both fakes run at the same speed, so which side
+        # measures faster is wall-time noise - the rule itself is pinned deterministically by TestVerdicts)
+        if sw["on"] is not None and sw["off"] and sw["on"] < sw["off"]:
+            self.assertEqual(sw["verdict"], "turn OFF by default")
+        else:
+            self.assertEqual(sw["verdict"], "ON by default")
         gl = done["glimmer"]
         self.assertEqual([v["rows"] for v in gl["verify_rows"]], [4, 8, 16])
         self.assertTrue(all(v["done"] for v in gl["verify_rows"]))
         self.assertTrue(gl["drafted_vs_undrafted"]["identical"])
         self.assertEqual([c["chats"] for c in gl["chats"]], [1, 2])
+        lay = done["layouts"]["layouts"]
+        self.assertEqual([r["item"] for r in lay], ["nc:default", "nc:tp2x2"])
+        self.assertEqual([len(x["texts"]) for x in lay[1]["arms"]], [1, 2],
+                         "the 2-chat arm must actually run two chats")
+        self.assertTrue(lay[1]["identical"], "the 2-chat arm's texts must compare per text, not list-to-list")
         self.assertTrue((self.out / "summary.md").is_file())
         self.assertIn("| item | off | on | change % | identical? | verdict |",
                       (self.out / "summary.md").read_text())

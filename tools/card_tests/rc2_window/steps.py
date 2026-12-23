@@ -397,7 +397,8 @@ def run_layouts(a) -> dict:
         solo = next((x for x in entry["arms"] if x.get("chats") == 1 and x.get("tok_s")), None)
         entry["tok_s"] = round(sum(solo["tok_s"]) / len(solo["tok_s"]), 2) if solo and solo["tok_s"] else None
         entry["identical"] = (baseline_text is not None
-                              and all(x.get("texts") == [baseline_text] for x in entry["arms"] if x.get("texts")))
+                              and all(t == baseline_text for x in entry["arms"] if x.get("texts")
+                                      for t in x["texts"]))
         rows.append(entry)
     default_row = rows[0] if rows else None
     for row in rows[1:]:
