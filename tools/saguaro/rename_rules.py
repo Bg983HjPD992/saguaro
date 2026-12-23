@@ -446,6 +446,86 @@ EXC_TEXT = [
     # name - the other in-tree mentions are historical bench records (skipped paths) - so the settings layer's
     # rename would collide with the live SAGUARO_GLM_SPLIT for no reason.  The fixture keeps the old name, masked
     ("serve/test_legacy_env_warn.py", re.compile(r"MAYA_GLM_SPLIT")),
+    # rc2-test-leftovers: the Q1 tree's texts name the QFN engine's real strata side from outside its tree - the
+    # short forms the family's engines/qfn/ protections do not cover (a bare strata/... path, a strata:: symbol,
+    # the "include" / "strata" path pieces, the engine's strata_* CMake targets and its STRATA_ macros, the cancel
+    # attribute the QFN driver reads) - or quote the 12-22 untracked include/strata shadow verbatim.  engines/qfn
+    # keeps include/strata, its strata:: namespaces and its strata_* targets (until rename_folders.py moves the
+    # folder to saguaro_qfn), so every name below must stay: a strata->maya pass would make the texts false - the
+    # include would stop resolving, the pin would stop matching the engine's real lines, the incident record would
+    # name a folder that never was.  Each pattern holds before AND after rename_folders.py runs: its path rewrites
+    # leave the strata:: and word forms (what keeps masking them), and the path forms then match nothing (the entry
+    # rests, reporting nothing).  The exception list, not a reword - the way every entry above does it.  Kept,
+    # reported by --check.  One-line reason per entry, per NOTE 3
+    # the runtime layer wraps the engine's real API: the comments and tests below name its real headers,
+    # namespaces and targets from outside engines/qfn (the root CMakeLists' two comments and the QFN build's
+    # strata_warnings target the same)
+    ("CMakeLists.txt", re.compile(r"strata/artifact/gguf_reader\.hpp|strata/core/host_residency\.hpp|strata_warnings")),
+    ("runtime/artifact/include/saguaro/artifact/gguf_source.hpp", re.compile(r"strata::")),        # the engine's real strata::GgufModel / GgufFile / gguf_split_paths
+    ("runtime/artifact/include/saguaro/artifact/qfn_source.hpp", re.compile(r"strata::")),         # the engine's real reader strata::core::WeightTable
+    ("runtime/artifact/include/saguaro/artifact/source.hpp", re.compile(r"strata::")),             # strata::gguf_split_paths' contract
+    ("runtime/artifact/src/gguf_source.cpp", re.compile(r"strata::|strata/")),                     # includes the engine's real strata/artifact/gguf_reader.hpp
+    ("runtime/artifact/tests/qfn_source_test.cpp", re.compile(r"strata::|strata/")),               # loads a pack with the engine's real strata::core::WeightTable
+    ("runtime/conv/include/saguaro/conv/store.hpp", re.compile(r"strata/core/kv_host_growth\.hpp")),   # the engine's real include/strata/core/kv_host_growth.hpp
+    ("runtime/exec/include/saguaro/exec/choose.hpp", re.compile(r"strata/core/pcie_fast_link\.hpp")),   # the engine's real pcie_fast_link.hpp's figure
+    ("runtime/exec/include/saguaro/exec/facts.hpp", re.compile(r"strata/core/pcie_fast_link\.hpp")),    # the same figure, the facts' own comment
+    ("runtime/mem/include/saguaro/mem/binding_selftest_core.hpp", re.compile(r"strata::|strata/")),     # the engine's real strata/core/vmm.hpp and its strata::core::Vmm*
+    ("runtime/mem/include/saguaro/mem/pressure.hpp", re.compile(r"strata/core/host_pressure\.hpp")),     # the engine's real storm-line header
+    ("runtime/mem/platform/mac/mac_memory.hpp", re.compile(r"strata/platform/mac_memory\.hpp")),         # records the engine's real (now gone) mac_memory.hpp
+    ("runtime/mem/src/binding_selftest.cpp", re.compile(r"strata::|strata/|strata_engine")),             # the engine links it into its real strata_engine target
+    ("runtime/platform/include/saguaro/platform/lock.hpp", re.compile(r"strata::")),               # the engine's real strata::mem_route route
+    ("runtime/platform/src/lock.cpp", re.compile(r"strata::")),                                    # the same route, the source's comment
+    ("runtime/sample/include/saguaro/sample/accept.hpp", re.compile(r"strata::")),                 # transcribed from the engine's real strata::core::spec_prob.hpp
+    ("runtime/sample/include/saguaro/sample/chain.hpp", re.compile(r"strata::")),                  # QFN's strata::kernels::penalty_rows, moved here unchanged
+    ("runtime/sample/include/saguaro/sample/rng.hpp", re.compile(r"strata::")),                    # the engine's real spec_prob counter spaces
+    ("runtime/sample/include/saguaro/sample/sampler.hpp", re.compile(r"strata::")),                # QFN: strata::kernels::sample_tokens
+    ("runtime/sample/include/saguaro/sample/types.hpp", re.compile(r"strata::|strata/")),           # the engine's real strata::kernels::SamplerParams / strata/kernels/sampler.hpp
+    ("runtime/sample/tests/record_logits_gen.cpp", re.compile(r"strata::|strata/")),               # includes the engine's real strata/kernels/sampler.hpp
+    ("runtime/sample/tests/sample_accept_test.cpp", re.compile(r"strata::|strata/")),               # the twin check against the engine's real strata::core::spec_prob
+    ("runtime/tests/p3_scenarios_test.cpp", re.compile(r"strata::|strata/")),                      # includes the engine's real memory_modes.hpp / vlen_loan.hpp
+    ("runtime/wire/wire_gen.hpp", re.compile(r"strata/core/logit_bias\.hpp")),                     # the generated wire doc names the engine's real logit_bias.hpp
+    ("serve/wire/wire_gen.py", re.compile(r"strata/core/logit_bias\.hpp")),                        # the generated wire module's copy of the same sentence
+    ("docs/WIRE.md", re.compile(r"strata/core/logit_bias\.hpp")),                                  # the wire doc's copy of the same sentence
+    ("docs/dev/P4-SPLIT-MAP.md", re.compile(r"strata::")),                                         # the split map's rows are the engine's real strata::core / strata::metal_engine symbols
+    ("include/maya/kernels/glimmer_splitk.hpp", re.compile(r"strata::")),                          # the comment names the engine's real strata::kernels::splitk (the mirror line holds it at include/saguaro/)
+    ("serve/logit_bias.py", re.compile(r"strata/core/logit_bias\.hpp")),                           # names the engine's real parse_slot_logit_bias header
+    ("serve/server.py", re.compile(r"include/strata|_strata_queue_deadline")),                     # the engine's real priority_reads.hpp; the cancel attribute the QFN driver (serve/qfn_engine.py) reads
+    ("serve/test_line_pause.py", re.compile(r"_strata_queue_deadline")),                           # the pause test's fixture sets the same contract attribute
+    ("serve/test_batch_logit_bias.py", re.compile(r"strata::|strata/")),                           # pins the engine's real slot_bias_stage line and its header
+    ("serve/test_batch_slot_penalties.py", re.compile(r"strata::")),                               # pins the engine's real penalty_rows / host_sampler / routed_cudaFree lines
+    ("serve/test_lone_in_main.py", re.compile(r"strata::|strata/|namespace strata")),              # the fixture declares the engine's real namespace seats and includes its real header
+    ("serve/test_qwen4_yield.py", re.compile(r"namespace strata")),                                # the fixture's namespace strata { namespace serve { mirrors the engine's real seat (the entry above covers its strata::/strata/ pins)
+    ("serve/test_slot_cvec.py", re.compile(r"strata::")),                                          # the fixture lives in the engine's real strata::kernels namespace
+    ("serve/test_server.py", re.compile(r"strata/core/host_grow_room\.hpp")),                      # includes the engine's real host_grow_room.hpp
+    ("src/ik2/metal/CMakeLists.txt", re.compile(r"strata/artifact/gguf_reader\.hpp")),             # the comment names the engine's real GGUF reader header
+    ("tests/gpu_fake_unified_test.cpp", re.compile(r"strata::|strata/")),                          # includes the engine's real load_plan.hpp and asserts its real strata::core::load_verdict
+    ("tests/metal_gguf_lite_parity_test.cpp", re.compile(r"strata::")),                            # uses the engine's real strata::metal_engine::ModelFile / ModelTensor
+    ("tests/mu7_host_residency_test.cpp", re.compile(r"strata::|strata/")),                        # runs the engine's real strata/core/host_residency.hpp code
+    ("tools/tuning/arch_rows_equiv_driver.cpp", re.compile(r"strata::|strata/")),                  # includes the engine's real nv_defaults.hpp / arch_defaults.hpp
+    # the calibrate driver's "strata" family is a live name (tools/calibrate_driver/__init__.py's FAMILIES and
+    # its strata.py module): the profile's constant maps the old strata tools' flags and _strata_gain computes
+    # the family's gain; the tests pin both names (int-p6a left the constant's own rename to this layer - it stays)
+    ("tools/calibrate_driver/profile.py", re.compile(r"STRATA_FLAGS|_strata_gain")),
+    ("tools/test_settings_readers.py", re.compile(r'"include" / "strata"|_strata_gain')),          # reads the engine's real settings_file.hpp; pins the profile module's real _strata_gain
+    # the engine's real CMake targets and macros, matched or quoted where the tools and their tests read them
+    ("tools/gen_region_map.py", re.compile(r"strata::")),                                          # the engine's real strata::metal_engine / strata::turbo
+    ("tools/hip_syntax_check.py", re.compile(r"_strata_gpu_runtime_target|strata_mmq")),           # the engine's real runtime target and MMQ library (engines/qfn/CMakeLists.txt)
+    ("tools/test_hip_syntax_check.py", re.compile(r"STRATA_VERSION|_strata_gpu_runtime_target|strata_mmq")),   # the fixture command quotes the engine's real -DSTRATA_VERSION (CMakeLists.txt:98) and runtime target
+    ("tools/test_planner_metal_lines.py", re.compile(r"strata::")),                                # pins the engine's real load_verdict / metal_ctx_check lines
+    ("tools/resolved_settings.py", re.compile(r"strata::|strata/")),                               # the fixture includes the engine's real nv_defaults.hpp / arch_defaults.hpp
+    # the Strata pack format's names stay (this tool's and rename_folders.py's docstrings): the magic constant
+    # names the old format's real b"STRATA\x00\x01" magic so info/verify can name a mix-up
+    ("tools/strata/sgpk_pack.py", re.compile(r"STRATA_" + r"MAGIC")),               # (the name split, the file's own trick: the scanner finds no complete old name here)
+    # the tests that read engines/qfn/include/strata directly (the path pieces and the pins below), and the
+    # 12-22 incident's own record: the fixture recreates the real untracked include/strata shadow scenario
+    ("tools/test_check_non_linux.py", re.compile(r'strata::|strata/|"include" / "strata"')),       # the embedded fixture names the engine's real strata::kernels (int-1312a flagged it; the link check resolves its includes under engines/qfn/include)
+    ("tools/test_delete_engine_refusals.py", re.compile(r"strata::|namespace strata")),            # pins generate.cpp's real protocol_printf lines and the engine's real namespace
+    ("tools/test_hang_2111_bounded_steps.py", re.compile(r'"include" / "strata"')),                # reads the engine's real kv_host_growth.hpp through the path pieces
+    ("tools/test_hang_2111_give_wait.py", re.compile(r'"include" / "strata"|strata::|strata/')),   # reads the engine's real host_give_wait.hpp; pins its include line and strata::program symbols
+    ("tools/test_hang_2111_grow_beats.py", re.compile(r'"include" / "strata"|strata::')),          # reads the engine's real batch_stall.hpp / progress.hpp; pins the strata::core::progress_beat lines
+    ("tools/test_kernel_registry.py", re.compile(r'"include" / "strata"')),                        # reads the engine's real gfx_arch.hpp through the path pieces
+    ("tools/test_update_cli.py", re.compile(r'include/strata|"include" / "strata"')),              # the incident's fixture and docstring name the real untracked include/strata (rename_folders skips test_update_*)
+    ("saguaro.py", re.compile(r"include/strata")),                                                 # the 12-22 incident record names the real untracked include/strata folder
 ]
 # (the header folders' own rename, rename_folders.py: an exception for a header holds at its new place too)
 EXC_TEXT += [("include/saguaro/" + p[len("include/maya/"):], rx) for p, rx in EXC_TEXT if p.startswith("include/maya/")]
