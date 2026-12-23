@@ -2757,6 +2757,11 @@ if(SAGUARO_BUILD_TESTS OR SAGUARO_BUILD_CONVERSATION_TESTS)
   add_executable(admit_pics_test src/program/admit_pics_test.cpp)
   target_include_directories(admit_pics_test PRIVATE include)
   add_test(NAME admit_pics_test COMMAND admit_pics_test)
+  # PLAN-pr-35-37 step 4: a text request takes exactly the decisions it took before GitHub #36 (old rule vs new
+  # rule with empty picture keys; header-only, CPU)
+  add_executable(admit_text_parity_test src/program/admit_text_parity_test.cpp)
+  target_include_directories(admit_text_parity_test PRIVATE include)
+  add_test(NAME admit_text_parity_test COMMAND admit_text_parity_test)
   # P5 item 5: the engine's continuation identity and placement - a request's conversation by prefix + the
   # server's hint, its mode (continue/branch/new), and the slot it takes (header-only, CPU)
   add_executable(conv_identity_test src/program/conv_identity_test.cpp)
