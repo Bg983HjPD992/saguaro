@@ -236,12 +236,12 @@ static void test_out_norm_parity() {
 
 static void test_declines() {
     std::mt19937 rng(606);
-    const GdpShapes small{16, 3, 8, 3, 4};
+    const GdpShapes tiny{16, 3, 8, 3, 4};
     const GdpShapes big{256, 2, 8, 3, 4};   // d past the register column's cap
-    const int64_t S = gdp_state_elems(small);
-    std::vector<float> state(S, 3.0f), q((size_t) small.h * small.d),
-        k((size_t) small.r * small.h * small.d), v((size_t) small.r * small.h * small.v),
-        beta((size_t) small.r * small.h), decay(small.h), o((size_t) small.h * small.v);
+    const int64_t S = gdp_state_elems(tiny);
+    std::vector<float> state(S, 3.0f), q((size_t) tiny.h * tiny.d),
+        k((size_t) tiny.r * tiny.h * tiny.d), v((size_t) tiny.r * tiny.h * tiny.v),
+        beta((size_t) tiny.r * tiny.h), decay(tiny.h), o((size_t) tiny.h * tiny.v);
     fill(q, rng, -1, 1);
     fill(k, rng, -1, 1);
     fill(v, rng, -1, 1);
@@ -252,13 +252,13 @@ static void test_declines() {
           "declines: the fused step took d past kGdpFusedD");
     CHECK(state[0] == 3.0f, "declines: a declined fused step wrote the state");
     CHECK(!gdp_step_fused(state.data(), q.data(), k.data(), v.data(), decay.data(), beta.data(),
-                          o.data(), small, 2, 1, nullptr, 0, state.data(), S + 1),
+                          o.data(), tiny, 2, 1, nullptr, 0, state.data(), S + 1),
           "declines: the fused step took a window with rows > 1");
     CHECK(!gdp_step_fused(state.data(), nullptr, k.data(), v.data(), decay.data(), beta.data(),
-                          o.data(), small, 0, 1),
+                          o.data(), tiny, 0, 1),
           "declines: the fused step took zero rows");
     CHECK(!gdp_step_fused(state.data(), q.data(), k.data(), v.data(), decay.data(), beta.data(),
-                          o.data(), small, 1, 1, state.data(), -1),
+                          o.data(), tiny, 1, 1, state.data(), -1),
           "declines: the fused step took a negative slot0");
     const GdpShapes noconv{16, 3, 8, 3, 1};
     std::vector<float> conv(8, 1.0f);   // the decliner must touch nothing; the size is a witness, not a shape
