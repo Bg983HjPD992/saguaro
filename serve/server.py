@@ -85,7 +85,7 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.bat) as well as a module
-from serve import admin, auth, driver, ds4_vision, errors, expert_counters, families, file_cache, gpu_map, hy4_vision, logctx, loop_guard, mem_ledger, mm3_vision, model_api, model_pull, models, ranks, savings, turbo_live, turn_record, vision_scale  # noqa: E402
+from serve import admin, auth, driver, ds4_vision, errors, expert_counters, families, file_cache, gpu_map, hy4_vision, logctx, loop_guard, mem_ledger, mm3_vision, model_api, model_pull, models, quality, ranks, savings, turbo_live, turn_record, vision_scale  # noqa: E402
 from serve import logit_bias as bias_api  # noqa: E402  (batch-logit-bias: the slot's count bound)
 from serve.gpu_map import nvml_pids  # noqa: E402  (P11 server split: moved to gpu_map.py)
 from serve.families import glimmer, mistral5, qwen, qwen4  # noqa: E402  (serve/families/: the Qwen family's think close, Qwen4's segment tokenizing, Glimmer's ATEM piece, NemoChonk's piece)
@@ -5520,6 +5520,13 @@ class Service:
         return {**models.turbo_info(cfg), "engine": True, "restarts": restarts,
                 "restarting": getattr(self, "model_restart", None)}
 
+    def quality_info(self) -> dict:
+        """The "Speed and accuracy" page (PLAN-settings-quality-page-1): the rounding/Turbo table
+        (config/quality.toml, gated by tools/quality_check.py) with this server's values and card class
+        (serve/quality.py).  Read-only - changing a value from the page is part 2; the rows say where to
+        set it."""
+        return quality.info(self)
+
     def set_turbo(self, on: bool) -> dict:
         """Turbo on or off.  The engine's part (models.turbo_enable / turbo_disable: the context, the expert skipping, the
         drafting, written into the run config) starts Saguaro again as a saved engine setting does, after the request in
@@ -10180,6 +10187,12 @@ def make_handler(svc: Service):
                                      # anyway is refused (check_request's 400)
                                      "available": svc.turbo_available(),
                                      **({"supported": False} if svc.no_live_turbo() else {})})
+            elif path == "/api/quality":
+                # the "Speed and accuracy" page (PLAN-settings-quality-page-1): the rounding/Turbo table
+                # (config/quality.toml) with this server's values and card class - read-only; changing a
+                # value from the page is part 2 (the rows say where to set it)
+                if self._authorized():
+                    self._json(200, svc.quality_info())
             elif path == "/api/models":
                 # the Models page: the configs the setup wrote, the running one, each one's engine settings
                 if self._authorized():
