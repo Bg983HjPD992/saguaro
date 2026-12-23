@@ -51,7 +51,10 @@ inline size_t stage_kernel_scratch(const NcPlacement& p, const NcCosts& c, const
     bool moe = false, gdp = false, attn = false;
     for (const NcBlockCost& bc : c.blocks) {
         const int sb = p.stage_of_block(bc.mtp ? p.n_trunk : bc.block);
-        moe |= bc.n_experts > 0 && (sb == s || (sb ^ 1) == s);   // (EP: the pair partner runs picks too)
+        // (EP: the pair partner runs picks too - a one-card stage's pairing only; a TP stage's members run
+        // the block together, no pair-partner booking)
+        moe |= bc.n_experts > 0 &&
+               (sb == s || ((sb ^ 1) == s && p.stages[(size_t) s].tp == 1 && p.stages[(size_t) sb].tp == 1));
         if (sb != s) continue;
         gdp |= bc.mixer == 'g';
         attn |= bc.mixer != 'g';
@@ -205,8 +208,10 @@ inline sm::ModelSpec describe_loaded(const loader::Loaded& L, bool mtp_on = true
         s.experts.push_back(e);
     }
 
-    // the state parts: nc_state.hpp's layout, one part per block (a layer split places each on its card)
-    const StateLayout lay = make_layout(g, false, false, mtp_on && ls.mtp, windows, 1 + kMaxDraftDepth);
+    // the state parts: nc_state.hpp's layout, one part per block (a layer split places each on its card;
+    // a TP placement's parts per member - PLAN-nc-speed-ep)
+    const int tp = placed && !placed->stages.empty() ? placed->stages[0].n_members() : 1;
+    const StateLayout lay = make_layout(g, false, false, mtp_on && ls.mtp, windows, 1 + kMaxDraftDepth, tp);
     s.state = state_parts(lay);
     if (placed) {
         const std::vector<int> devs = part_devices(lay, *placed);
@@ -239,6 +244,13 @@ inline sm::ModelSpec describe(const sm::ModelConfig& cfg) {
         costs.ep = NcModel::ep_on();
         NcPlacement pl;
         const std::string why = place_config(cfg, costs, L.geo, &pl, serving_balance(cfg, L.geo));
+        if (why.empty()) {
+            // a TP placement (PLAN-nc-speed-ep): the pair split and the expert parallel are the layer
+            // split's pair mechanisms - not wired inside a TP group yet (the walk's MoE blocks run on the
+            // group's rank 0) - so the booking prices them off (stage_need's members book the whole experts)
+            for (const NcStage& st : pl.stages)
+                if (st.n_members() > 1) costs.pair_split = costs.ep = false;
+        }
         sm::ModelSpec s = describe_loaded(L, cfg.drafter, cfg.drafter || cfg.lookup, why.empty() ? &pl : nullptr);
         if (!cfg.drafter) s.caps.drafts.clear();   // the drafter off: its parts left the layout above
         if (why.empty()) {

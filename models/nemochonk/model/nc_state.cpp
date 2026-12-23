@@ -13,17 +13,26 @@
 namespace nemochonk::model {
 
 StateLayout make_layout(const loader::Geometry& g, bool f32_kv, bool f32_keys, bool mtp, bool windows,
-                        int max_window) {
+                        int max_window, int tp) {
     StateLayout L;
     L.f32_kv = f32_kv;
     L.f32_keys = f32_keys;
     L.mtp = mtp && g.has_mtp;
     L.windows = windows;
     L.max_window = max_window < 1 ? 1 : max_window;
+    L.tp = tp > 1 ? tp : 1;
     L.kv_dim = (int) g.head_dim;
     L.key_dim = (int) g.idx_dim;
     L.gdp_elems = g.gdp_qk_dim * g.gdp_qk_heads * g.gdp_v_dim;
     L.conv_elems = (g.conv_kernel - 1) * g.gdp_channels();
+    // PLAN-nc-speed-ep: one member's state / conv share (the member's h / tp heads: the state's (d, hl, v)
+    // slice, the conv's local qkv channels); the whole at tp 1
+    {
+        const int64_t hl = g.gdp_qk_heads / L.tp;
+        const int64_t Cl = hl * g.gdp_qk_dim + g.num_householder * hl * (g.gdp_qk_dim + g.gdp_v_dim);
+        L.gdp_elems_m = g.gdp_qk_dim * hl * g.gdp_v_dim;
+        L.conv_elems_m = (g.conv_kernel - 1) * Cl;
+    }
     L.h_dim = g.dim;
     for (const loader::Block& b : g.blocks) {
         if (b.mtp) continue;
@@ -36,39 +45,57 @@ StateLayout make_layout(const loader::Geometry& g, bool f32_kv, bool f32_keys, b
     L.n_attn = (int) L.attn_blocks.size();
     L.n_gdp = (int) L.gdp_blocks.size();
 
-    auto add = [&](std::string name, PartKind k, int block, int slot, uint64_t per_cell, uint64_t fixed,
+    auto add = [&](std::string name, PartKind k, int block, int slot, int member, uint64_t per_cell, uint64_t fixed,
                    sm::Tier t) {
         PartDesc d;
         d.name = std::move(name);
         d.kind = k;
         d.block = block;
         d.slot = slot;
+        d.member = member;
         d.per_cell = per_cell;
         d.fixed = fixed;
         d.tier = t;
         L.parts.push_back(std::move(d));
     };
+    // the flat slot order: a trunk attention block's slot a carries tp copies (the group's replicated K/V /
+    // indexer parts, one per member's card) at a * tp + member; the MTP block's parts the last stage's rank
+    // 0's alone at n_attn_trunk * tp.  A GDP block's slot gi carries tp parts (each member's state / conv
+    // share) at gi * tp + member.
+    const int n_at = L.n_attn - (L.mtp ? 1 : 0);
     for (int a = 0; a < L.n_attn; ++a) {
         const int b = L.attn_blocks[(size_t) a];
-        const std::string s = std::to_string(b);
-        // (the f32 reference K/V has no host tier - bind_view refuses a split on it: both its parts VRAM only, so
-        // the host's window leaves them whole)
-        add("kv." + s, PartKind::kv, b, a, L.kv_row(), 0, f32_kv ? sm::Tier::vram : sm::Tier::both);
-        if (f32_kv) add("kv_v." + s, PartKind::kv_v, b, a, L.kv_row(), 0, sm::Tier::vram);
-        add("index_keys." + s, PartKind::index_keys, b, a, L.key_row(), 0, sm::Tier::vram);
-        if (!f32_keys) add("index_scales." + s, PartKind::index_scales, b, a, 4, 0, sm::Tier::vram);
+        const bool is_mtp = L.mtp && a == L.n_attn - 1;
+        const int ncopy = is_mtp ? 1 : L.tp;
+        for (int r = 0; r < ncopy; ++r) {
+            const int slot = is_mtp ? n_at * L.tp : a * L.tp + r;
+            const std::string s = is_mtp || L.tp == 1 ? std::to_string(b)
+                                                      : std::to_string(b) + ".m" + std::to_string(r);
+            // (the f32 reference K/V has no host tier - bind_view refuses a split on it: both its parts VRAM only, so
+            // the host's window leaves them whole)
+            add("kv." + s, PartKind::kv, b, slot, r, L.kv_row(), 0, f32_kv ? sm::Tier::vram : sm::Tier::both);
+            if (f32_kv) add("kv_v." + s, PartKind::kv_v, b, slot, r, L.kv_row(), 0, sm::Tier::vram);
+            add("index_keys." + s, PartKind::index_keys, b, slot, r, L.key_row(), 0, sm::Tier::vram);
+            if (!f32_keys) add("index_scales." + s, PartKind::index_scales, b, slot, r, 4, 0, sm::Tier::vram);
+        }
     }
     for (int i = 0; i < L.n_gdp; ++i) {
         const int b = L.gdp_blocks[(size_t) i];
-        const std::string s = std::to_string(b);
-        add("gdp." + s, PartKind::gdp, b, i, 0, L.gdp_slot_bytes(), sm::Tier::both);
-        if (windows)
-            add("gdp_window." + s, PartKind::gdp_window, b, i, 0,
-                (uint64_t) (L.max_window + 1) * L.gdp_slot_bytes(), sm::Tier::vram);
+        for (int r = 0; r < L.tp; ++r) {
+            const int slot = i * L.tp + r;
+            const std::string s = L.tp == 1 ? std::to_string(b) : std::to_string(b) + ".m" + std::to_string(r);
+            const uint64_t fixed = L.tp == 1 ? L.gdp_slot_bytes() : (uint64_t) L.gdp_slot_bytes_m();
+            add("gdp." + s, PartKind::gdp, b, slot, r, 0, fixed, sm::Tier::both);
+            if (windows)
+                add("gdp_window." + s, PartKind::gdp_window, b, slot, r, 0,
+                    (uint64_t) (L.max_window + 1) * (L.tp == 1 ? L.gdp_slot_bytes() : (uint64_t) L.gdp_slot_bytes_m()),
+                    sm::Tier::vram);
+        }
     }
-    if (L.mtp) add("mtp_h", PartKind::mtp_h, -1, -1, 0, (uint64_t) (L.max_window + 2) * (uint64_t) L.h_dim * 4,
-                   sm::Tier::vram);
-    add("nc_meta", PartKind::meta, -1, -1, 0, sizeof(Meta), sm::Tier::host);
+    if (L.mtp)
+        add("mtp_h", PartKind::mtp_h, -1, -1, 0, 0, (uint64_t) (L.max_window + 2) * (uint64_t) L.h_dim * 4,
+            sm::Tier::vram);
+    add("nc_meta", PartKind::meta, -1, -1, 0, 0, sizeof(Meta), sm::Tier::host);
     return L;
 }
 
@@ -76,11 +103,11 @@ sm::Status bind_view(const StateLayout& L, const sm::KvView& kv, ConvView& out, 
     if (kv.parts.size() != L.parts.size())
         return sm::Status::fail("nemochonk: the call carries " + std::to_string(kv.parts.size()) +
                                 " state parts, the model declares " + std::to_string(L.parts.size()));
-    out.attn.assign((size_t) L.n_attn, AttnSlot{});
-    out.gdp.assign((size_t) L.n_gdp, GdpSlot{});
+    out.attn.assign((size_t) L.n_attn_slots(), AttnSlot{});
+    out.gdp.assign((size_t) L.n_gdp_slots(), GdpSlot{});
     out.mtp_h = nullptr;
     out.meta = nullptr;
-    for (int a = 0; a < L.n_attn; ++a) out.attn[(size_t) a].cells = INT64_MAX;
+    for (int a = 0; a < L.n_attn_slots(); ++a) out.attn[(size_t) a].cells = INT64_MAX;
     for (size_t i = 0; i < L.parts.size(); ++i) {
         const PartDesc& d = L.parts[i];
         const sm::PartView& v = kv.parts[i];
@@ -115,7 +142,8 @@ sm::Status bind_view(const StateLayout& L, const sm::KvView& kv, ConvView& out, 
         switch (d.kind) {
         case PartKind::gdp:
             out.gdp[(size_t) d.slot].state = static_cast<float*>(r.base);
-            out.gdp[(size_t) d.slot].conv = static_cast<float*>(r.base) + L.gdp_elems;
+            out.gdp[(size_t) d.slot].conv =
+                static_cast<float*>(r.base) + (L.tp > 1 ? L.gdp_elems_m : L.gdp_elems);
             break;
         case PartKind::gdp_window: out.gdp[(size_t) d.slot].win = static_cast<float*>(r.base); break;
         case PartKind::mtp_h: out.mtp_h = static_cast<float*>(r.base); break;

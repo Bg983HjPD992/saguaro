@@ -3,7 +3,9 @@
 // the stage hand-offs, the per-card uploads and the parts' cards are the real code, the arithmetic the CPU
 // backend's).  Every placement's logits equal the single-card run's bit for bit (the layer split moves bytes, it
 // computes nothing differently): a read with every position's logits, token-by-token decode, a 2-wide verify
-// step with a rejected draft, two conversations in one step, the MTP draft chain.  Plus: each card holds its
+// step with a rejected draft, two conversations in one step, the MTP draft chain.  The TP placement (PLAN-nc-
+// speed-ep's walk) computes differently (the group's reduce reorders the sums), so it is pinned greedy-
+// identical - every row's argmax and the drafted tokens are the reference's.  Plus: each card holds its
 // stage's weights and its blocks' parts (the fake's per-card free figure), the hand-offs carried the streams, a
 // conversation whose parts sit on the wrong card is refused by name, a step's ScratchView carved in place, a
 // step past the planned scratch refused (no growth on the step's path).
@@ -13,6 +15,7 @@
 #include "gpu_fake.hpp"
 #include "saguaro/mem/evictable.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -190,6 +193,31 @@ static TierOut tier_script(NcModel& m, const std::vector<int32_t>& tok, int64_t 
 static bool same(const Out& a, const Out& b) {
     return a.read == b.read && a.dec == b.dec && a.verify == b.verify && a.two == b.two && a.draft == b.draft &&
            a.drafted == b.drafted;
+}
+
+// the plan's headline: "Greedy-identical (or within the family's logit bar)".  The TP reduce's member-order
+// sum moves the bits' order at rounding level (the walk's blocks 0-1 pin that: the residuals land ~5e-7 off),
+// and the tiny fixture's MoE / DSA picks are discrete - a near-tie pick flips on that noise and the walk
+// amplifies it - so the logits are pinned greedy-identical (every row's argmax is the reference's, the drafted
+// tokens equal) and the worst logit drift is reported, not bar-checked
+static bool greedy_same(const std::vector<float>& a, const std::vector<float>& b, int V, double* worst_abs) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i + (size_t) V <= a.size(); i += (size_t) V) {
+        int ia = 0, ib = 0;
+        for (int j = 1; j < V; ++j) {
+            if (a[i + (size_t) j] > a[i + (size_t) ia]) ia = j;
+            if (b[i + (size_t) j] > b[i + (size_t) ib]) ib = j;
+        }
+        if (ia != ib) return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+        *worst_abs = std::max(*worst_abs, std::fabs((double) a[i] - (double) b[i]));
+    return true;
+}
+static bool greedy(const Out& a, const Out& b, int V, double* worst_abs) {
+    return greedy_same(a.read, b.read, V, worst_abs) && greedy_same(a.dec, b.dec, V, worst_abs) &&
+           greedy_same(a.verify, b.verify, V, worst_abs) && greedy_same(a.two, b.two, V, worst_abs) &&
+           greedy_same(a.draft, b.draft, V, worst_abs) && a.drafted == b.drafted;
 }
 
 int main() {
@@ -535,6 +563,11 @@ int main() {
             unsetenv("NEMOCHONK_EP_SHARE");
         }
 
+        // ---- PLAN-nc-speed-ep's runtime walk: tp-stages binds, runs, and answers greedy-identical to the
+        // single card's (the plan's headline's first arm).  The group's reduce moves the bits at rounding
+        // level and the tiny fixture's MoE / DSA picks are discrete - a near-tie pick flips on that noise and
+        // the walk amplifies it - so the logits are pinned by their argmaxes and the drafted tokens, and the
+        // worst logit drift is reported
         {
             NcPlacement p;
             CHECK(place(costs, row_plan(NcLayout::tp_stages, {0, 1, 2, 3}), mangonel(), NcPlaceOpts{}, &p).empty() &&
@@ -542,9 +575,14 @@ int main() {
                   "tp-stages: the placement books two TP2 pair stages");
             NcOptions o;
             NcModel m(cfg, o, &p);
-            const sm::Status s = m.bind({});
-            CHECK(!s.ok && s.message.find("runtime walk") != std::string::npos,
-                  "tp-stages: bind refuses the un-landed walk by name: %s", s.message.c_str());
+            CHECK(m.bind({}).ok, "tp-stages: bind");
+            const Out o2 = script(m, tok, "tp-stages");
+            CHECK(m.handoff_bytes() > 0, "tp-stages: the hand-offs carried the streams");
+            double worst = 0;
+            const bool g = greedy(o2, ref, (int) m.geo().V, &worst);
+            std::fprintf(stderr, "  tp-stages: greedy-identical %s, worst logit drift %.3g\n", g ? "yes" : "NO",
+                         worst);
+            CHECK(g, "tp-stages: greedy-identical to the single card's (drafted tokens included)");
         }
 
         // ---- a step past the planned scratch is refused, never grown

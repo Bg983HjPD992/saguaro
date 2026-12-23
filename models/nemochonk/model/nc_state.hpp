@@ -50,7 +50,9 @@ struct PartDesc {
     std::string name;
     PartKind kind = PartKind::kv;
     int block = -1;   // the GGUF block (-1: the whole model's)
-    int slot = -1;    // the attention / GDP slot it belongs to
+    int slot = -1;    // the attention / GDP slot it belongs to (flat under a TP placement: block slot x tp + member)
+    int member = 0;   // the TP group member the part belongs to (PLAN-nc-speed-ep: a GDP part is one member's
+                      // head share, a DSA block's K/V / indexer parts are the group's replicated copies)
     uint64_t per_cell = 0, fixed = 0;
     sm::Tier tier = sm::Tier::vram;
 };
@@ -63,8 +65,12 @@ struct StateLayout {
     bool windows = false;      // decode steps wider than one token (drafts) keep a verify window
     int max_window = 1;        // tokens a row at most (1 + drafts)
     int n_attn = 0, n_gdp = 0;
+    int tp = 1;                // the placement's TP width (PLAN-nc-speed-ep): the parts of a TP placement are
+                               // per-member - a GDP block's state one member's head share, a DSA block's
+                               // K/V / indexer parts the group's replicated copies; 1: single / layer_split
     int kv_dim = 0, key_dim = 0;
     int64_t gdp_elems = 0, conv_elems = 0, h_dim = 0;
+    int64_t gdp_elems_m = 0, conv_elems_m = 0;   // one TP member's state / conv elems (the whole at tp 1)
     std::vector<int> attn_blocks, gdp_blocks;
     std::vector<PartDesc> parts;
 
@@ -73,12 +79,19 @@ struct StateLayout {
     size_t kv_row() const { return f32_kv ? (size_t) kv_dim * 4 : (size_t) 2 * kv_dim + (size_t) 2 * kv_blocks() * 4; }
     size_t key_row() const { return f32_keys ? (size_t) key_dim * 4 : (size_t) key_dim; }
     size_t gdp_slot_bytes() const { return (size_t) (gdp_elems + conv_elems) * 4; }
+    // the flat slot counts under a TP placement (the MTP block's parts are the last stage's rank 0's alone)
+    int n_attn_slots() const { return (n_attn - (mtp ? 1 : 0)) * tp + (mtp ? 1 : 0); }
+    int n_gdp_slots() const { return n_gdp * tp; }
+    size_t gdp_slot_bytes_m() const { return (size_t) (gdp_elems_m + conv_elems_m) * 4; }
 };
 
 // The layout of a geometry: f32_kv / f32_keys (tests only), mtp (the drafter on and the pack carries the head), windows
-// (steps wider than one token: the drafter or prompt lookup), max_window (1 + the deepest draft).
+// (steps wider than one token: the drafter or prompt lookup), max_window (1 + the deepest draft), tp (the
+// placement's TP width, PLAN-nc-speed-ep: 1 - single / layer_split - the parts as before; > 1 - tp / tp-stages -
+// the GDP parts per member (each the member's h / tp heads' state and conv share) and the DSA block's K/V /
+// indexer parts replicated per member; the MTP block's parts the last stage's rank 0's alone).
 StateLayout make_layout(const loader::Geometry& g, bool f32_kv, bool f32_keys, bool mtp, bool windows,
-                        int max_window);
+                        int max_window, int tp = 1);
 
 // Each block's VRAM state at a serving shape, for the layer split's balance (nc_place.hpp cut_by_bytes): `rows`
 // conversations at `ctx` positions, a Tier::both per-cell part at min(ctx, window) cells (the host's K/V window;
