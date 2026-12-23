@@ -213,6 +213,22 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME nemochonk_mm_il_table_test COMMAND nemochonk_mm_il_table_test)
   set_tests_properties(nemochonk_mm_il_table_test PROPERTIES LABELS nemochonk)
 
+  # PLAN-nc-dense-k-types step 1: the loader-level dense-type check, no card.  Over the committed fixture
+  # (tests/dense_k_types_fixture.hpp - the six published files' dense tensor name + type lists) it asks every
+  # type test the load path uses whether it takes each type: ops::mat_supported's gate (the `mat` lambda /
+  # head / MTP; the CPU build's agrees with the card build's mm_type on every type the fixture carries),
+  # moe::type_supported's (the embedding reader's gate, row_bytes, the CPU dense_mm fallback), moe::row_bytes
+  # (the upload size every path indexes by), the embedding reader's decode_row, and the mm library's K-quant
+  # support (mm_act_of / mm_row_bytes).  The contract: the six dense types (F32 / BF16 / Q8_0 / Q4_K / Q5_K /
+  # Q6_K) taken, IQ4_XS - UD-IQ2_XXS's one layer's ffn - refused (the seam step 2 leaves; the MoE library
+  # carries no kTypeIQ4_XS).  No card, no GPU, no fixtures (the type tests are the pure predicates the load
+  # path calls); the card build's own mm_type is compiled in the CUDA / HIP build.
+  add_executable(nemochonk_dense_k_types_test tests/dense_k_types_test.cpp)
+  target_link_libraries(nemochonk_dense_k_types_test PRIVATE nemochonk_model nemochonk_kernels nemochonk_moe
+                                                             maya_warnings)
+  add_test(NAME nemochonk_dense_k_types_test COMMAND nemochonk_dense_k_types_test)
+  set_tests_properties(nemochonk_dense_k_types_test PROPERTIES LABELS nemochonk)
+
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
     # the tiny GGUFs (sha256-checked) + the goldens = committed llama.cpp seams + ref.py, in the build dir
