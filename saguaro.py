@@ -8916,7 +8916,10 @@ def bench_compare(cfg, cfg_path, spec, rounds, start, chats, prompts, warm, base
         other side, on the same pack - kept (12-01 release sweep: from round 2 on, the 2K / 8K prompts "read" a
         handful of new tokens and printed ~7 tok/s; the user's own conversation folders stay untouched)."""
         c = MB.throwaway_conversations(ocfg if side == "other" else cfg, conv / f"{tag}-{side}", family)
-        cmd, env = bench_start_command(c, tok, ocfg_file if side == "other" else cfg_path)
+        # (the settings block both sides read is the user's config's - ocfg only remaps the exe and cwd, so
+        #  cfg_path serves both and the two sides' commands stay equal but for the mapped exe and the session's
+        #  own folder, the 11-30 mortar fault's guard)
+        cmd, env = bench_start_command(c, tok, cfg_path)
         return start(c, cmd, env, "" if side == "this" else "-other")
     learned = MB.LearnedState(ROOT, cfg, work / "learned-snapshot")
     runs = {"this": [], "other": []}
