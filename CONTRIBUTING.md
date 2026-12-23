@@ -17,8 +17,8 @@ the end of its log (the `.log` next to your `saguaro-*.json`).
 
 ## A pull request
 
-- **Base it on `main`** and keep it to one topic. New work targets `main` (the 1.4 line); the `release/1.3.x`
-  branch takes bug-fix PRs only.
+- **Base it on `main`** and keep it to one topic. All work targets `main` (the 1.4 line), bug fixes
+  too: 1.4 replaces the 1.3 line.
 - **Measure before and after** on your hardware, same harness, and put the numbers in the description. If the
   output changes (it can: which expert runs on the CPU or the GPU changes the last bits), say so.
 - **New settings** are a key in [config/settings.toml](config/settings.toml) - never a `SAGUARO_*` environment

@@ -40,8 +40,7 @@ cell say (the 200 GB 2x P40 row: GPU0 on PCIe 3.0 x8, GPU1 on x16, no P2P betwee
 
 **Intel Arc B580 12 GB** (upstream Project Maya's own measurement, v1.1.90's Arc preview: Inkling 2 Mini Maya-L,
 32K context, FP8 KV, oneMKL installed): **34.2** writing / **1043** reading tokens/s (1119 at 2K). No Saguaro machine
-row yet: the Arc intake ships its build machinery, setup and Monitor this round, and until the engine's SYCL
-kernel port lands (REPORT-u90-merge) the setup refuses `--backend intel` in one plain line before building
+row yet: until the engine has kernels for these cards, the setup refuses `--backend intel` in one plain line before building
 anything; the preview and its limits are in [INTEL_ARC.md](INTEL_ARC.md).
 
 ## Several conversations at once
@@ -49,8 +48,9 @@ anything; the preview and its limits are in [INTEL_ARC.md](INTEL_ARC.md).
 On the 4x Tesla T4, Qwen3.8-Flash-Next UD-Q4_K_XL writes **37.3** tokens/s for one conversation, **61.1** for two and
 **95.0** for four, counted together, with prompt reading and queueing included.
 
-On the Apple M2 Max, Qwen4-35B-A3B UD-Q4_K_XL with its experts streamed from the SSD writes **10.8** tokens/s for one
-conversation and **10.1** for two, counted together (5.2 and 5.1), with prompt reading included.
+On the Apple M2 Max with 32 GB, Qwen4-35B-A3B UD-Q4_K_XL with its experts streamed from the SSD writes **25.0** tokens/s
+for one conversation and **27.6** for two, counted together, with prompt reading included (medians, 2K-token
+prompts, 256-token answers, fresh starts, 1.4.0 before release; 1.3.13 in the same test: 24.6 and 28.1).
 
 ## More
 

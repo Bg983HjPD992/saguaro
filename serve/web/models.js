@@ -502,7 +502,7 @@ function qfnFields(m, d, s, ch, gpus) {
     {label: "Model", rows: [
       contextRow(m, d, ch, !kvb ? {} : win ? {win, whole: true, ram: kvb} : {vram: kvb}, ["kv", "kv_resident"]),
       html`<${Row} label="Answers at once" flag="parallel" changed=${ch("parallel")}
-        hint="Up to 8. The engine decodes that many conversations together in its batch slots; more wait their turn. Each extra conversation takes its share of the K/V room.">
+        hint=${(m.backend === "metal" ? "On a Mac: up to 3 with Qwen4, one with Qwen3.8." : "Up to 8.") + " The engine decodes that many conversations together in its batch slots; more wait their turn. Each extra conversation takes its share of the K/V room."}>
         <${Stepper} label="Answers at once" value=${d.parallel} min=${1} max=${8} on=${(v) => setDraft({parallel: v})}/><//>`,
       html`<${Row} label="Drafting" flag="--mtp-max-t" changed=${ch("draft")}
         hint=${mtp ? "The Lamina MTP layer drafts a few tokens for the model to check: the same answer. Off keeps it loaded with its drafts off."

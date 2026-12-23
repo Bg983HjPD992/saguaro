@@ -21,7 +21,8 @@ Qwen4-35B-A3B - one engine, its kernels compiled for both models' sizes, the mod
 q36 runtime driver, `saguaro-qfn-qwen4` and `saguaro-qwen4-metal` are gone, CHANGELOG 1.3.2), GLM (`saguaro-glm`,
 `src/core`), DeepSeek (`saguaro-ds4`, `src/ds4`; ERNIE-5.5-Flash runs on it too), MiniMax (`saguaro-mm3`, `src/mm3`),
 Hy4 (`saguaro-hy4`, `src/hy4`), Inkling (`saguaro-ik2`, `src/ik2`), Ling (`saguaro-ling`, `src/ling`) - and the Metal
-(Mac) builds of each where they exist, in their own table below.
+(Mac) builds of each where they exist, in their own table below. NemoChonk and Muse Glimmer (`saguaro-model`, new in 1.4.0) are not in this table yet: see
+[NemoChonk](models/nemochonk.md) and [Muse Glimmer](models/glimmer.md).
 
 **Qwen4 on the QFN engine.** The matrix's old Qwen4 column described the q36 runtime driver (`SAGUARO_Q36_*`
 switches, `--split-gpus`), which dev no longer has; it is dropped. Qwen4 gets what the QFN column says, with these
@@ -378,7 +379,7 @@ this section is the feature list — every feature, switch and behaviour, how it
   own template (thinking always on, effort = reasoning effort: xhigh/medium/low, `none` closes the block), the base
   model's mmproj for pictures (kept byte for byte), card defaults temp 1.0 / top-p 0.95 / top-k 20 — SETTINGS.md
   "CYBER-FROST" section; `db2e65562`.
-- **AMD setup** — `--model qwen3.8-flash-next` on AMD (experimental), `saguaro-cyber-frost-hip.json` `4307a88f5`;
+- **AMD setup** — `--model qwen3.8-flash-next` on AMD, `saguaro-cyber-frost-hip.json` `4307a88f5`;
   old-engine configs rewritten for `saguaro-qfn` once, keeping context/port/sampling/model files (SETTINGS.md).
 
 ### Hardware tuning
@@ -425,7 +426,8 @@ this section is the feature list — every feature, switch and behaviour, how it
   `7ed548c1f`; the decode window's K/V grows with the conversation (lazily backed, as CUDA's elastic pools)
   `821b603ee`; conversation save/restore through the decode window, macOS memory readings, an honest GPU map
   `466962d1b`; the `cudaGetErrorName` shim `805107242`; the `--batch` off-gate's Metal arm `3b0df8469` (MP2: the
-  engine says once that several conversations at once are not supported); a stale build-metal cache is
+  engine said once that several conversations at once were not supported; since then Qwen4 runs up to 3 at once on the
+  Mac, Qwen3.8 one); a stale build-metal cache is
   re-configured `f7f654685` (S11). The Mac figures are in [SPEEDS.md](SPEEDS.md); two streaming quants are offered,
   no picture tower and no draft layer there yet ([METAL.md](METAL.md)).
 - **CPU** — pool workers/cores/affinity, host-core, aux-cpus, NUMA (above); the engine's threads are named
@@ -504,7 +506,7 @@ version/section; `?` means unsure — the whole list is at the end of this secti
 |---|---|---|---|---|---|---|---|
 | **[contract]** Layer split / planner | yes `--layer-split` auto + `tools/qfn_fit.py` planner | yes parts, auto layer split for EXL3 `1a860faf2`; prestage opt-in `d9182006c` | yes `--tp` + parts | yes `--tp` groups of 4/2, layer-split fallback (SETTINGS) | yes tensor parallel over the cards (CHANGELOG 2026-11-21) | yes two GPUs with the experts split (v1.1.74 section) | yes `--layer-split N0,N1` `4f670cdd4` |
 | **[contract]** Tensor parallel | no | no — not taken (v1.1.75) | yes `--tp`, exact peer-VRAM all-reduce `aff8816a2`, ReBAR P2P opt-in (v1.1.50 `#762`) | yes `--tp` (SETTINGS) | yes TP, token windows ~30% faster `b56f90863` | partial — experts split over two GPUs, not TP | yes opt-in `--tp` `6e29814af`, zero-CPU-sync mapped-PCIe signaling `b20cfa216` |
-| **[contract]** P2P / link pick | yes `SAGUARO_P2P_HANDOFF`, `--peer-device`, SETTINGS | yes experimental MI50/gfx906 P2P split hops `6665bc0c0` | yes peer access per allocation `4df276854`, identical-GPU pairing `9659ae12a` | yes `SAGUARO_LINK_PICK` timed at load `a17693f5d`, `SAGUARO_MM3_HOST_STAGE` | ? | yes `SAGUARO_LINK_PICK` (67.4 -> 73.2 tok/s, SETTINGS MM3 table) | yes mapped-PCIe direct signaling `b20cfa216` |
+| **[contract]** P2P / link pick | yes `SAGUARO_P2P_HANDOFF`, `--peer-device`, SETTINGS | yes, opt-in: MI50/gfx906 P2P split hops `6665bc0c0` | yes peer access per allocation `4df276854`, identical-GPU pairing `9659ae12a` | yes `SAGUARO_LINK_PICK` timed at load `a17693f5d`, `SAGUARO_MM3_HOST_STAGE` | ? | yes `SAGUARO_LINK_PICK` (67.4 -> 73.2 tok/s, SETTINGS MM3 table) | yes mapped-PCIe direct signaling `b20cfa216` |
 | **[contract]** NUMA staging | yes `SAGUARO_NUMA_PLACE`/`_POOL`, `SAGUARO_PARALLEL_LOAD`, SETTINGS | yes DFlash window on one node `f4422ff71` | yes `pr/ds4-numa-stage` `97ee988dd` | ? | ? | ? | ? |
 | **[contract]** Parallel load | yes `SAGUARO_PARALLEL_LOAD` (+`_REGISTER`), SETTINGS | ? | ? | ? | yes `kv_load_mu` around the parallel layer load (upstream #1371 port `90f9c1d8d`) | ? | ? |
 | **[contract]** Data-parallel replicas | yes `"replicas"` config key, SETTINGS | yes (server-level) | yes (server-level) | yes (server-level) | yes (server-level) | yes (server-level) | yes (server-level) |
@@ -549,9 +551,9 @@ version/section; `?` means unsure — the whole list is at the end of this secti
 | **[contract]** Turing (sm_75) kernels | yes the bitwise series, default on cc 7.5 `24ee93d3b` (K1) | yes sm_75 build fixes `f5261db4b` | yes sm_75 build fixes `f5261db4b`; attn-v7-t4 branch `0ea691582` | yes (built for Turing, v1.1.72 engines) | yes built for sm_75 (CHANGELOG 2026-11-21) | yes Turing kernels + fused attention (v1.1.74 section, CHANGELOG 2026-11-23) | yes builds at sm_75 `59e31f6b3` (L0) |
 | **[contract]** CPU without AVX2 / AVX1 rows | ? | ? | yes `pr/avx1-iq1-q2k` `356d60837`, MXFP4 avx1 `53e342225` | ? | yes built for CPUs without AVX2 (CHANGELOG 2026-11-21) | yes AVX-only CPU rows (v1.1.74 section) | ? |
 | **[contract]** Pascal (sm_60/61) | yes a supported tier since 1.2.5 `ea4fe0ecc`, P40 twins `88f467e67`/`9e1109d50`/`0da6b67b0`, setup builds for a P40 by itself (1.2.13) | ? | ? | ? | ? | ? | yes sm_61 device pass `f5d46e50c` (L5) |
-| **[contract]** AMD / HIP | yes experimental `4307a88f5`, hip_compat `c2edfb3d4`, RDNA warp sums `988154c68` | yes HIP, MFMA twin `d4b8712b5`, RDNA recommended (v1.1.75 section) | yes HIP build `90f9c1d8d`, RDNA4 FP8 prefill `bf6e269f8`, Strix/Gorgon +5% (v1.1.46) | yes extensive AMD work `153e3874f`, `3eecd96cb`, `f36918cd1` | yes AMD elastic default `3cc532d49`, RX 9070 XT | yes from 12 GB (v1.1.75 section), RDNA matrix cores `63d708f74`/`ccea415e0` | yes on AMD under Linux `0322d362e`, RX 7000/9000 decode `d0969995a` |
+| **[contract]** AMD / HIP | yes `4307a88f5`, hip_compat `c2edfb3d4`, RDNA warp sums `988154c68` | yes HIP, MFMA twin `d4b8712b5`, RDNA recommended (v1.1.75 section) | yes HIP build `90f9c1d8d`, RDNA4 FP8 prefill `bf6e269f8`, Strix/Gorgon +5% (v1.1.46) | yes extensive AMD work `153e3874f`, `3eecd96cb`, `f36918cd1` | yes AMD elastic default `3cc532d49`, RX 9070 XT | yes from 12 GB (v1.1.75 section), RDNA matrix cores `63d708f74`/`ccea415e0` | yes on AMD under Linux `0322d362e`, RX 7000/9000 decode `d0969995a` |
 | **[contract]** Windows | yes (server + engine; `SAGUARO_NO_LARGEPAGES`' MEM_LARGE_PAGES path) | yes RAM tier's pinning cap under Windows' budget `717085e01` | yes in-place memory trim settings reach the engine (v1.1.46 `#728`) | yes `SAGUARO_MM3_WIN_SUBMIT` (SETTINGS) | yes vision BF16 packs `070e0d2c4` | yes native MSVC, CUDA 13 `0486c9f5c` | yes OS layer's Windows paths `9187bcc4e` |
-| **[contract]** Metal (Mac) | yes `engines/qfn/metal` (table below) | yes `src/metal` (experimental; table below) | no — NVIDIA/AMD only for now (METAL.md) | no (METAL.md) | no (METAL.md) | yes `saguaro-ik2-metal` (table below) | no (not offered; METAL.md) |
+| **[contract]** Metal (Mac) | yes `engines/qfn/metal` (table below) | yes `src/metal` (table below) | no — NVIDIA/AMD only for now (METAL.md) | no (METAL.md) | no (METAL.md) | yes `saguaro-ik2-metal` (table below) | no (not offered; METAL.md) |
 
 ### Dev state of the shutdown and persistence contract
 
@@ -604,13 +606,13 @@ METAL.md's Qwen4 section - which is the current description.*
 
 | | QFN Metal | Qwen4 Metal | GLM Metal | Inkling Metal |
 |---|---|---|---|---|
-| Engine | `engines/qfn/metal` (`312f0320e`, `e98b488d8`) | `engines/qfn/metal` — the same compiled engine as QFN Metal (`saguaro-qwen4-metal` retired 1.3.0, METAL.md) | `src/metal` (`glm_metal.cpp`), experimental (METAL.md) | `saguaro-ik2-metal` (1.2.13/1.2.14) |
+| Engine | `engines/qfn/metal` (`312f0320e`, `e98b488d8`) | `engines/qfn/metal` — the same compiled engine as QFN Metal (`saguaro-qwen4-metal` retired 1.3.0, METAL.md) | `src/metal` (`glm_metal.cpp`) (METAL.md) | `saguaro-ik2-metal` (1.2.13/1.2.14) |
 | Models offered | the two streaming quants (gsq-iq3_s, ud-q4_k_xl) | qwen4-35b-a3b | GLM-5.3-Flash | Inkling 2 Mini |
 | Context | 16384-262144 (the trained context; no elastic YaRN on the Mac yet — METAL.md) | menu from the fit; K/V grows in steps 32K/64K/128K… with its own expert placement (METAL.md) | stops at 131072 (METAL.md) | ? |
 | Pictures | no tower yet (METAL.md) | yes, vision-qfn against the Metal libllama with mtmd (1.2.13) | yes `vision-glm`, on the GPU (METAL.md) | ? |
-| Drafting | no draft layer yet (METAL.md) | ? | MTP block or DFlash2 `--draft dflash2` (METAL.md) | yes DSpark + prompt lookup, cost-picking controller (1.2.14) |
+| Drafting | no draft layer yet (METAL.md) | yes MTP, on by default (METAL.md) | MTP block or DFlash2 `--draft dflash2` (METAL.md) | yes DSpark + prompt lookup, cost-picking controller (1.2.14) |
 | Conversations | save/restore through the decode window `466962d1b` | yes: turns saved, displaced parked, restore points (METAL.md); picture conversations saved (1.2.13) | ? | ? |
-| Several at once | no — the `--batch` off-gate says so once `3b0df8469` | yes `--parallel N`, each with its own K/V (METAL.md) | one conversation at a time (METAL.md) | ? |
+| Several at once | no — the `--batch` off-gate says so once `3b0df8469` | yes `--parallel N` up to 3, each with its own K/V (METAL.md) | one conversation at a time (METAL.md) | ? |
 | K/V growth | the decode window's K/V grows with the conversation `821b603ee` | yes, in steps, conversations carried over (METAL.md) | ? | ? |
 | Notes | Mac figures in SPEEDS.md | no live Turbo on the Mac yet (METAL.md); prompt reading 3.4x faster came to Inkling, not here | upstream #334 lineage (METAL.md) | prompt reading ~3.4x faster, 64x32 matrix-unit tiles (1.2.13) |
 

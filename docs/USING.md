@@ -273,7 +273,7 @@ seconds (`time`, `end`) or milliseconds (`*_ms`).
 | `label` | `--bench` only: which measurement (`decode 1`, `prompt 8K #2`, `parallel 2 #1` ...) |
 | `request` / `conversation` | the server's request number and the Monitor's conversation id |
 | `slot` | the batch slot the turn was admitted to (Qwen3.8-Flash-Next / Qwen4 `parallel`); `null`: none |
-| `mode` / `tier` | the engine's placement report for the turn (Qwen4's `BPLACE` line, PLAN-p5-conv-identity item 5): `mode` is the conversation's - `continue` (the prompt continues the state the slot holds), `branch` (it diverges within it) or `new` (it continues nothing); `tier` is where the reused prefix came from as the placement saw it at intake - `slot` (the row's own held state served the prompt's start) or `none` (a fresh read). Both `null` for an engine that reports no placement |
+| `mode` / `tier` | the engine's placement report for the turn (Qwen4): `mode` is the conversation's - `continue` (the prompt continues the state the slot holds), `branch` (it diverges within it) or `new` (it continues nothing); `tier` is where the reused prefix came from as the placement saw it at intake - `slot` (the row's own held state served the prompt's start) or `none` (a fresh read). Both `null` for an engine that reports no placement |
 | `api` | the request's dialect as the server marks it: `openai` (the `/v1` routes and the Ollama `/api` chat), `anthropic` (`/v1/messages`) or `web` (the app's own page); `null` when none was marked |
 | `prompt_tokens` | the prompt's tokens |
 | `reused_tokens` | the part the engine already held (the conversation cache, a saved conversation) |
@@ -398,15 +398,13 @@ alone decides); every setting: [SETTINGS.md](SETTINGS.md).
 
 ### Disk writes
 
-How much the folder writes and how to change it (save-tuning). The baseline is `--session-saves on`: every
+How much the folder writes and how to change it. The baseline is `--session-saves on`: every
 finished turn appends to its conversation's session file - state (~118 MB at the Qwen4-35B geometry), the newest
-checkpoint (~118 MB) and the K/V delta of the turn - which on mangonel-shaped traffic adds up to ~1.3-1.6 TiB/day
-(the save-write-volume REPORT's figures). The switches below (the Qwen engines: all off by default - today's
+checkpoint (~118 MB) and the K/V delta of the turn - which on a server with 12 busy agent conversations adds up to
+~1.3-1.6 TiB a day. The switches below (the Qwen engines: all off by default - today's
 behaviour there; the write-behind delay is on by default - 120 s - on the Maya engines, the section's last
-paragraph; each a row of [SETTINGS.md](SETTINGS.md)) trade writes against the re-read time a dropped save costs. The replay harness
-(`scratch/save-tuning/replay.py`, the plan's step 1) measures the policies on calibrated synthetic traffic of the
-box's own shape; the real-log columns are filled by the manager's run of `scratch/save-tuning/run.sh` (step 4)
-and live in the REPORT:
+paragraph; each a row of [SETTINGS.md](SETTINGS.md)) trade writes against the re-read time a dropped save costs. The
+figures come from replaying synthetic traffic of that server's shape:
 
 | policy | switch | writes vs today (replay, synthetic) | what it costs |
 |---|---|---|---|
@@ -416,13 +414,13 @@ and live in the REPORT:
 | daily write budget | `SAGUARO_WRITE_BUDGET_GIB=G` | caps the day at G GiB | past the budget the oldest queued turn save goes and new ones are refused (turn saves only; parks, compactions and the exit save write as usual) |
 | exit save off | `SAGUARO_EXIT_SAVE=0` | the shutdown's writes back | a conversation whose last turn was not saved re-reads its prompt after a restart |
 
-Since 1.3.6 the default is `SAGUARO_TURN_SAVE_DELAY_S=120` (Ken 12-11): the replay over a week of mangonel's real logs puts it at ~19% of the
+Since 1.3.6 the default is `SAGUARO_TURN_SAVE_DELAY_S=120`: replaying a week of that server's real logs puts it at ~19% of the
 writes of saving every turn, and the card A/B (12 conversations x 3 turns) measured returning turns no slower (first token
 1.23 s median vs 1.48 s). `SAGUARO_TURN_SAVE_DELAY_S=0` goes back to saving every turn at once.
 
 What else to pick, per workload:
 
-- **agent workloads like mangonel** (12 slots, bursts of turns with long pauses between): the delay is the lever
+- **many agents on one server** (12 slots, bursts of turns with long pauses between): the delay is the lever
   (their bursts return within seconds-to-minutes; ~30% of today at 120 s on the replay), plus
   `SAGUARO_CKPT_LIVE_REUSE=1` (off by default: the file already holds the previous turn's end state as its live
   state - reusing it saves up to ~half of the state-driven writes) and `SAGUARO_WRITE_BUDGET_GIB` as the hard
@@ -435,8 +433,8 @@ What else to pick, per workload:
 - **a small PC** (16/32 GB): `--session-saves evict` (one save per conversation instead of one per turn) with a
   modest `SAGUARO_WRITE_BUDGET_GIB`; keep the exit save on - on a small box it is the durable write that survives
   an unclean end.
-- **a slow disk for the session folder** (a SATA SSD, a USB drive): `SAGUARO_DIRTY_CAP_MB` (512 by default - the
-  setting `dirty_cap_mb` is its 1.4 home, and the env name is still read through the reader's old-form shim) keeps the
+- **a slow disk for the session folder** (a SATA SSD, a USB drive): `SAGUARO_DIRTY_CAP_MB` (512 by default; the
+  settings key `dirty_cap_mb` does the same) keeps the
   saves' unwritten data from piling up past what the disk takes - the folder's writer waits for the disk instead of
   the server's own small writes (its log, the token count) waiting behind gigabytes of it, which stalled every chat
   for up to ~30 s in issue #16's 8-chat run. A smaller value bounds it tighter; `0` leaves it to the kernel.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Saguaro - set up and start GLM-5.3-Flash, DeepSeek-V4.1-Flash-1017, MiniMax-M3.1-Flash, Qwen3.8-Flash-Next
-(CYBER-FROST is a quant of it), Hy4-Flash or Inkling 2 Mini on your own GPU(s).  Qwen3.8-Flash-Next runs on its own
+(CYBER-FROST is a quant of it), Qwen4-35B-A3B, Hy4-Flash, Ling-3.2-air, ERNIE-5.5-Flash or Inkling 2 Mini on your own GPU(s).  Qwen3.8-Flash-Next runs on its own
 engine saguaro-qfn: one AMD RDNA 3 / 4 GPU, or one NVIDIA card up to four equal ones, Linux (Windows: written for it,
 not yet built or run on a Windows PC); pictures too.
 Hy4-Flash (--model hy4-flash-maya-s; four cards): NVIDIA and AMD (HIP) on Linux (Windows: written for it, not yet
@@ -9,8 +9,8 @@ built or run on a Windows PC).  Inkling 2 Mini (--model inkling-2-mini; one or t
 does not hold in RAM: the offload path).  Each on its own engine (build/saguaro-hy4, build/saguaro-ik2) -
 docs/HY4-FLASH.md, docs/INKLING2-MINI.md.
 GLM-5.3-Flash: CUDA on Linux and Windows; HIP: gfx1100/gfx1201/gfx1151 (gfx1030: run on a Radeon PRO V620, on no other
-RDNA 2 card yet), Linux and Windows, pictures too; Metal: macOS on Apple Silicon, GLM-5.3-Flash only, text only, one
-conversation at a time.  DeepSeek-V4.1-Flash-1017: CUDA from Pascal 6.1 on (Tesla P40 / GTX 10, its own kernels),
+RDNA 2 card yet), Linux and Windows, pictures too.  Metal (macOS on Apple Silicon): GLM-5.3-Flash, Qwen3.8-Flash-Next,
+Qwen4-35B-A3B and Inkling 2 Mini - docs/METAL.md.  DeepSeek-V4.1-Flash-1017: CUDA from Pascal 6.1 on (Tesla P40 / GTX 10, its own kernels),
 MiniMax-M3.1-Flash: from V100 on, Linux and Windows; on HIP
 they build (their GGUFs and EXL3 quants), not yet run on an AMD GPU here.  Which engines build for AMD (HIP) in this
 version: docs/AMD_SAGUARO.md, "What runs on AMD".
@@ -1789,8 +1789,7 @@ def check_metal_pc(a, family: str = "glm") -> dict:
     problems = []
     gpu = metal_gpus()[0]
     total, avail = mem_gb()
-    ok(f"using {gpu['name']} ({total:.0f} GB unified memory, about {gpu['vram_gb']:.0f} GB of it for the GPU); "
-       "Metal: text only, one conversation at a time")
+    ok(f"using {gpu['name']} ({total:.0f} GB unified memory, about {gpu['vram_gb']:.0f} GB of it for the GPU)")
     if family == "glm" and total < 100:
         warn(f"the model is about 95-100 GB (Maya-S) and this Mac has {total:.0f} GB of unified memory: the routed experts "
              "stream from the SSD while it answers, so decode speed is limited by the SSD (an internal NVMe drive)")
@@ -13795,7 +13794,7 @@ def set_up_qwen4_mac(a, prev: dict, pc: dict) -> Path | None:
     pics = bool(e.get("pictures") and e.get("mmproj") and Q4F.published(m)) and not getattr(a, "no_vision", False)
     # the engine's K/V starts at 32K cells and grows with a conversation (copied in 64K steps, given back
     # after): every context costs the same at load, so the model's own 1M is recommended; the engine holds each request
-    # to the room the Mac has then (the RAM rule, measured live: a prompt that does not fit is refused, an answer shortened)
+    # to nothing but the context: past the room the Mac has the K/V grows anyway, slower (window.cpp's kv_room)
     contexts = list(Q4F.catalog()["contexts"])
     rec = max(contexts)
     ctx = choose_context(a, prev_ctx, contexts, rec)
@@ -13814,7 +13813,7 @@ def set_up_qwen4_mac(a, prev: dict, pc: dict) -> Path | None:
        f"conversation ({qwen4_compiled_metal_kv_gib(min(ctx, 262144)):.1f} GB at {context_label(min(ctx, 262144))}, "
        f"{qwen4_compiled_metal_kv_gib(ctx):.1f} GB at {context_label(ctx)}) and holds "
        f"{qwen4_compiled_metal_kv_gib(QWEN4_COMPILED_METAL_KV_FIRST):.1f} GB at the start; a conversation that outgrows "
-       "the memory has its answer shortened or its request refused with a message")
+       "the memory goes on, slower")
     # drafting: the model file's MTP block (blk.40), one draft a step - on an M2 Max 32 GB UD-IQ3_XXS at 256K wrote 58.6
     # tok/s against 49.8 with none (2 drafts: 57.4, 3: 50.9: a verify row costs ~8 ms there); only with every expert on
     # the GPU (CPU experts make a verify row dearer); a quant without the block (its own drafter file) stays undrafted
@@ -13936,7 +13935,7 @@ def parallel_qwen4_mac(a, old: dict) -> int:
              "at once", f"pass --parallel {QWEN4_METAL_PARALLEL_MAX} or fewer")
     if int(par) > 1:
         ok(f"answers at once: {par} (the engine's --batch {par}; each one more holds its own K/V, "
-           f"{qwen4_compiled_metal_kv_gib(QWEN4_COMPILED_METAL_KV_FIRST):.1f} GB at the start; MTP drafts while one runs)")
+           f"{qwen4_compiled_metal_kv_gib(QWEN4_COMPILED_METAL_KV_FIRST):.1f} GB at the start)")
     return int(par)
 
 
@@ -16411,7 +16410,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--backend", choices=["cuda", "hip", "metal", "intel"],
                      help="GPU backend (HIP: gfx1100/gfx1201/gfx1151 on Linux and Windows; Metal: "
-                          "Apple Silicon Macs, text only; the default on a Mac; Intel: a discrete Arc card, "
+                          "Apple Silicon Macs; the default on a Mac; Intel: a discrete Arc card, "
                           "Inkling 2 Mini only - its SYCL engine is not in this build yet, so the setup stops "
                           "with that reason)")
     ap.add_argument("--setup", action="store_true", help="set up again instead of starting the installed model")
@@ -16437,12 +16436,11 @@ def main() -> int:
                          f" - or {DS4} / {MM3} / {HY4} (their files asked, or --ds4-quant / --mm3-quant / "
                          f"--hy4-quant), {ERNIE} (baidu's ERNIE-5.5-Flash-Preview on saguaro-ds4: its Maya-XS / -S / "
                          "-M files asked, or --ds4-quant ernie-xs / ernie-s / ernie-m), "
-                         "cyber-frost = {QFN_SHOWN}'s CYBER-FROST quant, "
+                         f"cyber-frost = {QFN_SHOWN}'s CYBER-FROST quant, "
                          f"{Q.IK2_IDS[0]} = {IK2_SHOWN} (one or two 16 GB NVIDIA cards or a 12 GB+ AMD GPU), "
                          f"{LING_MODEL_NAME} = {LING_SHOWN} (NVIDIA from Pascal 6.1 on - the Tesla P40 / GTX 10 "
                          "take the engine's FP32 / DP4A kernels - its files asked; "
-                         "--model-dir with a GGUF of your own; on AMD its engine's HIP build is still owed, so there "
-                         "the setup stops before it downloads anything),"
+                         "--model-dir with a GGUF of your own; on AMD under Linux, one RDNA 3 / 3.5 / 4 GPU),"
                          " or a GLM-5.3-Flash "
                          "download by its name (" + ", ".join(MODELS) + "; every name used before still works)")
     ap.add_argument("--model-dir", help=f"use the files you already have of {DS4}, MiniMax, {ERNIE} or "

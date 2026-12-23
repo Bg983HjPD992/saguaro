@@ -1,6 +1,9 @@
 # The models
 
-Saguaro runs seven models, each on an engine built for it - Qwen4-35B-A3B the newest ([its section](#qwen4-saguaro-qfn)). Qwen3.8-Flash-Next (unsloth's UD-Q4_K_XL and Q8_0, IST-DASLab's
+Saguaro runs the nine models in the table below. Two more are new in 1.4.0, text only and not fully tuned yet, on NVIDIA and AMD
+but not on the Mac: [Muse Glimmer 1.5 30B](models/glimmer.md) and [NemoChonk Nano and Flash](models/nemochonk.md).
+
+Qwen3.8-Flash-Next (unsloth's UD-Q4_K_XL and Q8_0, IST-DASLab's
 GSQ-RCO IQ3_S and Coder IQ1_M, and Blackfrost-AI's CYBER-FROST fine-tune as a quant of its own) runs on its own engine,
 `saguaro-qfn` (`engines/qfn`, from Strata): the setup offers it with `--model qwen3.8-flash-next`
 (`--model cyber-frost` for the fine-tune) on Linux,
@@ -52,8 +55,8 @@ waits on one flag, `HY4_AMD_RECOMMENDED`, and those PCs keep the GLM line below)
 **GLM-5.3-Flash** in the largest quant that fits VRAM + RAM. `./saguaro.sh --check` prints the layout it would write for your cards, or the reason it
 does not fit. CYBER-FROST-3.8 is Blackfrost-AI's fine-tune of Qwen3.8-Flash-Next, run by the same engine as a quant
 of its own (`--model cyber-frost`; its old ids resolve to it). Beside Project Maya's quants of GLM, DeepSeek, MiniMax and Hy4, the
-setup offers community-provided ones of most models - **each model's files, drafters, pictures and options:
-[docs/MODELS.md](MODELS.md).**
+setup offers community-provided ones of most models. Each model's files, drafters, pictures and options are in its
+section below.
 
 Disk room each needs (a fast NVMe SSD, not a hard disk): ~100 GB for GLM-5.3 · Maya-S, ~160 GB for GLM-5.3 · Maya-L, ~350 GB for DeepSeek V4.1 · Maya-S, ~470 GB for unsloth's Q8 GGUF of it, ~95 GB for MiniMax M3.1 · Maya-XS, ~200 GB for MiniMax-M3.1-Flash's EXL3 quant, 58-188 GB for Qwen3.8-Flash-Next (58.4 GB for GSQ-RCO Coder IQ1_M, 83.6 for GSQ-RCO IQ3_S, 111.3 for UD-Q4_K_XL, 112.5 for CYBER-FROST, 188.2 for Q8_0), 44.8-89.5 GB plus a shared 63.4 GB table for Hy4-Flash, 18.3 GB for Inkling 2 Mini (Strata's packs 10.5-19.4 GB), 65-127 GB for ERNIE-5.5-Flash, and the picture encoder (1.1 GB).
 
@@ -250,8 +253,8 @@ What it needs, the install on four cards, the clock lock for Tesla T4s and the m
 ## Ling-3.2-air
 
 > **Installable on NVIDIA (Linux and Windows) and on AMD (Linux).** The setup, the Models page and the server read a
-> `saguaro-ling` config and `saguaro-ling` builds with it: its seven CMake targets are in the default CUDA build since
-> L0 (`REPORT-l0-ling-build.md` says how, and what it checked), and on AMD the engine builds for ROCm (HIP) and the
+> `saguaro-ling` config and `saguaro-ling` builds with it: it is in the default CUDA build,
+> and on AMD the engine builds for ROCm (HIP) and the
 > setup offers it on one RDNA 3 / 3.5 / 4 GPU under Linux: `--setup --backend hip --model ling-3.2-air-maya-s`.
 > An RX 9070 XT ran that setup end to end - Maya-S read a 2K prompt at ~1800 tokens/s and wrote at 37.5
 > ([SPEEDS.md](SPEEDS.md)). The section below is what it runs.
@@ -448,7 +451,8 @@ the 35B splits its layers across the cards when one card does not hold its exper
   not below 1024 tokens), and a prompt read stops at the turn boundary to keep a restore point - the next turn goes on
   from its conversation's end or that point, from a session, the RAM cache or the disk. A stopped or paused answer
   or read keeps what it reached (PAUSE / priority from the server). The files hold the state as segments of the K/V
-  layout and the split they were written with; another layout is refused and read again. A prompt read reports its
+  layout and the split they were written with. They are a cache: files saved with another model, setting or engine
+  version that changes the layout are deleted at the next start, and the conversation is read again from its text. A prompt read reports its
   own tokens and time (the read tok/s on the page and in `/metrics`); no live Turbo (the engine skips no experts) and
   `--calibrate` runs QFN's tuning on it (the PCIe share, the draft floor, the CPU workers, the MTP drafter on/off).
 - **Thinking and tools:** Qwen's own template (`tokenizer-compat/chat_template.jinja`, also

@@ -66,8 +66,8 @@ speed lines; nothing is sent anywhere by itself. The engine's own log is `saguar
   (`VRAM follows use: ENGAGED`). OFF or FELL BACK says this start cannot, and the brackets name what stopped it
   (`--adapt-async is on`, `--peer-device is on`, `--vram-elastic owns the cache's segments`, ...): the state is
   carved whole for `--max-context` at the load instead. The answers are the same either way; turn the named option
-  off if you want the grow-with-use behaviour back. Where the whole carve does not fit, the load stops with
-  `the context's device state does not fit in VRAM` - a smaller context fits
+  off if you want the grow-with-use behaviour back. Where the whole carve does not fit, the load
+  stops: take a smaller context
   ([SETTINGS.md](SETTINGS.md#qwen38-flash-next-saguaro-qfn)).
 - **The card is too small for the context you picked:** the engines keep the experts and lay the cache out smaller.
   The Models page and the setup say `the cache is laid out for 32K of the 256K ceiling - chats run to 32K until it
@@ -75,16 +75,13 @@ speed lines; nothing is sent anywhere by itself. The engine's own log is `saguar
   positions of the 262144 the ceiling allows (SAGUARO_IK2_KV_START) ...`; MiniMax shortens the whole context and
   says so (`context 65536 positions (asked 262144): what this PC's GPU memory and RAM hold`). A chat that reaches
   past the laid-out part grows the cache, taking room from the coldest experts first; where even that runs out, the
-  request says so and fails (`the GPU ran out of memory growing the context cache for this request (...; a shorter
-  prompt or max_tokens, or a smaller --max-context)`), and on Qwen3.8 the page gets `no VRAM is left for the
-  context of this conversation (the engine goes on; the card's expert cache gave all it can first): fewer long
-  conversations at once, or a shorter one`. A smaller context, fewer conversations at once, or a bigger card fits.
-- **A Mac asked for several conversations at once:** `WARNING: --batch 4 is off: several conversations at once are
-  not in the Mac build yet: answering one at a time` - the Mac build has no batch path yet, so the engine refuses
-  `--batch` with this one warning instead of claiming slots and dying at the first request, and the setup keeps
-  `--parallel` out of a Mac config and says so plainly (`--parallel is not in the Mac build yet: the engine answers
-  one at a time (not kept in the config)`). Nothing is broken: the conversations are answered one at a time
-  ([METAL.md](METAL.md)).
+  request on Inkling 2 says so and fails (`the GPU ran out of memory growing the context cache for this request (...; a
+  shorter prompt or max_tokens, or a smaller --max-context)`). Qwen3.8 and Qwen4 wait for memory instead and go on when
+  there is some. A smaller context, fewer conversations at once, or a bigger card helps.
+- **A Mac asked for several conversations at once:** Qwen4-35B-A3B answers up to 3 at once on a Mac. More is refused
+  with `the Mac engine runs at most 3 conversations at once`: pass `--parallel 3` or fewer. Every other model on a Mac
+  answers one at a time: `--parallel on a Mac: only Qwen4 answers several at once there; this model answers one at a
+  time (not kept in the config)`. Nothing is broken, the requests wait their turn ([METAL.md](METAL.md)).
 - **An AMD start refuses the GPUs it cannot see:** `no AMD GPU visible (0 devices): Inkling 2 needs one AMD GPU`,
   `--gpus 2: 1 GPU visible` - a ROCm device allow-list (`ROCR_VISIBLE_DEVICES`, or a systemd unit's device policy)
   hides cards and renumbers the ones it leaves, so the number the config names may no longer exist. `./saguaro.sh

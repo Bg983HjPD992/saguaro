@@ -116,13 +116,14 @@ def _row(path, entry) -> str:
             + _cell(entry["rule"]) + " | " + _cell(entry["doc"].strip()) + " |")
 
 
-INTRO = ("Every user setting the server and the setup take, in the model config's `\"settings\"` block - "
-         "the complete table (1.4 P6 item 1), generated from `config/settings.toml` and validated at "
-         "load (`python3 tools/settings_schema.py <config.json>`: an unknown or invalid key stops the "
-         "load, ERR-12). Each row names the old CLI flag / config key the key replaces: the old form "
-         "keeps working, and a start that uses one says so in one line naming the key that replaces "
-         "it. The `SAGUARO_*` engine settings above this table are a different layer - their names are "
-         "being classified (PLAN-p6-names-classify); no key here may come from env.")
+INTRO = ("Every user setting the server and the setup know, generated from `config/settings.toml`. "
+         "**A setting with a flag or key in the Replaces column: set it with that flag, or with that key at "
+         "the top level of the model config.** In 1.4.0 it has no effect inside the config's `\"settings\"` "
+         "block. A setting with an empty Replaces column goes into the `\"settings\"` block "
+         "([SETTINGS-TOML.md](SETTINGS-TOML.md)); `no_peer` goes there too. The Qwen engine stops the load "
+         "on an unknown or invalid key in the block; `python3 tools/settings_schema.py <config.json>` checks "
+         "it before a start. The `SAGUARO_*` engine switches above this table are a different layer; no "
+         "setting here comes from the environment.")
 
 
 def render() -> str:

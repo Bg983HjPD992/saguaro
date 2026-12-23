@@ -165,7 +165,7 @@ limit sits on a single card:
   (`SAGUARO_GLM_PREFILL_FUSED`); the EXL3 prompt matrix kernels are opt-in (`EXL3_WMMA_GFX12=1`, and its
   floating-point results can differ from the portable path - [SETUP.md](SETUP.md#rdna4-exl3-prefill)).
 - **Apple (Metal)**: unified memory - `SAGUARO_GLM_RAM_HEADROOM_GB` is the memory left free beside the expert
-  pool; the Qwen setup there runs the two SSD-streaming quants ([METAL.md](METAL.md)).
+  pool; Qwen3.8-Flash-Next runs its two SSD-streaming quants there, Qwen4 any that fits ([METAL.md](METAL.md)).
 
 ## 3. Several conversations at once
 

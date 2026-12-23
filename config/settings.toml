@@ -99,7 +99,7 @@ min = 0
 default = 0
 env = false
 rule = "CTX-3"
-doc = "Cap on the host RAM the planner may use, in MiB - subtracted from the host capacity (CTX-3, D-019); 0 = no cap, as 1.3.10."
+doc = "Cap on the host RAM the planner may use, in MiB - subtracted from the host capacity (CTX-3); 0 = no cap, as 1.3.10."
 
 [settings.vram_cap_mib]
 type = "array"
@@ -130,7 +130,7 @@ doc = "true: ignore the machine tuning profile (var/tuning/<device-key>.toml) an
 type = "table"
 env = false
 rule = "DET-6"
-doc = "The lossy mode's model config - availability and level (D-034); chats opt in per chat, Turbo and exact caches never cross (LIFE-I5)."
+doc = "The lossy mode's model config - availability and level; chats opt in per chat, Turbo and exact caches never cross (LIFE-I5)."
 
 [settings.turbo.available]
 type = "bool"
@@ -143,7 +143,7 @@ doc = "The model config makes Turbo available; with false the page shows no butt
 type = "table"
 env = false
 rule = "DET-6"
-doc = "The level Turbo runs at for this model (mortar's GLM Maya-L: drop 3) (DET-6)."
+doc = "The level Turbo runs at for this model, for example drop 3 (DET-6)."
 
 [settings.turbo.level.drop]
 type = "int"
@@ -362,7 +362,7 @@ default = 0
 env = false
 replaces = ["--idle-unload", "idle_unload_s"]
 rule = "MEM-10"
-doc = "Unload the model after this many seconds without requests, so other programs can use the GPU memory and the RAM (MEM-10's 600 s on mortar); the next request loads it again; 0: never (the default)."
+doc = "Unload the model after this many seconds without requests, so other programs can use the GPU memory and the RAM (MEM-10); the next request loads it again; 0: never (the default)."
 
 [settings.slot_save_path]
 type = "string"
@@ -588,8 +588,8 @@ min = 0
 max = 9
 default = 5
 env = false
-rule = "SCHED-4, D-035"
-doc = "The principal's rank ceiling (D-035): the highest rank (0-9) a request on this server may run at when its API key names no ceiling of its own (\"max_rank\"); a request may lower its rank, never raise it past this; the default 5 (the ceiling with no principal, behind llama-swap, D-018)."
+rule = "SCHED-4"
+doc = "The principal's rank ceiling: the highest rank (0-9) a request on this server may run at when its API key names no ceiling of its own (\"max_rank\"); a request may lower its rank, never raise it past this; the default 5 (the ceiling with no principal, behind llama-swap, D-018)."
 
 [settings.turn_log]
 type = ["bool", "string"]
