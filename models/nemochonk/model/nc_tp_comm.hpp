@@ -51,6 +51,7 @@
 #include "saguaro/exec/comm.hpp"
 #include "saguaro/exec/comm_impl.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -249,9 +250,12 @@ public:
             if (j == rank_) continue;
             if (!push(s, j, buf, bytes, slot)) return false;
         }
-        // our pushes have landed (the stream's order); the stamp is a store into host-visible memory
+        // our pushes have landed (the stream's order); the stamp is a store into host-visible memory.
+        // Release-ordered: the stamp says the pushes above it have landed, and the peer's acquire load of
+        // it pairs with this store (the review's nit: a plain word could be reordered / hoisted)
         devices_->stream_sync(s);
-        flags_[(size_t) rank_ * (size_t) slots_ + (size_t) slot] = seq;
+        std::atomic_ref<uint64_t> flags_word(flags_[(size_t) rank_ * (size_t) slots_ + (size_t) slot]);
+        flags_word.store(seq, std::memory_order_release);
         moved_ += bytes * (size_t) (size_ - 1);
         pending_slot_ = slot;
         pending_bytes_ = bytes;
@@ -328,11 +332,14 @@ private:
     /// The bounded wait: the peer's flag row has reached our seq, or the budget is spent (the caller's
     /// refusal - D-054's logged end, never a hang; glm_tp_comm.hpp:275-280).  No sleep here: the budget
     /// is polls, and the real box's device-side wait (fences, events) is the engine's / P9's wiring
-    /// around this protocol.
+    /// around this protocol.  The poll reads the flag atomically (acquire), pairing with the sender's
+    /// release store - a plain word's load could be hoisted out of the poll loop in principle (the
+    /// review's nit); the host-visible flag itself is the delivery record, not the payload's ordering.
     bool wait_peer(int j, int slot, uint64_t seq) {
         const uint64_t* const f = flags_ + (size_t) j * (size_t) slots_ + (size_t) slot;
         for (int64_t t = 0; t < stall_polls_; ++t)
-            if (*f >= seq) return true;
+            if (std::atomic_ref<uint64_t>(*const_cast<uint64_t*>(f)).load(std::memory_order_acquire) >= seq)
+                return true;
         return false;
     }
 
