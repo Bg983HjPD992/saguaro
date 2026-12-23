@@ -118,6 +118,9 @@ on every host, not release candidates.
 **1.4.0-rc2 - fixed since rc1**
 - Web page: one damaged chat in the browser's storage no longer stops the page from starting (#38). It is skipped with a
   note, the other chats load, and the model's name and the tools no longer wait on the chat store.
+- MCP tools: a call that leaves the server's name off (`replace_in_file` for `workstation__replace_in_file`, as Qwen4
+  sometimes writes it) runs the one tool it can mean (#39). When it fits none or several, the model gets an error with the
+  right names and can try again. Before, nothing ran and the answer just stopped.
 - Qwen4: the log and `/health` show `xhigh` as `xhigh` (#38). They said `max`; the model always got `xhigh`.
 - A conversation resumed while its last save was still being written waits for that save instead of reading the whole prompt again.
 - Mac: when the server is killed or crashes, the engine now ends too. It used to keep running and hold its memory.
