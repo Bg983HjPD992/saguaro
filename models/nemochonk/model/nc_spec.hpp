@@ -209,8 +209,17 @@ inline sm::ModelSpec describe_loaded(const loader::Loaded& L, bool mtp_on = true
     }
 
     // the state parts: nc_state.hpp's layout, one part per block (a layer split places each on its card;
-    // a TP placement's parts per member - PLAN-nc-speed-ep)
-    const int tp = placed && !placed->stages.empty() ? placed->stages[0].n_members() : 1;
+    // a TP placement's parts per member - PLAN-nc-speed-ep).  The layout's TP width comes from the
+    // placement's groups - which must be one width (bind refuses a mixed-width placement by name,
+    // nc_model.cpp); describe-only, but the guard keeps the spec honest about what bind will refuse: a
+    // mixed-width placement is described at the unsplit width (the parts every single / layer-split bind
+    // builds), not at stage 0's
+    int tp = 1;
+    if (placed && !placed->stages.empty()) {
+        tp = placed->stages[0].n_members();
+        for (const NcStage& st : placed->stages)
+            if (st.n_members() != tp) tp = 1;
+    }
     const StateLayout lay = make_layout(g, false, false, mtp_on && ls.mtp, windows, 1 + kMaxDraftDepth, tp);
     s.state = state_parts(lay);
     if (placed) {
