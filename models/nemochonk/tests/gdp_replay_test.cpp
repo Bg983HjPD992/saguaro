@@ -388,6 +388,7 @@ static void save_restore() {
     sm::ModelConfig cfg;
     cfg.pack = fixture("tiny-f32.blk.gguf");
     NcOptions opt;
+    opt.gdp_replay = true;   // under the replay arm (rc2: off by default - the rc1 snapshot path)
     opt.kv_f32_ref = true;
     NcModel m(cfg, opt);
     sm::Status st = m.bind({});
