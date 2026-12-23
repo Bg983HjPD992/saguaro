@@ -27,6 +27,11 @@
 #define MAYA_GGUF_MAIN_DISABLED 1
 #include "maya/artifact/gguf_reader.hpp"
 
+// nc-gl-quant-types: the IQ2 / IQ3 reference decodes below read the codebook grids from the kernels'
+// generated table header - the same bytes third_party/ggml/ggml-common.h carries (this header is the
+// host-side reference linear_test.cpp holds the shared body against).
+#include "maya/kernels/glimmer_iq_grids.h"
+
 namespace maya {
 
 // ---- fp16/bf16 -> fp32. Both handle subnormals and infinities; naive shifts do not.
@@ -276,6 +281,115 @@ inline void dequantize_iq4_xs(const uint8_t* block, float* out) {
         }
         y += 32;
         qs += 16;
+    }
+}
+// ---- IQ3_S: 256 elements from a 110-byte super-block: `fp16 d`, `qs[64]` (8 bits a value), `qh[8]`
+// (the 9th bit of each 8-bit grid index), `signs[32]`, `scales[4]` (two 4-bit scales a 32-value group,
+// odd: 1 + 2 x nibble). Transcribed from dequantize_row_iq3_s (ggml-quants.c, 3cf03257) - the same
+// 9-bit grid-index computation nemochonk's MoE library carries (moe.hpp's iq3s_sub_codes, held
+// bit-exact against ggml's to_float). Grids: glimmer_iq_grids.h's iq3s_grid.
+inline void dequantize_iq3_s(const uint8_t* block, float* out) {
+    const float d = fp16_to_fp32(read_u16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* qh = block + 66;
+    const uint8_t* signs = block + 74;
+    const uint8_t* scales = block + 106;
+    const uint32_t* grid = kernels::detail::iq3s_grid();
+    for (int ib = 0; ib < 8; ++ib) {
+        const uint32_t w0 = (uint32_t) qs[8 * ib] | ((uint32_t) qs[8 * ib + 1] << 8) |
+                            ((uint32_t) qs[8 * ib + 2] << 16) | ((uint32_t) qs[8 * ib + 3] << 24);
+        const uint32_t w1 = (uint32_t) qs[8 * ib + 4] | ((uint32_t) qs[8 * ib + 5] << 8) |
+                            ((uint32_t) qs[8 * ib + 6] << 16) | ((uint32_t) qs[8 * ib + 7] << 24);
+        const uint32_t h = qh[ib];
+        const uint32_t s4 = (uint32_t) signs[4 * ib] | ((uint32_t) signs[4 * ib + 1] << 8) |
+                            ((uint32_t) signs[4 * ib + 2] << 16) | ((uint32_t) signs[4 * ib + 3] << 24);
+        const float dl = d * (float) (1 + 2 * (int) ((scales[ib >> 1] >> (4 * (ib & 1))) & 15));
+        for (int l = 0; l < 4; ++l) {
+            const uint32_t w = l < 2 ? w0 : w1, sh = (uint32_t) (16 * (l & 1));
+            const uint32_t i1 = ((w >> sh) & 255u) | ((h << (8 - 2 * l)) & 256u);
+            const uint32_t i2 = ((w >> (sh + 8)) & 255u) | ((h << (7 - 2 * l)) & 256u);
+            const uint32_t sg = s4 >> (8 * l);
+            const uint32_t g[2] = {grid[i1], grid[i2]};
+            for (int t = 0; t < 2; ++t)
+                for (int j = 0; j < 4; ++j) {
+                    const int v = (int) ((g[t] >> (8 * j)) & 0xffu);
+                    out[32 * ib + 8 * l + 4 * t + j] = dl * (float) ((sg >> (4 * t + j)) & 1u ? -v : v);
+                }
+        }
+    }
+}
+// ---- IQ3_XXS: 256 elements from a 98-byte super-block: `fp16 d`, `qs[64]` (two 4-value grid indices a
+// group), `aux[32]` (4 bytes a 32-value group: the top 4 bits the scale's low bit, 7 bits a group the
+// sign selector). Transcribed from dequantize_row_iq3_xxs (ggml-quants.c, 3cf03257); db = d x (0.5 +
+// scale bit) x 0.5, the grids iq3xxs_grid's, the signs ksigns_iq2xs's.
+inline void dequantize_iq3_xxs(const uint8_t* block, float* out) {
+    const float d = fp16_to_fp32(read_u16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* aux = block + 66;
+    const uint8_t* ksigns = kernels::detail::ksigns_iq2xs();
+    const uint8_t* kmask = kernels::detail::kmask_iq2xs();
+    const uint32_t* grid = kernels::detail::iq3xxs_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const uint32_t a = (uint32_t) aux[4 * ib32] | ((uint32_t) aux[4 * ib32 + 1] << 8) |
+                           ((uint32_t) aux[4 * ib32 + 2] << 16) | ((uint32_t) aux[4 * ib32 + 3] << 24);
+        const float db = d * (0.5f + (float) (a >> 28)) * 0.5f;
+        for (int l = 0; l < 4; ++l) {
+            const uint8_t sg = ksigns[(a >> (7 * l)) & 127];
+            const uint8_t* g1 = (const uint8_t*) (grid + qs[8 * ib32 + 2 * l]);
+            const uint8_t* g2 = (const uint8_t*) (grid + qs[8 * ib32 + 2 * l + 1]);
+            for (int j = 0; j < 4; ++j) {
+                out[32 * ib32 + 8 * l + j] = db * (float) g1[j] * (float) (sg & kmask[j] ? -1 : 1);
+                out[32 * ib32 + 8 * l + 4 + j] = db * (float) g2[j] * (float) (sg & kmask[j + 4] ? -1 : 1);
+            }
+        }
+    }
+}
+// ---- IQ2_S: 256 elements from an 82-byte super-block: `fp16 d`, `qs[32]` (grid indices), `signs[32]`,
+// `qh[8]` (two grid bits a lookup), `scales[8]` (two 4-bit scales a 32-value group). Transcribed from
+// dequantize_row_iq2_s (ggml-quants.c, 3cf03257); db = d x (0.5 + scale nibble) x 0.25, the grid
+// iq2s_grid's (a 10-bit index: the qs byte plus two qh bits).
+inline void dequantize_iq2_s(const uint8_t* block, float* out) {
+    const float d = fp16_to_fp32(read_u16(block));
+    const uint8_t* qs = block + 2;
+    const uint8_t* signs = block + 34;
+    const uint8_t* qh = block + 66;
+    const uint8_t* scales = block + 74;
+    const uint8_t* kmask = kernels::detail::kmask_iq2xs();
+    const uint64_t* grid = kernels::detail::iq2s_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const float db0 = d * (0.5f + (float) (scales[ib32] & 0xf)) * 0.25f;
+        const float db1 = d * (0.5f + (float) (scales[ib32] >> 4)) * 0.25f;
+        for (int l = 0; l < 4; ++l) {
+            const int idx = (int) qs[4 * ib32 + l] | (((int) qh[ib32] << (8 - 2 * l)) & 0x300);
+            const uint8_t* g = (const uint8_t*) (grid + idx);
+            const uint8_t sg = signs[4 * ib32 + l];
+            const float dl = l < 2 ? db0 : db1;
+            for (int j = 0; j < 8; ++j)
+                out[32 * ib32 + 8 * l + j] = dl * (float) g[j] * (float) (sg & kmask[j] ? -1 : 1);
+        }
+    }
+}
+// ---- IQ2_XXS: 256 elements from a 66-byte super-block: `fp16 d`, then 32 uint16 - 8 bytes a 32-value
+// group: 4 grid indices, then 4 bytes whose top 4 bits are the group's scale bit and whose 7-bit slices
+// pick the sign selectors. Transcribed from dequantize_row_iq2_xxs (ggml-quants.c, 3cf03257); db = d x
+// (0.5 + scale bit) x 0.25, the grid iq2xxs_grid's.
+inline void dequantize_iq2_xxs(const uint8_t* block, float* out) {
+    const float d = fp16_to_fp32(read_u16(block));
+    const uint8_t* aux = block + 2;
+    const uint8_t* ksigns = kernels::detail::ksigns_iq2xs();
+    const uint8_t* kmask = kernels::detail::kmask_iq2xs();
+    const uint64_t* grid = kernels::detail::iq2xxs_grid();
+    for (int ib32 = 0; ib32 < 8; ++ib32) {
+        const uint8_t* g8 = aux + 8 * ib32;
+        const uint32_t hi = (uint32_t) g8[4] | ((uint32_t) g8[5] << 8) | ((uint32_t) g8[6] << 16) |
+                            ((uint32_t) g8[7] << 24);
+        const float db = d * (0.5f + (float) (hi >> 28)) * 0.25f;
+        for (int l = 0; l < 4; ++l) {
+            const uint8_t* g = (const uint8_t*) (grid + g8[l]);
+            const uint8_t sg = ksigns[(hi >> (7 * l)) & 127];
+            for (int j = 0; j < 8; ++j)
+                out[32 * ib32 + 8 * l + j] = db * (float) g[j] * (float) (sg & kmask[j] ? -1 : 1);
+        }
     }
 }
 // ---- element types

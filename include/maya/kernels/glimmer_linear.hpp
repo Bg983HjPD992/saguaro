@@ -22,9 +22,10 @@
 //     preq --[ffn up/gate]--> swiglu --> act --> down
 //
 // WEIGHT TYPES.  `type` is the stable ggml id, so no ggml runtime dependency enters the library:
-// F32 0, F16 1, Q4_0 2, Q5_0 6, Q8_0 8, Q3_K 11, Q4_K 12, Q5_K 13, Q6_K 14, IQ4_NL 20, IQ4_XS 23,
-// Q2_0 42.  Weights are row-major GGUF blocks in the caller's buffer, unmodified - the same blocks
-// maya::kernels::native_mmvq reads, so a weight tensor needs no conversion to reach either backend.
+// F32 0, F16 1, Q4_0 2, Q5_0 6, Q8_0 8, Q3_K 11, Q4_K 12, Q5_K 13, Q6_K 14, IQ2_XXS 16, IQ3_XXS 18,
+// IQ4_NL 20, IQ3_S 21, IQ2_S 22, IQ4_XS 23, BF16 30, Q2_0 42.  Weights are row-major GGUF blocks in the
+// caller's buffer, unmodified - the same blocks maya::kernels::native_mmvq reads, so a weight tensor
+// needs no conversion to reach either backend.
 //
 // BACKENDS.  One API, one implementation per build: src/kernels/cpu/glimmer_linear.cpp (host, the backend
 // every CPU test runs) or src/kernels/cuda/glimmer_linear.cu (CUDA / HIP, the one source - nvcc sm_75+
@@ -69,8 +70,13 @@ enum WeightType : int {
     kQ4_K = 12,
     kQ5_K = 13,
     kQ6_K = 14,
+    kIQ2_XXS = 16,
+    kIQ3_XXS = 18,
     kIQ4_NL = 20,
+    kIQ3_S = 21,
+    kIQ2_S = 22,
     kIQ4_XS = 23,
+    kBF16 = 30,
     kQ2_0 = 42,
 };
 
@@ -78,8 +84,8 @@ enum WeightType : int {
 /// an id this returns false for.
 inline bool supported(int type) noexcept {
     switch (type) {
-        case 0: case 1: case 2: case 6: case 8: case 11: case 12: case 13: case 14: case 20: case 23:
-        case 42:
+        case 0: case 1: case 2: case 6: case 8: case 11: case 12: case 13: case 14: case 16: case 18:
+        case 20: case 21: case 22: case 23: case 30: case 42:
             return true;
         default:
             return false;
@@ -87,11 +93,11 @@ inline bool supported(int type) noexcept {
 }
 
 /// The reduction axis's minimum, per type: 256 for the super-block formats (Q3_K, Q4_K, Q5_K, Q6_K,
-/// IQ4_XS), 64 for Q2_0, 32 otherwise.  Glimmer's real dims satisfy all of them (6656 = 26 x 256,
-/// 19968 = 78 x 256, 4096, 256).
+/// IQ2_XXS, IQ3_XXS, IQ3_S, IQ2_S, IQ4_XS), 64 for Q2_0, 32 otherwise.  Glimmer's real dims satisfy all
+/// of them (6656 = 26 x 256, 19968 = 78 x 256, 4096, 256).
 inline int64_t min_n_in(int type) noexcept {
     switch (type) {
-        case 11: case 12: case 13: case 14: case 23: return 256;
+        case 11: case 12: case 13: case 14: case 16: case 18: case 21: case 22: case 23: return 256;
         case 42: return 64;
         default: return 32;
     }
@@ -101,13 +107,17 @@ inline int64_t min_n_in(int type) noexcept {
 inline std::size_t weight_bytes(int type, int64_t n_in, int64_t n_out) {
     switch (type) {
         case 0: return (std::size_t) n_in * (std::size_t) n_out * 4;
-        case 1: return (std::size_t) n_in * (std::size_t) n_out * 2;
+        case 1: case 30: return (std::size_t) n_in * (std::size_t) n_out * 2;
         case 2: case 20: return (std::size_t) (n_in / 32) * 18 * (std::size_t) n_out;
         case 6: return (std::size_t) (n_in / 32) * 22 * (std::size_t) n_out;
         case 8: return (std::size_t) (n_in / 32) * 34 * (std::size_t) n_out;
         case 42: return (std::size_t) (n_in / 64) * 18 * (std::size_t) n_out;
         case 11: return (std::size_t) (n_in / 256) * 110 * (std::size_t) n_out;
         case 23: return (std::size_t) (n_in / 256) * 136 * (std::size_t) n_out;
+        case 16: return (std::size_t) (n_in / 256) * 66 * (std::size_t) n_out;
+        case 18: return (std::size_t) (n_in / 256) * 98 * (std::size_t) n_out;
+        case 21: return (std::size_t) (n_in / 256) * 110 * (std::size_t) n_out;
+        case 22: return (std::size_t) (n_in / 256) * 82 * (std::size_t) n_out;
         case 12: return (std::size_t) (n_in / 256) * 144 * (std::size_t) n_out;
         case 13: return (std::size_t) (n_in / 256) * 176 * (std::size_t) n_out;
         case 14: return (std::size_t) (n_in / 256) * 210 * (std::size_t) n_out;
