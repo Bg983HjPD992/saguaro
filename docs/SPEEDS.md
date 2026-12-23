@@ -49,8 +49,8 @@ On the 4x Tesla T4, Qwen3.8-Flash-Next UD-Q4_K_XL writes **37.3** tokens/s for o
 **95.0** for four, counted together, with prompt reading and queueing included.
 
 On the Apple M2 Max with 32 GB, Qwen4-35B-A3B UD-Q4_K_XL with its experts streamed from the SSD writes **25.0** tokens/s
-for one conversation and **27.6** for two, counted together (medians, 2K-token prompts, fresh starts, 1.4.0 before
-release; 1.3.13 in the same test: 24.6 and 28.1).
+for one conversation and **27.6** for two, counted together, with prompt reading included (medians, 2K-token
+prompts, 256-token answers, fresh starts, 1.4.0 before release; 1.3.13 in the same test: 24.6 and 28.1).
 
 ## More
 
