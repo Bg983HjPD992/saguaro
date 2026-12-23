@@ -21513,18 +21513,31 @@ vs.d_skip_usage = gs.d_skip_usage;
         // picture hashes (the main context's restore's own match), so a saved picture conversation comes back only
         // for the same picture, and a text request's lookup is unchanged (its keys are empty).  `cvec`: the
         // request's control vector state (PLAN-slot-cvec-honour) - the saved copies are matched by it as the
-        // conversations are.  false: a window failed
-        auto adm_saved = [&](const std::vector<int32_t>& ids, const std::vector<ImgKey>& imgs, bool plain, bool cvec,
+        // conversations are.  `b`: the slot asked for (its BSTOP ends the wait for a save).  false: a window failed
+        auto adm_saved = [&](int b, const std::vector<int32_t>& ids, const std::vector<ImgKey>& imgs, bool plain, bool cvec,
                              int64_t held, SavedStart& out) -> bool {
             if (o.prompt_cache <= 0 || nan_flush) return true;
             const std::vector<int64_t> ids64(ids.begin(), ids.end());
             if (sdir) {
                 for (auto& im : sdir->take_preloaded()) conversations.put(std::move(im), 0, park_clock(), true);
                 const int64_t beat = std::max(held, conversations.best(ids64, imgs, cvec, plain, 0).tokens);
+                // (a paused read's resume can arrive while its turn save is still being written: in no index yet)
+                bool pump_ok = true;
+                const auto turn = sdir->wait_turn_save(ids, imgs, cvec, beat, strata::core::kTurnSaveWait, [&] {
+                    if (batch_on() || pipe_inflight()) pump_ok = pump(true);
+                    else std::this_thread::sleep_for(std::chrono::microseconds(500));
+                    std::lock_guard<std::mutex> lk(in_mu);   // (the lines stay queued: the read takes its BSTOP, the loop QUIT)
+                    return pump_ok && !in_eof && std::none_of(in_lines.begin(), in_lines.end(), [&](const std::string& l) {
+                        return l == "QUIT" || (l.rfind("BSTOP ", 0) == 0 && std::atoi(l.c_str() + 6) == b);
+                    });
+                });
+                if (!pump_ok) return false;
+                const bool gave_up = turn == strata::core::SessionDir::TurnWait::gave_up;
                 strata::core::FetchJobPtr job = sdir->take_fetch_job(ids, cvec);
+                if (turn != strata::core::SessionDir::TurnWait::none) job.reset();   // (its pre-read looked before the save landed)
                 // (the reader pool's pre-read is a text request's - a picture request's file is found by the inline
                 //  fetch below, which matches its pictures' keys)
-                if (!job && sdir->best_tokens(ids, {}, cvec) > beat && sdir->submit_fetch(ids, cvec, beat))
+                if (!job && !gave_up && sdir->best_tokens(ids, {}, cvec) > beat && sdir->submit_fetch(ids, cvec, beat))
                     job = sdir->take_fetch_job(ids, cvec);
                 bool in_ram = false;
                 if (job) {
@@ -21537,7 +21550,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                     out.tokens = job->tokens;
                     in_ram = job->in_ram;
                 }
-                if (!out.image) out.image = sdir->fetch(ids, imgs, cvec, beat, out.tokens, &in_ram);
+                if (!out.image && !gave_up) out.image = sdir->fetch(ids, imgs, cvec, beat, out.tokens, &in_ram);
                 if (out.image && (out.tokens <= beat || out.image->paused())) {
                     if (in_ram) conversations.put(std::move(*out.image), 0, park_clock());   // (it has no file)
                     out.image.reset();
@@ -21835,7 +21848,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                     for (const ConvCheckpoint& c : sl.checks)
                         if (c.imgs.empty() && pre(c.ids)) held = std::max(held, (int64_t) c.ids.size());
                 }
-                if (!adm_saved(next, j.imgs, yarn_adm, j.r.cvec, held, saved)) return AdmEnd::fatal;
+                if (!adm_saved(b, next, j.imgs, yarn_adm, j.r.cvec, held, saved)) return AdmEnd::fatal;
                 note("its saved conversation looked for", t_sv);
             }
             if (sdir || conversations.enabled()) {
