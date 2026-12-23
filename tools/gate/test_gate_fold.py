@@ -17,7 +17,9 @@ What is pinned (PLAN item 3, ARCH 15.1):
   * G3: the compare line parses to arms; within tolerance passes, beyond fails naming the worst arm; empty fails;
     the PERF-3 arms today's tools do not measure are reported, never passed silently;
   * G4: every step's rc == 0 passes; a failure names step, rule tag and rc; mortar-pressure runs only on mortar
-    or when named; an unknown step name is refused with the fix;
+    or when named; an unknown step name is refused with the fix; the steps' own session saves go when the step
+    ends (PLAN-g4-pressure-cleanup: run() sweeps every step's folder after it, --keep-work rides through to the
+    shell steps and stands the sweep down);
   * the entry: the GS checks run BEFORE any measurement (a GS refusal means the runner is never called and no
     result JSON is written); a measured gate answers with one verdict line and a result JSON carrying gate, host,
     engine, rule, the config sha256, the tree stamp, the GS checks and the measurement - PASS or FAIL;
@@ -410,6 +412,89 @@ class GateFoldTest(unittest.TestCase):
         self.assertTrue(ok, lines)
         result = json.loads((WORK / "out" / f"gate-G4-somebox-{G.config_hash(self.make_config())}.json").read_text())
         self.assertEqual(len(result["measure"]["steps"]), 2)
+
+    # ------------------------------- PLAN-g4-pressure-cleanup: a step's own saved conversations go when the
+    # step ends (the gate sweeps every step's folder after it - the cardrun steps have no trap of their own, the
+    # shell steps' sweep is a no-op backstop), and --keep-work keeps them
+    def test_clean_step_sessions_removes_the_saves_and_keeps_the_rest(self):
+        d = WORK / "sweep"
+        (d / "sessions").mkdir(parents=True)
+        (d / "sessions" / "conv.json").write_text("{}")
+        (d / "serve.log").write_text("log")          # the logs, the prompts and the JSON stay
+        (d / "prompt.txt").write_text("hi")
+        self.assertEqual(M4.clean_step_sessions(d), ["sessions"])
+        self.assertFalse((d / "sessions").exists())
+        self.assertTrue((d / "serve.log").exists())
+        self.assertTrue((d / "prompt.txt").exists())
+        self.assertEqual(M4.clean_step_sessions(WORK / "sweep-missing"), [])   # a folder that is not there
+
+    def test_clean_step_sessions_finds_the_arms_nested_session_dirs(self):
+        d = WORK / "sweep-nested"                     # park-beside's shape: one sessions/ per arm
+        for arm in ("on", "off"):
+            (d / arm / "sessions").mkdir(parents=True)
+            (d / arm / "sessions" / "conv.json").write_text("{}")
+        self.assertEqual(sorted(M4.clean_step_sessions(d)), ["off/sessions", "on/sessions"])
+        self.assertFalse((d / "on" / "sessions").exists())
+        self.assertFalse((d / "off" / "sessions").exists())
+
+    def test_g4_keep_work_flag_reaches_inputs(self):
+        a = Namespace(g4_steps_json=None, g4_only="pause", g4_port_base=8190, keep_work=True)
+        self.assertTrue(M4.inputs(fake_cfg(), "mangonel", engine="qfn", build_dir=self.build, out=None,
+                                  a=a)["keep_work"])
+        a = Namespace(g4_steps_json=None, g4_only="pause", g4_port_base=8190)   # no attribute at all
+        self.assertFalse(M4.inputs(fake_cfg(), "mangonel", engine="qfn", build_dir=self.build, out=None,
+                                   a=a)["keep_work"])
+
+    def test_g4_keep_work_rides_to_the_shell_steps_not_the_cardrun_ones(self):
+        steps = M4.steps_for("mangonel", "pause,layer-pause")        # one cardrun step, one shell step
+        inp = {"mode": "run", "steps": steps, "host": "mangonel", "port_base": 8190, "keep_work": True}
+        by_name = {c["name"]: c["cmd"] for c in M4.plan(inp, self.make_config(), sys.executable, WORK / "plan")}
+        self.assertIn("--keep-work", by_name["layer-pause"])          # the shell step keeps its saves itself
+        self.assertNotIn("--keep-work", by_name["pause"])             # the cardrun shape takes no --keep-work
+        inp["keep_work"] = False
+        by_name = {c["name"]: c["cmd"] for c in M4.plan(inp, self.make_config(), sys.executable, WORK / "plan")}
+        self.assertNotIn("--keep-work", by_name["layer-pause"])
+
+    def test_g4_run_sweeps_the_saved_conversations_after_every_step(self):
+        class LeavesSaves:
+            """A fake runner that leaves saved conversations in the step's --out folder (neither self-cleans, so
+            the gate's sweep is what deletes them) and records the commands, so the sweep and the --keep-work
+            ride-through can both be read off."""
+            def __init__(self):
+                self.cmds = []
+            def __call__(self, cmd, env=None, timeout=None):
+                cmd = [str(c) for c in cmd]
+                self.cmds.append(cmd)
+                out = Path(cmd[cmd.index("--out") + 1])
+                (out / "sessions").mkdir(parents=True, exist_ok=True)
+                (out / "sessions" / "conv.json").write_text("{}")
+                (out / "prompt.txt").write_text("hi")                 # a log/prompt that must stay
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        steps = M4.steps_for("mangonel", "pause,layer-pause")
+        runner = LeavesSaves()
+        ok, detail, measure = M4.run({"mode": "run", "steps": steps, "host": "mangonel", "port_base": 8190,
+                                      "keep_work": False},
+                                     runner=runner, out=WORK / "run-out", cfg_path=self.make_config(),
+                                     python=sys.executable)
+        self.assertTrue(ok, detail)
+        for row in measure["steps"]:
+            self.assertFalse((Path(row["out"]) / "sessions").exists(), row["name"])   # the sweep deleted them
+            self.assertTrue((Path(row["out"]) / "prompt.txt").exists(), row["name"])  # the prompts stay
+            self.assertEqual(row["sessions_removed"], ["sessions"], row["name"])
+        runner = LeavesSaves()
+        ok, detail, measure = M4.run({"mode": "run", "steps": steps, "host": "mangonel", "port_base": 8190,
+                                      "keep_work": True},
+                                     runner=runner, out=WORK / "run-keep", cfg_path=self.make_config(),
+                                     python=sys.executable)
+        self.assertTrue(ok, detail)
+        for row in measure["steps"]:
+            self.assertTrue((Path(row["out"]) / "sessions").exists(), row["name"])    # --keep-work: they stay
+            self.assertEqual(row["sessions_removed"], [], row["name"])
+        sh_cmd = next(c for c in runner.cmds if "layer_pause.sh" in " ".join(c))
+        py_cmd = next(c for c in runner.cmds if "card_tests/pause.py" in " ".join(c))
+        self.assertIn("--keep-work", sh_cmd)                              # the shell step was told to keep
+        self.assertNotIn("--keep-work", py_cmd)                           # the cardrun step takes no such flag
 
     # ---------------------------------------------------------------- the entry: GS first, one verdict, JSON shape
     def test_gs_refusal_means_no_measurement_and_no_json(self):

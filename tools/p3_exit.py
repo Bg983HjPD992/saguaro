@@ -96,6 +96,17 @@ stopped), mortar the saguaro service only if it was active, Paul's box ONLY its 
 (GPU 0 is his own).  The Mac is never wrapped with a production stop (it runs its own gate locally - ref/
 CARD-TESTS.md); its scripts still carry the claim line so tools/gate/run.py's claim check reads.
 
+The checks' own work and session saves (PLAN-g4-pressure-cleanup): a check that points an engine at its own
+session dir deletes that dir when the check ends - PASS or FAIL - the logs, the prompts and the JSON stay, and
+--keep-work keeps them.  The g4 gate's steps do it (tools/gate/g4.py sweeps each step's folder after it; the
+shell steps clean themselves in their trap), the release gate's step tools do it (tools/qwen4/gate_work.py),
+and mu1-reconcile's scenario deletes its run's sessions in its EXIT trap.  And the three checks that run a
+saving step (gm, g4-saves, g4-smoke) carry the plan's disk-space pre-check (release_gate's save_room_precheck)
+BEFORE the card protocol: when the install's filesystem cannot hold the step's expected saves plus the 20 GiB
+margin, they REFUSE with the numbers before anything is claimed, stopped or loaded - the clear refusal instead
+of a misleading FAIL mid-run, when the session saves refuse on a full disk (12-22: a full disk failed g4-saves,
+"auto session cap 0 MiB", after the G4 mortar-pressure step had left 124 GB of saves behind).
+
 The TIMING guard: before a timing check (g3) starts, the tool reads the host's facts (the card log, the clock
 state, - on Paul's box - GPU 1's use) and REFUSES the check when a rule is not met, recording it REFUSED with
 the reason rather than starting it:
@@ -289,6 +300,8 @@ def _gate_script(host: str, a, gate: str, extra: str, wrap: str) -> str:
     takes only a result file written at/after it (PLAN gs-clock-under-load)."""
     beta = shlex.quote(a.beta)
     # the gates refuse an --out inside the install (the 12-02 session-folder sweep): theirs goes to the cache
+    keep = " --keep-work" if getattr(a, "keep_work", False) else ""   # (PLAN-g4-pressure-cleanup: the G4 gate's
+    # steps keep their session saves too; run.py's shared parser carries the flag, only G4 reads it)
     return (f"BETA={beta}\nGATE_START=$(date +%s)\ncd \"$BETA\" || exit 1\n"
             + 'GATE_OUT="${XDG_CACHE_HOME:-$HOME/.cache}/saguaro-p3-exit"; mkdir -p "$GATE_OUT"\n'
             + RG._config_pick(a)
@@ -298,7 +311,7 @@ def _gate_script(host: str, a, gate: str, extra: str, wrap: str) -> str:
             + ("export IDLE_OK=1\n" if host in ("paul", "p40") and wrap == "full" else "")
             + f'echo "the {gate} gate: tools/gate/run.py --gate {gate} --host {host} (the install\'s own config)"\n'
             + f'"$BETA/.venv/bin/python" tools/gate/run.py --gate {gate} --host {host} --config "$CFG"'
-            + f' --claim-tag {claim_tag(host)} --out "$GATE_OUT"{extra}\n'
+            + f' --claim-tag {claim_tag(host)} --out "$GATE_OUT"{extra}{keep}\n'
             + "rc=$?\n"
             + _measured_dump(gate, host)
             + "exit $rc\n")
@@ -493,7 +506,7 @@ stop_srv() {
   kill -9 -- -"$SPID" 2>/dev/null
   SPID=""
 @PORTFREE@}
-trap 'stop_srv; [ -n "$WP" ] && kill $WP 2>/dev/null; gate_restore' EXIT
+trap 'stop_srv; [ -n "$WP" ] && kill $WP 2>/dev/null; @CLEANSESS@gate_restore' EXIT
 say "server pid $SPID (config copy $CFG)"
 "$PY" "$MQ" up --config "$CFG" --port "$PORT" --timeout 900 || { say "FAIL: the server did not come up in 900 s"; tail -20 "$RUN/server.out"; exit 1; }
 # the engine's pid (the config's exe - the only engine of this run; the beta's build-metal path when the
@@ -587,10 +600,13 @@ if [ "$POINT_FAIL" = 0 ] && [ "$MOVE_FAIL" = 0 ]; then
   say "mu1-reconcile PASS"; exit 0
 fi
 say "mu1-reconcile FAIL (points $([ "$POINT_FAIL" = 0 ] && echo pass || echo FAIL), the engine gap during movement $([ "$MOVE_FAIL" = 0 ] && echo pass || echo FAIL))"; exit 1
-# NOTE: the scenario never cleans up its run folder ($GATE_OUT/run-mu1-reconcile-*): it is kept for inspection
-# (the engine log, the steps, the gap samples) and its cfg.json is a copy of the install's config, carrying the
-# api_key at rest under the user's cache (the reference's run folders do the same - the key never leaves the box
-# and is never printed).  Remove the folder by hand once the run's results are read.
+# NOTE: the scenario deletes its own saved conversations ($RUN/sessions) when it ends - PASS or FAIL, unless
+# --keep-work kept them (PLAN-g4-pressure-cleanup: a step's session saves go when the step ends; the logs, the
+# prompts and the JSON stay).  The rest of the run folder ($GATE_OUT/run-mu1-reconcile-*: the engine log, the
+# steps, the gap samples, the profile save and the cfg.json) is kept for inspection, and its cfg.json is a copy
+# of the install's config, carrying the api_key at rest under the user's cache (the reference's run folders do
+# the same - the key never leaves the box and is never printed).  Remove the folder by hand once the run's
+# results are read.
 """
 
 
@@ -616,6 +632,11 @@ def _mu1_scenario_script(a) -> str:
             .replace("@QUIET@", str(MQ.MU1_QUIET_S))
             .replace("@MAXWAIT@", str(MQ.MU1_MAXWAIT_S))
             .replace("@MOVEEVERY@", str(MQ.MU1_MOVE_EVERY_S))
+            # PLAN-g4-pressure-cleanup: the run's own saved conversations go when the scenario ends (the EXIT
+            # trap, after the server is down) unless --keep-work kept them - the log, the steps, the gap samples
+            # and the profile save stay under the run folder
+            .replace("@CLEANSESS@", "" if getattr(a, "keep_work", False)
+                     else 'rm -rf "$RUN/sessions" 2>/dev/null; ')
             .replace("@MARK@", MEASURED_MARK))
 
 
@@ -631,8 +652,15 @@ def checks_for(host: str, a) -> list:
 
     add("gs", wrap="claim",
         script=_gate_script(host, a, "GS", "", "claim"))
+    # PLAN-g4-pressure-cleanup: gm/g4-saves/g4-smoke run a saving step through _wrap, which carries no
+    # _save_room_block (the release gate's own steps get one via _prod_wrap) - so the plan's disk-space
+    # pre-check is prepended HERE, before the wrap: it refuses with the numbers before anything is claimed,
+    # stopped or loaded when the install's filesystem cannot hold the step's saves plus the margin (12-22: a
+    # full disk failed g4-saves mid-run, "auto session cap 0 MiB").  The step's own saves are deleted when the
+    # step ends (the qwen4 tools' gate_work) unless --keep-work kept them.
     add("gm", wrap="full",
-        script=_wrap(host, a, "full") + RG._step_long_ctx(a.beta, a))
+        script=(RG.save_room_precheck(RG.STEP_SAVE_MIB["long-ctx"], a.beta, "gm")
+                + _wrap(host, a, "full") + RG._step_long_ctx(a.beta, a)))
     # PLAN-g1-no-stale-resume: G1 runs FRESH by default - the batch moves every run already recorded in the
     # cache's g1 folder aside and reuses none.  --resume-g1 opts back in.
     add("g1", wrap="full",
@@ -658,10 +686,12 @@ def checks_for(host: str, a) -> list:
         script=_metrics_script(host, a))
     add("g4", wrap="full",
         script=_gate_script(host, a, "G4", "", "full"))
-    add("g4-saves", wrap="full",
-        script=_wrap(host, a, "full") + RG._step_restart_saves(a.beta, a))
+    add("g4-saves", wrap="full",   # (the pre-check: PLAN-g4-pressure-cleanup, as gm's above)
+        script=(RG.save_room_precheck(RG.STEP_SAVE_MIB["restart-saves"], a.beta, "g4-saves")
+                + _wrap(host, a, "full") + RG._step_restart_saves(a.beta, a)))
     add("g4-smoke", wrap="full",
-        script=_wrap(host, a, "full") + RG._step_served_smoke(a.beta, a))
+        script=(RG.save_room_precheck(RG.STEP_SAVE_MIB["served-smoke"], a.beta, "g4-smoke")
+                + _wrap(host, a, "full") + RG._step_served_smoke(a.beta, a)))
     add("step-overhead", wrap="none", script=_step_overhead_script(a))
     if host == "mac":
         # mu1-reconcile is the tool's own (PLAN-p3-mu1-quiet-point): the generated quiet-point scenario, no
@@ -1088,6 +1118,11 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=OUT_DEFAULT, help=f"where the results files land (default {OUT_DEFAULT})")
     ap.add_argument("--only", default=None, metavar="A,B",
                     help="run only these checks (a re-run after a fix; the earlier run's file keeps the rest)")
+    ap.add_argument("--keep-work", action="store_true",
+                    help="keep the checks' own work folders and session saves for debugging (PLAN-g4-"
+                         "pressure-cleanup: a check's session saves are deleted when the check ends otherwise - "
+                         "the logs, prompts and JSON stay either way; the g4 gate's steps and the release gate's "
+                         "step tools keep theirs too)")
     ap.add_argument("--dry-run", action="store_true", help="print the host's check scripts, run nothing")
     a = ap.parse_args(argv)
 
