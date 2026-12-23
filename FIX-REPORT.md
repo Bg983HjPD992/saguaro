@@ -1,161 +1,135 @@
-# FIX-REPORT - the fix pass over REVIEW-RESULT.md (b33c91da7), int-14v
+# FIX-REPORT - the fix pass over REVIEW-RESULT.md (round 1, at bb5d6c2fe), kl-settings-file
 
-The review's FIX-FIRST findings and its report nit, fixed; the INFO items noted. Every fix is a
-commit on this branch; the finding-by-finding account is below. All work CPU-only in this worktree:
-no GPU, no engine, no nvidia-smi, no CUDA/HIP test binary (the HIP syntax check is compile-only).
-Relative paths only; scratch/ for every log; named-path commits, never `git add -A`; no attribution
-lines; nothing pushed (the manager's); no sub-agents; no BLOCKED.md owed (the review itself found
-every FIX-FIRST ground coder-fixable - it was).
+The review's one FIX-FIRST finding (F1) is fixed and committed (`3fcc9f77a4`); the review carries no nits;
+the INFO items are answered below (I1: no code change, with the evidence; I2: the list the plan's sweep item
+asks for). Every check the plan names was re-run at the fix tip, CPU only. All work CPU-only in this
+worktree: no GPU, no engine, no nvidia-smi load, no CUDA/HIP test binary (the HIP syntax check is
+compile-only). Relative paths only; scratch/ for every log; named-path commits, never `git add -A`; no
+attribution lines; nothing pushed (the manager's); no sub-agents; no BLOCKED.md owed (F1 was coder-fixable
+here - the review said so, and it was).
 
-## FIX-FIRST findings
+## F1 (FIX-FIRST) - the calibrate driver's strata family: FIXED, `3fcc9f77a4`
 
-### 1. The plan's sixth branch `saguaro/q1-contributing-settings` was not merged - FIXED
+The finding: the strata family - QFN's hardware tuning (`tools/calibrate_driver/strata.py:4`) - started the
+QFN engine from a config WITHOUT `--settings-file` through its own default launcher (the one used whenever no
+`start_engine` is injected), on two documented paths: the CLI `python tools/calibrate_driver.py strata
+<config>` (the command `tools/calibrate.py:25` prints) and `setup.py`'s `calibrate_config`. On a QFN config
+whose "settings" block names a key, the tuning sweep measured with the block OFF (the plan's bug class,
+verbatim) and wrote the tuned `--pcie-frac` / `--spec-min-p` / `--pool-workers` into the config from that
+measurement.
 
-- Merged --no-ff at the branch tip fb0fad6a5: merge 1e103aa6f (CONTRIBUTING.md's "New settings"
-  bullet rewritten - a setting is a config/settings.toml key, never a SAGUARO_* env variable, GitHub
-  #33; no conflict), the task paper REPORT-contributing-settings.md dropped at 6c39935b2 (the
-  task-paper rule; the branch carries no REVIEW-RESULT.md, so no nits). `git merge-base
-  --is-ancestor saguaro/q1-contributing-settings HEAD` now passes.
-- CHANGELOG placement (the review left it to the coder's call, disclosed either way): NO bullet.
-  The plan's "one bullet per user-visible item" parenthetical names only the PSS/smaps note, and a
-  contributor-facing doc rewrite is neither a user-visible item nor a gate-tool fix (the plan's one
-  internal line is for "release gate tools"). Disclosed in REPORT-int-14v.md section 2 and in the
-  merge commit.
-- REPORT-int-14v.md corrected (a99b54f1f): the merge table's branch-6 row, the nit-rule record, the
-  section-2 disclosure.
+What changed - the branch's own established pattern, exactly as the finding prescribed:
 
-### 2. `saguaro/q1-gs-clock-under-load` merged at a stale tip (7fc505513 not in HEAD) - FIXED
+- `tools/calibrate_driver/strata.py` - `run(cfg, say, start_engine=None, config_path=None)`: when the run
+  builds its own launcher (no `start_engine` injected) and `config_path` names the config on disk, the ONE
+  builder `tools/settings_schema.py`'s `qfn_settings_args(cfg, config_path)` appends `--settings-file
+  <the absolute config path>` - the path, never the values (CFG-1) - to every start argv the launcher builds
+  (the main sweep and each worker restart). A bad block raises `SettingsError` before the first start;
+  `config_path=None` leaves the block off, byte-identical as before (the feature-OFF pin the branch keeps).
+- `tools/calibrate_driver/__init__.py` - `_measure`'s strata branch threads `config_path` through, as the qfn
+  branch already did (`:68-70`); the `_measure`/`run_family` docstrings now say qfn's AND strata's engines read
+  the block from it. The CLI (`main` -> `run_family(..., config_path=a.config)`) needed no change - it already
+  passed the config's file; the strata branch dropped it.
+- `setup.py:1055` - `calibrate_config`'s `CAL.run(cfg, say=say, config_path=cfg_path)` rides the same fix (the
+  review: "setup.py:1055 rides the same fix"; no production caller today, the tests call it - a bad block is
+  caught by the existing `except Exception` and leaves the defaults, as any failed tuning does).
+- Production was already right and stays untouched: `saguaro.py:7510`'s `qfn_hardware_calibration` injects
+  `CQ.start_qfn_engine(cfg, cfg_path)`, so `./saguaro.sh --calibrate` on a QFN config never reaches the
+  default launcher; `qfn_draft_calibration` likewise (`CQ.run(cfg, say=say, config_path=cfg_path)`).
+- The fakes that follow the new signature (the suite's first run at the fix caught the two I first missed -
+  disclosed below): `tools/test_calibrate_driver.py`'s two `strata.run` recorders (the first now also pins
+  that the CLI's threading reaches `strata.run`: `run_family(..., config_path=...)` -> `seen["config_path"]`),
+  `tools/test_calibrate.py`'s `SetupIntegration` fake (pins that setup passes the config's file),
+  `tools/test_machine_profile_load.py`'s two recorders.
+- The plan's "one test per fixed tool" test for this path - `tools/test_kl_settings_file.py`'s new
+  `StrataDefaultStart` (3 tests, the `CalibrateStart` shape as the model; CPU only: `serve.server.StrataEngine`
+  a recording stand-in, the tokenizer a fake over `strata_tokenizer`'s own file shapes, fixtures under
+  `scratch/`): the default start carries `--settings-file <abs path>` and the sweep runs to its result;
+  without a path the start argv is the measured args unchanged; a bad block stops the start before the run
+  reads a tokenizer. The module is now 18 tests, all pass.
 
-- Re-merged --no-ff at the branch tip 359f32ee1: merge 8711278c5. The branch's code commit 7fc505513
-  (p3_exit's timing guard reads the driver's lock like the gate does; a check's measured JSON rides
-  only from a result file THIS run wrote - config hash first, mtime at/after GATE_START; a refused
-  run's REFUSE lines stay in its tail) is now in HEAD, with its +152 test lines.
-- The one conflict: REVIEW-RESULT.md add/add (the branch's task-paper review vs HEAD's integration
-  review) - resolved keeping HEAD's, so the branch's REVIEW-RESULT.md never enters the tree (the
-  task-paper rule) and HEAD's review - the one directing this fix pass - is intact (verified: zero
-  diff vs b33c91da7's version). The branch review's substance is not lost: its nit N1 is fixed
-  (finding 3) and its observations O1/O2/L1 are recorded in REPORT-int-14v.md's corrected row 5 and
-  section 5/6. The plan's "both behaviours" rule applied to code: tools/p3_exit.py and
-  tools/test_p3_exit.py auto-merged, and both sides were verified in the result - HEAD's arena-na
-  FAIL-dependency wording and the host-alias here-check comment in run_host's docstring,
-  `ssh = ssh or RG.ssh_run`, the arena N/A logic; the branch's GATE_START-based _measured_dump (the
-  old `ls -t | head -1` gone from the code, surviving only as a comment describing what it
-  replaced), the lock-first timing_guard (`GATERUN.clocks_verdict(facts["clocks_lock"], ...)`) and
-  the REFUSE-tail block. Pinned by tools.test_p3_exit: 89 OK (run one at a time, CPU-only).
-- The branch's REPORT paper (c963ce4c3) dropped at 9ec33ee49 (the task-paper rule).
-- The review's note honoured: 7fc505513's one narrowed assertion (test_p3_exit.py's "nvidia-smi" ->
-  "--query-gpu=memory.used") was already judged "directed, not weakened" by the branch's own review
-  (O1) - no re-litigation, nothing touched.
-- `git merge-base --is-ancestor saguaro/q1-gs-clock-under-load HEAD` now passes.
+The CHANGELOG bullet (`CHANGELOG.md:208-214`, "the calibrate driver ... start now carry the config's
+'settings' block") - the review's note that it was "one path ahead of the code until F1 lands" - is now true
+of the driver's QFN paths (both the qfn and the strata family); no CHANGELOG edit is owed: the bullet is about
+the tools that start the QFN engine, and the driver's other families start engines that have no reader at all
+(I2 below), so there is nothing for them to carry.
 
-### 3. The branch-5 review's nit N1 unfixed and unlisted - FIXED (the review's suggested fix: a floor + a pin)
+## Nits
 
-- Follow-up commit 03b46ebb7: tools/gate/run.py's clocks_lock_state CSV branch now floors at cards
-  like the -q path does - `if cards is not None and len(vals) < cards: return None` before the
-  all-"Active" vouch (fewer rows than cards cannot vouch for every card: unknown, the live-clock
-  fallback decides), and the docstring says so. Before: the CSV form vouched True on all-"Active"
-  without counting rows (reachable only via SAGUARO_CLOCK_LOCK_CMD set to the CSV query answering
-  fewer rows than cards). PERF-6 preserved: unknown still refuses, nothing fabricated - the floor
-  only ever turns a would-be vouch into unknown.
-- Pinned in tools/gate/test_gate_run.py (both ends): the unit floor in
-  test_clocks_lock_state_reads_the_shapes (one "Active" row for cards=2 and cards=4 -> unknown; two
-  rows for cards=2 -> vouch) and the end-to-end in test_the_event_reason_reading_vouches_only_when_active
-  (a lone "Active" row on the 2-card fake config falls to the under-load live CSV and refuses
-  "cannot be read"/"clocks: unknown", never "clocks: locked" - the assertion that fails without the
-  floor). tools.gate.test_gate_run: 83 OK.
-- The fix applies consistently where the CSV form is reachable: p3_exit's timing_guard passes
-  HOST_CARDS' count into the same clocks_verdict, so a short CSV answer there is unknown -> the
-  guard refuses "unreadable" (the conservative direction, PERF-6). No existing test changed meaning
-  (the p3_exit clock tests use the -q block shapes, unaffected; the suite confirms).
+None - the review carries none ("### Nits: None.").
 
-## The review's nit (Nits section)
+## INFO (no action asked) - answered
 
-### REPORT-int-14v.md's stale branch-3/5 nit claims - FIXED
+- **I1 (the draft family's same-pattern launcher, `tools/calibrate_driver/draft.py:162-166`): no code change,
+  deliberately.** The review says the pattern is "worth taking in the same pass as F1", but also (I2, verified
+  first-hand) that draft.py's launcher starts an engine that reads no `--settings-file`, so "no change needed
+  is right". The evidence backs leaving it: the draft family's default launcher starts the config's own `exe`
+  through `serve.server.engine_args`, and the family is reachable only for a config whose args carry `--dflash`
+  (the CLI guard, `tools/calibrate_driver/__init__.py:181`) - today those are GLM configs (saguaro-glm:
+  `families/glm.py`'s DFlash2 drafter); QFN configs draft with `--mtp`, and `saguaro.py:7281-7282` routes the
+  qfn family's speed calibration to `qfn_draft_calibration` (the fixed qfn path). Only `engines/qfn` carries the
+  reader (`engines/qfn/include/strata/core/settings_file.hpp`), and the `src/`-tree engine the other families
+  start treats an unknown flag as FATAL (`src/program/generate.cpp:6184-6189`: "An unknown flag is an ERROR and
+  not a warning ... unknown argument ... return 2") - so appending `--settings-file` to that launcher would
+  BREAK the draft family for the GLM configs it serves the moment a config path is threaded, not fix it. If the
+  draft family ever becomes QFN-reachable (a QFN config drafting with `--dflash`), the strata/qfn pattern
+  applies there: a `config_path=None` parameter plus the one builder in the default launcher's argv.
+- **I2 (the report's sweep list omits the driver's other family launchers): listed here, per the plan's "list
+  them".** Each verified by the review first-hand, and re-confirmed against the code at the fix tip:
+  - `tools/calibrate_driver/glm.py:299` - starts saguaro-glm (the GLM engine): no `--settings-file` reader.
+  - `tools/calibrate_driver/ds4.py:111` - starts saguaro-ds4 (DeepSeek): no reader.
+  - `tools/calibrate_driver/ds4_tp.py:242` - starts saguaro-ds4 (DeepSeek, --tp): no reader.
+  - `tools/calibrate_driver/mm3_prefill.py:88` - starts the MiniMax engine, and not even a `--serve` start: no
+    reader.
+  - `tools/calibrate_driver/draft.py:166` - starts saguaro-glm (the DFlash2 vs MTP comparison; see I1 above):
+    no reader.
+  None of the five needs the flag: only `engines/qfn` reads `--settings-file`, and each of these families'
+  configs names a non-QFN engine. The report's "swept, no change needed" section (`REPORT-kl-settings-file.md`
+  section 3) listed the driver's qfn family under "Fixed" without enumerating these five; this list completes
+  it.
+- **I3 (the suite's failure set) / I4 (the HIP record):** re-run at the fix tip - below. The suite's failure
+  set equals the base's documented state (this run: the IdleScreen load flake passed, so 3 failures + 1 error
+  instead of the review's 4 + 1 - the same documented set less the flake).
+- **I5 (the pre-existing `vision_pair.py` / `vs_llamacpp.py` breakage):** outside this plan, already noted for
+  the manager in `REPORT-kl-settings-file.md` section 3 and Q3; untouched.
+- **I6 (the AUDIT citations):** verified by the review; nothing further asked.
+- **I7 (commit hygiene):** kept - the fix commit is one named-path add, no attribution lines,
+  `serve/qfn_engine.py` zero diff (the hand-edit ban; the change never needed it - the family module builds its
+  own argv).
 
-Corrected in a99b54f1f, marked "fix pass" in the file:
-- Row 3 (g4-pin-residency): the original "no REVIEW-RESULT.md on the branch" was false at the
-  report's own commit time - the round-2 re-review ed413097c (MERGE, no new nits) and the FIX-REPORT
-  paper 1ec0c0b8e are task papers, both verified via git show --stat by this pass; nothing to fold,
-  the row now says so. (The branch's tip is paper-only beyond the merged ae0cfea9d; per the review's
-  plan-conformance row 3, nothing there needs merging.)
-- Row 5 (gs-clock-under-load): the original "no REVIEW-RESULT.md and no task paper" was false -
-  359f32ee1 (MERGE-WITH-NITS) and c963ce4c3 exist; the row now carries the review, the N1 fix and
-  the paper drop, and the provenance note is updated.
-- The plan's nit rule is now satisfied and recorded: N1 was the only nit any branch carried; it is
-  fixed, nothing is left listed as outstanding.
+## Checks run at the fix tip (CPU only, one at a time, the sanctioned venv python)
 
-## INFO items (no action asked - noted)
-
-- I1 (test_repo_tidy red on the tracked REPORT-int-14v.md): persists as the standard task-branch
-  state - at this tip the tracked task papers are REPORT-int-14v.md, REVIEW-RESULT.md and, from this
-  pass's last commit, FIX-REPORT.md; they drop at the manager's merge. Restated in the corrected
-  report's section 3. Not "fixed" - the red is the papers' presence by design (house pattern).
-- I2 (the known base pair test_rename_upstream RealTree x2): unchanged, re-confirmed in the fix
-  pass's suite run; listed per the plan's "failures vs the base only".
-- I3 (the plan's "no engine change" premise; generate.cpp's one INFO line): disclosed in the report
-  already; nothing to do - the HIP check re-run this pass compiles engines/qfn 264/264 clean with it.
-- I4 (the D-061 loose citation): left as-is - the review asks nothing (the underlying fact is
-  verified in layer.cpp), and re-citing would touch code outside this pass's scope.
-- I5 (the CHANGELOG block matches the house pattern): confirmed; no action.
-
-## Checks re-run by this pass (the plan's named ones, one at a time, CPU-only, sanctioned venv python)
-
-| check | result | log |
-|---|---|---|
-| tools suite `python -m unittest discover -s tools -p 'test_*.py'` | Ran 4436, FAILED (failures=3, errors=1, skipped=86): the known base pair x2 + repo_tidy-on-tracked-papers (I1's state) + 1 error, `test_setup_dash.Start.test_a_start_runs_the_engine_on_the_screen` - a PRE-EXISTING host-state failure, NOT from this integration: the test reads the machine's real card-hold folder (no SAGUARO_HOLD_DIR seam) and an expired/ended hold file on this host now yields a note that crashes `say()` against the test's SimpleNamespace UI (no `.say`). Evidence: zero diff 712723e10..HEAD across every file in the traceback (saguaro.py, setup.py, tools/card_hold.py, tools/test_setup_dash.py, serve/server.py - `git diff --stat` and `git log` both empty); the module errors identically run ALONE (45 tests, 1 error, scratch/fix-test-setup-dash-alone.log); the review's suite run at b33c91da7 had errors=0, so the host's hold-folder state changed between the two runs. The hold folders are outside this worktree: not read, listed or cleaned by this pass. Fixing the test's isolation is a follow-up for the manager (REPORT-int-14v.md section 6 Q4), not part of this integration - the plan's six branches touch none of these files | scratch/fix-tools-suite.log |
-| serve suite modules touched | NONE - 0 serve/ paths in `git diff --name-only 712723e10..HEAD` at the fix tip; serve/qfn_engine.py untouched | - |
-| tools/check_env_ban.py | rc 0 - 3139 reads, all in the allowlist (2282 pairs) | scratch/fix-check-env-ban.log |
-| tools.test_repo_tidy | red solely on the tracked task papers (REPORT-int-14v.md, REVIEW-RESULT.md; FIX-REPORT.md joins with this commit - the standard state, I1) | scratch/fix-repo-tidy.log |
-| HIP syntax check `python tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` | rc 0 - app 2/2, engines/qfn 264/264, ggml 56/56, models/ 35/35, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75, tools/ 2/2 clean for gfx1201 (646/646, matching the review's record exactly); compile-only, nothing built or run. Never deferred | scratch/fix-hip-syntax-check.log |
-| fix-pass modules (part of the named suite, run one at a time) | tools.test_p3_exit 89 OK (after the re-merge); tools.gate.test_gate_run 83 OK (after the N1 fix); tools.test_setup_dash 45 (the 1 host-state error above - diagnosed) | scratch/fix-test-p3-exit.log, scratch/fix-test-gate-run.log, scratch/fix-test-setup-dash-alone.log |
-
-No CUDA build: the plan names none and the diff carries no CUDA source (the one C++ change,
-generate.cpp's INFO line, compiles clean under the HIP check above) - the review's record, unchanged.
-
-## GPU tests left to the manager (none created by this integration)
-
-The integration itself adds no GPU work (tools/docs + one engine INFO line; the HIP check is
-compile-only). The branches' card-side runs stay with the branches' managers - now including the
-gs-clock-under-load branch's own review's list (359f32ee1, in its order):
-
-1. the G4 residency pin's on-card runs (REPORT-g4-pin-residency, in the branch's history);
-2. the gs-clock-under-load clock work: the busy-host gate run on mangonel (a locked card under load -
-   the fix's whole point; expected still REFUSE under load on 620.70.06, passing idle), the
-   locked-card `nvidia-smi -q -d CLOCK` re-probe after an llm-gpu-clocks lock, the llm-gpu-clocks
-   range's semantics (+ SAGUARO_CLOCK_LOCK_CMD wiring if read-only - the manager's production-ops
-   call, the branch review's O2), and p3_exit on mangonel (the ssh PATH for the lock fact,
-   --dry-run, the real --only gs refusal behaviour); plus the note that a driver reload clears the
-   -lgc lock;
-3. p3_exit's arena N/A on a real arena-off engine.
-4. The rc1 tag itself (VERSION bump + gate runs on every host) is the manager's, at tag time.
-
-Plus, newly surfaced by this pass (not a branch run): the host's card-hold folder state - if
-/run/saguaro or /tmp/saguaro carries an expired/ended hold file, `tools/test_setup_dash.py`'s Start
-test errors on this host (section above); cleaning it, or fixing the test's isolation via
-SAGUARO_HOLD_DIR, is the manager's call.
-
-## What this pass did NOT change, and why
-
-- CHANGELOG.md: no bullet for branch 6 (the decision above, disclosed) - the plan's bullet list
-  stays exactly one user-visible item + the one internal line.
-- VERSION: untouched (1.4.0-beta.16; the rc1 bump is the manager's).
-- serve/qfn_engine.py and serve/: untouched (the generator rule; 0 serve/ paths in the diff).
-- tools/test_setup_dash.py's isolation flaw: diagnosed, not patched - it is pre-existing (zero diff
-  touches the file), outside the plan's six branches, and a test-hygiene fix for a follow-up task,
-  not an integration change. Patching it here would widen the integration diff beyond the plan.
-- The D-061 citations (I4): left - INFO only, no action asked.
-- No BLOCKED.md: nothing blocked - every FIX-FIRST ground was a coder-fixable git operation (as the
-  review said), every check ran here, and the one new suite error is diagnosed with first-hand
-  evidence and a named follow-up owner (the manager), not a blocker for this branch.
-
-## Commits of this pass (oldest first)
-
-| commit | what |
+| check | result |
 |---|---|
-| 8711278c5 | the branch-5 re-merge at 359f32ee1 (the REVIEW-RESULT.md add/add kept HEAD's; p3_exit + tests auto-merged, both behaviours verified) |
-| 9ec33ee49 | the branch-5 REPORT paper out (task-paper rule) |
-| 03b46ebb7 | nit N1: the event-reason CSV's cards floor + the unit and end-to-end pins |
-| 1e103aa6f | the branch-6 merge (CONTRIBUTING.md's settings.toml rewrite; no CHANGELOG bullet, disclosed) |
-| 6c39935b2 | the branch-6 REPORT paper out (task-paper rule) |
-| a99b54f1f | REPORT-int-14v.md corrected (branch-6 row, branch-5 re-merge row, the stale branch-3/5 claims, the nit-rule record, the fix-tip checks, the GPU list, Q1/Q4) |
-| (this commit) | FIX-REPORT.md, force-added past the shared exclude that names it (the house pattern for the integration reports) |
+| tools.test_kl_settings_file (the plan's test module, run first) | 18 tests OK - the 15 prior plus the 3 new `StrataDefaultStart` (log `scratch/fix-kl-tests.{out,err}`) |
+| the edited modules, one at a time | tools.test_machine_profile_load 17 OK; tools.test_calibrate_driver 57 OK; tools.test_calibrate 14 OK |
+| tools suite (the plan's item 7), run 1 at the fix | Ran 4454 - failures=3, errors=3, skipped=86: the base's documented set PLUS 2 regressions of mine - `test_machine_profile_load`'s two `strata.run` recorders with the old signature (the suite caught what my first pass missed); fixed in the same commit `3fcc9f77a4` (logs `scratch/fix-tools-suite.{out,err}`) |
+| tools suite (the plan's item 7), run 2 at the fix tip | Ran 4454 - failures=3, errors=1, skipped=86: every one the base's documented state - the `test_rename_upstream.RealTree` pair, `test_repo_tidy.test_no_task_files_tracked` on the four tracked task papers (the standard task-branch state; this report replaces the tracked `FIX-REPORT.md` in place, so the set is unchanged), and `test_setup_dash.Start.test_a_start_runs_the_engine_on_the_screen` (the host-state error the int-14v round-2 review documented AT THIS BASE - zero diff on the traceback files); the IdleScreen load flake passed this run. No failure touches the diff; the 18 new-module tests pass (logs `scratch/fix-tools-suite-2.{out,err}`) |
+| HIP syntax check (the brief's exact command, `--rocm ... --ggml ... --arch gfx1201 -j 16`, compile-only) | rc 0 - "app 2 of 2, engines/qfn 264 of 264, ggml 56 of 56, models/ 35 of 35, runtime/ 14 of 14, scratch 6 of 6, src/ 192 of 192, tests/ 75 of 75, tools/ 2 of 2 HIP compiles clean for gfx1201" - the report's record exactly; never deferred (log `scratch/fix-hip-syntax-check.out`) |
+| CUDA build | not run: the plan names none and the fix carries no CUDA source (Python only) |
+| serve modules | not run: the plan names the tools suite only; `serve/test_settings_load.py`'s contract stays pinned from inside the suite (`ServerWrapper`) and left to the manager (CPU, below) |
+
+## GPU tests left to the manager (this run: no GPU, no engine, no load)
+
+1. (the review's addition, now that F1 is fixed) `python tools/calibrate_driver.py strata
+   <qfn-config-with-a-settings-block>` - the tuning's engine start must carry `--settings-file` (the engine
+   log's load lines show the block read), and the kept `--pcie-frac` / `--spec-min-p` / `--pool-workers` must
+   come from a sweep measured WITH the block. `setup.py`'s `calibrate_config` rides the same launcher (no
+   production caller today).
+2. (the report's 1-7, unchanged) the real `tools/qfn/kl.py run` / `tools/qfn/speed.py --config` on a QFN config
+   with a settings block; `./saguaro.sh --calibrate` / `--speed-calibration` / `--bench` / `--bench --compare
+   <other>` on one; `tools/calibrate_driver.py qfn <config>`; `serve/test_settings_load.py` (CPU); the
+   `saguaro/q1-p40-expert-on` merge-conflict check (`REPORT-kl-settings-file.md` section 6).
+
+## Rules checked
+
+CFG-1 (the fix carries the config's PATH, never the values - the one builder `tools/settings_schema.py:494-511`;
+the new tests assert the values never appear on argv) and CFG-7 (no read moved: the block's read stays in the
+shared builder; `tools/test_cfg7_completeness.py`'s pin is untouched by this diff). Worktree-contained (the
+toolchain paths appear only as the brief's HIP arguments; the venv python only as the brief sanctions it);
+`scratch/` for every log and temp file; relative paths only; no `cd`, no `git stash`, no `pkill -f`/`pgrep -f`;
+no sub-agents; no questions asked (unattended); one test run at a time; named-path commits, no `git add -A`; no
+`Co-Authored-By`/`Claude-Session`/`Assisted-by` lines; nothing pushed; `serve/qfn_engine.py` zero diff; no
+`BLOCKED.md` (nothing blocked - F1 was coder-fixable and was fixed; the review found no ground needing the
+manager). The HIP syntax check ran and passed, never deferred. The review's FIX-FIRST is answered with a commit
+(`3fcc9f77a4`) and its per-tool test; this FIX-REPORT is the second commit.
