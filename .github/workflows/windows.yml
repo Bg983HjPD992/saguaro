@@ -48,11 +48,11 @@ jobs:
       # CUDA 12.8, the minimal component set: nvcc, cudart and cublas - the two libraries engines/qfn links
       # (CUDA::cudart / CUDA::cublas, engines/qfn/CMakeLists.txt).  The action caches the install under the runner's
       # cache.  use-gpu-arch is left off: no GPU is on the runner to detect.
-      - uses: Jimver/cuda-toolkit@v0.2.25
+      - uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda-version: "12.8"
+          cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
@@ -287,11 +287,11 @@ jobs:
       # CUDA 12.8, the minimal component set: nvcc, cudart and cublas - the two libraries engines/qfn links
       # (CUDA::cudart / CUDA::cublas, engines/qfn/CMakeLists.txt).  The action caches the install under the runner's
       # cache.  use-gpu-arch is left off: no GPU is on the runner to detect.
-      - uses: Jimver/cuda-toolkit@v0.2.25
+      - uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda-version: "12.8"
+          cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
