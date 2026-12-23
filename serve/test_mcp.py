@@ -356,6 +356,15 @@ class ToolLoop(unittest.TestCase):
                 self.httpd.server_close()
                 self.httpd = None
 
+    def test_short_name_of_a_server_with_underscores_keeps_text_as_text(self):
+        self.hub.close()
+        self.hub = McpHub({"my__srv": stdio()}, {"timeout_s": 10, "max_result_chars": 500, "max_rounds": 2})
+        self.hub.start(wait=True)
+        self.start(call_script("echo", text="42"), "</think>\n\nDone.")
+        code, text = self.post({"strata_mcp": True})
+        got = [c["strata_mcp"] for c in self.chunks(text) if c.get("strata_mcp", {}).get("event") == "call"]
+        self.assertEqual((got[0]["name"], got[0]["arguments"]), ("my__srv__echo", {"text": "42"}))
+
     def test_unknown_name_is_an_error_the_model_can_retry_on(self):
         self.start(call_script("ecko", text="x"), call_script("fake__echo", text="again"), "</think>\n\nDone.")
         code, text = self.post({"strata_mcp": True})

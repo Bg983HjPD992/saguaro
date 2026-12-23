@@ -542,6 +542,10 @@ class McpHub:
     def openai_tools(self) -> list[dict]:
         return [{"type": "function", "function": t} for t in self.template_tools()]
 
+    def own_names(self, offered) -> set[str]:
+        """The offered tools' own names, without the server's (whose name can hold a "__" too)."""
+        return {x for n, (_, tool) in self.routes().items() if n in offered for x in (tool, _clean(tool))}
+
     def short_name(self, name: str, offered) -> list[str]:
         """The offered tools that a name written without its `<server>__` can mean (GitHub #39: Qwen4 drops it)."""
         return [n for n, (_, tool) in self.routes().items() if n in offered and name in (tool, _clean(tool))]

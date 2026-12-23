@@ -8586,7 +8586,7 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
     unknown = {}                                         # call id -> the tools an unusable name could mean
     # the parser reads a short name's arguments by that tool's own schema: a text "42" stays a text
     offered = {t.get("name"): t for t in tools or []}
-    short = {n: hub.short_name(n, mcp_names) for n in {m.split("__", 1)[-1] for m in mcp_names} - set(offered)}
+    short = {n: hub.short_name(n, mcp_names) for n in hub.own_names(mcp_names) - set(offered)}
     parse_tools = (tools or []) + [{**offered[m[0]], "name": n} for n, m in short.items() if len(m) == 1] or None
 
     def mcp_call(call):
