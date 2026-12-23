@@ -11,8 +11,8 @@ OpenAI- and Anthropic-compatible API as on Linux and Windows (streamed answers, 
 pictures (`vision-glm`, the image encoder, runs on the GPU too), and it drafts
 with the model's MTP block or the DFlash2 drafter (`--draft dflash2`) when that is faster on the Mac. One conversation at a time;
 its context menu stops at 131072, the length this engine is measured to (the CUDA / HIP one goes to 1M). The setup
-offers no model beyond the ones below: DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Hy4-Flash, Ling-3.2-air and
-ERNIE-5.5-Flash are NVIDIA / AMD only for now, and picking one stops the setup with that reason.
+offers no model beyond the ones below: DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Hy4-Flash, Ling-3.2-air,
+ERNIE-5.5-Flash, NemoChonk and Muse Glimmer are NVIDIA / AMD only for now, and picking one stops the setup with that reason.
 
 Qwen3.8-Flash-Next runs on the Mac too, on `saguaro-qfn`'s Metal engine (`engines/qfn/metal`): the setup offers its
 two streaming quants (`gsq-iq3_s`, `ud-q4_k_xl` - the other three of them are NVIDIA / AMD only), with no picture tower
@@ -35,19 +35,19 @@ UD-IQ3_XXS with pictures, every expert resident; UD-Q4_K_XL streams, pictures on
 
 **Context (Qwen4): 32K to 1M, 1M recommended.** The window's int8 K/V starts at 32768 cells (0.4 GB) and grows with
 the conversation in 65536-cell steps (13.3 KB a cell: 3.5 GB at 256K, 13.9 GB at 1M), then gives back its cells past
-65536 when a shorter conversation comes next, so every context costs the same at load. Each request gets the room the
-Mac has then: the engine leaves macOS 7 GiB (15% of the RAM on a bigger Mac) beside what it holds, and a prompt that
-does not fit is refused with a message, an answer that runs out of room shortened. On a 32 GB M2 Max, UD-Q4_K_XL
-streamed (a 14.4 GB arena) read a 240K-token document in 505 s (about 476 tokens/s), the K/V grown from 32K to 262K.
-With every expert resident (UD-IQ3_XXS) there is no arena to make room, so the longest read is what the RAM left
-beside the model holds.
+65536 when a shorter conversation comes next, so every context costs the same at load. The engine tries to leave
+macOS 7 GB (15% of the RAM on a bigger Mac) beside what it holds. A conversation that needs more than that is not
+refused and not cut short: the K/V grows anyway, and macOS makes room by compressing and swapping, which is slower. Only
+a request longer than the configured context is refused. On a 32 GB M2 Max, UD-Q4_K_XL
+streamed (1.3.x, a 14.4 GB arena) read a 240K-token document in 505 s (about 476 tokens/s), the K/V grown from 32K to 262K.
+With every expert resident (UD-IQ3_XXS) there is no arena to give room back.
 
 **Memory when a conversation outgrows it (Qwen4, streamed):** a request that needs more RAM than is left first takes
 back the pooled park blocks, then the expert arena gives way - its coldest slots (counted by what is really in RAM:
 macOS compresses or swaps cold ones) are freed from the arena's end, at least a size class's minimum kept - and decode
 reads more experts from the SSD meanwhile (`the expert arena gave way: X GB of RAM (N slots)` in the log). When the
 K/V shrinks again, or a later request fits, the arena grows back, toward its configured size as macOS has the memory
-(`the expert arena grew back`). On the M2 Max, a follow-up to the 240K conversation after a short other chat: the
+(`the expert arena grew back`). On the M2 Max 32 GB with 1.3.x, a follow-up to the 240K conversation after a short other chat: the
 arena gave 8.0 GB (14.4 -> 6.4 GB), the conversation came back from disk and answered in 5.9-7.2 s, and the arena grew
 back to 11.0 GB once the short chat trimmed the K/V; swap 2.0 GB at the start, 5.8-7.2 GB at the peak, 2.1-2.2 GB after.
 
@@ -60,8 +60,10 @@ file in 1.4 s and answered in 5.1 s, where it re-read the whole conversation for
 back in 3.1 s. `--conversation-cache-read-min-free-mib` (512) is the RAM floor of that read.
 
 **Memory sizing (Qwen4, streamed):** the setup sizes the arena to leave 4 GiB of RAM beside it for the K/V and the
-saves, with the 7 GiB for macOS on top: 13.4 GiB (14.4 GB) on a 32 GB Mac with pictures, UD-Q4_K_XL. On a quiet M2 Max
-32 GB that kept 1.8 GB free through a 40K read.
+saves, with the 7 GiB for macOS on top: 13.4 GiB (14.4 GB) on a 32 GB Mac with pictures, UD-Q4_K_XL. Since 1.4.0 the
+engine also leaves 3 GB of the GPU's memory share free when it starts. A larger arena in the config
+(`SAGUARO_METAL_ARENA_GB`) is lowered to fit, and the log says so (`the expert arena is X GB, not the Y GB
+SAGUARO_METAL_ARENA_GB asks for`): 12.79 GB instead of 14.4 on that Mac.
 
 **Pictures (Qwen4):** with the mmproj (`mmproj-F16.gguf`, 0.9 GB, downloaded by the setup unless `--no-vision`) the setup
 builds QFN's picture reader, `vision-qfn` (`engines/qfn/tools/vision` with ggml's Metal backend, in `build-vision-qfn`),
@@ -71,16 +73,21 @@ and runs it resident on the GPU beside the engine (about 1.2 GB, up to 1024 pict
 draft a step from the MTP block inside the model file (`blk.40`). On an M2 Max 32 GB, UD-IQ3_XXS: 54.5-62.4 tokens/s on
 prose, code and thinking against 54.6 undrafted; streamed with a 4 GB arena, 31.7 against 16.9. Since 1.4.0's position
 and drafter-race fixes a verify window's rows are the one-token calls' bits at every width: drafted text matched the
-undrafted text on 54 of 54 checks, the same over 5 fresh starts. `--drafting off` at setup leaves it out (a
-config that drafted loses its `--mtp`, and with it the saved conversations' identity: they start fresh). A quant whose file has no MTP block (its own
+undrafted text on 54 of 54 checks, the same over 5 fresh starts. Drafting is on by default; `--drafting off` at setup
+turns it off, and the saved conversations then start fresh. A quant whose file has no MTP block (its own
 drafter file) stays undrafted.
 
 **Answers at once (Qwen4):** the setup asks how many conversations decode together, 1 to 3 (default 2, or the value
 a config from before has; `--parallel N` answers it), and writes it as the config's `"parallel"` (the engine's `--batch N`). Each conversation beyond the first
-gets a batch slot with its own K/V and state (0.4 GB at the start, growing with the conversation); MTP drafts only
-while one conversation runs. M2 Max 32 GB, UD-IQ3_XXS, two unrelated conversations at once: 64.5 tokens/s together
-with every expert resident (56 for one alone, drafted), 46.7 streamed (about 35 alone); each answer is the same as
-it is alone.
+gets a batch slot with its own K/V and state (0.4 GB at the start, growing with the conversation). Every conversation
+can draft. Measured on an M2 Max 32 GB:
+
+| Quant | Experts | Version | One chat | Two chats, together |
+| --- | --- | --- | ---: | ---: |
+| UD-Q4_K_XL | streamed from the SSD | 1.4.0 before release, 2K-token prompts | 25.0 tokens/s | 27.6 tokens/s |
+| UD-Q4_K_XL | streamed from the SSD | 1.3.13, the same test | 24.6 tokens/s | 28.1 tokens/s |
+| UD-IQ3_XXS | all in memory | 1.3.x | 56 tokens/s | 64.5 tokens/s |
+| UD-IQ3_XXS | streamed from the SSD | 1.3.x | about 35 tokens/s | 46.7 tokens/s |
 
 A config that names an earlier Qwen4 engine - `saguaro-qwen4-metal` (before 1.3.0) or `saguaro-qfn-qwen4`
 (1.3.0 and 1.3.1) - is set up again on `build-metal/qfn/saguaro-qfn` at its next start, its context, port and model
@@ -90,10 +97,8 @@ files kept.
 "How much RAM can Saguaro use?" and keeps the rest for your other apps; `--ram-budget-gib N` answers it, a setup again
 keeps the earlier answer, and the dashboard's Settings > Model offers the same amounts (applied at the next load).
 Less than all of it streams the experts from the SSD into what the answer leaves beside the rest of the model, and when
-macOS runs short of memory that part gives some back and takes it again later (the shared-mode pressure path, MU-2:
-the arena gives at warn/critical - gated so the level's lag never wears it down, and it stops after a give that freed
-nothing until the pressure clears - and regrows once memory is free; off in dedicated mode). Measured on
-an M2 Max 32 GB:
+macOS runs short of memory that part gives some back and takes it again when memory is free (not with `memory_mode`
+`dedicated`). Measured on an M2 Max 32 GB with 1.3.x:
 
 - Qwen4-35B-A3B UD-IQ3_XXS (the streamed arena), beside 12 GB of other apps: 8 GB about 19 tokens/s, 12 GB
   (recommended) 38, 16 GB 46, the whole model (19.3 GB) 55; the first token of a 5.6K prompt about 12 s in each, no
