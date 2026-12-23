@@ -301,9 +301,22 @@ private:
 
     bool range_backed(size_t off, size_t len) const;
     bool slot_overlaps(size_t off, size_t len) const;
-    // One granule's room: the card's chunk, the relief asked for the whole remaining shortfall between
-    // tries (vmm_grow.hpp:46-74's order).  0 when the room never arrived.
-    uint64_t take_chunk(ConvId conv, size_t need_bytes);
+    // One granule's room, the card's chunk: 0 when the card is out.
+    uint64_t take_chunk();
+    // What backing one granule landed on.
+    enum class BackResult : uint8_t {
+        backed,    // this call backed it
+        already,   // it was backed already
+        no_room,   // the card is out (the relief is asked, then the grow ends)
+        broken,    // the map or the access failed: the granule is dropped again, the grow ends
+    };
+    // Back one granule, the relief asked OUTSIDE the arena's mutex: the give-way's holder may reach
+    // back into this arena (the expert VRAM cache's rank-7 release frees the cache's slots, and those
+    // are sub-allocations of this arena), so a mutex held across the ask would deadlock on that round
+    // trip.  The caller holds no lock.
+    BackResult back_granule(size_t i, ConvId conv, size_t need, std::string* err);
+    BackResult back_chunk_locked(size_t i, std::string* err);
+    BackResult back_block_locked(size_t i, std::string* err);
     // The first free block that fits `want` and whose granules are all backed; its index in *out_idx.
     bool free_find(size_t want, size_t* out_idx) const;
     void free_insert(size_t off, size_t bytes);

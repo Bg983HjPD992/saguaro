@@ -105,6 +105,29 @@ private:
     size_t left_;
 };
 
+// The give-way's holder that reaches BACK into the arena it serves: the expert VRAM cache's rank-7
+// release frees the cache's slots, and those slots are sub-allocations of the arena - so the Broker's
+// walk calls the arena again while the arena is asking it.  That is why the ask runs outside the
+// arena's mutex (a non-recursive one would deadlock on that round trip), and this holder is what pins
+// it: without the rule the test hangs and ctest's timeout fails it.
+class ReentrantGiver : public Evictable {
+public:
+    ReentrantGiver(DeviceArena* arena, uint64_t id) : arena_(arena), id_(id) {}
+    Owner owner() const override { return Owner::experts; }
+    GiveRank rank() const override { return 7; }
+    size_t releasable(Where, int) const override { return 1; }
+    double cost_per_byte() const override { return 1.0; }
+    size_t release(Where, int, size_t want, QuietPoint) override {
+        if (arena_->release(id_)) ++freed_;
+        return want;
+    }
+    int freed_ = 0;
+
+private:
+    DeviceArena* arena_;
+    uint64_t id_;
+};
+
 Tag kv_tag(ConvId conv) {
     Tag t;
     t.owner = Owner::kv;
@@ -398,6 +421,33 @@ int main() {
         check(arena.backed_bytes() == 0, "nothing counts as backed");
         check(ledger.backed(Where::device, 0) == 0, "and the Ledger counts nothing");
         check(arena.alloc(4 * KIB).id == kNoArenaSlot, "and a sub-allocation of unbacked room is refused, not crashed");
+    }
+
+    // ---- the give-way reaches back into the arena: no deadlock on that round trip ---------------------
+    {
+        maya::gpu::fake::configure(fake_cfg());
+        RejectBackend backend;
+        Ledger ledger(backend);
+        DeviceArena arena(&ledger, make_vmm_ops(0), DeviceArenaConfig{});
+        std::string err;
+        check(arena.reserve(4 * MIB, 0, kv_tag(7), &err), "reserve");
+        check(arena.ensure(0, 2 * MIB, 7, &err), "two MiB are backed");
+        const ArenaSlot held = arena.alloc(MIB);   // a slot of THIS arena, the give-way will free
+        check(held.id != kNoArenaSlot, "the slot is live");
+        ReentrantGiver giver(&arena, held.id);
+        Broker broker([](Where, int) { return 0; });
+        std::vector<std::string> lines;
+        broker.set_log_sink([&lines](std::string_view line) { lines.push_back(std::string(line)); });
+        broker.add(&giver);
+        arena.set_broker(&broker);
+        maya::gpu::fake::fail_next_allocations(1);   // the card's next allocation refuses
+        check(arena.ensure(2 * MIB, MIB, 7, &err),
+              "the grow that does not fit asks the give-way, which reaches back into this arena, and lands");
+        check(giver.freed_ == 1, "the slot it released was really released");
+        check(lines.size() == 1, "and MEM-7's one line was logged for it");
+        check(!arena.release(held.id), "and releasing it a second time is refused: it is gone");
+        check(arena.backed_bytes() == 3 * MIB, "three MiB stand");
+        check(ledger.backed(Where::device, 0) == arena.backed_bytes(), "and the Ledger follows");
     }
 
     // ---- the relief's round cap: a card that keeps refusing is asked at most kVmmReliefRounds times ----

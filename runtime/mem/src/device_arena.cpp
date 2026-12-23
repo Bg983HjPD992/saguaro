@@ -116,78 +116,93 @@ bool DeviceArena::empty() const {
 
 // ---- backing -----------------------------------------------------------------------------------------
 
-// One granule's room: ask the card, and when it is out ask the relief for the whole remaining
-// shortfall before trying again (vmm_grow.hpp:46-52's order), and again while it keeps handing back
-// bytes.  Returns the chunk's handle (the vmm shape) or 0 when the room never arrived.
-uint64_t DeviceArena::take_chunk(ConvId conv, size_t need_bytes) {
+// One granule's room, the card's chunk: 0 when the card is out (the relief is asked OUTSIDE the
+// arena's mutex by the caller - see back_granule's comment).
+uint64_t DeviceArena::take_chunk() { return ops_.make ? ops_.make(dev_, gran_) : 0; }
+
+// Back one granule, the relief asked OUTSIDE the arena's mutex.  That is not a detail: the give-way's
+// holder is the very owner of this arena's bytes (the expert VRAM cache's rank-7 release frees the
+// cache's slots, and those slots are sub-allocations of THIS arena), so the Broker's walk reaches back
+// into the arena - and a non-recursive mutex held across the ask would deadlock on that round trip.
+// The loop is vmm_grow.hpp:46-74's: the whole remaining shortfall is asked for before the map is
+// retried, and again while the relief keeps handing back bytes (round 9's "a card that gave 70 MiB and
+// refused has more to give"), stopping at kReliefRounds or at a relief that answers 0.
+DeviceArena::BackResult DeviceArena::back_granule(size_t i, ConvId conv, size_t need, std::string* err) {
     int round = 0;
     for (;;) {
-        const uint64_t h = ops_.make ? ops_.make(dev_, gran_) : 0;
-        if (h != 0) return h;
-        const size_t gave = ask_broker(conv, need_bytes);
-        if (gave == 0 || ++round >= kReliefRounds) return 0;
+        BackResult r;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            r = shape_ == DeviceArenaShape::pointer_table ? back_block_locked(i, err)
+                                                          : back_chunk_locked(i, err);
+        }
+        if (r != BackResult::no_room) return r;
+        const size_t gave = ask_broker(conv, need);
+        if (gave == 0 || ++round >= kReliefRounds) return BackResult::no_room;
     }
+}
+
+DeviceArena::BackResult DeviceArena::back_chunk_locked(size_t i, std::string* err) {
+    if (state_[i] != 0) return BackResult::already;   // a compare (granule_arena.hpp:112)
+    const uint64_t handle = take_chunk();
+    if (handle == 0) return BackResult::no_room;
+    void* at = static_cast<uint8_t*>(base_) + i * gran_;
+    bool ok = ops_.map && ops_.map(at, handle, gran_);
+    if (ok && ops_.access && !ops_.access(at, gran_)) ok = false;
+    if (!ok) {
+        // No granule counts as backed without access (vmm.cpp:239-243's commit_run).
+        (void) (!ops_.unmap || ops_.unmap(at, gran_));
+        (void) (!ops_.drop || ops_.drop(handle));
+        set_err(err, "the device arena could not map a granule at +" + std::to_string(i * gran_));
+        return BackResult::broken;
+    }
+    state_[i] = handle;
+    backed_ += gran_;
+    note(gran_, true);
+    return BackResult::backed;
+}
+
+DeviceArena::BackResult DeviceArena::back_block_locked(size_t i, std::string* err) {
+    (void) err;   // this shape's refusal carries no words of its own: ensure() says them
+    if (state_[i] != 0) return BackResult::already;
+    // The pointer-table shape's backing IS the block: a plain device allocation standing behind the
+    // granule, and the address of it is what the caller re-reads per step.
+    void* block = ops_.block_alloc ? ops_.block_alloc(dev_, gran_) : nullptr;
+    if (block == nullptr) return BackResult::no_room;
+    blocks_[i] = block;
+    state_[i] = 1;   // this shape has no physical handle: 1 says "backed"
+    backed_ += gran_;
+    note(gran_, true);
+    return BackResult::backed;
 }
 
 bool DeviceArena::ensure(size_t off, size_t len, ConvId conv, std::string* err) {
     if (len == 0) return true;
-    std::lock_guard<std::mutex> g(mu_);
-    if (total_ == 0) {
-        set_err(err, "the device arena is not reserved");
-        return false;
-    }
-    if (off + len > total_) {
-        set_err(err, "the device arena's grow runs past its range (" + std::to_string(off + len) + " of " +
-                         std::to_string(total_) + ")");
-        return false;
-    }
-    const size_t g0 = off / gran_;
-    const size_t g1 = (off + len - 1) / gran_;
-    for (size_t i = g0; i <= g1; ++i) {
-        if (state_[i] != 0) continue;   // already backed: a compare (granule_arena.hpp:112)
-        if (shape_ == DeviceArenaShape::pointer_table) {
-            // The pointer-table shape's backing IS the block: a plain device allocation standing
-            // behind the granule, and the address of it is what the caller re-reads per step.
-            void* block = nullptr;
-            int round = 0;
-            for (;;) {
-                block = ops_.block_alloc ? ops_.block_alloc(dev_, gran_) : nullptr;
-                if (block != nullptr) break;
-                const size_t gave = ask_broker(conv, (g1 - i + 1) * gran_);
-                if (gave == 0 || ++round >= kReliefRounds) break;
-            }
-            if (block == nullptr) {
-                set_err(err, "the device arena could not take a block at +" + std::to_string(i * gran_) + " (" +
-                                 std::to_string(gran_) + " bytes); the card is out and the give-way gave nothing" +
-                                 (relief_asks_ != 0 ? " (" + std::to_string(relief_given_) + " bytes given)" : ""));
-                return false;   // what landed by this call stays landed (vmm.hpp:67)
-            }
-            blocks_[i] = block;
-            state_[i] = 1;   // this shape has no physical handle: 1 says "backed"
-            backed_ += gran_;
-            note(gran_, true);
-            continue;
+    size_t g0 = 0, g1 = 0, gran = 0;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (total_ == 0) {
+            set_err(err, "the device arena is not reserved");
+            return false;
         }
-        const uint64_t handle = take_chunk(conv, (g1 - i + 1) * gran_);
-        if (handle == 0) {
-            set_err(err, "the device arena could not back a granule at +" + std::to_string(i * gran_) + " (" +
-                             std::to_string(gran_) + " bytes); the card is out and the give-way gave nothing" +
+        if (off + len > total_) {
+            set_err(err, "the device arena's grow runs past its range (" + std::to_string(off + len) + " of " +
+                             std::to_string(total_) + ")");
+            return false;
+        }
+        g0 = off / gran_;
+        g1 = (off + len - 1) / gran_;
+        gran = gran_;
+    }
+    for (size_t i = g0; i <= g1; ++i) {
+        const BackResult r = back_granule(i, conv, (g1 - i + 1) * gran, err);
+        if (r == BackResult::no_room) {
+            set_err(err, "the device arena could not back a granule at +" + std::to_string(i * gran) + " (" +
+                             std::to_string(gran) + " bytes); the card is out and the give-way gave nothing" +
                              (relief_asks_ != 0 ? " (" + std::to_string(relief_given_) + " bytes given)" : ""));
             return false;   // what landed by this call stays landed (vmm.hpp:67)
         }
-        void* at = static_cast<uint8_t*>(base_) + i * gran_;
-        bool ok = ops_.map && ops_.map(at, handle, gran_);
-        if (ok && ops_.access && !ops_.access(at, gran_)) ok = false;
-        if (!ok) {
-            // No granule counts as backed without access (vmm.cpp:239-243's commit_run).
-            (void) (!ops_.unmap || ops_.unmap(at, gran_));
-            (void) (!ops_.drop || ops_.drop(handle));
-            set_err(err, "the device arena could not map a granule at +" + std::to_string(i * gran_));
-            return false;
-        }
-        state_[i] = handle;
-        backed_ += gran_;
-        note(gran_, true);
+        if (r == BackResult::broken) return false;   // err is set by back_chunk_locked
     }
     return true;
 }
@@ -442,13 +457,22 @@ void DeviceArena::note(size_t bytes, bool back) {
         (void) ledger_->note_free(Where::device, dev_, kNoNode, bytes, tag_);
 }
 
+// The relief's ask (vmm_grow.hpp:46-74's order).  The Broker is called with the arena's mutex NOT
+// held: the give-way's holder may reach back into this arena (see back_granule), and the counters are
+// the only state the arena keeps across the call.
 size_t DeviceArena::ask_broker(ConvId conv, size_t want) {
     if (broker_ == nullptr || want == 0) return 0;
-    ++relief_asks_;
-    const GrowResult g = broker_->grow(conv, Where::device, dev_, want, QuietPoint::decode_step_end);
-    if (g.outcome != GrowOutcome::granted) return 0;
-    relief_given_ += g.granted;
-    return g.granted;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        ++relief_asks_;
+    }
+    const GrowResult result = broker_->grow(conv, Where::device, dev_, want, QuietPoint::decode_step_end);
+    if (result.outcome != GrowOutcome::granted) return 0;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        relief_given_ += result.granted;
+    }
+    return result.granted;
 }
 
 void DeviceArena::close() {
