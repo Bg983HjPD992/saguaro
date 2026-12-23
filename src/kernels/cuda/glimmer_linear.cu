@@ -286,12 +286,12 @@ int64_t row_chunk(int64_t rows) { return rows <= 16 ? rows : 8; }
 // which is the route's whole fallback list (glm_mmvq.hpp).
 
 // SAGUARO_GLM_MMVQ: the one switch (registered in serve/env_switches.py by tools/gen_env_switch_table.py):
-// =0 keeps the per-row kernel for every decode GEMV (the card A/B's old-kernel arm); unset or any other
-// value routes.
+// unset keeps the per-row kernel for every decode GEMV - the rc1 path and the switch's off arm (the card
+// A/B's old-kernel arm); rc2 ships the MMVQ route off until the card window measures it, =1 routes.
 bool mmvq_switch() {
     static const bool on = [] {
         const char* v = std::getenv("SAGUARO_GLM_MMVQ");
-        return v == nullptr || v[0] != '0';
+        return v != nullptr && v[0] == '1';
     }();
     return on;
 }

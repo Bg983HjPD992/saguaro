@@ -10,10 +10,12 @@
 // runs it (a CPU-only build never registers it).
 //
 // The reference of every comparison is the tune-0 run - the card's own default: the table's cell on a keyed
-// card (sm_75 / sm_61 / gfx1201), the old fixed dispatch everywhere else (mm_il_table.hpp's gemv_rows).  Run
-// with NEMOCHONK_MMVQ_IL=0 the same binary takes the old dispatch as the reference and every tune declines
-// to it - the switch's on-card arm.  The synthetic weights / activations are deterministic (one LCG), so a
-// failure is reproducible; nothing here reads a fixture or a real file.
+// card (sm_75 / sm_61 / gfx1201), the old fixed dispatch everywhere else (mm_il_table.hpp's gemv_rows).  rc2
+// ships the table path off until the card window measures it, so the test sets NEMOCHONK_MMVQ_IL=1 itself at
+// the first line of main (before the read-once statics run) - the reference is then the table's cell on a
+// keyed card as it always was.  Run with NEMOCHONK_MMVQ_IL=0 the same binary takes the old dispatch as the
+// reference and every tune declines to it - the switch's on-card arm.  The synthetic weights / activations are
+// deterministic (one LCG), so a failure is reproducible; nothing here reads a fixture or a real file.
 #include "nemochonk/kernels/mm.hpp"
 #include "nemochonk/kernels/mm_il_table.hpp"
 #include "nemochonk/moe/moe.hpp"
@@ -23,6 +25,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -291,6 +294,9 @@ void moe_parity(uint32_t t_exp) {
 }  // namespace
 
 int main() {
+    // rc2: the table path ships off until the card window measures it - this test's every comparison is the
+    // table path's, so it turns the one switch on here, before the read-once statics run
+    setenv("NEMOCHONK_MMVQ_IL", "1", 0);
     std::printf("nemochonk_mm_gemv_parity_device_test: the GEMV rows-a-warp geometries on this card, bit for bit\n");
     dense_parity();
     moe_parity(m::kTypeMXFP4);

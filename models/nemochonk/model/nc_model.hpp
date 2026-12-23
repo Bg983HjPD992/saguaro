@@ -67,18 +67,22 @@ struct NcOptions {
     // until their own card parity passes; -1: the card's best (gdp_chunk_path)
     int gdp_tier = 0;
     bool gdp_chunk = true;     // a read's GDP recurrence through the chunked WY scan (kernels/gdp_chunk), else token steps
-    bool gdp_fused = true;     // R2's fused decode chain (kernels/gdp.hpp's fused section): the decode step's
+    bool gdp_fused = false;    // R2's fused decode chain (kernels/gdp.hpp's fused section): the decode step's
                                // conv / silu / split / l2 / beta / decay chain and the per-position step loop in
                                // one prep + one step launch, the state in registers and the window's snapshots
-                               // from inside; NEMOCHONK_GDP_FUSED=0 forces the plain chain (bit-identical either
-                               // way, tests/gdp_fused_test.cpp)
+                               // from inside.  Off by default - the rc1 path is the plain chain, and rc2 keeps
+                               // the fused chain off until the card window measures it; NEMOCHONK_GDP_FUSED=1
+                               // or this option turns it on, NEMOCHONK_GDP_FUSED=0 keeps it off.  Bit-identical
+                               // either way, tests/gdp_fused_test.cpp
     bool windows = true;       // steps wider than one token keep the verify window (gdp_window.* parts)
     // N2: the verify rollback rewinds the GDP state by replaying the scan over the window's staged scan inputs
     // (ExLlamaV3 gated_delta_net.py's "no per-token snapshots ... replaying the scan"), not by per-position D2D
-    // state snapshots.  The two are bit-identical (gdp_replay_test); NEMOCHONK_GDP_ROLLBACK=snapshot forces the
-    // old path everywhere (the A/B's arm), and a geometry whose state slot cannot hold the staged inputs keeps
-    // the snapshot path too (the geometry decides, so describe() and bind() agree)
-    bool gdp_replay = true;
+    // state snapshots.  The two are bit-identical (gdp_replay_test).  Off by default - the rc1 path is the old
+    // per-position snapshots, and rc2 keeps the replay arm off until the card window measures it;
+    // NEMOCHONK_GDP_ROLLBACK=replay or this option turns it on, NEMOCHONK_GDP_ROLLBACK=snapshot (or unset)
+    // keeps the old path everywhere (the A/B's arm), and a geometry whose state slot cannot hold the staged
+    // inputs keeps the snapshot path too (the geometry decides, so describe() and bind() agree)
+    bool gdp_replay = false;
     int64_t max_context = 0;   // the context the indexer's score tile is planned for (0: cfg.max_context, else trained)
     bool seq_conv = true;      // a read's GDP conv in one launch over the chunk (N1.2's fusion), else token steps
     bool residency = false;    // N1.3: the trunk's routed experts through nc_experts (VRAM cache / RAM / file + lane)

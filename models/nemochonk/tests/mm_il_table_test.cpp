@@ -73,8 +73,8 @@ void print_arch(const Arch& a) {
 // 8 by the row count; moe_gpu.cu:1106-1119's stage rule on the two published expert shapes)
 int old_q8_rows(int rows) { return rows <= 1 ? 1 : rows <= 4 ? 4 : 8; }
 
-void scenario_default() {
-    std::printf("mm_il_table[default]: the GEMV rows-a-warp map, default environment\n");
+void scenario_on() {
+    std::printf("mm_il_table[on]: NEMOCHONK_MMVQ_IL=1 - the table path, the switch's on arm\n");
     std::printf("  rows a warp per (quant type, row count, n_out class rep); 0 = the old fixed dispatch\n");
     std::printf("  n_out reps: 256 / 768 / 3072 / 4096 / 10240 / 12288 / 262144\n");
     for (const Arch& a : kArchs) print_arch(a);
@@ -150,6 +150,25 @@ void scenario_default() {
           "rows_valid: the MXFP4 cells are 1 / 2 / 4 (the per-row kernel and the rows kernel's RPW)");
 }
 
+void scenario_unset() {
+    std::printf("mm_il_table[unset]: nothing set - the rc1 path: the old fixed-geometry kernels everywhere\n");
+    check(!il::il_on(), "the switch reads off with nothing set (the rc2 default)");
+    for (const Arch& a : kArchs)
+        for (int rows : kRows) {
+            check(il::gemv_rows(a.cc, il::kTypeQ8_0, rows, 3072) == 0, "Q8_0: the old dispatch with nothing set");
+            check(il::gemv_rows(a.cc, il::kTypeMXFP4, rows, 768) == 0, "MXFP4: the old dispatch with nothing set");
+        }
+    il::il_tune(il::kTypeQ8_0, 8);
+    il::il_tune(il::kTypeMXFP4, 4);
+    check(il::gemv_rows(75, il::kTypeQ8_0, 1, 3072) == 0 && il::gemv_rows(61, il::kTypeMXFP4, 1, 4096) == 0,
+          "the tune hook cannot force a kernel past the switch (QFN's arch gate's shape, native_mmvq.cu:3523-3528)");
+    il::il_tune(il::kTypeQ8_0, 0);
+    il::il_tune(il::kTypeMXFP4, 0);
+    // the tables still answer - the switch is the launchers' gate, the other layer (arch_kernel_map_test's off)
+    check(il::rows_for(75, il::kTypeQ8_0, 1, 3072) == 1 && il::rows_for(1201, il::kTypeMXFP4, 1, 768) == 2,
+          "rows_for still answers with the switch off (the launchers are the ones that decline)");
+}
+
 void scenario_off() {
     std::printf("mm_il_table[off]: NEMOCHONK_MMVQ_IL=0 - the one switch forces the old kernels everywhere\n");
     check(!il::il_on(), "the switch reads off");
@@ -204,7 +223,8 @@ void scenario_envbad() {
 int main(int argc, char** argv) {
     if (argc > 1) {   // a scenario run: the environment was set by the parent before exec
         const std::string s = argv[1];
-        if (s == "default") scenario_default();
+        if (s == "unset") scenario_unset();
+        else if (s == "on") scenario_on();
         else if (s == "off") scenario_off();
         else if (s == "envrow") scenario_envrow();
         else if (s == "envbad") scenario_envbad();
@@ -224,10 +244,11 @@ int main(int argc, char** argv) {
         const char* envrow;  // NEMOCHONK_MMVQ_IL_ROWS, or nullptr to unset
     };
     const Case cases[] = {
-        {"default", nullptr, nullptr},
+        {"unset", nullptr, nullptr},
+        {"on", "1", nullptr},
         {"off", "0", nullptr},
-        {"envrow", nullptr, "8:0:4,4,4,4,4;39:0:4,4,4,4,4;8:1:1,1,1,1,1;12:0:9,9,9,9,9"},
-        {"envbad", nullptr, "8:x:1,1,1,1,1;8:0:1,1;39:0:8,8,8,8,8"},
+        {"envrow", "1", "8:0:4,4,4,4,4;39:0:4,4,4,4,4;8:1:1,1,1,1,1;12:0:9,9,9,9,9"},
+        {"envbad", "1", "8:x:1,1,1,1,1;8:0:1,1;39:0:8,8,8,8,8"},
     };
     for (const char* v : {"NEMOCHONK_MMVQ_IL", "NEMOCHONK_MMVQ_IL_ROWS"}) unsetenv(v);
 

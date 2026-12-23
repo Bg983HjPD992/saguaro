@@ -1106,16 +1106,24 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
 }
 
 // --------------------------------------------------------------------------------------------- the GDP layer
-// R2's one switch (the family's idiom, pair_split_on's arm below): the fused decode chain on unless
-// NEMOCHONK_GDP_FUSED=0; read once per process.  NcOptions::gdp_fused is the programmatic arm (the
-// tests and the harness).
+// R2's one switch (the family's idiom, pair_split_on's arm below): the fused decode chain off unless
+// NEMOCHONK_GDP_FUSED=1 (rc2: the rc1 path is the plain chain and the fused chain ships off until the card
+// window measures it); =0 keeps it off (the arm's veto, as before).  Read once per process.
+// NcOptions::gdp_fused is the programmatic arm (the tests and the harness), off by default like the rest.
 namespace {
-bool gdp_fused_env() {
+bool gdp_fused_env_on() {
     static const bool on = [] {
         const char* e = std::getenv("NEMOCHONK_GDP_FUSED");
-        return !(e && e[0] == '0');
+        return e != nullptr && e[0] == '1';
     }();
     return on;
+}
+bool gdp_fused_env_off() {
+    static const bool off = [] {
+        const char* e = std::getenv("NEMOCHONK_GDP_FUSED");
+        return e != nullptr && e[0] == '0';
+    }();
+    return off;
 }
 }  // namespace
 
@@ -1190,14 +1198,15 @@ void NcModel::gdp_layer(int blk, int rank, const float* cur, float* y, std::vect
     // conv loop / silu / split copies / the two l2 / beta / decay launches, and the step's one launch
     // replaces the per-position step loop - the state rides in registers across the positions and the
     // window's conv / state slots are written from inside (the per-position dev::d2d copies replaced).
-    // The switch: NcOptions::gdp_fused and NEMOCHONK_GDP_FUSED=0 both force the plain chain below
-    // (bit-identical either way - tests/gdp_fused_test.cpp).  The fused prep takes the decode step
+    // The switch: the plain chain below runs unless NEMOCHONK_GDP_FUSED=1 (the rc2 default - the rc1 path,
+    // =0 and unset keep it off) or the programmatic arm NcOptions::gdp_fused (the tests and the harness)
+    // turns it on (bit-identical either way - tests/gdp_fused_test.cpp).  The fused prep takes the decode step
     // (w == 1, any rows) and the verify window (rows == 1, whose slots are one row's); a read's
     // w > 1 keeps the plain chain (its conv is seq_conv's or the loop's, and the fused prep would
     // serialise the chunk into one block).  The fused step takes every step-loop shape but a window
     // over several rows (its window slots are one row's), which keeps the plain loop's per-position
     // copies.  Both entries decline what they do not cover, and a decline falls to the plain path.
-    const bool fused = opt_.gdp_fused && gdp_fused_env();
+    const bool fused = (opt_.gdp_fused || gdp_fused_env_on()) && !gdp_fused_env_off();
     float* q = f(G_Q, (size_t) T * hd);
     float* kk = f(G_K, (size_t) T * rhd);
     float* vv = f(G_V, (size_t) T * rhv);
@@ -2071,14 +2080,22 @@ bool NcModel::ep_on() {
     return pair_split_on() && !(e && e[0] == '0');
 }
 
-// N2's rollback mode (the plan's switch): the option's arm and the env's arm - NEMOCHONK_GDP_ROLLBACK=snapshot
-// forces the old per-position snapshot path for every model (the family's idiom, pair_split_on's arm, read once
-// per process) - and the geometry's fit: the replay arm stages one position's scan inputs (q | k | v | decay |
-// beta, the gdp_step's own inputs) in a window slot's state half, so a geometry whose state (d, h, v) is
-// narrower than the inputs cannot stage and keeps the snapshot path.  The geometry decides, so describe() and
-// bind() - and every model over one geometry - agree on the mode without talking to each other
+// N2's rollback mode (the plan's switch): the option's arm and the env's arm - NEMOCHONK_GDP_ROLLBACK=replay
+// (or the programmatic arm NcOptions::gdp_replay, the tests' and the harness's) runs the replay arm; unset or
+// =snapshot keeps the old per-position snapshot path for every model - the rc1 path and the A/B's arm
+// (rc2: the replay arm ships off until the card window measures it; the family's idiom, pair_split_on's arm,
+// read once per process) - and the geometry's fit: the replay arm stages one position's scan inputs
+// (q | k | v | decay | beta, the gdp_step's own inputs) in a window slot's state half, so a geometry whose
+// state (d, h, v) is narrower than the inputs cannot stage and keeps the snapshot path.  The geometry
+// decides, so describe() and bind() - and every model over one geometry - agree on the mode without talking
+// to each other
 bool NcModel::replay_on() const {
-    if (!opt_.gdp_replay) return false;
+    static const int env_arm = [] {
+        const char* e = std::getenv("NEMOCHONK_GDP_ROLLBACK");
+        if (e != nullptr && std::strcmp(e, "replay") == 0) return 1;
+        return 0;   // unset, =snapshot or anything else: the snapshot path (the rc1 path)
+    }();
+    if (!opt_.gdp_replay && !env_arm) return false;
     static const bool snap_env = [] {
         const char* e = std::getenv("NEMOCHONK_GDP_ROLLBACK");
         return e != nullptr && std::strcmp(e, "snapshot") == 0;

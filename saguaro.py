@@ -5477,11 +5477,11 @@ def do_update(a) -> int:
             say(f"  {p.name}: the engine cannot answer the plan check ({why}) - the update goes on as before")
         elif not verdict.get("valid") and plan_only_overallocated(verdict):
             # (D-041 / p3-force UPDATE 1: an over-allocated config - every card fits, only the context's full depth
-            #  is short of host RAM - loads with the warning, the red bar and the banner; it is never refused, so
-            #  the update does not stop on it either, attended or not)
+            #  is short of host RAM - loads flagged on the load line, /health and the Monitor page; it is never
+            #  refused, so the update does not stop on it either, attended or not)
             warn(f"{p.name}: the new release's planner says the config is over-allocated "
                  f"({plan_shortfall_text(verdict)}) - kept as it is: it loads, the load line, /health and the "
-                 f"Monitor page flag the over-allocated part (D-041); the update goes on")
+                 f"Monitor page flag the over-allocated part; the update goes on")
         elif not verdict.get("valid"):
             why_stopped = unattended_start(a)               # (D-033: --yes, a systemd unit, no tty - nobody to
             action = "cancel" if why_stopped else offer_invalid_plan(p, verdict)   #  ask: stop before switching)

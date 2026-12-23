@@ -34,7 +34,7 @@ the end of its log (the `.log` next to your `saguaro-*.json`).
 
 ## What the checks run
 
-Every push and pull request runs the GitHub Actions checks (`.github/workflows/tests.yml`), with no GPU needed:
+The maintainers start the GitHub Actions checks (`.github/workflows/tests.yml`) by hand. They need no GPU:
 
 - the docs-vs-code checks (settings, models, API routes), the spec trace, the AMD name mapping, the Pascal-tier
   guards and the raw-allocation lint;

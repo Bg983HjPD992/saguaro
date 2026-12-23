@@ -19,6 +19,11 @@ it instead of being refused, and a config that asks for more than the machine ha
 This section says what 1.4 is for a user. The prerelease section below lists the fixes of each beta. Every renamed
 setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
 
+- **Two new models: NemoChonk Nano (Mistral 5) and Muse Glimmer 1.5 30B (Meta),** on a new shared engine program,
+  `saguaro-model`. Text only for now, on NVIDIA and AMD, not on the Mac, and not fully tuned yet. With several cards the
+  layers are shared out over them. Contexts go up to 1M. NemoChonk Nano's output (MXFP4) matches llama.cpp's at KL 0.0037
+  (the same top token at 97.9 % of 2K positions). The setup offers both (`--model nemochonk`, `--model glimmer`); they
+  are no PC's default. [NemoChonk](docs/models/nemochonk.md), [Glimmer](docs/models/glimmer.md).
 - **The memory runtime.** When the Qwen engine loads, it works out what the context and the number of parallel answers
   need on each card and in RAM. If the machine is short, it says what is missing and which context fits, and loads
   anyway; `/metrics` shows it too (`saguaro_overallocated`, `saguaro_overallocation_shortfall_bytes`). While it runs, a
@@ -35,13 +40,6 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
   `no_peer`) and the engine switches of 1.3.11 to 1.3.13 go into the config's `"settings"` block. The Qwen engine stops
   the load on a key it does not know and names it; `python3 tools/settings_schema.py <config.json>` checks a config
   before a start. [docs/SETTINGS-TOML.md](docs/SETTINGS-TOML.md).
-- **Two new models on a new shared engine program, `saguaro-model`:** NemoChonk Nano (Mistral 5) and Muse
-  Glimmer 1.5 30B. Text only for now, on NVIDIA and AMD, not on the Mac, and not fully tuned yet. With several cards the
-  layers are shared out over them. Contexts go up to 1M. NemoChonk Nano (MXFP4) on 4x Tesla T4, every expert in VRAM:
-  one chat without drafting writes 19.9 tokens/s, a 512-token prompt reads at 143 tokens/s, and its output matches
-  llama.cpp's at KL 0.0037 (the same top token at 97.9 % of 2K positions). Glimmer has no measured speed yet.
-  The setup offers both (`--model nemochonk`, `--model glimmer`); they are no PC's default.
-  [NemoChonk](docs/models/nemochonk.md), [Glimmer](docs/models/glimmer.md).
 - **Priority reads (opt-in, `SAGUARO_PRIORITY_READS=1`).** A request can ask for a queue level in its model name
   (`"<model>:high"`, `:normal`, `:low`), for programs that cannot set a request field. The request's own `priority` and
   the `X-Saguaro-Priority` header win over it. While a high request reads or answers, a lower one's prompt is read only
@@ -70,8 +68,8 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
 - **A long prompt with drafting no longer fails on a card that cannot use registered host memory** (#31; seen on a P40
   under Windows with `--kv-resident`): "mtp prefill: an illegal memory access" at the end of the prompt. Past 262K tokens
   the drafter now also uses the right positions on NVIDIA, so its drafts are accepted as often as below.
-- **The Windows build compiles again** (#31). Two names in the code clashed with names in the Windows SDK. A check on
-  every push now finds such names. One log text changed: `ik2::k::pascal::` is now `ik2::k::pascal60::`.
+- **The Windows build compiles again** (#31). Two names in the code clashed with names in the Windows SDK. A test now
+  finds such names. One log text changed: `ik2::k::pascal::` is now `ik2::k::pascal60::`.
 - **Tesla P40: about 5 % faster again in the Qwen engine than beta.2 and later** (#30; measured on two P40s, reading and
   writing alike). A compiler flag meant for the other engines had reached it.
 - **Tesla P40: the faster expert kernels are on by default** (`p40_expert`; Qwen4's Q5_K and Q6_K experts). Without them a
@@ -94,7 +92,10 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
   prefix. Qwen4's draft floor moves from 0.7 to 0.5 where the config has the old value. Turbo is written into the config
   of a model that has it set up.
 - 18 `SAGUARO_*` switches of 1.3.11 no longer work: they are settings now. 6 switches of 1.3.12 and 1.3.13 are settings
-  too, and their old names still work.
+  too, and their old names still work. `--update` moves all 24 from a config's `"env"` into its `"settings"` block.
+- The first update can stop with `could not check out v1.4.0: Aborting` when old files were copied into the folder, and
+  `git pull` does not work from the branch `main`.
+  [What to do](docs/UPGRADING-1.4.md#if-the-first-update-stops).
 - 13 switches are gone. Four now always use their earlier default (`SAGUARO_GLM_KDA_GRAPH`, `SAGUARO_GLM_CPU_PIN`,
   `SAGUARO_GLM_MULTI_BOUNDARY`, `SAGUARO_SM75_Q8G_ROWS`); nine were never read. A start names each one it finds.
 - To go back: `./saguaro.sh --update --ref v1.3.13`. Conversations saved by 1.4 then start fresh.
@@ -154,6 +155,8 @@ on every host, not release candidates.
   the menus are unchanged. Still held (refused at load, the file named): NemoChonk's UD-IQ2_XXS - its IQ4_XS
   tensors are dense and the card build's dense path does not read them yet - Glimmer's remaining IQ2/IQ3,
   UD-Q2_K_XL and UD-Q3_K_XL files, the NVFP4 files (Blackwell-only) and every picture encoder.
+- NemoChonk: unsloth's files, whose dense weights are Q4_K, Q5_K and Q6_K, load on the cards, also when two cards work as
+  a pair.
 - Tesla P40: the faster expert kernels are on by default (`p40_expert`; Qwen4's Q5_K and Q6_K experts, #34).
   Without them a P40 loses 14-22 % of its answer speed. `"p40_expert": false` in the config's `"settings"` block
   turns them off, and the answers then match the plain kernel's (the 1.4.0 section above).
@@ -167,32 +170,16 @@ on every host, not release candidates.
   stale lines); the gate's steps clean up the session saves they write and refuse a full disk before the card
   protocol (a full disk no longer fails a later step with a misleading "auto session cap 0 MiB"); and the
   long-context check runs with thinking off.
-- **NemoChonk's decode GEMVs take per-card interleaved-decode tables (`NEMOCHONK_MMVQ_IL`, on).** The tables
-  (the port of QFN's, [docs/MMVQ_IL_TABLE.md](docs/MMVQ_IL_TABLE.md)) give every quant type its measured
-  rows-a-warp shape - on the T4 the grouped experts' GEMV runs 76 -> 131 and 91 -> 148 GB/s - and every cell
-  is bitwise the old fixed-geometry dispatch's output: the table is speed alone. The P40's and the RX 9070 XT's
-  tables are design defaults until the on-card sweep reads them. `NEMOCHONK_MMVQ_IL=0` forces the old kernels
-  everywhere (the tables, the per-type row overrides and the tune hook all decline).
-- **Glimmer's decode GEMVs take the MMVQ route (`SAGUARO_GLM_MMVQ`, on).** The bandwidth-bound decode path:
-  the route's decision is a pure function the CPU test pins
-  (models/glimmer/tests/glm_mmvq_route_test.cpp), in QFN's verify's call shape; the head and the f32-activation
-  gemv entry keep their own kernels. `SAGUARO_GLM_MMVQ=0` keeps the per-row kernel for every decode GEMV (the
-  card A/B's old-kernel arm).
-- **NemoChonk's decode chain is fused (`NEMOCHONK_GDP_FUSED`, on).** The decode step's conv / silu / split /
-  l2 / beta / decay chain and the per-position step loop run in one prep + one step launch, the state in
-  registers and the window's snapshots from inside (R2's fused section, kernels/gdp.hpp). The plain chain is
-  bitwise the same output (tests/gdp_fused_test.cpp); `NEMOCHONK_GDP_FUSED=0` forces it.
-- **NemoChonk's verify rollback rewinds the state by replay (`NEMOCHONK_GDP_ROLLBACK`, on).** The rollback
-  rewinds the model's GDP state by replaying the scan over the window's staged scan inputs, not by per-position
-  D2D state snapshots (N2, ExLlamaV3's gated_delta_net shape); the two are bitwise the same (gdp_replay_test),
-  and a geometry too narrow to stage the inputs keeps the snapshot path on its own.
-  `NEMOCHONK_GDP_ROLLBACK=snapshot` forces the old snapshot path everywhere (the A/B's arm).
-- Qwen: a picture prompt no longer joins the reads beside the slots, where its picture was dropped - with other
-  requests running, the model did not see the picture at all (#35, thanks to StrikeDeader).
+- Qwen: a picture sent while other requests were running reaches the model (#35, thanks to StrikeDeader). Before, the
+  prompt could be read without its picture, and the model did not see it at all.
 - Qwen: a picture conversation resumes past its first picture instead of reading its history again every turn
-  (#36, thanks to StrikeDeader): an identical 15,270-token request went from 0 reused / 10.6 s to 15,265 reused / 1.0 s.
-- Qwen: a VRECLAIM no longer holds the reads that hold the loan it waits for - the elastic picture encoder stopping
-  during a read no longer hangs the engine until the stall watch ends it (#37, thanks to StrikeDeader).
+  (#36, thanks to StrikeDeader). In StrikeDeader's own test the same 15,270-token request went from 10.6 s to 1.0 s.
+- Qwen: the engine no longer hangs when the picture encoder stops while a prompt is being read (#37, thanks to
+  StrikeDeader). The read and the encoder's VRAM waited for each other until the stall watch ended the engine after 60 s.
+- New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's
+  decode MMVQ route), `NEMOCHONK_MMVQ_IL=1` (the decode GEMVs' rows-a-warp tables), `NEMOCHONK_GDP_FUSED=1` (GDP's
+  fused decode chain) and `NEMOCHONK_GDP_ROLLBACK=replay` (GDP's verify rollback by replay). With nothing set the
+  1.4.0-rc1 paths run; each path answers the same bits as the other.
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
