@@ -26,7 +26,7 @@ built or run on a Windows PC ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-
      https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/index.html), 13.1 and every 12.x stop
      at VS 2022); with a CUDA 12.x toolkit, 2026 alone does not satisfy the installer's check;
      2022 can be installed alongside it.
-   - **clang-cl** for the engines' C++ (D-021): every engine's C++ on Windows - `saguaro-qfn`, `saguaro-glm`,
+   - **clang-cl** for the engines' C++: every engine's C++ on Windows - `saguaro-qfn`, `saguaro-glm`,
      `saguaro-ds4`, `saguaro-mm3` and the picture reader - is compiled by clang-cl (MSVC's cl alone does not
      compile `engines/qfn`'s generate.cpp), while the CUDA host code stays Visual Studio's cl. The setup finds it
      first in Visual Studio's **'C++ Clang tools for Windows'** component (the installer's *Modify > Individual

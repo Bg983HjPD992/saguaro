@@ -199,7 +199,7 @@ a smaller prompt chunk that leaves more VRAM to the experts (32.5).
   and a test copy arrives right, else through pinned host memory (`SAGUARO_HY4_HOST_STAGE=1` always, `SAGUARO_HY4_STAGE_MB` its
   pieces). Tensor parallel turns no peer access on.
 - AMD: compiles for HIP (gfx1201 checked) and the setup offers it there (`--model hy4-flash-maya-s`, Linux, the engine's
-  own card split at a 32K context). It has run there since: mortar batch 16 loaded Maya-S IQ2_S on an RX 9070 XT with
+  own card split at a 32K context). It has run there since: a test loaded Maya-S IQ2_S on an RX 9070 XT with
   96 GB of RAM and answered a 20K and a 78K-token read (about 445 tok/s read, 17.3 tok/s decode), and its K/V is
   elastic there too ([Limits](#limits) above - the start's memory no longer moving with the context is what the
   card's next run checks; `saguaro.py`'s `HY4_AMD_RECOMMENDED` is the one line that turns on the four-equal-cards
