@@ -33,7 +33,8 @@ BLOCK_FUNCTIONS = {
     ("tools/turbo_registry.py", "migrate_turbo_config"): "server",
     ("saguaro.py", "keep_no_peer"): "other",                       # (carries it over to the next config)
     ("saguaro.py", "inherit_server_settings"): "other",            # (carries refused keys over, so they still refuse)
-    ("serve/server.py", "qfn_settings_args"): "other",             # (validates; the engine reads)
+    ("saguaro.py", "keep_p40_expert"): "other",                    # (writes p40_expert for a P40; the engine reads it)
+    ("tools/settings_schema.py", "qfn_settings_args"): "other",    # (validates; the engine reads)
     ("tools/settings_schema.py", "validate_config"): "other",
     ("tools/settings_schema.py", "_unread_connection_keys"): "other",
     ("tools/settings_schema.py", "unread_note"): "other",
@@ -152,8 +153,9 @@ class TheTable(unittest.TestCase):
         """The other engines' command lines carry no --settings-file: a new one makes READER_DRIVERS wrong."""
         givers = [str(p.relative_to(ROOT)) for p in python_files()
                   if re.search(r"""["']--settings-file["']""", p.read_text(encoding="utf-8-sig"))]
-        self.assertEqual(givers, ["saguaro.py", "serve/server.py", "tools/gate_plan_precheck.py"])
-        # (saguaro.py and the precheck: --plan, a question to the Qwen engine, no start)
+        self.assertEqual(givers, ["saguaro.py", "tools/gate_plan_precheck.py", "tools/settings_schema.py"])
+        # (saguaro.py and the precheck: --plan, a question to the Qwen engine, no start; settings_schema.py: the one
+        #  builder, for serve/server.py and the measuring tools, Qwen engine only)
         src = (ROOT / "serve/server.py").read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"= qfn_settings_args\(", src)), 1)
         self.assertIn("settings_argv = qfn_settings_args(cfg, config_path)", src.split("def start_qfn(", 1)[1][:3000])
