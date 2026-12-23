@@ -3512,6 +3512,17 @@ if(MAYA_BUILD_TESTS)
   set_tests_properties(host_place_test PROPERTIES TIMEOUT 120 LABELS host
                        FIXTURES_REQUIRED "nemochonk_fixtures;glimmer_fixtures")
   if(NOT (MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP))
+    # PLAN-gl-dflash2-e2e: Glimmer's DFlash-2 draft/verify loop end to end through the sm::DraftKind
+    # machinery - the HostLoop over the family's tiny model + drafter on the host seat: greedy drafted ==
+    # undrafted on the fixed set, the loop drafts, the acceptance per position is booked, two rows in one
+    # step, the ring across a continuation.  The model's kernels are the CPU backend's here (a GPU build's
+    # are the card's - the served run is the manager's), so the test is a CPU-build one.
+    add_executable(glm_draft_loop_test models/glimmer/tests/glm_draft_loop_test.cpp)
+    target_link_libraries(glm_draft_loop_test PRIVATE saguaro_host glimmer_model glimmer_ref maya_warnings)
+    add_test(NAME glm_draft_loop_test COMMAND glm_draft_loop_test)
+    set_tests_properties(glm_draft_loop_test PROPERTIES TIMEOUT 600 LABELS glimmer
+                         FIXTURES_REQUIRED glimmer_fixtures)
+
     # `saguaro-model-fake`: the host over NemoChonk on gpu::fake's cards (the family compiled against the fake, as
     # nemochonk_model_place_fake_test is) - the multi-card end-to-end test's engine (serve/test_model_host.py)
     add_executable(saguaro-model-fake app/model_host/tests/fake_main.cpp runtime/mem/src/part_memory_device.cpp

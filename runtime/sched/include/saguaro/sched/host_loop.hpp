@@ -83,6 +83,13 @@ struct LoopStats {
     uint64_t drafts_offered = 0, drafts_accepted = 0, admitted = 0, finished = 0, cancelled = 0;
     int max_rows_seen = 0;
     double host_us = 0;   // the loop's own time around the model calls (ARCH 2.4's budget, summed)
+    // The acceptance per draft position, engine-wide (llama.cpp's n_acc_tokens_per_pos, speculative.cpp:195:
+    // a round that accepted a drafts credits position i for every i < a).  drafts_acc_per_pos[i] counts the
+    // rounds that accepted at least i + 1 drafts; draft_rounds the rounds a row was offered drafts - the
+    // rate per position is drafts_acc_per_pos[i] / draft_rounds ("accepted tok/round" by position, the
+    // figure the engine's done line and the ended line carry).
+    std::vector<uint64_t> drafts_acc_per_pos;
+    uint64_t draft_rounds = 0;
 };
 
 class HostLoop {
@@ -126,6 +133,11 @@ private:
         // the first draft; tested when a draft at that position was offered, ok when it was accepted).
         int64_t steps = 0, solo_steps = 0, draft_us = 0, decode_us = 0;
         std::vector<int64_t> pos_ok, pos_tested;
+        // The row's acceptance per draft position (llama.cpp's n_acc_tokens_per_pos's shape): acc_pos[i]
+        // the rounds that accepted at least i + 1 drafts, rounds the rounds a draft was offered - the
+        // done line's "acc/pos" figure (accepted / rounds).
+        std::vector<int64_t> acc_pos;
+        int64_t rounds = 0;
         bool cancel = false;
         Clock::time_point t_submit, t_admit, t_first;
     };

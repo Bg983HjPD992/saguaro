@@ -608,13 +608,28 @@ int host_main(int argc, char** argv, MemoryFactory memory_factory, const HostSea
     if (check_use) std::fprintf(stderr, "%s", card_use_lines(mp, a.devices, *memory, use0, false, cache_bytes(hp.cache)).c_str());
     const sched::LoopStats& ls = loop.stats();
     const conv::StoreStats& ss = store.stats();
+    // the acceptance per draft position, engine-wide (llama.cpp's n_acc_tokens_per_pos's shape - the same
+    // figures HostLoop's per-request done line carries): position i's rate over the draft rounds
+    std::string acc_pos;
+    if (ls.draft_rounds > 0) {
+        acc_pos = ", acc/pos (";
+        for (size_t i = 0; i < ls.drafts_acc_per_pos.size(); ++i) {
+            if (i) acc_pos += ", ";
+            char one[32];
+            std::snprintf(one, sizeof one, "%.3f",
+                          (double) ls.drafts_acc_per_pos[i] / (double) ls.draft_rounds);
+            acc_pos += one;
+        }
+        acc_pos += ")";
+    }
     std::fprintf(stderr,
-                 "[host] ended (%s): %llu steps (%llu row-steps, at most %d rows), %llu tokens, drafts %llu / %llu, "
+                 "[host] ended (%s): %llu steps (%llu row-steps, at most %d rows), %llu tokens, drafts %llu / %llu%s, "
                  "reads %llu tokens; conversations: %llu parked, %llu restored, %llu saved, %llu loaded, %llu dropped, "
                  "%llu parked on a full card\n",
                  why.c_str(), (unsigned long long) ls.steps, (unsigned long long) ls.step_rows, ls.max_rows_seen,
                  (unsigned long long) ls.tokens, (unsigned long long) ls.drafts_accepted,
-                 (unsigned long long) ls.drafts_offered, (unsigned long long) ls.prefill_tokens,
+                 (unsigned long long) ls.drafts_offered, acc_pos.c_str(),
+                 (unsigned long long) ls.prefill_tokens,
                  (unsigned long long) ss.parks, (unsigned long long) ss.restores, (unsigned long long) ss.saves,
                  (unsigned long long) ss.loads, (unsigned long long) ss.drops,
                  (unsigned long long) ss.short_parks);

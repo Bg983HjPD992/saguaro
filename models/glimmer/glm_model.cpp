@@ -222,8 +222,8 @@ struct Work {
     }
 };
 
-// SAGUARO_GLM_TP_FUSE: the fused TP collective's one switch (registered in serve/env_switches.py by
-// tools/gen_env_switch_table.py; read here, the model's build_comms).  =1 runs every TP group's sum as the
+// SAGUARO_GLM_TP_FUSE: the fused TP collective's one switch (read here, the model's build_comms;
+// models/ is outside serve/env_switches.py's scan).  =1 runs every TP group's sum as the
 // fused reduce-scatter + all-gather (glm_tp_comm.hpp's reduce_chunk / complete_chunk - DS4's ar_rs shape,
 // PLAN-gl-speed-collectives); unset or any other value keeps today's all-reduce (push_reduce /
 // complete_reduce), byte for byte.  The two paths land the same bits (the sum is glm_tp_sum's one body in
@@ -239,6 +239,55 @@ bool fused_tp_switch() {
 }  // namespace
 
 // ---- the drafter (ARCH 8's model-provided drafter over GL0.7's Dflash2) --------------------------------
+//
+// The draft/verify loop is driven through the existing sm::DraftKind spec machinery - the model host's
+// HostLoop (runtime/sched), which proposes through this seat, verifies every drafted row in ONE target
+// step (the sampler's point-mass verify, greedy exact) and appends only the accepted positions - and NOT
+// through a Glimmer-local loop.  Why the shared seat and not a family loop (PLAN-gl-dflash2-e2e):
+//   * the loop already exists, is family-agnostic and is tested: HostLoop's decode_all is the one step
+//     over every decoding row (SCHED-1), the verify + append-only-accepted + per-position accounting are
+//     the runtime's (host_loop.cpp), and host_loop_test holds "drafting changes no token and accepts
+//     some drafts" on the toy family - a Glimmer-local loop would fork that logic and drift from it;
+//   * NemoChonk's MTP head takes the same seat (models/nemochonk/model/nc_model.cpp's NcDrafter), so
+//     the two families' drafters stay one contract for the runtime, the sampler and the host;
+//   * the family-specific half is exactly what the seat puts with the model: the trunk's calls hand
+//     every position's taps to the drafter's ring inside the call that computed them (glm_spec.hpp's
+//     note; the walk's tap copy + feed_drafter below), so propose() reads only the conversation's
+//     drafter_kv part - no loop state lives in the family;
+//   * a rejected draft needs no rollback on this dense SWA model (mistral.rs's dflash note, and the
+//     ring's rule: the block's own keys stay out of the ring, and a block reads ring positions strictly
+//     below its start - df2_attention's j < s - so a rejected cell's taps are never read before the
+//     next feed overwrites them); and the verify step is layout-agnostic: HostLoop's one step is
+//     rows x width, and the walk runs the placement's members over the step's slots, so the drafted
+//     rows verify on any layout (the TP2 x 2 rows are glm_layout_test's: its proposals equal the one
+//     card's, two rows x width 2 included).
+// The block and the taps are upstream's, ported (PLAN-gl-dflash2-e2e's citation list):
+//   * block 16 = anchor + 15 masks: llama.cpp's draft-dflash / draft-dflash2 spec types
+//     (common/speculative.cpp:78,80 - MIT) lay the block as [dp.id_last, mask x n_draft] at positions
+//     n..n + n_draft (:1352-1356) with dp.id_last the target's freshest sample - the corrected token
+//     after verify, or the first after prefill (:809-812) - matching EAGLE3's (token[P+1], g_embd[P]);
+//     propose() here places r.anchor at pos 0 through d->block(nullptr, 0, r.row.pos, r.anchor, fn),
+//     max_drafts() = block - 1 = 15.
+//   * target-feature taps: llama.cpp's muse-glimmer.cpp:81 registers t_layer_inp[il] = inpL - the
+//     residual stream ENTERING the tap layer, before its norm (src/models/muse-glimmer.cpp - MIT), and
+//     speculative.cpp:605 marks the target's tap layers with llama_set_embeddings_layer_inp; :1011,1153
+//     are the device-buffer variant (inject the target's features from the target's device buffer
+//     instead of host copies, LLAMA_DFLASH_DEV). The walk's tap copy below is that injection onto our
+//     own scratch (the d2d of the entering residual into the drafter member's B_TAPS), fed to the
+//     drafter's ring by feed_drafter's df2->context(); the library's kernels are dflash2.cpp's
+//     (src/models/dflash2.cpp - MIT). The same features ride the spec elsewhere: vLLM's dflash2
+//     speculator hands the target's hidden_states to the candidate generator and the selector
+//     (vllm/v1/worker/gpu/spec_decode/dflash2/speculator.py:266-281 - Apache-2.0), SGLang's dflash op
+//     strides them per tap (sglang/python/sglang/kernels/ops/speculative/dflash.py:640-677 -
+//     Apache-2.0), ExLlamaV3 taps the layer output on its export basis - hidden_states[id + 1] =
+//     output of layer id, tap_shift 0, "raw taps accept 3.00 tok/round"
+//     (exllamav3/architecture/dflash2.py:25-26,42-43 + muse_glimmer_assistant.py:14-17 - MIT) - and
+//     mistral.rs's dflash module states the no-rollback rule this comment relies on
+//     (mistralrs-core/src/speculative/dflash/mod.rs:5-7 - MIT). Our basis is llama.cpp's: the family's
+//     golden is generated through the same API (tools/glimmer/llama_ref.cpp:227-228,262 registers the
+//     target's t_layer_inp taps), so the two agree by construction.
+// The acceptance per position is the loop's to log (llama.cpp's n_acc_tokens_per_pos's shape,
+// speculative.cpp:195): HostLoop keeps it per row and on the engine's done line.
 
 class GlimmerDrafter final : public sm::spec::ModelDrafter {
 public:
