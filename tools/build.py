@@ -6,7 +6,8 @@ compile_engine_metal_qfn (and compile_vision_qfn for --vision) with the build di
 writes the same configure lines the setup writes - the top-level CMake with -DSAGUARO_QFN=ON for CUDA and HIP
 (engines/qfn joins it as its add_subdirectory sub-build since P1.3 - it used to be an ExternalProject - with
 the measured T4 options: the MMQ-tab types, the KQ-tab types, the tests, the kq libraries, the ISA floor),
-engines/qfn/metal's own project on a Mac - and nothing here is a
+engines/qfn's one CMake with -DSAGUARO_BACKEND=metal on a Mac (MU-8; metal/'s own project went with it) - and
+nothing here is a
 second recipe to keep in step.  tools/qfn/build.sh is a thin wrapper over this (its --cuda / --arch / VISION=1
 CLI kept).  Users still build with ./saguaro.sh --setup (docs/SETUP.md); this is for building a candidate
 engine without setting a model up.

@@ -555,7 +555,8 @@ def family_target(family: str) -> str:
 
 def qfn_exe() -> Path:
     """saguaro-qfn in this backend's build folder (the top project builds engines/qfn as <build>/qfn; on a Mac
-    engines/qfn/metal's own project builds it there under the same name)."""
+    engines/qfn's Metal backend - SAGUARO_BACKEND=metal, MU-8 - configures into the same <build>/qfn folder
+    under the same target name)."""
     return BUILD / "qfn" / ("saguaro-qfn.exe" if WIN else "saguaro-qfn")
 
 
@@ -3622,7 +3623,7 @@ def compile_engine_hip(pc: dict, llama: Path, src: str, soft=False, target: str 
     return meta
 
 
-METAL_CPP_URL = "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip"   # (engines/qfn/metal: Apple's headers,
+METAL_CPP_URL = "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip"   # (engines/qfn: Apple's headers,
 METAL_CPP_SHA256 = "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4"   #  pinned by SHA-256)
 
 
@@ -3649,16 +3650,17 @@ def metal_cpp_step() -> Path:
 
 def compile_engine_metal_qfn(llama: Path, src: str, soft=False) -> dict | None:
     """QFN's Metal engine for Qwen3.8-Flash-Next and Qwen4-35B-A3B (it reads the sizes from the GGUF):
-    engines/qfn/metal's own CMake project in build-metal/qfn, the program saguaro-qfn (CMake target strata)."""
+    engines/qfn's one CMake with SAGUARO_BACKEND=metal (MU-8; engines/qfn/cmake/backend_metal.cmake replaced
+    metal/'s own project) configured into build-metal/qfn, the program saguaro-qfn (CMake target strata)."""
     cmake = pick_cmake()
     if cmake is None:
         fail("CMake 3.24 or newer is needed", f"pip installs one into .venv: run {ME} --setup")
     mcpp = metal_cpp_step()
     out = BUILD / "qfn"
     conf = [cmake] + ninja_defs(out)   # (BLD-1: Ninja everywhere)
-    conf += ["-S", str(ROOT / "engines" / "qfn" / "metal"), "-B", str(out), "-DCMAKE_BUILD_TYPE=Release",
-             f"-DMETAL_CPP_DIR={mcpp}", f"-DSAGUARO_GGML_DIR={llama}"]
-    # The engine build stamp (PLAN-build-stamp-1310 item 1): engines/qfn's tree (this Metal build's own project) +
+    conf += ["-S", str(ROOT / "engines" / "qfn"), "-B", str(out), "-DSAGUARO_BACKEND=metal",
+             "-DCMAKE_BUILD_TYPE=Release", f"-DMETAL_CPP_DIR={mcpp}", f"-DSAGUARO_GGML_DIR={llama}"]
+    # The engine build stamp (PLAN-build-stamp-1310 item 1): engines/qfn's tree (the one CMake's Metal backend) +
     # these options hashed, compiled into saguaro-qfn and written to build/<target>.stamp once the build works.
     stamp_opts = engine_stamp_options("metal", [])
     stamp = BS.compute_stamp(ROOT, QFN_TARGET, stamp_opts)
@@ -8423,9 +8425,9 @@ def bench_build_dir(cfg: dict) -> Path | None:
     STANDALONE engines/qfn build (the P40's build-p40, tools/qfn/build.sh) has no such folder above:
     its own one holds the cache of the engines/qfn project, and other_root configures that project there (12-01:
     the P40's --compare could not build the other commit at all).  The Mac is the same standalone case:
-    engines/qfn/metal's own CMake project configures into build-metal/qfn (the exe's own folder holds its cache),
-    and build-metal/ itself may carry ANOTHER project's cache (maya-metal's, the top project with
-    MAYA_ENABLE_METAL) - taking that one would build the other checkout's TOP project and ask it for
+    engines/qfn's Metal backend (SAGUARO_BACKEND=metal, MU-8) configures into build-metal/qfn (the exe's own
+    folder holds its cache), and build-metal/ itself may carry ANOTHER project's cache (maya-metal's, the top
+    project with MAYA_ENABLE_METAL) - taking that one would build the other checkout's TOP project and ask it for
     saguaro-qfn, a target no version's top project has on Metal ("ninja: unknown target 'saguaro-qfn'", the Mac's
     1.3.13 baseline, PLAN-g3-baseline-tag-build)."""
     if config_family(cfg) != "qfn":

@@ -1472,7 +1472,8 @@ def other_root(spec: str, here: Path, exe: Path, say, target: str | None = None,
     its cache names engines/qfn, whose `strata` target (OUTPUT_NAME saguaro-qfn, as in the P40's tools/qfn/build.sh)
     builds the exe - the top project's saguaro-qfn custom target does not exist in that project (12-01: the P40's
     --compare "cannot build at all", ninja: unknown target 'saguaro-qfn').  The same rule carries the Mac: its
-    QFN engine is built by engines/qfn/metal's own CMake project (the cache's home is that folder), whose engine
+    QFN engine is built by engines/qfn's CMake - SAGUARO_BACKEND=metal on this tree (MU-8), engines/qfn/metal's
+    own project on a 1.4.0-and-older baseline (the cache's home is that folder either way), whose engine
     target is read from the checked-out tree's own CMakeLists (cmake_target_for_program - `strata` in every
     1.2.x-1.4); the TOP project has no saguaro-qfn target on Metal in any version, so asking it is the Mac's
     1.3.13 baseline's "ninja: unknown target 'saguaro-qfn'" (PLAN-g3-baseline-tag-build)."""
