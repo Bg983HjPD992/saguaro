@@ -126,30 +126,29 @@ class Quant35(unittest.TestCase):
     def test_offered_only_where_exl3_runs(self):
         """--ds4-quant exl3-3.5, or the menu's row - on NVIDIA compute capability 6.1+ (the Pascal second-class
         tier since 1.2.8 P3; not a PC whose GPUs are all older) and on AMD, unmarked there (as GLM's EXL3 quants;
-        v1.1.53)."""
+        v1.1.53).  The 12-22 menu's shape (PLAN-ds4-1017-unsloth): the EXL3 rows sit under "more published files",
+        never on the first screen, and carry no tag - just the name and the size."""
         self.assertIn("exl3-3.5", maya.DS4_QUANTS)
-        def offered(gpus, backend="cuda", tags=None):
-            rows = []
+        def offered(gpus, backend="cuda"):
+            screens = []
             def pick(title, intro, opts, default, yes, *x):
-                rows.extend(o for o in opts)
+                screens.append([(o[0], o[1]) for o in opts])
+                for i, o in enumerate(opts):
+                    if o[0] == "more published files":     # (drill in: the EXL3 rows are there, not on the first screen)
+                        return i
                 return default
             with patch.object(maya.S, "gpus", return_value=gpus), patch.object(maya, "choose", pick), \
-                    patch.object(maya.S, "UI", None):
+                    patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
                 maya.choose_ds4_quant(args(backend=backend), {})
-            ex = [r for r in rows if r[0].startswith("DeepSeek V4.1 · EXL3")]   # (the model first: maya_quants)
-            if tags is not None:
-                tags.extend(r[1] for r in ex)
-            return [r[0] for r in ex]
+            return [r for s in screens for r in s if r[0].startswith("DeepSeek V4.1 · EXL3")]   # (the model first: maya_quants)
         self.assertEqual(len(offered([{"arch": 86}, {"arch": 70}])), 2)
         self.assertEqual(len(offered([{"arch": 70}, {"arch": 70}])), 2)       # (Volta: since v1.1.20)
         self.assertEqual(len(offered([{"arch": 61}, {"arch": 61}])), 2)       # (Pascal: on again since 1.2.8 P3)
         self.assertEqual(offered([{"arch": 60}, {"arch": 60}]), [])           # (6.0: no DP4A, stays refused)
-        nv, amd = [], []
-        offered([{"arch": 89}], tags=nv)
-        self.assertEqual(len(offered([], backend="hip", tags=amd)), 2)          # (AMD: since v1.1.30)
-        self.assertEqual(amd, [None] * 2)                                       # (no longer marked: v1.1.53)
-        self.assertEqual(nv, [None] * 2)
-        self.assertRegex(offered([{"arch": 89}])[1], r"^DeepSeek V4\.1 · EXL3 3\.5 bpw \(461 GB\)$")
+        self.assertEqual(len(offered([], backend="hip")), 2)                  # (AMD: since v1.1.30)
+        ex = offered([{"arch": 89}])
+        self.assertEqual([r[0] for r in ex], ["DeepSeek V4.1 · EXL3 2.9 bpw", "DeepSeek V4.1 · EXL3 3.5 bpw"])
+        self.assertEqual([r[1] for r in ex], ["414.0 GB", "460.7 GB"])        # (the size in the row's note; unmarked: no tag)
         self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="exl3-3.5"), {}), "exl3-3.5")
 
     def test_exl3_on_amd(self):
@@ -884,24 +883,23 @@ class Calibrate(unittest.TestCase):
 
 class Gguf(unittest.TestCase):
     def test_q4_is_chosen_by_hand_not_listed(self):
-        """v1.1.34: unsloth's UD-Q4_K_XL is not in the setup's list (maya.DS4_BY_HAND); --ds4-quant gguf-q4 takes it as
-        before, and a PC that has it set up lists it as its default (a setup again, --yes included, keeps the model)."""
+        """v1.1.34: unsloth's UD-Q4_K_XL is not on the menu's first screen (maya.DS4_BY_HAND); --ds4-quant gguf-q4 takes
+        it as before, and a PC that has it set up keeps it as the menu's default (a setup again, --yes included)."""
         self.assertEqual(maya.DS4_BY_HAND, ("gguf-q4",))
         self.assertIn("gguf-q4", maya.DS4_QUANTS)
         rows = []
 
         def pick(title, intro, opts, default, yes, *x):
-            rows.extend(o[0] for o in opts)
+            rows.extend(opts)
             return default
         with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
-                patch.object(maya.S, "UI", None):
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
             self.assertNotEqual(maya.choose_ds4_quant(args(), {}), "gguf-q4")
-            self.assertTrue(any(r.startswith("DeepSeek V4.1 · UD-Q8_K_XL (467 GB)") for r in rows), rows)
-            self.assertFalse(any("UD-Q4_K_XL" in r for r in rows), rows)
-            self.assertEqual(maya.DS4_DEFAULT_QUANT, "gguf-q8")                  # (the default stays a listed one)
+            self.assertTrue(any(r[0] == "DeepSeek V4.1 · UD-Q8_K_XL" for r in rows), rows)   # (UD-Q8 on the first screen)
+            self.assertFalse(any("UD-Q4_K_XL" in r[0] for r in rows), rows)                   # (UD-Q4 by hand: not listed)
             rows.clear()
             self.assertEqual(maya.choose_ds4_quant(args(), {"installer": {"ds4_quant": "gguf-q4"}}), "gguf-q4")
-            self.assertTrue(any(r.startswith("DeepSeek V4.1 · UD-Q4_K_XL (459 GB)") for r in rows), rows)
+            self.assertTrue(any(r[0] == "DeepSeek V4.1 · UD-Q4_K_XL" for r in rows), rows)    # (set up before: on the screen)
             rows.clear()
             self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="gguf-q4"), {}), "gguf-q4")   # (by hand: no menu)
             self.assertEqual(rows, [])
@@ -928,7 +926,8 @@ class Gguf(unittest.TestCase):
     def test_ud_quants(self):
         """unsloth's smaller UD quants (its re-upload of 2026-10-28): each pinned to that revision with every shard's size
         and sha256; the VRAM + RAM that hold one are its files but the last shard (the Engram tables, read from the
-        SSD); chosen by hand, as UD-Q4_K_XL - not in the setup's list unless installed; shown under unsloth's names."""
+        SSD).  The setup's menu lists them now (PLAN-ds4-1017-unsloth): these five on the first screen beside unsloth's
+        Q8, UD-IQ3_S under "more published files", UD-Q3_K_XL still chosen by hand; shown under unsloth's names."""
         want = {"gguf-iq1_s": (5, 233.0, 123), "gguf-iq1_m": (5, 250.4, 140), "gguf-iq2_xxs": (6, 300.5, 166),
                 "gguf-q2_k_xl": (7, 334.8, 200), "gguf-iq3_xxs": (7, 394.7, 234), "gguf-iq3_s": (8, 423.6, 263),
                 "gguf-q3_k_xl": (8, 485.1, 283)}
@@ -953,57 +952,100 @@ class Gguf(unittest.TestCase):
             rows.extend(o[0] for o in opts)
             return default
         with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
-                patch.object(maya.S, "UI", None):
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
             maya.choose_ds4_quant(args(), {})
-            self.assertFalse(any(x in r for r in rows for x in ("UD-IQ1_S", "UD-IQ2", "UD-IQ3_XXS", "UD-Q2", "UD-Q3")), rows)
-            self.assertEqual(sum("UD-IQ3_S" in r for r in rows), 1)   # (UD-IQ3_S and UD-IQ1_M: the listed ones)
-            self.assertEqual(sum("UD-IQ1_M" in r for r in rows), 1)
+            for ud in ("UD-IQ1_S", "UD-IQ1_M", "UD-IQ2_XXS", "UD-Q2_K_XL", "UD-IQ3_XXS"):   # (the first screen's five UD sizes)
+                self.assertTrue(any(r == "DeepSeek V4.1 · " + ud for r in rows), rows)
+            self.assertFalse(any("UD-IQ3_S" in r or "UD-Q3_K_XL" in r for r in rows), rows)   # (IQ3_S: "more"; Q3_K_XL: by hand)
             rows.clear()
             self.assertEqual(maya.choose_ds4_quant(args(), {"installer": {"ds4_quant": "gguf-iq1_s"}}), "gguf-iq1_s")
-            self.assertTrue(any(r.startswith("DeepSeek V4.1 · UD-IQ1_S (284 GB)") for r in rows), rows)
+            self.assertTrue(any(r == "DeepSeek V4.1 · UD-IQ1_S" for r in rows), rows)
             rows.clear()
             self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="gguf-iq2_xxs"), {}), "gguf-iq2_xxs")
             self.assertEqual(rows, [])
 
     def test_iq1_m_listed(self):
-        """UD-IQ1_M is a listed choice before UD-IQ3_S, on its own facts (no comparison with Maya-XS)."""
+        """UD-IQ1_M is on the menu's first screen, on its own facts (no comparison with Maya-XS)."""
         rows = []
 
         def pick(title, intro, opts, default, yes, *x):
-            rows.extend((o[0], o[2]) for o in opts)
+            rows.extend(opts)
             return default
-        pub = lambda k: k in ("maya-s", "maya-xs")  # noqa: E731
         with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
-                patch.object(maya.S, "UI", None), patch.object(maya, "ds4_maya_published", pub):
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
             maya.choose_ds4_quant(args(), {})
-        names = [r[0] for r in rows]
-        i = next(j for j, n in enumerate(names) if "UD-IQ1_M" in n)
-        self.assertIn("UD-IQ3_S", names[i + 1])
-        self.assertIn("(301 GB)", names[i])
+        i = next(j for j, r in enumerate(rows) if r[0] == "DeepSeek V4.1 · UD-IQ1_M")
+        self.assertIn("301", rows[i][1])                                   # (the note: its download size)
         for part in ("KLD 0.198", "90.3%", "140 GB", "110 GB", "150 GB"):
-            self.assertIn(part, rows[i][1])
-        self.assertNotIn("better", rows[i][1])
+            self.assertIn(part, rows[i][2])
+        self.assertNotIn("better", rows[i][2])
 
 
     def test_iq3_s_listed(self):
-        """UD-IQ3_S is a listed choice, between Maya-S and the Q8, with its quality and the memory it wants; the other six
-        UD quants stay by hand."""
-        rows = []
+        """UD-IQ3_S is under "more published files" (not on the first screen), with its quality and the memory it
+        wants; the first screen is unsloth's own UD sizes."""
+        screens = []
 
         def pick(title, intro, opts, default, yes, *x):
-            rows.extend((o[0], o[2]) for o in opts)
+            screens.append(opts)
+            return len(opts) - 1 if len(screens) == 1 else default   # (first screen: "more published files"; then the default)
+        with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+            maya.choose_ds4_quant(args(), {})
+        second = screens[1]                                            # (the "more" screen: UD-IQ3_S among the rest)
+        i = next(j for j, r in enumerate(second) if r[0] == "DeepSeek V4.1 · UD-IQ3_S")
+        self.assertIn("423", second[i][1])                             # (the note: its download size)
+        for part in ("KLD 0.061 vs Q8's 0.047", "Maya-S 0.119", "262 GB", "161 GB", "270 GB or more"):
+            self.assertIn(part, second[i][2])
+        self.assertEqual(maya.ds4_memory_gb("gguf-iq3_s"), 263)
+
+    def test_default_big_and_small_pc(self):
+        """PLAN-ds4-1017-unsloth step 1: the setup's default DeepSeek quant is unsloth's UD size this PC's VRAM + RAM
+        hold (the same fit code as ds4_abl_recommended) - UD-IQ2_XXS (166 GB) on a big PC, where Maya-S (186 GB) was
+        the default, and UD-IQ1_S (123 GB) on a small one, where Maya-XS (121 GB) was; too small for either, the
+        smallest is still the default (it reads from the SSD, slowly)."""
+        with patch.object(maya.S, "gpus", return_value=[]):
+            with patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+                self.assertEqual(maya.ds4_default_quant(), "gguf-iq2_xxs")
+            with patch.object(maya, "mem_gb", return_value=(128.0, 100.0)):
+                self.assertEqual(maya.ds4_default_quant(), "gguf-iq1_s")
+            with patch.object(maya, "mem_gb", return_value=(64.0, 50.0)):
+                self.assertEqual(maya.ds4_default_quant(), "gguf-iq1_s")
+
+    def test_first_screen_and_more_entry(self):
+        """PLAN-ds4-1017-unsloth step 2: the first screen is unsloth's six UD sizes and one last "more published files"
+        entry; behind it the Maya sizes, the EXL3 quants, the abliterated ones and UD-IQ3_S - each picked and downloaded
+        as before, none of them the default.  Neutral wording: a name and a size, no steering, no warning."""
+        screens = []
+
+        def pick(title, intro, opts, default, yes, *x):
+            screens.append([(o[0], o[1]) for o in opts])
+            return len(opts) - 1 if len(screens) == 1 else default   # (first screen: "more published files"; then the default)
+        with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+            maya.choose_ds4_quant(args(), {})
+        self.assertEqual([n for n, _ in screens[0]],
+                         ["DeepSeek V4.1 · UD-IQ1_S", "DeepSeek V4.1 · UD-IQ1_M", "DeepSeek V4.1 · UD-IQ2_XXS",
+                          "DeepSeek V4.1 · UD-Q2_K_XL", "DeepSeek V4.1 · UD-IQ3_XXS", "DeepSeek V4.1 · UD-Q8_K_XL",
+                          "more published files"])
+        self.assertIsNone(screens[0][-1][1])                          # (the "more" entry carries no size of its own)
+        self.assertEqual([n for n, _ in screens[1]],
+                         ["DeepSeek V4.1 · Maya-S", "DeepSeek V4.1 · Maya-XS", "DeepSeek V4.1 · EXL3 2.9 bpw",
+                          "DeepSeek V4.1 · EXL3 3.5 bpw", "DeepSeek V4.1 · orcarouter Abliterated Mix-128G",
+                          "DeepSeek V4.1 · orcarouter Abliterated Mix-256G", "DeepSeek V4.1 · UD-IQ3_S"])
+
+    def test_unattended_never_picks_a_maya_quant(self):
+        """PLAN-ds4-1017-unsloth step 2: an unattended setup (-y) takes the menu's default and never asks - and the
+        default is always an unsloth UD size, so -y never downloads a Maya quant (or any other "more published files"
+        one) unless it is asked by name."""
+        def pick(title, intro, opts, default, yes, *x):
+            self.assertTrue(yes)                                      # (-y: choose is told not to ask)
             return default
         with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
-                patch.object(maya.S, "UI", None), patch.object(maya, "ds4_maya_published", lambda k: k == "maya-s"):
-            maya.choose_ds4_quant(args(), {})
-        names = [r[0] for r in rows]
-        i = next(j for j, n in enumerate(names) if "UD-IQ3_S" in n)
-        self.assertTrue(names[0].startswith("DeepSeek V4.1 · Maya-S"))
-        self.assertIn("UD-Q8_K_XL", names[i + 1])
-        self.assertIn("(424 GB)", names[i])
-        for part in ("KLD 0.061 vs Q8's 0.047", "Maya-S 0.119", "262 GB", "161 GB", "270 GB or more"):
-            self.assertIn(part, rows[i][1])
-        self.assertEqual(maya.ds4_memory_gb("gguf-iq3_s"), 263)
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+            got = maya.choose_ds4_quant(args(yes=True), {})
+        self.assertEqual(got, "gguf-iq2_xxs")
+        self.assertNotIn(got, maya.DS4_MAYA + maya.DS4_ABL + ("exl3", "exl3-3.5"))
 
     def test_free_space_per_disk(self):
         """A shard that is a link to another disk is counted against that disk, not the model folder's."""
@@ -1386,10 +1428,11 @@ class Gguf(unittest.TestCase):
 
     def test_choice_and_folder(self):
         with patch.object(maya, "say", lambda *a: None), patch.object(maya.S, "UI", None), \
-                patch.object(maya.S, "gpus", return_value=[{"arch": 86}]):   # (EXL3 offered: an RTX 30)
+                patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), \
+                patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):   # (EXL3 offered: an RTX 30; a big PC)
             self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="gguf-q4"), {}), "gguf-q4")
             self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {"installer": {"ds4_quant": "exl3"}}), "exl3")
-            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "maya-s")   # (published: the default)
+            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "gguf-iq2_xxs")   # (the default: a UD size)
         self.assertEqual(maya.ds4_dir(args(), Path("/models"), {}, "gguf-q8"),
                          Path("/models") / "DeepSeek-V4.1-Flash-1017-GGUF" / "UD-Q8_K_XL")
         self.assertEqual(maya.ds4_dir(args(), Path("/models"), {}, "exl3"), Path("/models") / maya.DS4)
@@ -1425,25 +1468,17 @@ class Abliterated(unittest.TestCase):
         self.assertNotIn("gated", maya.ds4_gguf_model("gguf-q8"))
 
     def test_choice_folder_and_name(self):
-        rows, tags = [], []
-        def pick(title, intro, opts, default, yes, *x):
-            rows.extend(o[0] for o in opts)
-            tags.extend(o[1] for o in opts)
-            return default
+        """--ds4-quant abliterated takes the version this PC's VRAM + RAM hold; a setup again keeps the abliterated
+        version set up before; each version's folder and served name of its own."""
         with patch.object(maya, "say", lambda *a: None), patch.object(maya.S, "UI", None), \
-                patch.object(maya.S, "gpus", return_value=[{"arch": 86, "vram_gb": 24}]), patch.object(maya, "choose", pick):
+                patch.object(maya.S, "gpus", return_value=[{"arch": 86, "vram_gb": 24}]), \
+                patch.object(maya, "choose", lambda title, intro, opts, default, yes, *x: default):
             for ram, want in ((128, "abliterated-128g"), (256, "abliterated-256g")):   # (VRAM + RAM: the one that fits)
                 with patch.object(maya, "mem_gb", return_value=(ram, ram)):
                     self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="abliterated"), {}), want)
-            with patch.object(maya, "mem_gb", return_value=(128, 128)):
-                self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "maya-s")   # (offered, not the default)
-            maya_rows = [r for r in rows if "Maya-" in r]
-            i = rows.index("DeepSeek V4.1 · orcarouter Abliterated Mix-128G (275 GB)")   # (the n-gram tables included)
-            self.assertEqual(rows[i + 1], "DeepSeek V4.1 · orcarouter Abliterated Mix-256G (397 GB)")
-            self.assertEqual(rows[:i], maya_rows)                                   # (right below the Maya quants)
-            self.assertEqual(tags[i], "abliterated: fits this PC")
-            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {"installer": {"ds4_quant": "abliterated-256g"}}),
-                             "abliterated-256g")
+            with patch.object(maya, "mem_gb", return_value=(256, 256)):
+                self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {"installer": {"ds4_quant": "abliterated-256g"}}),
+                                 "abliterated-256g")                                   # (set up before: kept)
         self.assertEqual(maya.ds4_dir(args(), Path("/models"), {}, "abliterated-256g"),
                          Path("/models") / "DeepSeek-V4.1-Flash-1017-abliterated-GGUF" / "Mix-256G")
         root = Path(tempfile.mkdtemp())
@@ -1744,17 +1779,23 @@ class MayaQuants(unittest.TestCase):
         return patch.object(maya, "DS4_GGUF_MANIFEST", p)
 
     def test_not_offered_before_they_are_published(self):
-        with self.unpublished(), patch.object(maya.S, "UI", None):
+        with self.unpublished(), patch.object(maya.S, "UI", None), \
+                patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), \
+                patch.object(maya, "mem_gb", return_value=(186.0, 150.0)), \
+                patch.object(maya, "choose", lambda title, intro, opts, default, yes, *x: default):
             self.assertFalse(maya.ds4_maya_published("maya-s"))
-            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), maya.DS4_DEFAULT_QUANT)
+            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "gguf-iq2_xxs")   # (the default: a UD size, no Maya one)
             with self.assertRaises(SystemExit):
                 maya.ds4_gguf_model("maya-s")
 
     def test_published(self):
-        with self.published(), patch.object(maya.S, "UI", None):
+        with self.published(), patch.object(maya.S, "UI", None), \
+                patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), \
+                patch.object(maya, "mem_gb", return_value=(186.0, 150.0)), \
+                patch.object(maya, "choose", lambda title, intro, opts, default, yes, *x: default):
             self.assertTrue(maya.ds4_maya_published("maya-s"))
             self.assertFalse(maya.ds4_maya_published("maya-m"))
-            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "maya-s")   # (recommended)
+            self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {}), "gguf-iq2_xxs")   # (the default: a UD size; Maya-S sits behind "more")
             self.assertEqual(maya.choose_ds4_quant(args(ds4_quant=None), {"installer": {"ds4_quant": "gguf-q8"}}),
                              "gguf-q8")
             m = maya.ds4_gguf_model("maya-s")
@@ -1766,6 +1807,41 @@ class MayaQuants(unittest.TestCase):
                                 "DeepSeek-V4.1-Flash-1017-Maya-S-IQ2_XXS-00001-of-00002.gguf")
         self.assertEqual(maya.ds4_dir(args(), Path("/models"), {}, "maya-s"),
                          Path("/models") / "DeepSeek-V4.1-Flash-1017-GGUF" / "Maya-S")
+
+    def test_maya_s_by_name_and_through_the_submenu(self):
+        """PLAN-ds4-1017-unsloth step 2: --ds4-quant maya-s takes it as before (no menu); and through the menu's
+        "more published files" it is still picked and downloaded - Maya-S resolves to its pinned shards, though the
+        first screen never offers it."""
+        self.assertEqual(maya.choose_ds4_quant(args(ds4_quant="maya-s"), {}), "maya-s")   # (by name: no menu)
+        screens = []
+
+        def pick(title, intro, opts, default, yes, *x):
+            screens.append([(o[0], o[1]) for o in opts])
+            for i, o in enumerate(opts):
+                if o[0] == "DeepSeek V4.1 · Maya-S":
+                    return i
+            for i, o in enumerate(opts):
+                if o[0] == "more published files":
+                    return i
+            return default
+        with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+            self.assertEqual(maya.choose_ds4_quant(args(), {}), "maya-s")   # (through the submenu: drill in, pick Maya-S)
+        self.assertNotIn("DeepSeek V4.1 · Maya-S", [n for n, _ in screens[0]])   # (never on the first screen)
+        m = maya.ds4_gguf_model("maya-s")                                   # (it downloads: its shards resolve)
+        self.assertEqual((m["format"], m["folder"]), ("ds4-gguf", "Maya-S"))
+        self.assertTrue(m["files"])
+
+    def test_rerun_keeps_a_maya_install(self):
+        """PLAN-ds4-1017-unsloth step 4: --update and a re-run of the setup on an existing Maya-S / Maya-XS install
+        change nothing - the quant set up before stays the menu's pick and its default, not moved to an unsloth UD
+        size (a folder already on disk is used as before: no re-download)."""
+        def pick(title, intro, opts, default, yes, *x):
+            return default
+        with patch.object(maya.S, "gpus", return_value=[{"arch": 86}]), patch.object(maya, "choose", pick), \
+                patch.object(maya.S, "UI", None), patch.object(maya, "mem_gb", return_value=(186.0, 150.0)):
+            self.assertEqual(maya.choose_ds4_quant(args(), {"installer": {"ds4_quant": "maya-s"}}), "maya-s")
+            self.assertEqual(maya.choose_ds4_quant(args(), {"installer": {"ds4_quant": "maya-xs"}}), "maya-xs")
 
     def test_drafter_from_mayas_repo_once_pinned(self):
         with self.unpublished():
