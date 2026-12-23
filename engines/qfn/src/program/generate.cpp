@@ -229,6 +229,7 @@ void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 #include "strata/program/admit_reuse.hpp"
 #include "strata/program/conv_identity.hpp"   // PLAN-p5-conv-identity item 5: the engine's continuation identity and placement
 #include "strata/program/admit_first.hpp"   // PLAN resume-first-1212: a returning turn's small read goes on its own
+#include "strata/program/admit_queue.hpp"   // PLAN-solo-loop-removal step 2: the admission queue's marks (a picture's line stays queued)
 #include "strata/program/br_gate.hpp"
 #include "strata/program/repeatable.hpp"
 #include "strata/kernels/cvec.hpp"
@@ -23353,7 +23354,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                         // PLAN-solo-loop-removal step 2: a picture reads one at a time after the queue (the position
                         // table is the read's while it runs); it stays in in_lines for adm_run's own step
                         // (the literal is split: "\x01B" is the one byte 0x1B, and the test never matched)
-                        if (in_lines.front().rfind("\x01" "BGENI ", 0) == 0) break;
+                        if (strata::program::admit_queue::picture(in_lines.front())) break;
                         fresh.push_back(in_lines.front().substr(1));
                         in_lines.pop_front();
                     }
@@ -23504,8 +23505,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                     std::lock_guard<std::mutex> lk(in_mu);
                     strata::serve::adm_lines(admission_parse_state);
                     // (a picture's line waits for adm_run's own step: it must not keep this loop going)
-                    more = !in_lines.empty() && !in_lines.front().empty() && in_lines.front()[0] == '\x01' &&
-                           in_lines.front().rfind("\x01" "BGENI ", 0) != 0;
+                    more = !in_lines.empty() && strata::program::admit_queue::takes(in_lines.front());
                     if (!more) break;
                     continue;
                 }

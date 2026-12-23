@@ -2747,6 +2747,11 @@ if(SAGUARO_BUILD_TESTS OR SAGUARO_BUILD_CONVERSATION_TESTS)
   add_executable(admit_reuse_test src/program/admit_reuse_test.cpp)
   target_include_directories(admit_reuse_test PRIVATE include)
   add_test(NAME admit_reuse_test COMMAND admit_reuse_test)
+  # PLAN-solo-loop-removal step 2 / GitHub #35: the admission queue's take - a picture admission's line stays queued
+  # (header-only, CPU)
+  add_executable(admit_queue_test src/program/admit_queue_test.cpp)
+  target_include_directories(admit_queue_test PRIVATE include)
+  add_test(NAME admit_queue_test COMMAND admit_queue_test)
   # P5 item 5: the engine's continuation identity and placement - a request's conversation by prefix + the
   # server's hint, its mode (continue/branch/new), and the slot it takes (header-only, CPU)
   add_executable(conv_identity_test src/program/conv_identity_test.cpp)
