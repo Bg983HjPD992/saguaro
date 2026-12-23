@@ -339,6 +339,26 @@ class TestShaPinning(PinnedCatalogCase):
                                     f"/resolve/{REVS['unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF']}"
                                     "/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf")
 
+    def test_the_entry_url_carries_the_folder(self):
+        # (the download URL offer_download builds: the entry through saguaro.py file_url - the UD-Q4_K_XL pack's
+        #  shards live under a subfolder, so the entry's source_folders must carry it or the URL 404s; the pack's
+        #  companions from the primary repo and the flat packs' files stay at the top)
+        m = NC.entry("nano", "ud_q4_k_xl")
+        unsloth = f"https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF" \
+                  f"/resolve/{REVS['unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF']}"
+        for n in ("NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
+                  "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf"):
+            self.assertEqual(maya.file_url(m, n), f"{unsloth}/UD-Q4_K_XL/{n}")
+        mmproj = "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+        self.assertEqual(maya.file_url(m, mmproj),
+                         "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"
+                         f"/resolve/{REVS['ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF']}/{mmproj}")
+        flat = NC.entry("nano", "mxfp4")
+        model = "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
+        self.assertEqual(maya.file_url(flat, model),
+                         "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"
+                         f"/resolve/{REVS['ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF']}/{model}")
+
 
 class TestNoticeAndLicenses(unittest.TestCase):
     def test_the_license_installs_next_to_the_model_section_2(self):
