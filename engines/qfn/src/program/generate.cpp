@@ -21942,8 +21942,12 @@ vs.d_skip_usage = gs.d_skip_usage;
             j.at = j.resume;
             if (yarn_rows) {   // the level it reads on at (a move runs at the set-up, with the slot's state restored)
                 const int from = j.resume == 0 ? 0 : j.ck != nullptr ? j.ck->rope_level : bslot_ss[0][(size_t) b]->rope_level;
-                // (a picture conversation is not moved: its cells sit at other positions than their index)
-                const bool want = n > yarn_thr && (j.resume == 0 || !j.r.img);
+                // (a picture conversation's cells sit at other positions than their index, so it moves at the (t, h, w)
+                //  this admission just built - j.pos3, the prompt's whole position table, as the solo path does with
+                //  its own.  A move without them would re-rotate the cells at the index, which is wrong, so one that
+                //  cannot carry them stays where it is: correct first, fast second)
+                const bool carry = !j.r.img || (int64_t) j.pos3.size() >= (int64_t) j.resume * 3;
+                const bool want = n > yarn_thr && (j.resume == 0 || !j.r.img || carry);
                 j.yarn_to = j.resume == 0 ? (want ? 1 : 0) : (from == 0 && want ? 1 : from);
                 j.yarn_mv = j.resume > 0 && from == 0 && j.yarn_to == 1;
                 if (j.yarn_to == 1)
@@ -22835,9 +22839,14 @@ vs.d_skip_usage = gs.d_skip_usage;
                             std::vector<strata::core::SessionState*> sx;
                             for (size_t k = 0; k < n_st; ++k) sx.push_back(bslot_ss[k][b].get());
                             if (jr.yarn_mv) {
-                                const std::string who = "slot " + std::to_string(b);
+                                // (a picture conversation's cells move at their (t, h, w) - the positions this read
+                                //  built - as the solo path does with its own table; at the index they would be wrong)
+                                const int32_t* thw = jr.r.img && (int64_t) jr.pos3.size() >= (int64_t) jr.resume * 3
+                                                        ? jr.pos3.data() : nullptr;
+                                const std::string who = "slot " + std::to_string(b) +
+                                                        (thw != nullptr ? "'s picture conversation" : "");
                                 ok = strata::conv::yarn_move(yarn_state, sx, dr != nullptr ? &dr->kv_state() : nullptr,
-                                                             jr.resume, &bs[b].checks, who.c_str(), e2);
+                                                             jr.resume, &bs[b].checks, who.c_str(), e2, thw);
                             } else {
                                 for (auto* u : sx) u->rope_level = jr.yarn_to;
                                 if (jr.yarn_to == 0) yarn_trim();
