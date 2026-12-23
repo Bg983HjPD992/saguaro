@@ -172,6 +172,7 @@ the plan stubs the engine builds).
 No BLOCKED.md: nothing required of the coder here was a manager action, a missing tool or a scope decision.
 
 Artifacts: scratch/up/drive.py (the driver), scratch/up/runs{,-fixAB,-prefix}/ (the 54-run matrices per tip),
-scratch/up/summary.txt (the final matrix's per-case digest), scratch/up/step4-phase{A,B}-final.log,
+scratch/up/summary.txt (the runs-fixAB - 0aa3bd888e - matrix's per-case digest), scratch/up/runs/ (the final
+matrix's records: 18 case/base JSON, per-case digests), scratch/up/step4-phase{A,B}-final.log,
 scratch/hip-check.log; the scratch installs themselves (scratch/up/v1313 - left at the rename commit with
 phase B's leftover asided - and scratch/up/rc1) are gitignored and stay for inspection. Nothing was pushed.
