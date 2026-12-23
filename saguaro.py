@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Saguaro - set up and start GLM-5.3-Flash, DeepSeek-V4.1-Flash-1017, MiniMax-M3.1-Flash, Qwen3.8-Flash-Next
 (CYBER-FROST is a quant of it), Qwen4-35B-A3B, Hy4-Flash, Ling-3.2-air, ERNIE-5.5-Flash or Inkling 2 Mini on your own GPU(s).  Qwen3.8-Flash-Next runs on its own
-engine saguaro-qfn: one AMD RDNA 3 / 4 GPU, or one NVIDIA card up to four equal ones, Linux (Windows: written for it,
-not yet built or run on a Windows PC); pictures too.
-Hy4-Flash (--model hy4-flash-maya-s; four cards): NVIDIA and AMD (HIP) on Linux (Windows: written for it, not yet
-built or run on a Windows PC).  Inkling 2 Mini (--model inkling-2-mini; one or two
-16 GB cards): Linux (Windows: written for it, not yet built or run on a Windows PC), NVIDIA from V100 / Tesla T4 on, or one AMD RDNA 3 / 4 GPU of 12 GB or more (the experts the card
+engine saguaro-qfn: one AMD RDNA 3 / 4 GPU, or one NVIDIA card up to four equal ones, Linux (Windows: it builds there, not yet run with a graphics card); pictures too.
+Hy4-Flash (--model hy4-flash-maya-s; four cards): NVIDIA and AMD (HIP) on Linux (Windows: it builds there, not yet run with a graphics card).  Inkling 2 Mini (--model inkling-2-mini; one or two
+16 GB cards): Linux (Windows: it builds there, not yet run with a graphics card), NVIDIA from V100 / Tesla T4 on, or one AMD RDNA 3 / 4 GPU of 12 GB or more (the experts the card
 does not hold in RAM: the offload path).  Each on its own engine (build/saguaro-hy4, build/saguaro-ik2) -
 docs/HY4-FLASH.md, docs/INKLING2-MINI.md.
 GLM-5.3-Flash: CUDA on Linux and Windows; HIP: gfx1100/gfx1201/gfx1151 (gfx1030: run on a Radeon PRO V620, on no other
@@ -14706,13 +14704,12 @@ def family_fit(cards: list, ram_gb: float, backend: str = "cuda") -> str | None:
 
 
 def windows_being_tested(shown: str, engine: str) -> None:
-    """Windows: an engine written for Windows (CUDA, the AMD HIP SDK) but not yet built or run on a Windows PC -
+    """Windows: an engine that builds and starts there (CUDA; the AMD HIP SDK not tried) but never ran with a card -
     saguaro-qfn (Qwen3.8-Flash-Next, Qwen4) and saguaro-hy4 since 1.3.5, saguaro-ik2 since 1.3.6 - one warning at its
-    setup until a Windows PC has built and run it (docs/WINDOWS.md)."""
+    setup until a Windows PC with a card has run it (docs/WINDOWS.md)."""
     if WIN:
-        warn(f"{shown} on Windows: its engine, {engine}, is written for Windows, not yet built or run on a Windows "
-             "PC - the sources are syntax-checked for Windows from Linux, but no Windows build or Windows run has "
-             "happened yet; the first build and the first runs are still ahead; report what you see (docs/WINDOWS.md)")
+        warn(f"{shown} on Windows: its engine, {engine}, builds and starts on Windows (checked for NVIDIA cards, not for AMD), "
+             "but nobody has run it there with a graphics card yet - tell us how it goes (docs/WINDOWS.md)")
 
 
 def family_unavailable(family: str, backend: str | None) -> str | None:
@@ -14742,7 +14739,7 @@ def ik2_about() -> str:
     gb = f"{sum(v[0] for v in files.values()) / 1e9:.0f} GB" if files else "about 18 GB"
     # (TODO: the T4 speeds are the previous engine's - our v1.1.72 port - until the v1.1.74-based one is measured)
     return (f"thinkingmachines' Inkling-2-Mini (26B, a looped MoE: 8 of 128 experts a token) on its own engine, in "
-            f"unsloth's UD-Q4_K_XL GGUF ({gb}); Linux (Windows: written for it, not yet built or run on a Windows PC), "
+            f"unsloth's UD-Q4_K_XL GGUF ({gb}); Linux (Windows: it builds there, not yet run with a graphics card), "
             "NVIDIA V100 / Tesla T4 / RTX 20 and newer with 8 GB or more "
             "(Pascal - a Tesla P40, GTX 10 - second-class; the experts a card does not hold stay in RAM), or an AMD RDNA 3 / 4 GPU with 12 GB or more. The "
             "model for one or two 16 GB cards where Qwen3.8-Flash-Next does not run: one Tesla T4 writes about "
@@ -15056,8 +15053,7 @@ def write_config_hy4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
 
 
 def set_up_hy4(a, prev: dict) -> Path | None:
-    """Hy4-Flash's steps 1-8: the size, the PC (NVIDIA or AMD; Linux, Windows written for but not yet built or run
-    there), the layout for its cards and the context, the engine
+    """Hy4-Flash's steps 1-8: the size, the PC (NVIDIA or AMD; Linux, Windows not yet run with a card), the layout for its cards and the context, the engine
     (build/saguaro-hy4), the files (pinned, resumable, sha256-checked), the pack, the config."""
     inst = prev.get("installer") or {}
     prev_args = prev.get("args") or []
@@ -15696,7 +15692,7 @@ def ik2_amd_room(g: dict) -> float:
 
 
 def set_up_ik2(a, prev: dict) -> Path | None:
-    """Inkling 2 Mini's steps 1-8: the PC (Linux, Windows written for but not yet built or run there; NVIDIA from V100 / Tesla T4 on with 8 GB or more, one card or two;
+    """Inkling 2 Mini's steps 1-8: the PC (Linux, Windows not yet run with a card; NVIDIA from V100 / Tesla T4 on with 8 GB or more, one card or two;
     or one AMD RDNA 3 / 3.5 / 4 GPU of 12 GB or more - the offload path where the file does not fit), the layout for them and the context, the
     engine (build/saguaro-ik2), the file (pinned, resumable, sha256-checked - or a GGUF of your own in --model-dir),
     the drafter where drafting runs, the tokenizer with the model's own template, the pictures, the config."""
@@ -16297,7 +16293,7 @@ def reset_ling_calibration(cfg: dict) -> bool:
 
 
 def set_up_ling(a, prev: dict) -> Path | None:
-    """Ling-3.2-air's steps 1-8: the PC (NVIDIA or AMD, Windows written for but not yet built or run there; refused
+    """Ling-3.2-air's steps 1-8: the PC (NVIDIA or AMD, Windows not yet run with a card; refused
     in one line where saguaro-ling does not run: a Mac, an AMD GPU it has no kernels for, a card older than the Tesla
     P40 / GTX 10 (below Pascal 6.1) or under 8 GB; a CPU without AVX2 takes the lane's AVX1 rows, the check line says
     so), the size

@@ -334,7 +334,7 @@ class Picker(unittest.TestCase):
             said = []
             with patch.object(maya, "warn", said.append):
                 maya.windows_being_tested(maya.HY4_SHOWN, "saguaro-hy4")
-        self.assertIn("saguaro-hy4, is written for Windows, not yet built or run on a Windows PC", said[0])
+        self.assertIn("saguaro-hy4, builds and starts on Windows", said[0])
 
 
 class Steps(unittest.TestCase):

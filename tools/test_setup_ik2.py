@@ -452,7 +452,7 @@ class Picker(unittest.TestCase):
             said = []
             with patch.object(maya, "warn", said.append):
                 maya.windows_being_tested(maya.IK2_SHOWN, maya.IK2_TARGET)
-        self.assertIn("saguaro-ik2, is written for Windows, not yet built or run on a Windows PC", said[0])
+        self.assertIn("saguaro-ik2, builds and starts on Windows", said[0])
 
     def test_set_up_ik2_says_the_being_tested_warning(self):
         """set_up_ik2 makes the call right after check_pc, as set_up_qfn and set_up_hy4 do - pinned by stopping the

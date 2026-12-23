@@ -1949,8 +1949,7 @@ int main() {
       maya_cuda_embed_ptx(_ik2_archs _ik2_archs)
     endif()
   endif()
-  # (AMD: HIP through include/maya/hip_compat as the other engines - Linux and Windows (Windows: written for it, not
-  #  yet built or run on a Windows PC); RDNA's prompt attention and experts on its matrix cores, the prompt's GEMMs on
+  # (AMD: HIP through include/maya/hip_compat as the other engines - Linux and Windows (Windows: it builds there, not yet run with a graphics card); RDNA's prompt attention and experts on its matrix cores, the prompt's GEMMs on
   #  hipBLASLt; no offload path there: ik2_off_test is NVIDIA's)
   set(_ik2_hip OFF)
   if(MAYA_ENABLE_HIP)
@@ -2139,8 +2138,7 @@ int main() {
   # Nothing here is EXCLUDE_FROM_ALL; if a target breaks again, exclude it and say why here, the way U84b step 3 had
   # to.  The HIP path of src/ling has been compiled and run since L6 (1.2.8): tools/hip_syntax_check.py covers the
   # whole build's configs (gfx1100 / gfx1201), an RX 9070 XT built it in build-hip and ran the setup end to end, and
-  # saguaro.py offers a Ling setup on one AMD GPU under Linux - and on Windows too since 1.3.6, written for Windows,
-  # not yet built or run on a Windows PC.
+  # saguaro.py offers a Ling setup on one AMD GPU under Linux - and on Windows too since 1.3.6, builds on Windows, not yet run there with a graphics card.
   set(_ling_os OFF)
   if(NOT WIN32 OR SAGUARO_LING_WINDOWS)
     set(_ling_os ON)

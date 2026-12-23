@@ -9,8 +9,7 @@ and measured on Linux; on Windows 11 a user runs Maya-L on an RTX 4090, built wi
 engine, its picture reader vision-qfn, saguaro-glm, saguaro-ds4, saguaro-mm3 and saguaro-model (NemoChonk Nano,
 Muse Glimmer) here when a maintainer starts it by hand ([windows.yml](../.github/workflows/windows.yml): VS 2022, CUDA 12.8, sm_75 - compile only, no GPU on the
 runner).
-Qwen4, Qwen3.8-Flash-Next and Hy4-Flash are offered since 1.3.5 as source builds - written for Windows, not yet
-built or run on a Windows PC ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-windows)).
+Qwen4, Qwen3.8-Flash-Next and Hy4-Flash are offered since 1.3.5 as source builds - builds on Windows, not yet run there with a graphics card ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-windows)).
 
 1. Install once:
    - The NVIDIA driver and [CUDA Toolkit 12.8](https://developer.nvidia.com/cuda-12-8-0-download-archive).
@@ -100,9 +99,8 @@ built or run on a Windows PC ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-
 
 Since 1.3.5 the setup builds `saguaro-qfn` (Qwen4-35B-A3B and Qwen3.8-Flash-Next, `engines/qfn`) and `saguaro-hy4`
 (Hy4-Flash) on Windows too, for NVIDIA (CUDA 12.8 + VS 2022, sm_75 and newer) and for AMD (the HIP SDK, as GLM's
-engine above). They are **written for Windows, not yet built or run on a Windows PC**: the sources are syntax-checked
-for Windows from Linux (`tools/win_syntax_check.py`, against the MSVC and Windows SDK headers, CUDA and HIP host
-code), but no Windows build or run has happened yet, and the setup says so once. Tell us how they run.
+engine above). The NVIDIA builds are made and started on Windows 11 (12-23, a PC without a graphics card); **nobody has run
+them there with a card yet**, and the AMD builds have not been tried there. The setup says so once. Tell us how they run.
 
 ```bat
 START-SAGUARO.bat --backend hip --gpu 0 --setup --model qwen4-35b-a3b

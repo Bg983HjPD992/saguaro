@@ -565,8 +565,7 @@ Measured on RTX 2080 Ti 22 GB cards (modded, turing-unlock active, 250 W, PCIe 3
 other quants not measured), 262,144 context, drafting off, greedy, one request, prompts of 3,887 / 33,707 / 115,237 tokens; the "no bridge"
 row is the same cards with the peer copies switched off (`SAGUARO_IK2_PF_HOST=1 SAGUARO_IK2_HOST_STAGE=1`):
 
-**AMD (HIP).** A HIP build has `saguaro-ik2` for every arch of its list (Linux; Windows: written for it, not yet built
-or run on a Windows PC). The kernels
+**AMD (HIP).** A HIP build has `saguaro-ik2` for every arch of its list (Linux; Windows: it builds there, not yet run with a graphics card). The kernels
 written for `mma.sync` / `ldmatrix` / `cp.async` run through AMD versions that keep their fragment layouts; the prompt's
 hot paths have kernels of their own on RDNA 3 / 3.5 / 4's matrix cores (`src/ik2/ik2_rdna.inc`): a layer's routed
 experts in three launches straight from their blocks (`SAGUARO_IK2_RDNA_MOE=0`: off) and the fused attention in 24 KB of shared

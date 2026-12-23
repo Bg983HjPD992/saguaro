@@ -2397,7 +2397,7 @@ class Windows(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), patch.object(maya.S, "UI", None):
                 maya.windows_being_tested(maya.QWEN4_SHOWN, maya.Q.QFN_ENGINE)
-        self.assertIn("written for Windows, not yet built or run on a Windows PC", out.getvalue())
+        self.assertIn("builds and starts on Windows", out.getvalue())
         with patch.object(maya, "WIN", False):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), patch.object(maya.S, "UI", None):

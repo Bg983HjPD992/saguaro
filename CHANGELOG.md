@@ -189,6 +189,8 @@ on every host, not release candidates.
 - Windows: the Qwen, GLM, DeepSeek and MiniMax engines and the new `saguaro-model` compile again. rc1 stopped in
   `lock.cpp` (#40, thanks to Maro-Valenday) and in several places after it. Compiled and started on a Windows PC
   without a GPU; not yet tried with a card.
+- Windows: the Hy4-Flash, Inkling 2 Mini and Ling-3.2-air engines build and start; before, their setup stopped at the
+  engine. No engine has run on a Windows PC with a graphics card on our side yet: tell us how it goes.
 - Windows: GLM-5.3-Flash's engine builds without the CUDA toolkit's NVTX part (it only labels ranges for a profiler), and
   building the Qwen engine no longer writes about 100,000 lines of compiler warnings.
 - New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's

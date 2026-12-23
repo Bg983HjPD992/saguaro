@@ -1,7 +1,7 @@
 # Every push to main and saguaro/dev, and on demand: the engines the Windows setup builds, compiled on Windows the
 # way its own setup builds them (D-021; docs/WINDOWS.md:5-13) - saguaro-qfn and its picture reader vision-qfn,
 # saguaro-glm, saguaro-ds4 and saguaro-mm3, compile only (no GPU on the runner and nothing may touch one), plus the
-# Python tools suite.  saguaro-hy4, saguaro-ik2 and saguaro-ling are stubs below, commented until their items land.
+# Python tools suite.  saguaro-hy4, saguaro-ik2 and saguaro-ling since 12-23.
 #
 # The compiler split is D-021's (r2-Q4, superseding D-015's MSVC wording): ALL the engines' C++ on Windows is
 # LLVM's clang-cl - MSVC's cl alone does not compile engines/qfn's generate.cpp (its nested generic lambdas), and
@@ -39,7 +39,7 @@ jobs:
   qfn-windows:
     if: ${{ !inputs.only_model_host }}
     runs-on: windows-2022
-    # 150, as the two-configure job had: the same five CUDA targets, one configure now (build/, clang-cl for
+    # 150, as the two-configure job had: the same CUDA targets (eight since 12-23), one configure now (build/, clang-cl for
     # every family), on the 4-core runner at -j 3
     timeout-minutes: 150
     steps:
@@ -150,9 +150,9 @@ jobs:
           -DCMAKE_C_COMPILER="$CLANG_CL" -DCMAKE_CXX_COMPILER="$CLANG_CL"
       # -j 3, not ninja's default of cpu+2 (= 6 on the 4-core runner): nvcc and ptxas take 2-4 GB each on the big
       # kernels (saguaro.py's compile_engine caps its jobs the same way, at RAM / 4 GB), and 6 would OOM the 16 GB.
-      - name: Build saguaro-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3
+      - name: Build every CUDA engine
         shell: bash
-        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 -j 3 -- -k 0
+        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 maya-hy4 saguaro-ik2 saguaro-ling -j 3 -- -k 0
       # vision-qfn (engines/qfn/tools/vision, the CMake target strata-vision): the picture reader the setup compiles
       # for QFN's vision path (saguaro.py's compile_vision_qfn) - its own CMake project and build folder
       # (<build-vision-qfn>/bin/vision-qfn.exe), the same llama.cpp and the same sm_75 CUDA as the engine, and the
@@ -181,6 +181,9 @@ jobs:
           ./build/saguaro-glm.exe --help > /dev/null
           ./build/saguaro-ds4.exe --help > /dev/null
           ./build/saguaro-mm3.exe --help > /dev/null || [ $? -eq 2 ]
+          ./build/saguaro-hy4.exe --help > /dev/null || [ $? -eq 2 ]
+          ./build/saguaro-ik2.exe --help > /dev/null || [ $? -eq 1 ]
+          ./build/saguaro-ling.exe --help > /dev/null
           # vision-qfn's ggml links the driver's own nvcuda.dll, which a runner without a GPU does not have: then
           # that must be the ONLY library missing (exit 127 = the loader found no DLL)
           rc=0; ./build-vision-qfn/bin/vision-qfn.exe --version > /dev/null || rc=$?
@@ -242,46 +245,6 @@ jobs:
             -DSAGUARO_QFN=ON -DSAGUARO_QFN_GGML_DIR="$GITHUB_WORKSPACE/third_party/llama.cpp"
           cmake --build build-hip --target saguaro-qfn -j 3
           ./build-hip/qfn/saguaro-qfn.exe --help > /dev/null
-      # stub steps: the engines whose item has not landed yet.  Each becomes a target of a build step above and a
-      # line of the smoke step when its task turns it on.  All three link maya_kernels_cpu - the VNNI / VBMI CPU
-      # expert kernels of src/kernels/cpu - so each belongs to the clang-cl group (build/), exactly as
-      # saguaro-glm / ds4 / mm3 are (D-021: all the engines' C++ is clang-cl's; the top CMakeLists.txt gives the
-      # kernels their /clang: feature flags).  (The item letters are in PART2-ALL.md, which is outside the repo
-      # and unreadable from a worktree - the stubs name the engine and its task branch instead; the full per-engine
-      # blocker list with file:line is in REPORT-p1-windows-ci.md.)
-      #
-      # hy4 (PART2-ALL's hy4 item; the saguaro/q1-win2-hy4 task): saguaro-hy4 - defined on Windows (CMakeLists.txt's
-      # `if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)` at 1317, add_executable at 1320) and written for Windows (the POSIX
-      # includes guarded, src/hy4/hy4_lane.cpp:20-28; VirtualAlloc / _get_pgmptr stand-ins, hy4_lane.cpp:697-710 and
-      # hy4_main.cpp:2114-2121).  This job compiled it on Windows before the item took it over (ea1e81fc0 added
-      # `--target saguaro-qfn maya-hy4` and the --help smoke), so it compiles; the open item is a run on a Windows PC,
-      # not a compile fix - re-enabling is adding the target back to the build group.
-      # - name: Build saguaro-hy4
-      #   shell: bash
-      #   run: cmake --build build --target maya-hy4 -j 3
-      #   (+ ./build/saguaro-hy4.exe --help > /dev/null in the smoke step)
-      #
-      # ik2 (PART2-ALL's ik2 item; the saguaro/q1-win2-ik2 task): saguaro-ik2 - defined on Windows (CMakeLists.txt:1577,
-      # add_executable at 1594; the NOT WIN32 gate is gone since win2-ik2) and written for Windows (the compat shims at
-      # src/ik2/ik2_main.cu:77-102 - open / close / pread / madvise / munmap / SIGUSR1; the ::mmap sites sit under
-      # _WIN32 guards with VirtualAlloc stand-ins, ik2_main.cu:1412, 13635, 13664; the NUMA lane degrades to one node,
-      # ik2_lane.cpp:642-661).  Its host C++ and the .cu host sides pass tools/win_syntax_check.py (TOP_TARGETS,
-      # win_syntax_check.py:56), but no runner has built it: the nvcc device side, the real clang-cl and the link are
-      # the unproven part - the open item is a Windows build, not a known source fix.
-      # - name: Build saguaro-ik2
-      #   shell: bash
-      #   run: cmake --build build --target saguaro-ik2 -j 3
-      #   (+ ./build/saguaro-ik2.exe --help > /dev/null in the smoke step)
-      #
-      # ling (PART2-ALL's ling item; the saguaro/q1-win2-ling task): saguaro-ling - SAGUARO_LING_WINDOWS=ON (the
-      # default, CMakeLists.txt:1748) defines it on Windows (the guard at CMakeLists.txt:1762-1764, add_executable at
-      # 1798) and it is written for Windows (the _WIN32 branches through src/ling/ling_sys.hpp - the includes at 26-36,
-      # the VirtualAlloc-backed anon_alloc / anon_free at 45-60).  Not yet proven by a runner; the open item, as ik2's,
-      # is a Windows build.
-      # - name: Build saguaro-ling
-      #   shell: bash
-      #   run: cmake --build build --target saguaro-ling -j 3
-      #   (+ ./build/saguaro-ling.exe --help > /dev/null in the smoke step)
       # the installer and tools suite, as tests.yml runs it - with no GPU visible.  It has never run on Windows: it
       # gates once a green run here proves it does.  Until then its failure is a warning, not a red workflow (the
       # compile check above is the point of this file).

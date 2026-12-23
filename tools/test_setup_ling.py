@@ -602,7 +602,7 @@ class Steps(unittest.TestCase):
             maya.set_up_ling(args(backend="hip", ling_quant="maya-s", models_dir=str(self.root)), {})
         self.assertEqual(seen, {"family": "ling", "build": ("hip", "saguaro-ling")})
         # on Windows an AMD PC is offered too (1.3.6): the same card rules, and step 4 compiles saguaro-ling for it -
-        # written for Windows, not yet built or run on a Windows PC
+        # builds on Windows, not yet run there with a graphics card
         with mock.patch.object(maya, "check_pc", check), mock.patch.object(maya, "WIN", True), \
                 mock.patch.object(maya, "mem_gb", lambda: (64.0, 50.0)), \
                 mock.patch.object(maya, "tools_step", return_value=Path("/llama")), \
