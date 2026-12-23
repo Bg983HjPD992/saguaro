@@ -2,6 +2,11 @@
 
 Plan: PLAN-update-env-migrate.md. Base: saguaro/q1-int-14v (f1664b305). Branch: saguaro/q1-update-env-migrate.
 Commits: 2a0755ac8 (the migration + the wiring + the tests), d28f5468f (the CHANGELOG), this report's commit.
+Corrected at the fix pass over REVIEW-RESULT.md (the account in FIX-REPORT.md): the section-1 purity bullet
+now describes the fixed copy semantics (the review's F1/F2 - a deleted name before a renamed one on a
+no-settings config crashed the move; a move after an already / a drop wrote through a shallow copy into the
+input config's block), and the fix pass's commits, pins and re-run counts are c2374633ee, d1eb2aad00,
+60d57f25cd and FIX-REPORT.md.
 
 ## 1. What changed
 
@@ -31,7 +36,11 @@ config's `"settings"` block:
   eighteen the env is dead anyway, and the engine's reader lets the block stand over the env name for the
   six). A value that is not the schema's type, or is out of the key's range/choices, **stays in env and is
   reported** - an invalid value would fail the schema's load check (CFG-1), so nothing is written on a guess.
-  `migrate()` is pure (the input config untouched); the CLI follows the `migrate_env_names` /
+  `migrate()` is pure (the input config untouched) - corrected at the fix pass to say what the code now
+  guarantees on every shape: the rewrite carries `migrate()`'s own deep copy of the settings block at
+  every creation site, so a move after an already / a drop never writes through an alias into the input
+  config's block (the review's F2), and a deleted name listed before a renamed one on a config with no
+  settings block migrates instead of crashing the move (F1); the CLI follows the `migrate_env_names` /
   `migrate_live_config` precedent (dry run prints the fates + diff; `--write` keeps
   `.bak-<date>-pre-renamed-env` and verifies by parsing both files).
 - `saguaro.py`'s `do_update`: the migration runs per config **before** `migrate_live_config` (whose
@@ -49,10 +58,10 @@ config's `"settings"` block:
 
 | File | Change |
 |---|---|
-| `tools/migrate_renamed_env.py` | new: the derived rename table, the conversion, the pure `migrate()`, the CLI |
-| `tools/test_migrate_renamed_env.py` | new: 22 tests (below) |
-| `saguaro.py` | the import; `do_update`'s migration call, backup condition and report lines |
-| `tools/test_update_cli.py` | the `do_update` wiring test (the plan's config on a fake install) |
+| `tools/migrate_renamed_env.py` | new: the derived rename table, the conversion, the pure `migrate()`, the CLI (fix pass: the deep-copied settings at every creation site, F1/F2; the once-per-process `sources()`, F3) |
+| `tools/test_migrate_renamed_env.py` | new: 22 tests (below); 24 at the fix pass (+2: the review's F1/F2 shapes) |
+| `saguaro.py` | the import; `do_update`'s migration call, backup condition and report lines (fix pass: the table / deleted names derived once per run, behind one try, F3) |
+| `tools/test_update_cli.py` | the `do_update` wiring test (the plan's config on a fake install); the fix pass's deleted-name-first wiring test |
 | `CHANGELOG.md` | the Fixed since rc1 bullet |
 
 ## 2. The plan's test
