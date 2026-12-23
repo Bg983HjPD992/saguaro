@@ -54,7 +54,7 @@ jobs:
         with:
           cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
@@ -294,7 +294,7 @@ jobs:
         with:
           cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and

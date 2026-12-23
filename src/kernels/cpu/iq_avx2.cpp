@@ -19,7 +19,7 @@
 #include "ggml-common.h"
 
 #include <immintrin.h>
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)   // (clang-cl too: its cpuid.h macros break the intrin.h the MSVC headers include)
 #include <intrin.h>
 #else
 #include <cpuid.h>
@@ -399,19 +399,22 @@ inline void row_dot_k(const uint8_t* row, int nblocks, const block_q8_K* const* 
 // (iq1m_pdep()), else in scalar registers into tab4.  The int32 lanes are ggml's exact integers, so the bits are too.
 #if defined(_MSC_VER) && !defined(__clang__)
 inline uint64_t pdep64(uint64_t a, uint64_t m) { return _pdep_u64(a, m); }
-inline void cpuid0(unsigned leaf, unsigned r[4]) {
-    int x[4];
-    __cpuidex(x, (int) leaf, 0);
-    for (int k = 0; k < 4; ++k) r[k] = (unsigned) x[k];
-}
 #else
 inline uint64_t pdep64(uint64_t a, uint64_t m) {   // (asm: this file is built without -mbmi2; run only if iq1m_pdep())
     uint64_t r;
     __asm__("pdep %2, %1, %0" : "=r"(r) : "r"(a), "rm"(m));
     return r;
 }
-inline void cpuid0(unsigned leaf, unsigned r[4]) { __cpuid_count(leaf, 0, r[0], r[1], r[2], r[3]); }
 #endif
+inline void cpuid0(unsigned leaf, unsigned r[4]) {
+#if defined(_MSC_VER)
+    int x[4];
+    __cpuidex(x, (int) leaf, 0);
+    for (int k = 0; k < 4; ++k) r[k] = (unsigned) x[k];
+#else
+    __cpuid_count(leaf, 0, r[0], r[1], r[2], r[3]);
+#endif
+}
 // BMI2's pdep where it is fast: Intel since Haswell, AMD since Zen 3 (Zen 1/2 and Hygon run it in microcode).
 // DS4_IQ1M_PDEP=0/1 picks the form on a BMI2 CPU (both exact; the start check tests the one in use).  Probed on
 // first use (a function-local static), only ever reached behind cpu_avx2_ok(): no code of this TU runs before main.

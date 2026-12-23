@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 
 #include "mm3_cands.hpp"
@@ -29,6 +30,12 @@
 #include "mm3_vision.hpp"
 #include "maya/program/prompt_chunks.hpp"
 #include "maya/program/read_layers.hpp"
+
+#ifdef _WIN32   // (64-bit offsets, as src/core/pinned.cu)
+#define MM3_FSEEK_CUR(f, o) _fseeki64((f), (long long) (o), SEEK_CUR)
+#else
+#define MM3_FSEEK_CUR(f, o) fseeko((f), (off_t) (o), SEEK_CUR)
+#endif
 
 namespace mm3 {
 namespace x3 = maya::mm3::exl3;
@@ -2991,7 +2998,7 @@ struct TpEngine::Impl {
                 }
             }
         }
-        return skip == 0 || fseeko(f, (off_t) (skip * rb), SEEK_CUR) == 0;
+        return skip == 0 || MM3_FSEEK_CUR(f, skip * rb) == 0;
     }
     bool state_save(int n, std::FILE* f, std::string& err) {
         if (L.empty() || g.n_kv % tp != 0 || n <= 0 || n > o.max_ctx) {
@@ -3066,7 +3073,7 @@ struct TpEngine::Impl {
             // group - all of them hold the rows whole (a plain cache here: no tier bounds to set, Model's
             // ic_bounds_all has nothing to bound)
             if (std::fread(ic_scratch.data(), 2, icn, f) != icn ||
-                (sk && fseeko(f, (off_t) (sk * (size_t) g.ix_dim * 2), SEEK_CUR) != 0)) {
+                (sk && MM3_FSEEK_CUR(f, sk * (size_t) g.ix_dim * 2) != 0)) {
                 err = "saved conversations: a read failed";
                 return false;
             }

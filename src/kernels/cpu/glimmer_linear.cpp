@@ -10,6 +10,8 @@
 // is ref.py's mm and rms_norm, and it is what the goldens are held to at 1e-5.
 #include "maya/kernels/glimmer_linear.hpp"
 
+#include <string>
+
 #include "maya/kernels/glimmer_linear_body.inc"
 
 #include <cmath>
