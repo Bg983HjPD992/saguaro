@@ -22230,6 +22230,11 @@ vs.d_skip_usage = gs.d_skip_usage;
                 mrope_identity = false;
                 sp.embd_rows = j.row_ptr.data();   // the picture's cells embed from the file's rows
             } else {
+                // a text read after a picture's in the same run of admissions (adm_run resets the table only as it starts)
+                if (!mrope_identity && !mrope_host.empty() && !mrope_back_to_identity()) {
+                    strata::platform::protocol_printf("BRE %d the position table upload failed\n", b);
+                    return AdmEnd::done;
+                }
                 sp.embd_rows = nullptr;
             }
             strata::prefill::Prefill::set_pipe_request(-1.0);
@@ -23706,6 +23711,10 @@ vs.d_skip_usage = gs.d_skip_usage;
                 queued = strata::sched::adm_multi() && adm_serial == nullptr && cvec_off_b < 0 && batch_on() && l.rfind("BGENI ", 0) != 0;   // (a picture reads one at a time)
                 if (queued) next_queued = l;
                 else cur = take(l);
+            }
+            if (!next_queued.empty() && !mrope_identity && !mrope_host.empty() && !mrope_back_to_identity()) {   // (a picture's read came before it)
+                strata::platform::protocol_printf("ERR the position table upload failed\n");
+                return false;
             }
             if (!next_queued.empty() && !adm_multi_run(next_queued, n_adm)) return false;
             bells.stop();
