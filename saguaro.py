@@ -14323,16 +14323,20 @@ def ik2_about() -> str:
 
 
 def nemochonk_about() -> str:
-    """The setup's model row for NemoChonk (the family's line: both geometries, the user picks at setup)."""
+    """The setup's model row for NemoChonk (the family's line: the 12-22 menu's Nano - Flash is not offered in
+    this release; PLAN-nc-gl-quant-menu.md)."""
     from tools.nemochonk import setup as NC
-    nano, flash = NC.model("nano"), NC.model("flash")
-    nano_gb = min(NC.download_gb("nano", p) for p in NC.packs("nano"))
-    return (f"Mistral's NemoChonk - one family, two geometries, you pick at setup: Nano ({nano['name']}: 95.2B "
-            f"total / 6.7B active a token, from {nano_gb:.0f} GB up) and Flash ({flash['name']}: 422B total / 24B "
-            "active - only the big servers hold it whole, the rest read from the SSD) - on Saguaro's model host, "
-            "saguaro-model: the published GGUFs as offered (ggml-org's MXFP4 primary, the small Q2_K file, "
-            "unsloth's UD-Q4_K_XL and, for the Tesla P40, UD-IQ2_XXS), each pinned by revision and sha256, never "
-            "re-quantized; tool calls, the model's own MTP drafting, pictures, up to a 1M context. An extra model: "
+    packs = NC.packs("nano")
+    lo = min(NC.main_gb("nano", p) for p in packs)
+    hi = max(NC.main_gb("nano", p) for p in packs)
+    picks = ", ".join(f"{NC.pack('nano', p).get('shown') or p} ({NC.main_gb('nano', p):.0f} GB)"
+                      for p in NC.first_screen("nano"))
+    rest = ", ".join(NC.pack("nano", p).get("shown") or p for p in NC.more_packs("nano"))
+    return (f"Mistral's NemoChonk Nano - 95.2B total / 6.7B active a token, from {lo:.0f} GB to {hi:.0f} GB - on "
+            f"Saguaro's model host, saguaro-model: the published GGUFs as offered - the first screen's {picks}, "
+            f"and beside them {rest} under \"more published files\" - each pinned by revision and sha256, never "
+            "re-quantized; text only in this release - the model host serves no pictures; tool calls, the model's "
+            "own MTP drafting, up to a 1M context. Flash (422B) is not offered in this release. An extra model: "
             "no PC's default moves to it. " + NC.catalog()["license"] + " (LICENSE.mistral5 next to the model).")
 
 
@@ -16027,20 +16031,24 @@ def ling_vision_step(a, d: Path) -> Path | None:
 # (models/nemochonk, models/glimmer), serve/model_host.py's driver over it, the config's "engine": "model-host"
 # selecting it.  The setup's steps are the house's (the PC, the choices, the engine, the files, the config) with
 # the two families' own middle: the offer is the catalog's and gated (tools/nemochonk/setup.py,
-# tools/glimmer/setup.py - a published file, pinned by revision and sha256, never re-quantized, Q2/Q11 and Q5);
-# the licence notice's lines show at the download and the licence files install next to the model (section 2 for
-# NemoChonk's LICENSE.mistral5, Q16 for Glimmer's LICENSE + USAGE_POLICY.md); the config the setup writes is the
-# host_config() the setup module gives (the pack, the drafter as its second file, the tokenizer read from the
-# pack's own GGUF, the cards, the context, the conversations at once).  The fit is the host's --plan (the
+# tools/glimmer/setup.py - a published file, pinned by revision and sha256, never re-quantized, Q2/Q11 and Q5),
+# laid out as the 12-22 menu (PLAN-nc-gl-quant-menu.md: the same entries on every PC, nothing hidden by a host
+# class - each entry shows its size and whether it fits this PC, too big a warning and a confirm, never refused;
+# the first screen's picks and the rest under "more published files"; NemoChonk's Flash is not offered in this
+# release); the licence notice's lines show at the download and the licence files install next to the model
+# (section 2 for NemoChonk's LICENSE.mistral5, Q16 for Glimmer's LICENSE + USAGE_POLICY.md); the config the setup
+# writes is the host_config() the setup module gives (the pack, the drafter as its second file, the tokenizer read
+# from the pack's own GGUF, the cards, the context, the conversations at once).  The fit is the host's --plan (the
 # descriptor's ENGINE planner): until the host answers the plan check's verdict format (GL1.1 / N1.1),
 # setup_plan_check is a spoken skip and the setup goes on.  Both stay EXTRA models (Q10 revised / Q17): family_fit
 # never recommends them and no PC's default moves to them; the Models page lists their configs like the others'.
 
 
 def nemochonk_entry(geometry: str, pack_name: str) -> dict:
-    """A geometry's pack as offer_download reads it (tools/nemochonk/setup.py entry()): the pack's files, the
-    mmproj and the MTP head, every file pinned by revision and sha256.  The catalog's gate holds a pack whose
-    pins are not filled - the refusal names what to fill, from where (Q2/Q11)."""
+    """A geometry's pack as offer_download reads it (tools/nemochonk/setup.py entry()): the pack's model file(s)
+    and the MTP head, every file pinned by revision and sha256 - no mmproj (the model host serves no pictures in
+    this release, text only).  The catalog's gate holds a pack whose pins are not filled - the refusal names what
+    to fill, from where (Q2/Q11)."""
     from tools.nemochonk import setup as NC
     try:
         return NC.entry(geometry, pack_name)
@@ -16048,51 +16056,155 @@ def nemochonk_entry(geometry: str, pack_name: str) -> dict:
         fail(str(e), f"fill {NC.CATALOG.name}'s pins, or set up another model: {ME} --setup")
 
 
-def glimmer_entry() -> dict:
-    """The Q5 default pack as offer_download reads it (tools/glimmer/setup.py entry_default()): the model, its
-    DFlash-2 drafter and the mmproj, every file pinned by revision and sha256 - the download every PC gets (the
-    per-host extras are the catalog's offer's, ggml-org's Q8_0 on mangonel only among them; a copy on hand is
-    matched by --import-model).  The gate holds the pack until its pins are filled (Q5)."""
+def glimmer_entry(pack_name: str) -> dict:
+    """A pack as offer_download reads it (tools/glimmer/setup.py entry()): the model file + the DFlash-2 drafter,
+    every file pinned by revision and sha256 - no mmproj (the model host serves no pictures in this release, text
+    only).  The gate holds a pack whose pins are not filled - the refusal names what to fill, from where (Q5)."""
     from tools.glimmer import setup as GL
     try:
-        return GL.entry_default()
+        return GL.entry(pack_name)
     except ValueError as e:
         fail(str(e), f"fill {GL.CATALOG.name}'s pins, or set up another model: {ME} --setup")
 
 
 def choose_nemochonk_geometry(a, prev: dict) -> str:
-    """NemoChonk's geometry: --model's (nemochonk-nano / nemochonk-flash carry it), the setup before's, else asked
-    - both offered, the user picks (Q10 revised: one family, two geometries, either way at the user's discretion)."""
+    """NemoChonk's geometry: --model's (nemochonk-nano carries it), the setup before's, else asked - the offered
+    geometries only (the catalog's \"offered\" flag): Flash is not offered in this release (PLAN-nc-gl-quant-menu.md:
+    no REPORT shows Flash ran on our engine; --model nemochonk-flash says so and stops).  With one geometry offered
+    there is nothing to ask."""
     from tools.nemochonk import setup as NC
+    offered = NC.offered_models()
     geo = getattr(a, "nc_geometry", None)
-    if geo in NC.models():
-        return geo
     before = (prev.get("installer") or {}).get("nemochonk_geometry")
-    if before in NC.models():
+    for want in (geo, before):
+        if want in NC.models() and want not in offered:
+            fail(f"NemoChonk {want} is not offered in this release - no measured run of it on Saguaro's engine yet "
+                 "(PLAN-nc-gl-quant-menu.md holds it back; its files stay pinned in the catalog)",
+                 f"set up NemoChonk Nano instead: {ME} --setup --model nemochonk-nano")
+    if geo in offered:
+        return geo
+    if before in offered:
         return before
-    rows = [(NC.model(g)["name"], None, NC.about(g)) for g in NC.models()]
-    return list(NC.models())[choose("Which NemoChonk?",
-                                    ["One family, two geometries - you pick (the setup asks again at every setup):"],
-                                    rows, 0, a.yes)]
+    if len(offered) == 1:
+        return next(iter(offered))
+    rows = [(NC.model(g)["name"], None, NC.about(g)) for g in offered]
+    return list(offered)[choose("Which NemoChonk?",
+                                ["One family, two geometries - you pick (the setup asks again at every setup):"],
+                                rows, 0, a.yes)]
 
 
-def choose_nemochonk_pack(a, prev: dict, geometry: str) -> str:
-    """The pack within the geometry: the catalog's, gated - a pack whose files are not all pinned is not offered
-    (Q2/Q11: a published file, pinned, never re-quantized).  The per-host defaults are the catalog's TODO markers
-    until the G3 rows exist (the manager fills them), so the primary - the catalog's first, ggml-org's MXFP4 - is
-    the default; the setup before's pack is kept when it is still offered."""
+def menu_budget_bytes(pc: dict | None) -> float | None:
+    """The bytes this PC holds for a model file - the cards' VRAM + this PC's RAM: the 12-22 menu's \"fits this PC\"
+    hint's budget (PLAN-nc-gl-quant-menu.md: each entry shows its size and whether it fits this PC; too big = a
+    warning and a confirm, never refused).  None when the PC is unknown (no fit line then).  The engine's --plan is
+    the fit authority once it ships (GL1.1 / N1.1); this is the menu's plain budget - a file over it reads from the
+    SSD, slowly, but it runs."""
+    if not pc:
+        return None
+    vram_gib = sum(float(g.get("vram_gb") or 0.0) for g in pc.get("gpus") or [])
+    return (vram_gib + mem_gb()[0]) * (1 << 30)
+
+
+def _menu_screen(screen: list, more: list, budget: float | None, before, shown: dict, blurb: dict,
+                 main_of, drafter_of, drafter_label: str) -> tuple:
+    """The 12-22 menu's shared shape (PLAN-nc-gl-quant-menu.md), for the two families' pack menus: the current
+    screen's packs and the rest under \"more published files\"; each entry's row is (shown name, the main file's
+    size with the drafter's beside it, the blurb + whether the file fits this PC).  Returns (options, keys,
+    default) - keys carries \"more\" at the end when there is a rest."""
+    def rows_of(keys):
+        rows = []
+        for p in keys:
+            main = main_of(p)
+            drafter = drafter_of(p)
+            note = f"{main:.1f} GB" + (f" + {drafter:.1f} GB {drafter_label}" if drafter else "")
+            about = blurb[p] + ("" if budget is None else
+                                " - fits this PC" if main * 1e9 <= budget else
+                                " - bigger than this PC's memory: it reads from the SSD, slowly")
+            rows.append((shown[p], note, about))
+        return rows
+
+    keys = list(screen) + (["more"] if more else [])
+    options = rows_of(screen)
+    if more:
+        options.append(("more published files", None,
+                        "every other pack the setup offers: " + ", ".join(shown[p] for p in more)))
+    default = keys.index(before) if before in keys else 0
+    return options, keys, default
+
+
+def choose_nemochonk_pack(a, prev: dict, geometry: str, pc: dict | None = None) -> str:
+    """The pack within the geometry - the 12-22 menu (PLAN-nc-gl-quant-menu.md): the catalog's packs, gated (a pack
+    whose files are not all pinned is not offered - Q2/Q11), on every PC - the same entries everywhere, nothing
+    hidden by a host class; the first screen's picks first and the rest under \"more published files\".  Each entry
+    shows its main file's size with the MTP head's beside it and whether it fits this PC (menu_budget_bytes: too
+    big = a warning and a confirm, never refused - it reads from the SSD, slowly).  The setup before's pack is kept
+    when it is still offered."""
     from tools.nemochonk import setup as NC
     offered = [p for p in NC.packs(geometry) if not NC.unpinned(NC.pack_files(geometry, p))]
     if not offered:
         fail(f"NemoChonk {geometry}'s packs are not pinned yet - {NC.CATALOG.name}'s gate holds them",
              f"fill {NC.CATALOG.name}'s pins from the repos' trees, or set up another model: {ME} --setup")
+    first = [p for p in NC.first_screen(geometry) if p in offered] or offered[:3]
+    budget = menu_budget_bytes(pc)
     before = (prev.get("installer") or {}).get("quant")
-    rows = [(p, "primary" if i == 0 else None,
-             f"{NC.download_gb(geometry, p):.0f} GB - the model, its picture tower and its MTP head")
-            for i, p in enumerate(offered)]
-    return offered[choose(f"Which NemoChonk {NC.model(geometry)['name']} pack?",
-                          ["The published GGUFs the setup offers (each pinned by revision and sha256):"],
-                          rows, offered.index(before) if before in offered else 0, a.yes)]
+    shown = {p: NC.pack(geometry, p).get("shown") or p for p in offered}
+    blurb = {p: NC.pack(geometry, p).get("blurb") or "" for p in offered}
+    screen, more = first, [p for p in offered if p not in first]
+    while True:
+        options, keys, default = _menu_screen(screen, more, budget, before, shown, blurb,
+                                              lambda p: NC.main_gb(geometry, p),
+                                              lambda p: NC.drafter_gb(geometry, p), "MTP head")
+        pick = keys[choose(f"Which NemoChonk {NC.model(geometry)['name']} pack?",
+                           ["The published GGUFs the setup offers (each pinned by revision and sha256); sizes are "
+                            "the main file, the MTP head's beside it:"],
+                           options, default, a.yes)]
+        if pick == "more":
+            screen, more = more, []                            # the rest become the screen (the menu's last entry)
+            continue
+        if budget is not None and NC.main_gb(geometry, pick) * 1e9 > budget:
+            warn(f"{shown[pick]} ({NC.main_gb(geometry, pick):.0f} GB) is bigger than this PC's memory "
+                 f"({budget / (1 << 30):.0f} GB of VRAM + RAM): the model reads from the SSD on every token - "
+                 "slower, but it runs")
+            if not (a.yes or ask("Install it anyway? (y/n)", ["y", "n"], "n", a.yes) == "y"):
+                continue                                        # back to the menu (never refused, PLAN-nc-gl-quant-menu)
+        return pick
+
+
+def choose_glimmer_pack(a, prev: dict, pc: dict | None = None) -> str:
+    """The pack for Muse Glimmer 1.5 30B - the 12-22 menu (PLAN-nc-gl-quant-menu.md): the catalog's six packs,
+    gated (a pack whose files are not all pinned is not offered - Q5), on every PC - the same entries everywhere,
+    nothing hidden by a host class; the first screen's Meta INT4 Q4_K (the default), unsloth's UD-Q5_K_M and
+    ggml-org's Q8_0 first, the rest under \"more published files\".  Each entry shows its main file's size with
+    the DFlash-2 drafter's beside it and whether it fits this PC (too big = a warning and a confirm, never
+    refused).  The setup before's pack is kept when it is still offered."""
+    from tools.glimmer import setup as GL
+    offered = [p for p in GL.packs() if not GL.unpinned(GL.pack_files(p))]
+    if not offered:
+        fail(f"Muse Glimmer's packs are not pinned yet - {GL.CATALOG.name}'s gate holds them",
+             f"fill {GL.CATALOG.name}'s pins from the repos' trees, or set up another model: {ME} --setup")
+    first = [p for p in GL.first_screen() if p in offered] or offered[:3]
+    budget = menu_budget_bytes(pc)
+    before = (prev.get("installer") or {}).get("quant")
+    shown = {p: GL.pack(p).get("shown") or p for p in offered}
+    blurb = {p: GL.pack(p).get("blurb") or "" for p in offered}
+    screen, more = first, [p for p in offered if p not in first]
+    while True:
+        options, keys, default = _menu_screen(screen, more, budget, before, shown, blurb,
+                                              GL.main_gb, GL.drafter_gb, "DFlash-2 drafter")
+        pick = keys[choose(f"Which {GLIMMER} pack?",
+                           ["The published GGUFs the setup offers (each pinned by revision and sha256); sizes are "
+                            "the main file, the DFlash-2 drafter's beside it:"],
+                           options, default, a.yes)]
+        if pick == "more":
+            screen, more = more, []                            # the rest become the screen (the menu's last entry)
+            continue
+        if budget is not None and GL.main_gb(pick) * 1e9 > budget:
+            warn(f"{shown[pick]} ({GL.main_gb(pick):.0f} GB) is bigger than this PC's memory "
+                 f"({budget / (1 << 30):.0f} GB of VRAM + RAM): the model reads from the SSD on every token - "
+                 "slower, but it runs")
+            if not (a.yes or ask("Install it anyway? (y/n)", ["y", "n"], "n", a.yes) == "y"):
+                continue                                        # back to the menu (never refused, PLAN-nc-gl-quant-menu)
+        return pick
 
 
 def nemochonk_dir(a, models: Path, prev: dict, geometry: str, pack_name: str) -> Path:
@@ -16110,26 +16222,27 @@ def nemochonk_dir(a, models: Path, prev: dict, geometry: str, pack_name: str) ->
     return found if found is not None else models / folder
 
 
-def glimmer_dir(a, models: Path, prev: dict) -> Path:
+def glimmer_dir(a, models: Path, prev: dict, pack_name: str) -> Path:
     """The model's folder: --model-dir, else the folder of the setup before, else a folder under the models folder
-    that already holds the default pack's files - <models folder>/Muse-Glimmer-1.5-30B - else that."""
+    that already holds the pack's files - <models folder>/Muse-Glimmer-1.5-30B - else that.  Every pack shares the
+    model's one folder (the packs are quants of the same model)."""
     if a.model_dir:
         return Path(a.model_dir).expanduser().resolve()
     inst = prev.get("installer") or {}
     if setup_family(prev or {}) == "glimmer" and inst.get("model_dir") and Path(inst["model_dir"]).is_dir():
         return Path(inst["model_dir"])
-    m = glimmer_entry()
-    files = list(m["files"])
+    from tools.glimmer import setup as GL
+    files = [e["name"] for e in GL.pack_files(pack_name)]
     found = existing_model_folder(models, [GLIMMER], files)
     return found if found is not None else models / GLIMMER
 
 
 def nemochonk_model_step(a, d: Path, geometry: str, pack_name: str) -> dict | None:
-    """The pack's files in d - {"model": the first shard, "model_files", "mmproj", "mtp"} as paths - or None when
-    nothing was downloaded.  The files are offered through the catalog's gate (pinned, resumable), each checked
-    against its published sha256 (once, then remembered); the licence notice's lines show at the download
-    (section 2: the Mistral 5 Ecosystem Open-Weight License, condition 2's MaaS / >$1B clause) and the repo's
-    LICENSE.mistral5 installs next to the model."""
+    """The pack's files in d - {"model": the first shard, "model_files", "mmproj" (None: text only in this release),
+    "mtp"} as paths - or None when nothing was downloaded.  The files are offered through the catalog's gate
+    (pinned, resumable), each checked against its published sha256 (once, then remembered); the licence notice's
+    lines show at the download (section 2: the Mistral 5 Ecosystem Open-Weight License, condition 2's MaaS / >$1B
+    clause) and the repo's LICENSE.mistral5 installs next to the model."""
     from tools.nemochonk import setup as NC
     name = NC.model(geometry)["name"]
     step(5, f"the model ({name})")
@@ -16158,15 +16271,15 @@ def nemochonk_model_step(a, d: Path, geometry: str, pack_name: str) -> dict | No
             "mmproj": by.get(mmproj), "mtp": by.get(mtp)}
 
 
-def glimmer_model_step(a, d: Path) -> dict | None:
-    """The Q5 default pack's files in d - {"model", "drafter", "mmproj"} as paths - or None when nothing was
-    downloaded.  The files are offered through the catalog's gate (pinned, resumable), each checked against its
-    published sha256 (once, then remembered); the notice's two lines show at the download (Q16: the Usage Policy
-    applies, not for users under 18) and the repo's LICENSE (Apache-2.0) and USAGE_POLICY.md install next to the
-    model (glimmer_license_step)."""
+def glimmer_model_step(a, d: Path, pack_name: str) -> dict | None:
+    """The pack's files in d - {"model", "drafter"} as paths - or None when nothing was downloaded.  No mmproj: the
+    model host serves no pictures in this release, text only (PLAN-nc-gl-quant-menu.md).  The files are offered
+    through the catalog's gate (pinned, resumable), each checked against its published sha256 (once, then
+    remembered); the notice's two lines show at the download (Q16: the Usage Policy applies, not for users under
+    18) and the repo's LICENSE (Apache-2.0) and USAGE_POLICY.md install next to the model (glimmer_license_step)."""
     from tools.glimmer import setup as GL
     step(5, f"the model ({GLIMMER})")
-    m = glimmer_entry()
+    m = glimmer_entry(pack_name)
     files = [d / n for n in m["files"]]
     for line in GL.notice().splitlines():
         say("  " + line)
@@ -16182,9 +16295,10 @@ def glimmer_model_step(a, d: Path) -> dict | None:
         warn(f"{d} is on a spinning hard disk: every start reads the whole model from it - an NVMe SSD starts it "
              "in seconds (--models-dir)")
     by = {f.name: f for f in files}
-    cat = GL.catalog()["default"]["files"]
-    return {"model": by[cat["model"]["name"]], "drafter": by[cat["drafter"]["name"]],
-            "mmproj": by[cat["mmproj"]["name"]]}
+    entries = GL.pack_files(pack_name)
+    model = next(e["name"] for e in entries if e["role"] == "model")
+    drafter = next((e["name"] for e in entries if e["role"] == "drafter"), None)
+    return {"model": by[model], "drafter": by.get(drafter)}
 
 
 def glimmer_license_step(a, d: Path) -> list:
@@ -16268,13 +16382,14 @@ def write_config_nemochonk(a, pc: dict, meta: dict, d: Path, geometry: str, pack
     return cfg_path
 
 
-def write_config_glimmer(a, pc: dict, meta: dict, d: Path, files: dict, ctx: int, par: int,
+def write_config_glimmer(a, pc: dict, meta: dict, d: Path, pack_name: str, files: dict, ctx: int, par: int,
                          models: Path, prev: dict | None = None) -> Path:
     """saguaro-muse-glimmer-1.5-30b.json and its start script: the config the model host serves Muse Glimmer from
-    (tools/glimmer/setup.py host_config() - the trunk as the pack, the DFlash-2 drafter as its second file, the
-    tokenizer and chat template read from the pack's own GGUF, the cards, the context, the conversations at once)
-    with the setup's envelope around it (the installer record, the port, the log, the kept keys).  A setup again
-    keeps the config     before's env, where the server listens and its key."""
+    (tools/glimmer/setup.py host_config() - the pack's model file as the trunk, its DFlash-2 drafter as the second
+    file, the tokenizer and chat template read from the GGUF, the cards, the context, the conversations at once;
+    no mmproj - the model host serves no pictures in this release, text only) with the setup's envelope around it
+    (the installer record, the port, the log, the kept keys).  A setup again keeps the config before's env, where
+    the server listens and its key."""
     from tools.glimmer import setup as GL
     step(8, "the configuration and the start script")
     port = a.port or 8080
@@ -16283,8 +16398,8 @@ def write_config_glimmer(a, pc: dict, meta: dict, d: Path, files: dict, ctx: int
     old = old or (prev if setup_family(prev or {}) == "glimmer" else {}) or {}
     devices = [int(g["index"]) for g in pc["gpus"]]
     cfg = GL.host_config(d, MODEL_HOST_EXE, devices=devices, parallel=par, max_context=ctx,
-                         files={"model": files["model"].name, "drafter": files["drafter"].name,
-                                **({"mmproj": files["mmproj"].name} if files.get("mmproj") else {})})
+                         files={"model": files["model"].name,
+                                **({"drafter": files["drafter"].name} if files.get("drafter") else {})})
     cfg.update({"cwd": str(ROOT), "gpu": devices, "port": port,
                 "lib_dirs": meta.get("lib_dirs") or old.get("lib_dirs") or []})
     if pc.get("backend") == "hip":
@@ -16306,7 +16421,7 @@ def write_config_glimmer(a, pc: dict, meta: dict, d: Path, files: dict, ctx: int
     if kept:
         ok("kept from the config before: " + ", ".join(kept))
     cfg["log"] = str(cfg_path.with_suffix(".log"))
-    cfg["installer"] = {**cfg["installer"], "models_dir": str(models), "model_dir": str(d),
+    cfg["installer"] = {**cfg["installer"], "quant": pack_name, "models_dir": str(models), "model_dir": str(d),
                         "cards": len(devices), "written": time.strftime("%Y-%m-%d %H:%M")}
     cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     ok(f"config: {cfg_path}")
@@ -16316,11 +16431,12 @@ def write_config_glimmer(a, pc: dict, meta: dict, d: Path, files: dict, ctx: int
 
 def set_up_nemochonk(a, prev: dict) -> Path | None:
     """NemoChonk's steps 1-8: the PC (NVIDIA from Pascal 6.1 on - the Tesla P40 / GTX 10 - or AMD; the Mac's Metal
-    kernels are planned inside metal-unify, so the model question marks the Mac off for now), the geometry and the
-    pack (the catalog's, gated; both geometries offered, the user picks - Q10 revised), the context (up to the
-    trained 1,048,576, native), the engine (build/saguaro-model, the model host), the pack's files (pinned,
-    resumable, sha256-checked; the licence notice's lines at the download, LICENSE.mistral5 next to the model -
-    section 2), the config the host serves (tools/nemochonk/setup.py host_config()) and the host's --plan over it.
+    kernels are planned inside metal-unify, so the model question marks the Mac off for now), the geometry (the
+    offered ones - Nano; Flash is not offered in this release) and the pack from the 12-22 menu (the catalog's,
+    gated; the same menu on every PC), the context (up to the trained 1,048,576, native), the engine
+    (build/saguaro-model, the model host), the pack's files (pinned, resumable, sha256-checked; the licence
+    notice's lines at the download, LICENSE.mistral5 next to the model - section 2), the config the host serves
+    (tools/nemochonk/setup.py host_config()) and the host's --plan over it.
     An extra model (Q10 revised): nothing here is a PC's default."""
     from tools.nemochonk import setup as NC
     if setup_family(prev or {}) != "nemochonk":
@@ -16330,7 +16446,7 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
 
     pc = check_pc(a, "nemochonk")                        # 1
     geometry = choose_nemochonk_geometry(a, prev)
-    pack_name = choose_nemochonk_pack(a, prev, geometry)
+    pack_name = choose_nemochonk_pack(a, prev, geometry, pc)
     models_root = models_folder(a, inst)
     d = nemochonk_dir(a, models_root, prev, geometry, pack_name)
     step(2, "your choices")                              # 2
@@ -16370,23 +16486,27 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
 def set_up_glimmer(a, prev: dict) -> Path | None:
     """Muse Glimmer 1.5 30B's steps 1-8: the PC (NVIDIA from Pascal 6.1 on - the Tesla P40 on its FP32 / DP4A
     kernels - or AMD; the Mac's Metal kernels are planned inside metal-unify, so the model question marks the Mac
-    off for now), the Q5 default pack (the catalog's, gated; the download every PC gets), the context (up to the
-    trained 1,048,576), the engine (build/saguaro-model, the model host), the pack's files (pinned, resumable,
-    sha256-checked; the notice's two lines at the download, LICENSE + USAGE_POLICY.md next to the model - Q16),
-    the config the host serves (tools/glimmer/setup.py host_config()) and the host's --plan over it.  An extra
-    model (Q17): nothing here is a PC's, agent's or Hermes default."""
+    off for now), the pack from the 12-22 menu (the catalog's, gated; the same menu on every PC - the first screen's
+    Meta INT4 Q4_K (the default), unsloth's UD-Q5_K_M and ggml-org's Q8_0, the rest under \"more published files\"),
+    the context (up to the trained 1,048,576), the engine (build/saguaro-model, the model host), the pack's files
+    (pinned, resumable, sha256-checked; the notice's two lines at the download, LICENSE + USAGE_POLICY.md next to
+    the model - Q16), the config the host serves (tools/glimmer/setup.py host_config()) and the host's --plan over
+    it.  An extra model (Q17): nothing here is a PC's, agent's or Hermes default."""
+    from tools.glimmer import setup as GL
     if setup_family(prev or {}) != "glimmer":
         prev = {}
     inst = prev.get("installer") or {}
     prev_ctx = int(prev["max_context"]) if prev.get("max_context") else None
 
     pc = check_pc(a, "glimmer")                          # 1
+    pack_name = choose_glimmer_pack(a, prev, pc)
     models_root = models_folder(a, inst)
-    d = glimmer_dir(a, models_root, prev)
+    d = glimmer_dir(a, models_root, prev, pack_name)
     step(2, "your choices")                              # 2
-    m = glimmer_entry()
-    ok(f"model: {GLIMMER} ({m['download_gb']:.0f} GB) - Meta's trained INT4 Q4_K recipe with its DFlash-2 "
-       f"drafter ({m['license']}: LICENSE + USAGE_POLICY.md next to the model)")
+    m = glimmer_entry(pack_name)
+    ok(f"model: {GLIMMER} ({m['download_gb']:.0f} GB) - {GL.pack(pack_name).get('shown') or pack_name}, the "
+       f"published GGUF as offered with its DFlash-2 drafter ({m['license']}: LICENSE + USAGE_POLICY.md next to "
+       "the model)")
     ctx = choose_context(a, prev_ctx, GLIMMER_CONTEXTS, GLIMMER_DEFAULT_CONTEXT)
     ok(f"context: {ctx} tokens" + (" (recommended)" if ctx == GLIMMER_DEFAULT_CONTEXT else ""))
     par = int(getattr(a, "parallel", None) or prev.get("parallel") or 2)
@@ -16400,10 +16520,10 @@ def set_up_glimmer(a, prev: dict) -> Path | None:
              f"the reason is in the build's messages above ({MODEL_HOST_TARGET} needs a Pascal 6.1 "
              "(Tesla P40 / GTX 10) or newer card, or an AMD RDNA 3 / 4 GPU on Linux)")
 
-    got = glimmer_model_step(a, d)                       # 5
+    got = glimmer_model_step(a, d, pack_name)            # 5
     if got is None:
         return None
-    cfg_path = write_config_glimmer(a, pc, meta, d, got, ctx, par, models_root, prev)
+    cfg_path = write_config_glimmer(a, pc, meta, d, pack_name, got, ctx, par, models_root, prev)
     # CTX-3's setup half (P3 item 1): the host's --plan over the config just written.  The host's --plan is not
     # the plan check's verdict format yet (GL1.1): the check is a spoken skip and the setup goes on.
     def gl_reask(was_ctx, was_par):
@@ -16411,7 +16531,7 @@ def set_up_glimmer(a, prev: dict) -> Path | None:
         return new_ctx, was_par
 
     def gl_rewrite(par, ctx):
-        return write_config_glimmer(a, pc, meta, d, got, ctx, par, models_root, prev)
+        return write_config_glimmer(a, pc, meta, d, pack_name, got, ctx, par, models_root, prev)
 
     return setup_plan_check(a, cfg_path, MODEL_HOST_EXE, GLIMMER_SHOWN, gl_reask, gl_rewrite)
 
@@ -16447,7 +16567,7 @@ def model_option(a) -> str | None:
         return (f"--model {a.model}: not a model Saguaro knows - one of " + ", ".join(named_quants()) +
                 f", {DS4}, {MM3}, {HY4}, {ERNIE} (on saguaro-ds4: Maya-XS / -S / -M), cyber-frost = {QFN_SHOWN} CYBER-FROST quant, "
                 f"{Q.IK2_IDS[0]} = {IK2_SHOWN}, {LING_MODEL_NAME} = {LING_SHOWN}, qwen4-35b-a3b = "
-                f"{QWEN4}, nemochonk = {NEMOCHONK_SHOWN} (Nano / Flash, on saguaro-model), "
+                f"{QWEN4}, nemochonk = {NEMOCHONK_SHOWN} (Nano, on saguaro-model), "
                 f"glimmer = {GLIMMER_SHOWN} (on saguaro-model), or a "
                 "GLM-5.3-Flash download: " + ", ".join(MODELS))
     family, key = hit
