@@ -126,6 +126,135 @@ __global__ void gdp_out_norm_kernel(const float* core, const float* gate, const 
     for (int64_t j = threadIdx.x; j < v; j += blockDim.x) yp[j] = gdp_norm_elem(gdp_z_elem(c[j], g[j]), inv, w[j]);
 }
 
+// --------------------------------------------------------------------------------------------- the fused
+// decode chain (R2 of ref/UPSTREAM-nemochonk.md; the API's contract and the bit-identity rule are
+// gdp.hpp's fused section).  The fused prep's block runs one row's w positions in order - the conv
+// state slides inside the block, so the positions stay sequential exactly as the caller's per-position
+// gdp_conv_step loop had them - and each position's L2 is one warp with gdp_l2_kernel's own stride-32
+// double sum and shuffle tree (the tree's lane-0 sum broadcast with a shuffle instead of the single-
+// warp block's shared slot: the same double, the same division).
+constexpr int kPrepThreads = 256;   ///< the fused prep's block: 8 warps, the L2 rows walked 8 at a time
+
+__global__ void gdp_prep_fused_kernel(float* conv_state, const float* qkv, const float* kW, float* q,
+                                      float* k, float* vbuf, float* beta, const float* raw,
+                                      const float* dt_bias, const float* a_log, float* gg, int64_t rows,
+                                      int64_t w, int64_t d, int64_t h, int64_t v, int64_t r,
+                                      int64_t C, int64_t dc, double eps, float lo, int has_floor,
+                                      float* win, int64_t win_slot) {
+    const int64_t ri = blockIdx.x;
+    const int64_t hd = h * d, rhd = r * h * d, rhv = r * h * v;
+    const int64_t ce = (dc - 1) * C;
+    float* cstate = conv_state + ri * ce;
+    const int64_t lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int64_t nwarp = blockDim.x >> 5;
+    const int64_t nrow = h + r * h;
+    for (int64_t j = 0; j < w; ++j) {
+        const int64_t tok = j * rows + ri;
+        const float* xrow = qkv + tok * C;
+        float* qrow = q + tok * hd;
+        float* krow = k + tok * rhd;
+        float* vrow = vbuf + tok * rhv;
+        // conv + silu + the split, per channel: the conv's op order is gdp_conv_elem's, the silu the
+        // same float gdp_silu_inplace stores, the split the bytes the caller's copy2d moves
+        for (int64_t c = threadIdx.x; c < C; c += blockDim.x) {
+            const float y = gdp_silu_f(gdp_conv_elem(cstate + c, C, kW + c * dc, xrow[c], dc));
+            if (c < hd) qrow[c] = y;
+            else if (c < hd + rhd) krow[c - hd] = y;
+            else vrow[c - hd - rhd] = y;
+        }
+        __syncthreads();   // every channel of the position is written before the L2 reads them
+        if (win != nullptr) {   // the position's conv state into slot j + 1's conv half (the d2d replaced)
+            float* wconv = win + (size_t) (j + 1) * win_slot + (size_t) d * h * v;
+            for (int64_t i = threadIdx.x; i < ce; i += blockDim.x) wconv[i] = cstate[i];
+            __syncthreads();   // this copy's reads of cstate finish before the next position's conv slides it
+        }
+        // the L2 of one row is one warp, gdp_l2_kernel's own loop and tree
+        for (int64_t hr = warp; hr < nrow; hr += nwarp) {
+            float* p = hr < h ? qrow + hr * d : krow + (hr - h) * d;
+            double acc = 0.0;
+            for (int64_t i = lane; i < d; i += 32) acc += (double) p[i] * (double) p[i];
+            for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+            acc = __shfl_sync(0xFFFFFFFFu, acc, 0);
+            const double den = sqrt(acc + eps);
+            for (int64_t i = lane; i < d; i += 32) p[i] = (float) ((double) p[i] / den);
+        }
+        // the beta gate and the decay prep, per element the plain kernels' own expressions
+        for (int64_t i = threadIdx.x; i < r * h; i += blockDim.x) {
+            float* bp = beta + tok * r * h + i;
+            *bp = gdp_sigmoid_f(*bp);
+        }
+        for (int64_t i = threadIdx.x; i < h; i += blockDim.x) {
+            float g = gdp_softplus_f(raw[tok * h + i] + dt_bias[i]) * a_log[i];
+            if (has_floor) g = fminf(fmaxf(g, lo), 0.0f);
+            gg[tok * h + i] = g;
+        }
+    }
+}
+
+/// The fused step: one (row, head, j) column per thread as the plain step kernel's, but the column is
+/// loaded into registers once and the row's w positions run inside (upstream's shape - the state
+/// resident across the step, native_gdn.cu:55-81's and QFN's commit loop verify_kernels.cu:301-323's -
+/// with this tree's own per-column op order, gdp_body.inc's gdp_step_col_s).  The window's state slot
+/// and the checkpoint slots are written from the registers (the dev::d2d / gdp_step's copies replaced).
+__global__ void gdp_step_fused_kernel(float* state, const float* q, const float* k, const float* vbuf,
+                                      const float* decay, const float* beta, float* o, int64_t d,
+                                      int64_t h, int64_t v, int64_t r, float qdiv, int64_t rows,
+                                      int64_t w, float* ckpt, int64_t slot0, float* win,
+                                      int64_t win_slot) {
+    const int64_t bx = blockIdx.x;
+    const int64_t row = bx / h, hh = bx % h;
+    const int64_t j = (int64_t) blockIdx.y * kStepThreads + threadIdx.x;
+    if (j >= v) return;
+    const int64_t S = d * h * v;
+    float* col = state + row * S + hh * v + j;
+    float s[kGdpFusedD];
+    NC_UNROLL
+    for (int64_t i = 0; i < kGdpFusedD; ++i)
+        if (i < d) s[i] = col[i * h * v];
+    for (int64_t t = 0; t < w; ++t) {
+        const int64_t tok = t * rows + row;
+        float* ck = nullptr;
+        int64_t ck_stride = 0;
+        if (ckpt != nullptr) {
+            ck = ckpt + (slot0 + t * r + 1) * rows * S + row * S + hh * v + j;
+            ck_stride = rows * S;
+        }
+        float* ws = nullptr;
+        if (win != nullptr) ws = win + (size_t) (t + 1) * win_slot + row * S + hh * v + j;
+        gdp_step_col_s<kGdpFusedD>(s, d, r, k + tok * r * h * d + hh * d, h * d,
+                                   vbuf + tok * r * h * v + hh * v + j, h * v, beta + tok * r * h + hh, h,
+                                   q + tok * h * d + hh * d, o + tok * h * v + hh * v + j,
+                                   gdp_decay_f(decay[tok * h + hh]), qdiv, ck, ck_stride, ws, h * v);
+    }
+    NC_UNROLL
+    for (int64_t i = 0; i < kGdpFusedD; ++i)
+        if (i < d) col[i * h * v] = s[i];
+}
+
+/// gdp_out_norm_kernel with the gate's silu inline (gdp_silu_inplace(gate) + gdp_out_norm replaced):
+/// the silu'd value the plain path stores and reads back is the same float computed here.
+__global__ void gdp_out_norm_silu_kernel(const float* core, const float* gate, const float* norm_w,
+                                         float* y, int64_t h, int64_t v, float eps) {
+    const int64_t bx = blockIdx.x;
+    const float* c = core + (size_t) bx * v;
+    const float* g = gate + (size_t) bx * v;
+    float* yp = y + (size_t) bx * v;
+    double acc = 0.0;
+    for (int64_t j = threadIdx.x; j < v; j += blockDim.x) {
+        const float z = gdp_z_elem(c[j], gdp_silu_f(g[j]));
+        acc += (double) z * (double) z;
+    }
+    for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    __shared__ double ssum;
+    if (threadIdx.x == 0) ssum = acc;
+    __syncthreads();
+    const float mean = (float) (ssum / (double) v);
+    const float inv = 1.0f / sqrtf(mean + eps);
+    const float* w = norm_w + (size_t) (bx % h) * v;
+    for (int64_t j = threadIdx.x; j < v; j += blockDim.x)
+        yp[j] = gdp_norm_elem(gdp_z_elem(c[j], gdp_silu_f(g[j])), inv, w[j]);
+}
+
 }  // namespace
 
 void gdp_conv_step(float* conv_state, const float* x, const float* kW, float* out, int64_t rows,
@@ -213,9 +342,57 @@ void gdp_out_norm(const float* core, const float* gate, const float* norm_w, flo
                   const GdpShapes& s, float eps, void* stream) {
     if (rows <= 0 || s.h <= 0 || s.v <= 0) return;
     gdp_out_norm_kernel<<<(unsigned) (rows * s.h), 32, 0, (cudaStream_t) stream>>>(core, gate, norm_w,
-                                                                                   y, s.h, s.v, eps);
+                                                                                    y, s.h, s.v, eps);
     check("gdp_out_norm");
     sync("gdp_out_norm", stream);
+}
+
+// --------------------------------------------------------------------------------------------- the fused
+// decode chain's launchers (gdp.hpp's fused section: each declines, writing nothing, to a shape it does
+// not cover, so the caller falls back to the plain entries)
+
+bool gdp_prep_fused(float* conv_state, const float* qkv, const float* kW, float* q, float* k, float* v,
+                    float* beta, const float* raw, const float* dt_bias, const float* a_log, float* gg,
+                    const GdpShapes& s, int64_t rows, int64_t w, double eps, double lo, bool has_floor,
+                    float* win, int64_t win_slot, void* stream) {
+    if (rows <= 0 || w <= 0 || s.d <= 0 || s.h <= 0 || s.v <= 0 || s.r <= 0 || s.conv < 2) return false;
+    if (conv_state == nullptr || qkv == nullptr || kW == nullptr || q == nullptr || k == nullptr ||
+        v == nullptr || beta == nullptr || raw == nullptr || dt_bias == nullptr || a_log == nullptr ||
+        gg == nullptr)
+        return false;
+    if (win != nullptr && (rows != 1 || win_slot <= 0)) return false;
+    const int64_t C = gdp_channels(s);
+    gdp_prep_fused_kernel<<<(unsigned) rows, kPrepThreads, 0, (cudaStream_t) stream>>>(
+        conv_state, qkv, kW, q, k, v, beta, raw, dt_bias, a_log, gg, rows, w, s.d, s.h, s.v, s.r, C,
+        s.conv, eps, (float) lo, has_floor ? 1 : 0, win, win_slot);
+    check("gdp_prep_fused");
+    sync("gdp_prep_fused", stream);
+    return true;
+}
+
+bool gdp_step_fused(float* state, const float* q, const float* k, const float* v, const float* decay,
+                    const float* beta, float* o, const GdpShapes& s, int64_t rows, int64_t w,
+                    float* ckpt, int64_t slot0, float* win, int64_t win_slot, void* stream) {
+    if (rows <= 0 || w <= 0 || s.d <= 0 || s.h <= 0 || s.v <= 0 || s.r <= 0) return false;
+    if (s.d > kGdpFusedD) return false;
+    if (ckpt != nullptr && slot0 < 0) return false;
+    if (win != nullptr && (rows != 1 || win_slot <= 0)) return false;
+    const float qdiv = (float) std::sqrt((double) s.d);
+    const dim3 grid((unsigned) (rows * s.h), (unsigned) ((s.v + kStepThreads - 1) / kStepThreads));
+    gdp_step_fused_kernel<<<grid, kStepThreads, 0, (cudaStream_t) stream>>>(
+        state, q, k, v, decay, beta, o, s.d, s.h, s.v, s.r, qdiv, rows, w, ckpt, slot0, win, win_slot);
+    check("gdp_step_fused");
+    sync("gdp_step_fused", stream);
+    return true;
+}
+
+void gdp_out_norm_silu(const float* core, const float* gate_raw, const float* norm_w, float* y,
+                       int64_t rows, const GdpShapes& s, float eps, void* stream) {
+    if (rows <= 0 || s.h <= 0 || s.v <= 0) return;
+    gdp_out_norm_silu_kernel<<<(unsigned) (rows * s.h), 32, 0, (cudaStream_t) stream>>>(
+        core, gate_raw, norm_w, y, s.h, s.v, eps);
+    check("gdp_out_norm_silu");
+    sync("gdp_out_norm_silu", stream);
 }
 
 }  // namespace nemochonk::kernels
