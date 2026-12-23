@@ -544,7 +544,7 @@ def scratch_cleanup_script(host: str, beta: str) -> str:
     if host == "win":
         b = _psq(beta.rstrip("\\").rstrip("/") or "\\")
         return (SCRATCH_CLEANUP_MARK + "\n"
-                + f"BETA={b}\n"
+                + f"$BETA = {b}\n"
                 + "if (Test-Path $BETA) {\n"
                 + "  Set-Location $BETA\n"
                 + "  foreach ($d in @('var\\gate-work', 'scratch\\gate-out', 'scratch\\gate-soak')) {\n"
@@ -1990,7 +1990,7 @@ def _step_update_win(ref: str, beta: str) -> str:
     to <ref> - the setup step sets it up (its card rules are faked, which a fresh install's stock setup cannot do
     on a cardless VM); an existing one takes the stock update too (saguaro.py --update --ref: the ref checked out
     above, then every installed config's changed engines rebuilt - the Linux gate's ./saguaro.sh --update --ref)."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             f"$env:GATE_REF = {_psq(ref)}\n"
             + """if (-not (Test-Path (Join-Path $BETA ".git"))) {
   git clone {REPO_URL} $BETA
@@ -2015,7 +2015,7 @@ def _step_check_win(beta: str) -> str:
     """The stock PC check: saguaro.py --check - what START-SAGUARO.bat --check runs (the .bat itself is not: its
     pause hangs an unattended run and masks the exit code).  The card rules run against the stand-in nvidia-smi
     (the tester's RTX 3070): the VM has no card, so the check would otherwise refuse a PC with none."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_venv() + _win_fake_card()
             + 'Write-Output "the stock PC check (the card rules faked: a stand-in nvidia-smi saying the tester RTX 3070)"\n'
@@ -2030,7 +2030,7 @@ def _step_setup_win(beta: str, a) -> str:
     built (saguaro.py's main: a setup with no config written exits 0).  The step then holds it to the build: the
     engine exe is there, and its stamp carries every architecture asked for - the tester's sm_86 bug was an
     engine built for the wrong architecture, and the stamp is the build's own word on what it built for."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             f"$env:GATE_CUDA_ARCH = {_psq(a.cuda_arch)}\n"
             + "Set-Location $BETA\n"
             + _win_venv() + _win_fake_card()
@@ -2071,7 +2071,7 @@ def _step_build_log_win(beta: str) -> str:
     and the plan names the build log's warnings: MSVC's "warning Cxxxx" and clang's / nvcc's "warning: " fail the
     step (CMake's own "CMake Warning:" is not a compiler warning and does not).  A missing log is clean: nothing
     was compiled this run."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + """$rc = 0
 if (Test-Path "saguaro-setup.log") {
@@ -2107,7 +2107,7 @@ def _step_probe_win(beta: str) -> str:
     server's child_env rule in one helper).  The tester's RTX 3070 died here with 0xC0000135 (a DLL not found:
     CUDA installed in the same session, its folder not on the console's PATH); an engine that cannot load its
     DLLs fails this step with the code decoded."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + """$stamp = Get-Content "build\\MAYA-BUILD.json" -Raw | ConvertFrom-Json
 if (-not $stamp) { Write-Output "no build stamp (build\\MAYA-BUILD.json): the setup step builds the engine"; exit 1 }
@@ -2138,7 +2138,7 @@ def _step_update_running_win(ref: str, beta: str) -> str:
     build that never touched the locked file (a ref without the rule fails here: the link cannot write the held
     file, and the update rolls back).  (A failed rebuild rolls the update back: the engine from before comes
     back and the stamp with it.)"""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             f"$env:GATE_REF = {_psq(ref)}\n"
             + "Set-Location $BETA\n"
             + """$exe = "build\\qfn\\saguaro-qfn.exe"
@@ -2190,7 +2190,7 @@ def _win_out() -> str:
 def _step_served_smoke_win(beta: str, a) -> str:
     """answer / stream / thinking / tool / parallel / drafting (tools/qwen4/served_smoke.py's items): the install's
     own run config, on the gate's own port - the tool starts and stops its own server.  SKIPs without a card."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("served-smoke") + _win_config_pick(a) + _win_out()
             + f'& ".venv\\Scripts\\python.exe" tools\\qwen4\\served_smoke.py --config "$CFG" --root "$BETA" --port {a.port} --out "$GATE_OUT"{_keep_work_arg(a)}\n'
@@ -2200,7 +2200,7 @@ def _step_served_smoke_win(beta: str, a) -> str:
 def _step_monitor_win(beta: str, a) -> str:
     """The CLI: saguaro.py monitor --once against the install's own server (started with the stock start when it
     is not already up, and stopped again when the gate started it).  SKIPs without a card."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("monitor") + _win_config_pick(a) + _win_server_up(a)
             + 'Write-Output "the CLI: saguaro.py monitor --once (the install\'s own port $PORT)"\n'
@@ -2220,7 +2220,7 @@ def _step_page_win(beta: str, a) -> str:
                     '  Write-Output "SKIP page: no chromium/chromium-browser/google-chrome on this host - the pages were not loaded; open the install\'s page by hand"\n'
                     '  exit 0\n'
                     '}\n')
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("page") + browser_gate + _win_config_pick(a) + _win_server_up(a)
             + 'Write-Output "the pages: tools/page_check.py against the install\'s own server (its port $PORT)"\n'
@@ -2233,7 +2233,7 @@ def _step_restart_saves_win(beta: str, a) -> str:
     """A restart with saves: tools/qwen4/vision_smoke.py --saves on the install's own config - a picture
     conversation, the server restarted, the follow-up read back from disk (and the picture items).  SKIPs without
     a card."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("restart-saves") + _win_config_pick(a) + _win_out()
             + f'& ".venv\\Scripts\\python.exe" tools\\qwen4\\vision_smoke.py --config "$CFG" --root "$BETA" --port {a.port} --saves --out "$GATE_OUT"{_keep_work_arg(a)}\n'
@@ -2244,7 +2244,7 @@ def _step_long_answer_win(beta: str, a) -> str:
     """One long answer (PLAN-metal-slot-watchdog's gate step): tools/qwen4/long_answer_check.py on the install's
     own config - one thinking answer of --long-tokens tokens, then the engine log scanned for the watchdog's
     "no progress for" line.  SKIPs without a card."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("long-answer") + _win_config_pick(a) + _win_out()
             + f'& ".venv\\Scripts\\python.exe" tools\\qwen4\\long_answer_check.py --config "$CFG" --root "$BETA" --port {a.port} --max-tokens {a.long_tokens} --out "$GATE_OUT"{_keep_work_arg(a)}\n'
@@ -2255,7 +2255,7 @@ def _step_long_ctx_win(beta: str, a) -> str:
     """The long-ctx step on the Windows VM (the plan gate-longctx): tools/qwen4/long_ctx_check.py on the
     install's own config - the tool starts and stops its own server, like the Linux step.  SKIPs without a
     card."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("long-ctx") + _win_config_pick(a) + _win_out()
             + f'& ".venv\\Scripts\\python.exe" tools\\qwen4\\long_ctx_check.py --config "$CFG" --root "$BETA" --port {a.port} --long-tokens {a.longctx_tokens} --timeout {a.longctx_timeout} --out "$GATE_OUT"{_keep_work_arg(a)}\n'
@@ -2265,7 +2265,7 @@ def _step_long_ctx_win(beta: str, a) -> str:
 def _step_load_win(beta: str, a) -> str:
     """The short load run, for the engines that changed (--load): tools/parity_load.py --steady-s <n>.  SKIPs
     without a card (and where the tree has no such tool)."""
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("load")
             + 'if (-not (Test-Path "tools\\parity_load.py")) { Write-Output "SKIP load: tools/parity_load.py is not in this tree"; exit 0 }\n'
@@ -2282,7 +2282,7 @@ def _step_soak_win(beta: str, a) -> str:
     (release_gate's soak_stop_lines / soak_pass_verdict / soak_summary), the server stopped as
     _win_server_down does."""
     cleanup = ("& $soakCleanup\n" + _win_server_down())
-    return (f"BETA={_psq(beta)}\n"
+    return (f"$BETA = {_psq(beta)}\n"
             + "Set-Location $BETA\n"
             + _win_gpu_gate("soak") + _win_config_pick(a) + _win_server_up(a)
             + f"""$py = Join-Path $BETA ".venv\\Scripts\\python.exe"

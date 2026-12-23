@@ -1319,12 +1319,24 @@ class WinQuoting(unittest.TestCase):
 
     def test_the_beta_dir_is_quoted_too(self):
         s = dict(RG.steps_for("win", "v1.3.0-rc8", knobs(beta=r"C:\my beta")))["update"]
-        self.assertIn(r"BETA='C:\my beta'", s)
+        self.assertIn(r"$BETA = 'C:\my beta'", s)
 
     def test_the_cuda_arch_is_quoted(self):
         s = dict(RG.steps_for("win", "v1.3.0-rc8", knobs(cuda_arch="75,86")))["setup"]
         self.assertIn("--cuda-arch '75,86'", s)
         self.assertIn("$env:GATE_CUDA_ARCH = '75,86'", s)
+
+
+class WinVariables(unittest.TestCase):
+    def test_every_script_sets_beta_as_a_powershell_variable(self):
+        # "BETA='...'" is the bash form: PowerShell takes it for a command's name, and $BETA stays empty
+        scripts = dict(RG.steps_for("win", "v1.3.0-rc8", knobs(load=True)))
+        scripts["cleanup"] = RG.scratch_cleanup_script("win", RG.BETA_DEFAULT)
+        for name, script in scripts.items():
+            if "$BETA" in script:
+                with self.subTest(step=name):
+                    self.assertRegex(script, r"(?m)^\$BETA = '")
+                    self.assertNotRegex(script, r"(?m)^BETA=")
 
 
 class WinUpdateStep(unittest.TestCase):
@@ -1333,7 +1345,7 @@ class WinUpdateStep(unittest.TestCase):
         self.assertIn(f"git clone {RG.REPO_URL} $BETA", s)             # (the README's stock clone line)
         self.assertIn("git fetch origin --tags", s)
         self.assertIn("git checkout $env:GATE_REF", s)
-        self.assertIn("BETA='" + WIN_BETA + "'", s)                    # (the beta install as a PS single-quoted string)
+        self.assertIn("$BETA = '" + WIN_BETA + "'", s)                    # (the beta install as a PS single-quoted string)
         self.assertIn("& \".venv\\Scripts\\python.exe\" saguaro.py --update --ref $env:GATE_REF", s)
         self.assertIn("exit 0", s)                                     # (a fresh clone: the setup step sets it up)
         self.assertNotIn("saguaro.sh", s)                              # (the Linux installer is not the Windows one)
