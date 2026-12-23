@@ -19,6 +19,13 @@ Inputs (--gate G1):
   --g1-runs        the run mode's runs per cell (the batch's --runs; default the batch's own 5)
   --g1-maxt        the run mode's max_tokens per prompt (the batch's --maxt; default its own 256)
   --g1-arms        the run mode's arms (the batch's --only; default all five)
+  --g1-fresh       the run mode starts over: the batch moves every run recorded in its folder aside (whatever
+                   its stamp) and reuses none (PLAN-g1-no-stale-resume).  Without it the batch resumes only the
+                   runs of ITS OWN tree, config and engine build - a line of another tree, config or build, or
+                   one written before batches stamped themselves, is moved under <out>/stale/<time>/ with its
+                   run folder and never reused - because the 12-22 P3 exit judged beta.16 FAIL on arm A's five
+                   12-19 runs, recorded by beta.10 before the PSI fix 594668d2b.  tools/p3_exit.py passes this
+                   by default and --resume-g1 opts back in.
 
 The fixed prompt set (PROMPTS): short, 32k, 120k, picture - the probe names the batch's set must cover (the
 batch's probes carry their name in each line's "p" field).  From P2 on the ledger's per-card table equal is added
@@ -35,6 +42,7 @@ set fails and names it.
 
     tools/gate/run.py --gate G1 --host p40 --config <cfg>                      # the card batch, then the rule
     tools/gate/run.py --gate G1 --host p40 --config <cfg> --g1-runs-jsonl d/r.jsonl   # judge a recorded batch
+    tools/gate/run.py --gate G1 --host p40 --config <cfg> --g1-fresh           # the batch starts over
 """
 from __future__ import annotations
 
@@ -56,6 +64,9 @@ def add_args(ap):
     g.add_argument("--g1-runs", type=int, default=None, help="the batch's --runs (default the batch's own 5)")
     g.add_argument("--g1-maxt", type=int, default=None, help="the batch's --maxt (default its own 256)")
     g.add_argument("--g1-arms", default="", help="the batch's --only (default all arms)")
+    g.add_argument("--g1-fresh", action="store_true",
+                   help="the batch starts over: every run recorded in its folder is moved under "
+                        "<out>/stale/<time>/ and none is reused (PLAN-g1-no-stale-resume)")
 
 
 def _report_module():
@@ -75,7 +86,8 @@ def inputs(cfg: dict, host: str, *, engine: str, build_dir: Path, out: Path | No
     return {"mode": "run", "config": None,          # filled by run_gate with the config path it loaded
             "host": host,                            # the batch's card rule: GPU 1 only on Paul's box, else the config's
             "runs": getattr(a, "g1_runs", None), "maxt": getattr(a, "g1_maxt", None),
-            "arms": getattr(a, "g1_arms", "") or ""}
+            "arms": getattr(a, "g1_arms", "") or "",
+            "fresh": bool(getattr(a, "g1_fresh", False))}
 
 
 def judge(runs: list) -> tuple:
@@ -116,6 +128,8 @@ def plan(inp: dict, cfg_path=None, python=None, out=None) -> list:
         cmd += ["--maxt", str(inp["maxt"])]
     if inp.get("arms"):
         cmd += ["--only", inp["arms"]]
+    if inp.get("fresh"):
+        cmd += ["--fresh"]
     if out_folder := (inp.get("out") or ""):
         cmd += ["--out", out_folder]
     return [cmd]
@@ -145,4 +159,5 @@ def run(inp: dict, *, runner, out: Path | None = None, cfg_path=None, python=Non
         ok, detail = False, (f"the batch exited {p.returncode} after {len(runs)} run(s): the arms it did not finish "
                              f"were never judged ({detail}) - its log: {folder}")
     return ok, detail, {"runs_jsonl": str(runs_file), "lines": len(runs), "batch_exit": p.returncode,
+                        "fresh": bool(inp.get("fresh")),
                         "stdout": (p.stdout or "")[-1500:], "stderr": (p.stderr or "")[-1500:]}

@@ -172,7 +172,11 @@
 # Needs curl, nvidia-smi and a python (the install's .venv by default); the model already set up.  Table output last,
 # plus runs.jsonl (one line per run, each carrying the card state that run measured in - a line written before that
 # was recorded is still read, and its pairs are then marked "no card state") - a run already in it is skipped, so an
-# interrupted sweep resumes (FRESH=1 starts over).  Rough wall time per run: the load plus about 4 minutes (the 30K
+# interrupted sweep resumes (FRESH=1 starts over).  A resume only resumes THIS sweep's runs
+# (PLAN-g1-no-stale-resume): every line carries the tree, the config and the engine build that recorded it, and
+# the lines of another tree, config or build - or any line under FRESH=1 - are moved under <out>/stale/<time>/
+# before the first run and never reused, so a sweep never reports another build's numbers as its own.
+# Rough wall time per run: the load plus about 4 minutes (the 30K
 # read dominates), so 15 arms x 10 runs is a full night; --only, PAIRS=, CONTEXTS= and DECODE= scope it, and --warm
 # adds one throwaway full pass per measured run (it doubles the request time, not the pairing's trust).
 set -u -o pipefail
@@ -205,6 +209,7 @@ SWAP_URL=${SWAP_URL-http://127.0.0.1:8080}
 IDLE_OK=${IDLE_OK:-0}
 ALLOW_OTHER_GPU=${ALLOW_OTHER_GPU:-0}
 FRESH=${FRESH:-0}
+STAMP_JSON=                         # this sweep's identity (tree / config / engine build), stamped_batch()'s
 TABLE=${TABLE:-0}                     # 1: leave SAGUARO_SM61_DEFAULTS alone (drop-one against a filled sm_61 table)
 WARM=${WARM:-0}                       # 1 / --warm: the arm's own throwaway full pass before every measured run
 LOCK_CLOCKS=${LOCK_CLOCKS:-0}         # 1 / --lock-clocks: hold the card's clocks for the run (needs root; opt-in,
@@ -373,11 +378,16 @@ CFG_SRC=${CFG:-}
 say() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; report; exit 1; }
 
-already_ran() {   # already_ran <switch> <pair> <arm>: is this run already in runs.jsonl?  The line is PARSED, not
-    [ -s "$RUNS" ] || return 1   # grepped: matching "switch": "..." with spaces would silently stop resuming the day
-    "$PYTHON" - "$RUNS" "$1" "$2" "$3" <<'PY' 2>/dev/null || return 1   # json.dumps is ever written with other separators
-import json, sys
-for line in open(sys.argv[1], encoding="utf-8"):
+already_ran() {   # already_ran <switch> <pair> <arm>: is this run already in runs.jsonl AND of THIS sweep's
+    [ -s "$RUNS" ] || return 1   # tree / config / engine build?  The line is PARSED, not grepped: matching
+    "$PYTHON" - "$RUNS" "$1" "$2" "$3" "${STAMP_JSON:-}" <<'PY' 2>/dev/null || return 1   # "switch": "..." with
+import json, sys                                                              # spaces would silently stop
+runs_path, sw, pair, arm, stamp_json = sys.argv[1:6]                          # resuming the day json.dumps is
+try:                                                                          # ever written with other separators
+    stamp = json.loads(stamp_json) if stamp_json.strip() else None
+except ValueError:
+    stamp = None
+for line in open(runs_path, encoding="utf-8"):
     line = line.strip()
     if not line:
         continue
@@ -385,8 +395,13 @@ for line in open(sys.argv[1], encoding="utf-8"):
         r = json.loads(line)
     except Exception:
         continue
-    if r.get("switch") == sys.argv[2] and str(r.get("pair")) == sys.argv[3] and r.get("arm") == sys.argv[4]:
-        sys.exit(0)
+    if r.get("switch") == sw and str(r.get("pair")) == pair and r.get("arm") == arm:
+        if stamp is None:                       # no identity to compare: the old rule (a NOTE said so at start)
+            sys.exit(0)
+        got = r.get("stamp") if isinstance(r.get("stamp"), dict) else {}
+        if all(str(got.get(k) or "") == str(stamp.get(k) or "") for k in ("tree", "config", "build")):
+            sys.exit(0)                         # this sweep's own run: kept
+        sys.exit(1)                             # another tree's / config's / build's: run it again
 sys.exit(1)
 PY
 }
@@ -984,7 +999,29 @@ done
 
 busy_check
 mkdir -p "$DIR/cfg" "$DIR/probes" || fail "cannot write $DIR"
-[ "$FRESH" = 1 ] && rm -f "$RUNS"
+stamped_batch() {   # PLAN-g1-no-stale-resume: this sweep's own identity, and the rule that keeps a resume from
+                    # resuming somebody else's runs.  Every runs.jsonl line carries it (measure() stamps the
+                    # line), and before the first run the lines of ANOTHER tree, config or engine build - or
+                    # every line under FRESH=1 - are moved under $DIR/stale/<time>/ and never reused.  The
+                    # 12-22 incident: a resumable batch picked up runs another build had recorded and judged
+                    # the new build on them.  A tree without tools/card_tests/batch_stamp.py leaves the sweep
+                    # unstamped and says so, rather than resuming blind.
+    STAMP_JSON=$("$PYTHON" tools/card_tests/batch_stamp.py stamp --config "$CFG_SRC" 2>/dev/null) || STAMP_JSON=
+    if [ -z "$STAMP_JSON" ]; then
+        echo "NOTE: tools/card_tests/batch_stamp.py did not run - this sweep cannot stamp its runs, so a resume"
+        echo "      cannot tell whose runs they are.  FRESH=1 to start over."
+        return 0
+    fi
+    local args=(--runs "$RUNS" --config "$CFG_SRC")
+    [ "$FRESH" = 1 ] && args+=(--fresh)
+    local out
+    out=$("$PYTHON" tools/card_tests/batch_stamp.py split "${args[@]}" 2>/dev/null) || {
+        echo "NOTE: $RUNS could not be split by identity - it is left as it is; FRESH=1 to start over"
+        return 0; }
+    printf '%s\n' "$out" | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["note"])' \
+        || printf '%s\n' "$out"
+}
+stamped_batch
 
 port_pids() {   # whatever still holds the port (a previous run's engine child outlived its launcher)
     ss -ltnp 2>/dev/null | grep ":$PORT " | grep -oE "pid=[0-9]+" | cut -d= -f2
@@ -1213,10 +1250,14 @@ measure() {   # measure <switch> <pair> <arm> [record=1]: warm-up, the measured 
               # idle-clock befores fed the table drift drops and SIGN-SPLIT rows)
     "$PYTHON" - "$PORT" "$ELOG" "$DIR/probes" "$CONTEXTS" "$READ_CTX" "$DECODE" "$ID_TOKENS" "$1" "$2" "$3" \
               "$RUNS" "$(IFS=,; printf '%s' "${GPU_INDEXES[*]}")" "$(IFS=,; printf '%s' "${GPU_NAMES[*]}")" \
-              "${4:-1}" <<'PY' || return 1
+              "${4:-1}" "${STAMP_JSON:-}" <<'PY' || return 1
 import hashlib, json, os, re, sys, time, urllib.request
-port, elog, probes, contexts, read_ctx, decode, id_tok, sw, pair, arm, runs_path, gpu, gname, record \
-    = sys.argv[1:15]
+port, elog, probes, contexts, read_ctx, decode, id_tok, sw, pair, arm, runs_path, gpu, gname, record, stamp_json \
+    = sys.argv[1:16]
+try:
+    stamp = json.loads(stamp_json) if stamp_json.strip() else {}
+except ValueError:
+    stamp = {}
 gpus = [g for g in gpu.split(",") if g != ""]
 contexts = contexts.split()
 decode, id_tok = int(decode), int(id_tok)
@@ -1345,6 +1386,7 @@ gate = "parity" if sw.startswith("SAGUARO_PATTN_SM60") else (
        "KL" if sw.startswith("SAGUARO_GDN_CHUNK") else "bitwise")
 line = {"switch": sw, "pair": int(pair), "arm": arm, "fig": fig, "gate": gate,
         "ident": hashlib.sha256("\n".join(ids).encode()).hexdigest()[:16],
+        "stamp": stamp,
         "gpu": f"{gpu}:{gname}",
         "gpu_state": {"before": state_before, "during": card_during, "after": card_after},
         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -1399,7 +1441,7 @@ run_one() {   # run_one <spec> <index> <pair> <arm>
     [ "$sw" = "NOISE" ] && { name="-"; val="-"; }      # the noise arm: neither arm sets anything
     local off; off=$(switch_off_value "$name"); [ "$name" = "-" ] && off="-"   # the off arm's explicit value
     if already_ran "$sw" "$pair" "$arm"; then
-        echo "-- $sw pair $pair $arm: already in runs.jsonl, kept (FRESH=1 to redo)"
+        echo "-- $sw pair $pair $arm: already in runs.jsonl from this tree/config/build, kept (FRESH=1 to redo)"
         return 0
     fi
     busy_check                                   # production may have woken up between two runs

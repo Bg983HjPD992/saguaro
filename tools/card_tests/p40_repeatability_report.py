@@ -17,6 +17,11 @@ also says how many of its runs differ from the reference's majority answer and w
 differences starts.  A cell whose runs are not all identical prints its distinct-answer count and the
 first position at which any non-majority answer leaves the majority's; the per-run token counts ride along
 because a count that differs between runs is a difference the character scan alone would understate.
+
+A table of RESUMED runs says so (PLAN-g1-no-stale-resume): render()'s optional `resume` text - what the batch
+said it did with the runs.jsonl it was handed, "resumed N runs from this tree (...)" or "fresh: ..." - prints
+above the table, so a table built on runs another tree, config or build recorded never reads as this batch's
+own.  The batch passes it; this module never computes it (it has no config and no tree to compute one from).
 """
 from __future__ import annotations
 
@@ -124,13 +129,19 @@ def cells(runs: list):
     return per, order
 
 
-def render(runs: list, ref: str = "C") -> str:
-    """The whole report as text: one row per (arm, prompt), then one summary line per arm."""
+def render(runs: list, ref: str = "C", resume: str = "") -> str:
+    """The whole report as text: one row per (arm, prompt), then one summary line per arm.  `resume` is what the
+    batch said it did with the runs.jsonl it was given - "resumed N runs from this tree (...)" or "fresh: ..."
+    (PLAN-g1-no-stale-resume) - printed above the table so a table of resumed runs never reads as a table of
+    this batch's own."""
     per, order = cells(runs)
     prompts = sorted({p for (_a, p) in per}, key=lambda s: (len(s), s))
     ref_cells = {(p): v for (a, p), v in per.items() if a == ref}
     ref_major = {p: majority(v) for p, v in ref_cells.items()}
     lines = []
+    if resume:
+        lines.append(resume)
+        lines.append("")
     head = ("arm   prompt  runs  identical  distinct  first-diff  vs-%s differ  vs-%s first  tokens"
             % (ref, ref))
     lines.append(head)

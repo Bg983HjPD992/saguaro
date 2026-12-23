@@ -1005,6 +1005,37 @@ class G1HostRule(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--host") + 1], host)
             self.assertEqual(cmd[cmd.index("--prompt-set") + 1], "g1")
 
+    def test_g1_fresh_reaches_the_batch(self):
+        """PLAN-g1-no-stale-resume: --g1-fresh is the batch's --fresh - start over instead of resuming runs
+        another tree, config or build recorded (the 12-22 exit judged beta.16 on beta.10's arm A)."""
+        import g1 as M1
+        from argparse import Namespace
+        plain = M1.plan(M1.inputs({}, "mortar", engine="qfn", build_dir=WORK, out=None,
+                                  a=Namespace()))[0]
+        self.assertNotIn("--fresh", plain)
+        fresh = M1.plan(M1.inputs({}, "mortar", engine="qfn", build_dir=WORK, out=None,
+                                  a=Namespace(g1_fresh=True)))[0]
+        self.assertIn("--fresh", fresh)
+
+    def test_a_fresh_run_is_recorded_in_the_measure(self):
+        import g1 as M1
+        line = {"arm": "A", "run": 1, "probes": [{"p": p, "sha": "s", "text": "t"} for p in M1.PROMPTS]}
+        for fresh, want in ((True, True), (False, False)):
+            td = WORK / ("g1-fresh-%s" % fresh)
+            if td.exists():
+                shutil.rmtree(td)
+            td.mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, td, True)
+
+            def runner(cmd, env=None):
+                (td / "g1").mkdir(exist_ok=True)
+                (td / "g1" / "runs.jsonl").write_text(json.dumps(line) + "\n")
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            inp = {"mode": "run", "host": "mortar", "runs": None, "maxt": None, "arms": "", "fresh": fresh}
+            _ok, _detail, measure = M1.run(inp, runner=runner, out=td, cfg_path="c.json")
+            self.assertEqual(measure["fresh"], want)
+
     def test_batch_guard_per_host(self):
         sys.path.insert(0, str(HERE.parent / "card_tests"))
         import p40_repeatability as B
