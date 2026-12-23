@@ -1519,9 +1519,13 @@ struct GlimmerModel::Impl {
             }
             graph_fails = 0;
         }
-        // the replay: the segments in plan order, the protocols between them (the walk's order)
+        // the replay: the segments in plan order, the protocols between them (the walk's order).  The
+        // head segment is skipped here: the tail below launches it once, after the drafter's taps have
+        // landed - the walk's order (walk, feed_drafter, head); launching it in the loop as well paid
+        // the head GEMV twice per step in every multi-segment plan (REVIEW-RESULT's N2).
         for (size_t i = 0; i < segs.size(); ++i) {
             const gg::SegSpec& seg = segs[i];
+            if (seg.kind == gg::kSegHead) continue;
             const GlmStage& st = placement.stages[(size_t) seg.stage];
             for (int mi : seg_members(seg)) {
                 Member& mb = M(mi);
