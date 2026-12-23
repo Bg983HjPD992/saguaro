@@ -220,7 +220,8 @@ HOSTS = {
                   "fail, only Windows warns)",
         },
         "ci": "the Metal build is in CI on every commit (.github/workflows/macos.yml: the qfn-metal job builds "
-              "and links engines/qfn/metal, the metal job runs maya-metal's tests) - not a Mac-session run",
+              "and links engines/qfn with -DSAGUARO_BACKEND=metal, the metal job runs maya-metal's tests) - not "
+              "a Mac-session run",
     },
 }
 
