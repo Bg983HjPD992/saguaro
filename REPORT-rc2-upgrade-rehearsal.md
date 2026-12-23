@@ -174,5 +174,7 @@ No BLOCKED.md: nothing required of the coder here was a manager action, a missin
 Artifacts: scratch/up/drive.py (the driver), scratch/up/runs{,-fixAB,-prefix}/ (the 54-run matrices per tip),
 scratch/up/summary.txt (the runs-fixAB - 0aa3bd888e - matrix's per-case digest), scratch/up/runs/ (the final
 matrix's records: 18 case/base JSON, per-case digests), scratch/up/step4-phase{A,B}-final.log,
-scratch/hip-check.log; the scratch installs themselves (scratch/up/v1313 - left at the rename commit with
-phase B's leftover asided - and scratch/up/rc1) are gitignored and stay for inspection. Nothing was pushed.
+scratch/hip-check.log; the scratch installs themselves (scratch/up/v1313 - left at v1.3.13, the final matrix's way
+back; the driver's per-case reset (`git clean -fdx -e .venv`, scratch/up/drive.py) removed phase B's leftover's
+aside folder, and the rename commit 65958628db stays intact in the clone's history - and scratch/up/rc1, also at
+v1.3.13) are gitignored and stay for inspection. Nothing was pushed.
