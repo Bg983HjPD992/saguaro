@@ -144,8 +144,12 @@ class ReadinessProbeTest(unittest.TestCase):
         subprocess.run(["bash", "-n", str(HEALTH_SH)], check=True)
 
     def test_card_test_scripts_are_bash_clean(self):
+        major = subprocess.run(["bash", "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True).stdout
+        # (a CUDA box's script; bash 3.2, the Mac's, cannot parse its PYTHON default)
+        needs_4 = {"k4c_glm_start_batch.sh"} if int(major or 0) < 4 else set()
         for f in sorted(CARD_TESTS.glob("*.sh")):
-            subprocess.run(["bash", "-n", str(f)], check=True)
+            if f.name not in needs_4:
+                subprocess.run(["bash", "-n", str(f)], check=True)
 
 
 class LayerPauseBash32(unittest.TestCase):

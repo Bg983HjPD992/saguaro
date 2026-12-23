@@ -17,12 +17,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD_SH = ROOT / "tools" / "qfn" / "build.sh"
 SCRATCH = ROOT / "scratch" / ("test-qfn-build-sh-%d" % os.getpid())
+# (a copy, in a tree with no .venv: the wrapper takes its own tree's .venv/bin/python before the fake python3 on PATH,
+#  so in a checkout or an install that has one the real tools/build.py ran)
+BUILD_SH = SCRATCH / "tree" / "tools" / "qfn" / "build.sh"
 
 
 def setUpModule():
     SCRATCH.mkdir(parents=True, exist_ok=True)
+    BUILD_SH.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "tools" / "qfn" / "build.sh", BUILD_SH)
     fake = SCRATCH / "fakebin"
     fake.mkdir(exist_ok=True)
     p = fake / "python3"

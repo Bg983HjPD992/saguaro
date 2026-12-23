@@ -179,7 +179,8 @@ class TuHashAndRecords(ScratchDir):
         inc.write_text("int answer(){return 42;}\n")
         closure = ST.dep_closure(_host_cxx(), [], [str(src)], cwd=str(self.dir))
         self.assertIsNotNone(closure)
-        self.assertEqual([Path(p).name for p in closure], ["k.cpp", "k_body.inc"])
+        # (Apple's clang lists its SDK's SDKSettings.json in every dep file, -MMD or not)
+        self.assertEqual([Path(p).name for p in closure if Path(p).name != "SDKSettings.json"], ["k.cpp", "k_body.inc"])
         # a compiler that will not preprocess: None - the source-alone fallback, the one verify takes too
         self.assertIsNone(ST.dep_closure("/nonexistent/cc", [], [str(src)], cwd=str(self.dir)))
 

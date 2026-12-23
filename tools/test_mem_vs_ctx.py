@@ -175,6 +175,7 @@ ShmemPmdMapped:        0 kB
         self.assertIsNone(MV.host_pinned_delta(None, after))
         self.assertIsNone(MV.host_pinned_delta(before, None))
 
+    @unittest.skipUnless(Path("/proc/meminfo").exists(), "this box has no /proc")
     def test_read_meminfo_here_yes_missing_file_none(self):
         self.assertIsNotNone(MV.read_meminfo())
         self.assertIsNone(MV.read_meminfo("no-such-meminfo-here"))
@@ -555,6 +556,7 @@ class StopServerTests(unittest.TestCase):
 
 
 class PlatformTests(unittest.TestCase):
+    @unittest.skipUnless(Path("/proc/meminfo").exists(), "this box has no /proc")
     def test_has_proc_here_yes_in_a_fake_root_no(self):
         self.assertTrue(MV.has_proc())
         with tempfile.TemporaryDirectory() as t:

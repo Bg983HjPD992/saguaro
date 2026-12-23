@@ -21,6 +21,16 @@ import saguaro as maya  # noqa: E402
 from families import qwen4 as F  # noqa: E402
 
 
+def _case_sensitive() -> bool:
+    """The temp disk keeps `saguaro-data` and `Saguaro-data` apart (macOS's and Windows' own disks do not)."""
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "a").mkdir()
+        return not (Path(d) / "A").exists()
+
+
+TWO_NAMES = unittest.skipUnless(_case_sensitive(), "a case-insensitive disk: saguaro-data and Saguaro-data are one folder")
+
+
 class FindModelsBase(unittest.TestCase):
     """A temp project folder (maya.ROOT) beside a temp data area; nothing touches the real checkout."""
 
@@ -98,6 +108,7 @@ class ConfigModelDirs(FindModelsBase):
         self.assertIn(gg, got)                       # (the gguf file's own folder)
         self.assertIn(gd, got)
 
+    @TWO_NAMES
     def test_earlier_default_data_folders_and_models_left_out(self):
         (self.base / "Saguaro-data" / "models").mkdir(parents=True)
         (self.base / "Maya-data" / "models").mkdir(parents=True)

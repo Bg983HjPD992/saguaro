@@ -154,6 +154,7 @@ class Backend(unittest.TestCase):
         self.assertIn("not in this build", why)
         self.assertIn("docs/INTEL_ARC.md", why)
 
+    @unittest.skipIf(sys.platform == "darwin", "the Intel backend's setup refuses macOS first")
     def test_integrated_refused(self):
         """check_intel_pc stays in place for the port (X1 keeps the recognition side): a processor's own GPU is
         still refused in words where it is called."""

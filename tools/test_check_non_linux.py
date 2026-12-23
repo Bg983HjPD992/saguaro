@@ -347,6 +347,7 @@ void user() { strata::kernels::target(1); void (*q)(int) = &target; q(2); }
 
 @unittest.skipUnless(HAS_CC, "no C++ compiler (c++ / g++ / clang++) on this box")
 class DefinitionsPhaseEndToEnd(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "compares the Linux world with -U__linux__: on another system the two are the same")
     def test_the_rc2_shape_fails_on_both_sides(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -421,6 +422,7 @@ class CompilePhase(unittest.TestCase):
                 rc = C.compile_phase(root, C.compiler(), None)
             self.assertEqual(rc, 0, out.getvalue())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "compares the Linux world with -U__linux__: on another system the two are the same")
     def test_phase_one_names_a_drifted_stub(self):
         # (the 12-05 numa_bind shape: the Linux world takes the new signature, the #else stub kept the old one)
         with tempfile.TemporaryDirectory() as d:
@@ -469,6 +471,7 @@ class StubSyntaxPhase(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("gen_stubs.py", out.getvalue())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "compares the Linux world with -U__linux__: on another system the two are the same")
     def test_a_header_this_box_does_not_have_is_a_named_skip(self):
         # (<mach-o/dyld.h>'s shape - stream.cpp and window.cpp's - a header only another system provides;
         # a name no box has, so the verdict does not depend on the box)
@@ -497,6 +500,7 @@ class StubSyntaxPhase(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("broken.cpp", out.getvalue())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "compares the Linux world with -U__linux__: on another system the two are the same")
     def test_a_source_that_compiles_only_as_it_lands_is_a_named_skip(self):
         # (a platform header's branchless world, pool_affinity_linux.hpp's shape: the Mac-approximation world
         # leaves it empty, the as-landed world compiles it)

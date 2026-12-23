@@ -213,8 +213,9 @@ class Names(unittest.TestCase):
                 self.assertEqual(maya.default_models_dir(), Path(d) / "Maya-data" / "models")      # (only Maya-data: used as it is)
                 (Path(d) / "Saguaro-data" / "models").mkdir(parents=True)
                 self.assertEqual(maya.default_models_dir(), Path(d) / "Saguaro-data" / "models")   # (Saguaro-data before Maya-data)
-                (Path(d) / "saguaro-data").mkdir()
-                self.assertEqual(maya.default_models_dir(), Path(d) / "saguaro-data" / "models")   # (saguaro-data first)
+                if not (Path(d) / "saguaro-data").exists():       # (a case-insensitive disk: the same folder)
+                    (Path(d) / "saguaro-data").mkdir()
+                    self.assertEqual(maya.default_models_dir(), Path(d) / "saguaro-data" / "models")   # (saguaro-data first)
 
     def test_calibrations_read_from_the_old_place_until_saved(self):
         with tempfile.TemporaryDirectory() as d:

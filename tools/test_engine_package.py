@@ -18,6 +18,7 @@ the packager reads a folder and writes an archive, the installer hashes files an
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -89,6 +90,7 @@ class PackageCase(unittest.TestCase):
 
 
 class TestPackager(PackageCase):
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_manifest_carries_the_plans_fields(self):
         b = make_build_dir(self.root)
         manifest = BP.build_package(b, self.root / "p.tar.zst", backend="cuda")
@@ -105,6 +107,7 @@ class TestPackager(PackageCase):
             self.assertEqual(item["bytes"], (b / item["path"]).stat().st_size)
             self.assertEqual(item["sha256"], BP.sha256_file(b / item["path"]))
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_toolchain_and_archs_default_to_the_builds_own_record(self):
         b = make_build_dir(self.root, archs=("80",), toolchain="cuda 13.0")
         manifest = BP.build_package(b, self.root / "p.tar.zst")          # no --backend/--toolchain/--archs
@@ -112,12 +115,14 @@ class TestPackager(PackageCase):
         self.assertEqual(manifest["toolchain"], "cuda 13.0")
         self.assertEqual(manifest["archs"], ["80"])
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_top_project_layout_packages_too(self):
         b = make_build_dir(self.root, target="saguaro-glm", subdir="", with_lib=False, with_device=False)
         manifest = BP.build_package(b, self.root / "p.tar.zst", backend="cuda")
         self.assertEqual(manifest["entrypoints"], {"maya": "saguaro-glm"})   # the program maps to its target
         self.assertEqual({item["path"] for item in manifest["files"]}, {"saguaro-glm"})
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_device_tool_rides_with_the_engine(self):
         b = make_build_dir(self.root, target="saguaro-glm", subdir="", with_lib=False, with_device=True)
         manifest = BP.build_package(b, self.root / "p.tar.zst", backend="cuda")
@@ -131,7 +136,7 @@ class TestPackager(PackageCase):
 
     def test_zip_and_tar_zst_round_trip(self):
         b = make_build_dir(self.root)
-        for name in ("p.tar.zst", "p.zip"):
+        for name in ("p.tar.zst", "p.zip") if shutil.which("zstd") else ("p.zip",):
             with self.subTest(fmt=name):
                 out = self.pack(b, self.root / name)
                 staging = self.root / f"unpacked-{name.replace('.', '-')}"
@@ -142,6 +147,7 @@ class TestPackager(PackageCase):
 
 
 class TestInstall(PackageCase):
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_package_install_lookup_finds_the_engine(self):
         b = make_build_dir(self.root)
         package = self.pack(b)
@@ -165,6 +171,7 @@ class TestInstall(PackageCase):
         self.assertIsNotNone(SG.find_installed_engine(engine_dir))
         self.assertIsNone(SG.find_installed_engine(engine_dir, "maya"))
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_installed_is_recorded_the_way_a_local_build_is(self):
         b = make_build_dir(self.root)
         engine_dir = self.root / "engine"
@@ -190,6 +197,7 @@ class TestInstall(PackageCase):
         self.assertIsNotNone(found)
         self.assertTrue(found.is_file())
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_tampered_file_is_refused_and_nothing_is_installed(self):
         b = make_build_dir(self.root)
         package = self.pack(b)
@@ -200,6 +208,7 @@ class TestInstall(PackageCase):
             SG.install_engine_package(tampered, engine_dir)
         self.assertFalse(engine_dir.exists())                            # a refusal creates nothing
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_tampered_size_is_refused(self):
         b = make_build_dir(self.root)
         tampered = self.tamper(self.pack(b), "qfn/libsaguaro_kq.so", b"SHORT")
@@ -208,12 +217,14 @@ class TestInstall(PackageCase):
             SG.install_engine_package(tampered, engine_dir)
         self.assertFalse(engine_dir.exists())
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_tampered_device_tool_is_refused(self):
         b = make_build_dir(self.root)
         tampered = self.tamper(self.pack(b), "qfn/strata-device", b"EVIL")
         with self.assertRaises(SG.EnginePackageError):
             SG.install_engine_package(tampered, self.root / "engine")
 
+    @unittest.skipUnless(shutil.which("zstd"), "no zstd program here: a .tar.zst package needs it")
     def test_a_package_with_no_stamp_installs_without_one(self):
         b = make_build_dir(self.root, stamp=None)                        # a build dir whose stamp is gone
         engine_dir = self.root / "engine"

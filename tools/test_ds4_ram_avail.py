@@ -154,6 +154,7 @@ int main(int argc, char** argv) {
 
 @unittest.skipUnless(sys.platform != "win32" and shutil.which("c++"), "host C++ compiler required")
 class RamAvailableTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the ARC and cgroup limits are Linux's")
     def test_arc_and_cgroup_limits(self):
         source = (Path(__file__).resolve().parents[1] / "src/ds4/ds4_model.cu").read_text()
         helpers = re.findall(r"^uint64_t (?:zfs_arc_reclaimable|ram_avail)\([^)]*\) \{.*?^\}", source, re.M | re.S)

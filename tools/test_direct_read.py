@@ -173,6 +173,7 @@ class TestDirectRead(unittest.TestCase):
             if f.exists():
                 f.unlink()
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "ling_sys.hpp is Linux's reader (cpu_set_t, sys/sysmacros.h)")
     def test_ling_sys_direct_reader_reads_exact_spans(self):
         # (was a pin over the header's text - the class and method names; P1 item 7: it runs - a fixture TU
         #  against the real src/ling/ling_sys.hpp, host-compiled with the host C++ compiler, CPU only, no GPU:

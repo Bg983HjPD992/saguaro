@@ -62,7 +62,7 @@ class Logic(Base):
     def test_a_live_hold_refuses_with_who_until_and_why(self):
         self.write()
         why, notes = CH.check_start([0], env=self.env, now=at(19))
-        self.assertTrue(why.startswith("cards held for testing by tester until 20:00"), why)
+        self.assertTrue(why.startswith(f"cards held for testing by tester until {at(20).astimezone():%H:%M}"), why)
         self.assertIn(": a test", why)
         self.assertEqual(notes, [])
 
@@ -71,7 +71,7 @@ class Logic(Base):
         why, notes = CH.check_start([0], env=self.env, now=at(20, 1))
         self.assertIsNone(why)
         self.assertEqual(len(notes), 1)
-        self.assertIn("expired at 20:00", notes[0])
+        self.assertIn(f"expired at {at(20).astimezone():%H:%M}", notes[0])
 
     def test_other_cards_are_not_held_and_unknown_cards_are(self):
         self.write(cards=[0, 1])
