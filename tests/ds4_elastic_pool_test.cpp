@@ -138,6 +138,17 @@ static bool run_dirty(const uint8_t* base, size_t bytes, size_t gran, unsigned c
     return true;
 }
 
+// The Ledger's per-conversation row: the bytes one (owner, conv) holds on one device (the table's owner rows
+// carry their device; kNoDevice matches any).  Item 9's conversation-owned K/V reads back through here.
+static uint64_t conv_bytes(const sm::Table& t, sm::Owner owner, sm::ConvId conv, int dev) {
+    uint64_t n = 0;
+    for (const auto& v : t.views)
+        for (const auto& r : v.owners)
+            if (r.owner == owner && r.conv == conv && (dev < 0 || r.dev == dev || r.dev == sm::kNoDevice))
+                n += r.current;
+    return n;
+}
+
 int main() {
     // ---- the shape: one 64 MiB card, the fake's 2 MiB VMM granule (32 granules of room)
     gf::Config c;
@@ -202,6 +213,70 @@ int main() {
         added = 0;
         check(pool.grow(1, 2048, added), "grow backs it once the pool has the granules");
         check(pool.audit().empty(), "the books agree with two conversations");
+    }
+
+    // ---- item 9: conversation-owned K/V - the Ledger charges each conversation's backed granules under its
+    // kv tag, reserves its whole-context VA, and un-charges what release gives back.  A fresh Ledger (the pool
+    // makes the VMM calls through the backend and records them here; observe-only, as the route is).
+    {
+        gf::configure(c);
+        sm::Ledger ledger(*real);   // reserve / note_alloc / note_free / release are pure accounting here
+        el::Pool pool;
+        check(pool.init({0}, 2, real.get(), &ledger), "init seats the ledger");
+        check(pool.fill(0, 8 * M), "fill");
+        // conversation 0: an 8 MiB reservation (2048 rows of 4096 B), slot 0 -> conv 1 (kNoConv is 0)
+        check(pool.add(0, 0, 4096, 1, 2048) != nullptr, "add");
+        check(ledger.reserved(sm::Where::device, 0) == 8 * M, "the ledger reserves the conversation's whole-context VA");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 1, 0) == 0, "nothing charged before it is backed");
+        size_t added = 0;
+        check(pool.grow(0, 2048, added), "grow backs the 4 granules");
+        check(ledger.bytes(sm::Owner::kv, 0) == 8 * M, "the backed granules are charged to the kv owner");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 1, 0) == 8 * M, "and to conversation 0's own row (conv 1)");
+        check(ledger.backed(sm::Where::device, 0) == 8 * M, "the view's backed bytes follow");
+        check(pool.release(0) == 8 * M, "release gives the granules back");
+        check(ledger.bytes(sm::Owner::kv, 0) == 0, "release un-charges the kv owner");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 1, 0) == 0, "and the conversation's row");
+        check(ledger.reserved(sm::Where::device, 0) == 8 * M, "the reservation stands through release");
+        // a second conversation charges its own row beside the first's
+        check(pool.add(1, 0, 4096, 1, 2048) != nullptr, "add conversation 1");
+        check(pool.fill(0, 8 * M), "fill the shortfall");
+        added = 0;
+        check(pool.grow(1, 2048, added), "grow conversation 1");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 2, 0) == 8 * M, "conversation 1 charges under conv 2");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 1, 0) == 0, "conversation 0's row is empty after its release");
+        check(ledger.bytes(sm::Owner::kv, 0) == 8 * M, "the kv owner holds the one backed conversation");
+    }
+
+    // ---- item 9: a rolled-back grow charges nothing - the Ledger's backed bytes follow what is really mapped
+    {
+        gf::configure(c);
+        sm::Ledger ledger(*real);
+        std::unique_ptr<FlakyBackend> flaky(new FlakyBackend(real.get()));
+        el::Pool pool;
+        check(pool.init({0}, 1, flaky.get(), &ledger), "init over the flaky backend with the ledger");
+        check(pool.fill(0, 8 * M), "fill");
+        check(pool.add(0, 0, 4096, 1, 2048) != nullptr, "add");
+        size_t added = 0;
+        flaky->fail_map = 3;
+        check(!pool.grow(0, 2048, added), "grow refuses when a map fails mid-run");
+        check(ledger.bytes(sm::Owner::kv, 0) == 0, "the rolled-back run charges nothing");
+        check(conv_bytes(ledger.table(), sm::Owner::kv, 1, 0) == 0, "and the conversation's row stays empty");
+        flaky->fail_map = 0;
+        added = 0;
+        check(pool.grow(0, 2048, added), "the next grow backs the run");
+        check(ledger.bytes(sm::Owner::kv, 0) == 8 * M, "and charges it once");
+    }
+
+    // ---- a pool with no ledger (null) tags nothing and runs exactly as before item 9
+    {
+        gf::configure(c);
+        el::Pool pool;
+        check(pool.init({0}, 1, real.get()), "init without a ledger");
+        check(pool.fill(0, 8 * M) && pool.add(0, 0, 4096, 1, 2048) != nullptr, "fill + add");
+        size_t added = 0;
+        check(pool.grow(0, 2048, added), "grow");
+        check(pool.held(0) == 8 * M && pool.audit().empty(), "the pool's own books stand, untagged");
+        check(pool.release(0) == 8 * M, "release");
     }
 
     // ---- grow's rollback: a failing map or grant leaves the run all or nothing, its granules back in the list

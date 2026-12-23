@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "saguaro/mem/backend.hpp"   // the VMM family (MANAGER RULING 12-21 Q3; runtime/mem)
+#include "saguaro/mem/ledger.hpp"    // conversation-owned K/V: the per-conversation kv rows (fix pass 3, item 9)
 
 namespace maya::ds4::elastic {
 
@@ -40,6 +41,11 @@ struct Pool {
         size_t cap = 0, rb = 0;   // its reservation's bytes; a row's
         int64_t ratio = 1, max_rows = 0;
         std::vector<uint64_t> h;   // granule i -> its handle
+        // The Ledger's reservation of this buffer's whole-context VA (item 9: the conversation owns its K/V's
+        // address space as well as its backed granules).  Reserved in add() under the conversation's kv tag,
+        // released in the destructor when the address space goes; it stands while the buffer does (release()
+        // gives the granules back, not the reservation).  Live only when the pool holds a Ledger.
+        saguaro::mem::Reservation res;
         size_t bytes_for(int64_t tokens) const {
             const int64_t rows = std::min<int64_t>(max_rows, tokens / ratio + 1);
             return (size_t) rows * rb;
@@ -56,11 +62,35 @@ struct Pool {
     std::vector<Seq> seqs;                                       // [conversation] (0: none - its own memory)
     size_t gran = 0;
     saguaro::mem::Backend* be = nullptr;   // the runtime's backend: the VMM family (init refuses without one)
+    // The Ledger the conversations' K/V is charged to (fix pass 3, item 9: conversation-owned K/V - DESIGN
+    // piece 2, "conv-owned K/V with kv/conv ledger tags").  Null: no tagging (the pool's own books stand, as
+    // before item 9).  The engine seats mem_route::ledger() at init; the CPU test seats a fresh Ledger and
+    // reads the per-conversation rows back.  Observe-only, as the route is: the pool makes the VMM calls
+    // through `be` and records them here, nothing is admitted on the Ledger (the claim book and the Broker's
+    // growth are the governance layer, unit 2's remainder).
+    saguaro::mem::Ledger* ledger = nullptr;
 
-    // the devices' common granule (0: no virtual memory on one of them - the caller allocates as before)
-    bool init(const std::vector<int>& dev_ids, int n_seqs, saguaro::mem::Backend* backend) {
+    // The tag a conversation's K/V is charged under: Owner::kv (MEM-6: "charged once, to the conversation")
+    // and the conversation's id.  The pool's slot s IS the conversation (slot 0 is conversation 0, a real
+    // backed conversation - el_open's "conversation 0's too"), and kNoConv is 0, so the id is s + 1: slot 0's
+    // K/V would otherwise carry kNoConv and get no per-conversation row of its own.  (If the claim book is
+    // wired with the engine's request key rather than the slot, this mapping is reconciled with it - unit 2's
+    // remainder; until then the slot is the engine's conversation identity for the K/V books.)
+    saguaro::mem::Tag kv_tag(int s) const {
+        saguaro::mem::Tag t;
+        t.owner = saguaro::mem::Owner::kv;
+        t.conv = (saguaro::mem::ConvId)s + 1;
+        return t;
+    }
+
+    // the devices' common granule (0: no virtual memory on one of them - the caller allocates as before).
+    // `ledger` (null: no tagging) is where the conversations' K/V is charged - item 9's conversation-owned
+    // K/V; the engine seats mem_route::ledger(), the CPU test a fresh Ledger.
+    bool init(const std::vector<int>& dev_ids, int n_seqs, saguaro::mem::Backend* backend,
+              saguaro::mem::Ledger* ledger_param = nullptr) {
         if (backend == nullptr) return false;
         be = backend;
+        ledger = ledger_param;
         ids = dev_ids;
         for (int id : ids) {
             size_t g = 0;
@@ -89,6 +119,10 @@ struct Pool {
         if (be->vmm_reserve(ids[(size_t) di], b.cap, gran, &va) != saguaro::mem::BackendError::ok || va == nullptr)
             return nullptr;
         b.va = (uintptr_t) va;
+        // (item 9: the conversation owns its K/V's whole-context address space - the Ledger reserves it under
+        // the conversation's kv tag, accounting only; the VMM reservation above is the real one.  A refused
+        // reserve (a device slot the Ledger cannot hold) leaves the buffer standing, untagged)
+        if (ledger != nullptr) (void) ledger->reserve(saguaro::mem::Where::device, ids[(size_t) di], b.cap, kv_tag(s), &b.res);
         seqs[(size_t) s].b.push_back(std::move(b));
         return (uint8_t*) seqs[(size_t) s].b.back().va;
     }
@@ -156,6 +190,12 @@ struct Pool {
                 }
                 return false;
             }
+            // (item 9: the run is backed and granted - charge it to the conversation's kv row.  Only a run
+            // that stands: a rolled-back one above returns its granules to the pool unrecorded, so the Ledger's
+            // backed bytes follow what is really mapped, granule for granule)
+            if (ledger != nullptr)
+                (void) ledger->note_alloc(saguaro::mem::Where::device, ids[(size_t) b.di], saguaro::mem::kNoNode,
+                                          run, kv_tag(s));
             added += run;
         }
         q.tokens = tokens;
@@ -170,6 +210,12 @@ struct Pool {
                 be->vmm_unmap(ids[(size_t) b.di], (void*) (b.va + (b.h.size() - 1) * gran), gran);
                 idle[(size_t) b.di].push_back(b.h.back());
                 b.h.pop_back();
+                // (item 9: the granule is unbacked - un-charge the conversation's kv row, pairing the grow's
+                // note_alloc granule for granule.  The reservation stands: release() gives the granules back,
+                // not the address space, which the destructor frees)
+                if (ledger != nullptr)
+                    ledger->note_free(saguaro::mem::Where::device, ids[(size_t) b.di], saguaro::mem::kNoNode,
+                                      gran, kv_tag(s));
                 freed += gran;
             }
         }
@@ -318,7 +364,14 @@ struct Pool {
         for (size_t s = 0; s < seqs.size(); ++s) release((int) s);
         for (Seq& q : seqs)
             for (Buf& b : q.b)
-                if (b.va != 0) be->vmm_addr_free((void*) b.va, b.cap);
+                if (b.va != 0) {
+                    be->vmm_addr_free((void*) b.va, b.cap);
+                    // (item 9: the conversation's whole-context address space goes - give the Ledger's
+                    // reservation back too, so its reserved view does not outlive the pool.  release() above
+                    // already un-charged the backed granules; a reservation that was never taken (a refused
+                    // reserve) is a no-op here)
+                    if (ledger != nullptr) ledger->release(b.res);
+                }
         for (auto& p : idle)
             for (uint64_t h : p) be->vmm_release(h);
     }

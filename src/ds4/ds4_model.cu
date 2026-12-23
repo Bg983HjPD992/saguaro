@@ -2113,7 +2113,10 @@ struct Model::Impl {
         std::vector<int> ids;
         for (const Dev& d : devs) ids.push_back(d.id);
         el = std::make_unique<elastic::Pool>();
-        if (!el->init(ids, o.seqs, &mem_real_backend())) {
+        // (fix pass 3, item 9: the conversations' K/V is charged to the Ledger under each conversation's kv
+        // tag - conversation-owned K/V, DESIGN piece 2.  The route's Ledger, observe-only: the pool makes the
+        // VMM calls through the backend and records them here, nothing is admitted on the Ledger)
+        if (!el->init(ids, o.seqs, &mem_real_backend(), &mem_route::ledger())) {
             el.reset();
             std::fprintf(stderr, "saguaro ds4: elastic KV: no virtual memory on these GPUs - every conversation's KV "
                                  "allocated whole, as without it%s\n", asked > 0 ? " (DS4_ELASTIC_CONV=1)" : "");
