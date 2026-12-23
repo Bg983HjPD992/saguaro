@@ -169,10 +169,17 @@ with the module named instead of erroring. Discovery runs with `tools/` itself t
 -t .` cannot work - a start directory without an `__init__.py` is not importable as a package. The modules run
 in parallel processes by default (`-j`, default min(8, cpus/4); `-j 1` or `--serial` is the old one-process
 run), each worker with its own temp dir and card-hold dir under `scratch/`, the slowest first - the same tests
-in the same discovery, only the order changes (PLAN-tools-suite-fast.md); `--results-out PATH` writes the
-per-test verdict list the two runs are compared with - 4451 of 4453 lines came out identical on the 40-cpu
-measurement box, the two that differ being the suite's two machine-load-sensitive tests, in both directions
-(REPORT-tools-suite-fast.md carries the comparison and the evidence).
+in the same discovery, only the order changes (PLAN-tools-suite-fast.md). One module runs alone -
+`ALONE_MODULES` in tools/run_tests.py, currently `test_page_check`, the suite's only real-browser page-load
+test: intermittent machine-load windows on the box make its chromium loads exit -6 on every page inside the
+runner's child (root cause not identified; it passes in every run outside a window), so it gets its own child
+before the parallel wave - the plan's mechanism for a module that cannot share the machine, listed by name
+with the reason. `--results-out PATH` writes the per-test verdict list the two runs are compared with - 4450
+of 4453 lines came out identical on the 40-cpu measurement box; the 3 that differ are machine-load-sensitive:
+test_page_check's chromium load (ok serial, -6 in the pool default's windows - it runs alone now),
+card_tests.test_page_load's skip-reason string (a live DOM measurement, same skipped verdict), and
+test_setup_dash's IdleScreen wall-clock flake (errored serial, ok parallel - the baseline's own flake passing).
+(REPORT-tools-suite-fast.md carries the comparison and the evidence.)
 
 How a path is mapped:
 
