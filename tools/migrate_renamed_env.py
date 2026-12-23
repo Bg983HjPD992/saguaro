@@ -186,6 +186,18 @@ def coerce(text: str, entry: dict):
     return True, n, ""
 
 
+def _rewrite_start(cfg: dict, env: dict, settings: dict) -> dict:
+    """The config as a rewrite starts: a copy of the input with the env block about to be edited (the
+    input's own env untouched).  The settings block is migrate()'s own deep copy when the input carries
+    one - the moves write into it and never into the input config's block (migrate() is pure on every
+    env order); a config that carries none gains the block only when a move needs it."""
+    new = dict(cfg)
+    new["env"] = dict(env)
+    if isinstance(cfg.get("settings"), dict):
+        new["settings"] = settings
+    return new
+
+
 def migrate(cfg: dict, table: dict | None = None, deleted: dict | None = None) -> tuple[dict, list]:
     """The config migrated to the 1.4 form, and every key this migration acts on as [Change] in the
     config's own env order.  Pure - no file IO, nothing printed; the returned config is a new dict when a
@@ -213,8 +225,7 @@ def migrate(cfg: dict, table: dict | None = None, deleted: dict | None = None) -
                 continue
             if _get_path(settings if settings_ok else {}, target) is not None:
                 if new is None:
-                    new = dict(cfg)
-                    new["env"] = dict(env)
+                    new = _rewrite_start(cfg, env, settings)
                 del new["env"][key]
                 changes.append(Change("already", name, text, target,
                                       _render(_get_path(cfg["settings"], target))))
@@ -228,17 +239,18 @@ def migrate(cfg: dict, table: dict | None = None, deleted: dict | None = None) -
                                       "the config's settings block is not a table - kept in env"))
                 continue
             if new is None:
-                new = dict(cfg)
-                new["env"] = dict(env)
-                new["settings"] = settings
+                new = _rewrite_start(cfg, env, settings)
+            # (the deep copy, attached whatever made the rewrite first: the move writes into it and only
+            #  it - never into the input config's block (migrate() is pure), and the key exists even when
+            #  a drop came first on a config with no settings block)
+            new["settings"] = settings
             _set_path(new["settings"], target, converted)
             del new["env"][key]
             changes.append(Change("move", name, text, target, _render(converted)))
             continue
         if name in deleted:
             if new is None:
-                new = dict(cfg)
-                new["env"] = dict(env)
+                new = _rewrite_start(cfg, env, settings)
             del new["env"][key]
             changes.append(Change("drop", name, text, "", deleted[name]))
     if new is None:
