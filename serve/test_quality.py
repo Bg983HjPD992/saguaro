@@ -1,9 +1,10 @@
-"""serve/test_quality.py - the "Speed and accuracy" page (PLAN-settings-quality-page-1 item 3): what
-GET /api/quality answers against the mock engine (the table's rows, this server's values from the run
-config's "settings" block, the schema's defaults where the block leaves a key out, the card class the
-telemetry reads), serve/quality.py's card-class mapping, and the page's own module in Node the way
-serve.test_dashboard runs them - skipped without it.  The temp config lives under scratch/ (the
-worktree's own task space), never outside it.
+"""serve/test_quality.py - the "Speed and accuracy" page (PLAN-settings-quality-page-1 item 3;
+PLAN-settings-quality-page-2 item 4: the numbers come from data/setting-measurements.json): what
+GET /api/quality answers against the mock engine (the catalog's rows, the measurements joined by setting,
+this server's values from the run config's "settings" block, the schema's defaults where the block leaves
+a key out, the card class the telemetry reads, and the two ways a file can fail to load), serve/quality.py's
+card-class mapping, and the page's own module in Node the way serve.test_dashboard runs them - skipped
+without it.  The temp config lives under scratch/ (the worktree's own task space), never outside it.
 
     python3 -m unittest serve.test_quality -v
 """
@@ -21,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from serve import quality  # noqa: E402
+import setting_measurements as SM  # noqa: E402  (the measurements file's schema - the rows' fields)
 from serve.frontend import ChatTemplate  # noqa: E402
 from serve.server import ByteTokenizer, MockEngine, Service, serve  # noqa: E402
 from serve.test_conv_titles_ui import RENDER  # noqa: E402
@@ -44,17 +46,21 @@ const strs = (v, out = []) => {
 
 # the page's answer for a P40 box, as GET /api/quality shapes it: p40_expert set off in the config's
 # block, turbo.level.drop set to 3, the rest at the schema's defaults; p40_expert's measurements in the
-# table's order (a T4 row before the P40 row - the page must put this server's card class first)
+# file's order (a T4 row before the P40 row - the page must put this server's card class first), and
+# turbo.level.drop's measured on a class this server does not have (the page must say so)
 PAYLOAD = """
-const payload = {card_class: "Tesla P40 (sm_61)", table_error: null, settings: [
+const payload = {card_class: "sm_61", table_error: null, measurements_error: null, settings: [
   {key: "p40_expert", kind: "rounding", doc: "The register expert kernels add the same terms in another order.",
    default: true, value: false, set: true, where: 'the config\\'s "settings" block ("p40_expert")',
    measured: [
-     {card: "Tesla T4 (sm_75)", model: "Qwen4", speed: "+4 %", kl: "not measured", floor_kl: "not measured",
-      date: "not recorded", source: "docs/X.md, a row"},
-     {card: "Tesla P40 (sm_61)", model: "Qwen4 (Q5_K / Q6_K experts)", speed: "off costs 14-22 % of decode",
-      kl: "not measured", floor_kl: "not measured", date: "not recorded",
-      source: "CHANGELOG.md, Saguaro 1.4.0 section"}]},
+     {setting: "p40_expert", value: "on", model: "Qwen4", quant: "not measured", card_class: "sm_75",
+      label: "Tesla T4 (sm_75)", speed: "+4 %", workload: "decode", kl: "not measured",
+      kl_floor: "not measured", top1: "not measured", date: "not measured", who: "us",
+      source: "docs/X.md, a row"},
+     {setting: "p40_expert", value: "off", model: "Qwen4 (Q5_K / Q6_K experts)", quant: "not measured",
+      card_class: "sm_61", label: "Tesla P40 (sm_61)", speed: "off costs 14-22 % of decode",
+      workload: "decode", kl: "not measured", kl_floor: "not measured", top1: "not measured",
+      date: "not measured", who: "us (issue #34)", source: "CHANGELOG.md, Saguaro 1.4.0 section"}]},
   {key: "sm61_dense_mmq_skip", kind: "rounding", doc: "Tensor classes that stay on the FP16 route.",
    default: "", value: "", set: false, where: 'the config\\'s "settings" block ("sm61_dense_mmq_skip")',
    measured: []},
@@ -63,9 +69,11 @@ const payload = {card_class: "Tesla P40 (sm_61)", table_error: null, settings: [
    measured: []},
   {key: "turbo.level.drop", kind: "turbo", doc: "Drop the N lowest router weights per token.",
    default: 0, value: 3, set: true, where: 'the config\\'s "settings" block ("turbo.level.drop")',
-   measured: [{card: "RX 9070 XT (gfx1201)", model: "GLM-5.3-Flash Maya-L", speed: "+66 %",
-               kl: "0.192 on Maya-L", floor_kl: "not recorded", date: "not recorded",
-               source: "docs/DIVERGENCE.md, GLM entry 1", note: "measured at drop 3-of-8"}]},
+   measured: [{setting: "turbo.level.drop", value: "3", model: "GLM-5.3-Flash Maya-L",
+                quant: "not measured", card_class: "gfx1201", label: "RX 9070 XT (gfx1201)",
+                speed: "+66 %", workload: "decode", kl: "0.192 on Maya-L", kl_floor: "not measured",
+                top1: "not measured", date: "not measured", who: "us",
+                source: "docs/DIVERGENCE.md, GLM entry 1", note: "measured at drop 3-of-8"}]},
 ]};
 """
 
@@ -109,6 +117,7 @@ class QualityAPI(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIsNone(j["card_class"])              # (the mock service has no telemetry to read)
         self.assertIsNone(j["table_error"])
+        self.assertIsNone(j["measurements_error"])
         rows = {s["key"]: s for s in j["settings"]}
         self.assertEqual(sorted(rows), sorted(r["key"] for r in quality.load_table()))
         p40 = rows["p40_expert"]                        # (the config's block names it: off)
@@ -127,8 +136,10 @@ class QualityAPI(unittest.TestCase):
             self.assertIn(s["kind"], ("rounding", "turbo"))
             self.assertTrue(s["doc"].strip())
             for m in s["measured"]:
-                for field in ("card", "model", "speed", "kl", "floor_kl", "date", "source"):
+                for field in SM.FIELDS:
                     self.assertTrue(str(m.get(field, "")).strip(), (s["key"], field))
+                self.assertEqual(m["setting"], s["key"])
+                self.assertIn(m["card_class"], SM.CARD_CLASSES)
 
     def test_a_config_without_a_settings_block_shows_every_default(self):
         self.write_cfg({"exe": "strata", "args": []})
@@ -138,6 +149,19 @@ class QualityAPI(unittest.TestCase):
         for s in j["settings"]:
             self.assertFalse(s["set"], s["key"])
             self.assertEqual(s["value"], s["default"], s["key"])
+
+    def test_the_measurements_are_joined_by_setting(self):
+        code, j = self.get("/api/quality")
+        self.assertEqual(code, 200)
+        ship = quality.by_setting(quality.load_measurements())
+        rows = {s["key"]: s for s in j["settings"]}
+        for key, want in ship.items():
+            self.assertEqual(len(rows[key]["measured"]), len(want), key)
+        self.assertTrue(ship["p40_expert"])
+        self.assertTrue(ship["turbo.level.drop"])
+        for s in j["settings"]:                        # (a row a key has no measurement for is empty)
+            for m in s["measured"]:
+                self.assertEqual(m["setting"], s["key"])
 
     def test_a_table_that_cannot_be_read_answers_with_table_error(self):
         def broken(path=None):
@@ -152,11 +176,27 @@ class QualityAPI(unittest.TestCase):
         self.assertEqual(j["table_error"], "broken on purpose")
         self.assertEqual(j["settings"], [])
 
+    def test_a_measurements_file_that_cannot_be_read_leaves_the_settings_standing(self):
+        def broken(path=None):
+            raise ValueError("broken on purpose")
+        orig = quality.load_measurements
+        quality.load_measurements = broken
+        try:
+            code, j = self.get("/api/quality")
+        finally:
+            quality.load_measurements = orig
+        self.assertEqual(code, 200)
+        self.assertIsNone(j["table_error"])
+        self.assertEqual(j["measurements_error"], "broken on purpose")
+        self.assertTrue(j["settings"])
+        for s in j["settings"]:
+            self.assertEqual(s["measured"], [])
+
     def test_the_telemetry_s_card_names_become_the_card_class(self):
         self.svc.telemetry = type("Tel", (), {"snapshot": lambda self: {"static": {"gpu_name": "Tesla P40"}}})()
         code, j = self.get("/api/quality")
         self.assertEqual(code, 200)
-        self.assertEqual(j["card_class"], "Tesla P40 (sm_61)")
+        self.assertEqual(j["card_class"], "sm_61")
 
     def test_a_telemetry_that_cannot_be_read_leaves_the_card_class_null(self):
         def boom():
@@ -169,15 +209,22 @@ class QualityAPI(unittest.TestCase):
 
 class CardClass(unittest.TestCase):
     def test_the_classes_the_table_measures(self):
-        self.assertEqual(quality.card_class_of("Tesla P40"), "Tesla P40 (sm_61)")
-        self.assertEqual(quality.card_class_of("NVIDIA Tesla P40 24GB"), "Tesla P40 (sm_61)")
-        self.assertEqual(quality.card_class_of("AMD Radeon RX 9070 XT"), "RX 9070 XT (gfx1201)")
-        self.assertEqual(quality.card_class_of("Radeon AI PRO R9700"), "RX 9070 XT (gfx1201)")
-        self.assertEqual(quality.card_class_of("Tesla T4"), "Tesla T4 (sm_75)")
-        self.assertEqual(quality.card_class_of("Tesla P40 + Tesla T4"), "Tesla P40 (sm_61)")  # (first card)
+        self.assertEqual(quality.card_class_of("Tesla P40"), "sm_61")
+        self.assertEqual(quality.card_class_of("NVIDIA Tesla P40 24GB"), "sm_61")
+        self.assertEqual(quality.card_class_of("AMD Radeon RX 9070 XT"), "gfx1201")
+        self.assertEqual(quality.card_class_of("Radeon AI PRO R9700"), "gfx1201")
+        self.assertEqual(quality.card_class_of("Tesla T4"), "sm_75")
+        self.assertEqual(quality.card_class_of("Apple M3 Max"), "metal")
+        self.assertEqual(quality.card_class_of("Tesla P40 + Tesla T4"), "sm_61")  # (first card)
         self.assertIsNone(quality.card_class_of("NVIDIA RTX 4090"))
         self.assertIsNone(quality.card_class_of(None))
         self.assertIsNone(quality.card_class_of(""))
+
+    def test_every_class_a_card_name_can_say_is_a_class_the_table_knows(self):
+        for _pattern, label in quality.CLASS_PATTERNS:
+            self.assertIn(label, SM.CARD_CLASSES)
+        self.assertEqual(quality.card_label("sm_61"), "Tesla P40 (sm_61)")
+        self.assertEqual(quality.card_label(None), "")
 
 
 @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
@@ -197,13 +244,13 @@ class QualityPage(unittest.TestCase):
 const qo = await import(web + "/quality.js");
 const ms = payload.settings[0].measured;
 console.log(JSON.stringify({
-  here: qo.measuredFirst(ms, "Tesla P40 (sm_61)").map((m) => m.card),
-  elsewhere: qo.measuredFirst(ms, "RX 9070 XT (gfx1201)").map((m) => m.card),
-  unknown: qo.measuredFirst(ms, null).map((m) => m.card),
-  none: qo.measuredFirst([], "Tesla P40 (sm_61)")}));""")
-        self.assertEqual(got["here"], ["Tesla P40 (sm_61)", "Tesla T4 (sm_75)"])   # (the P40 row first)
-        self.assertEqual(got["elsewhere"], ["Tesla T4 (sm_75)", "Tesla P40 (sm_61)"])  # (the table's order)
-        self.assertEqual(got["unknown"], ["Tesla T4 (sm_75)", "Tesla P40 (sm_61)"])
+  here: qo.measuredFirst(ms, "sm_61").map((m) => m.card_class),
+  elsewhere: qo.measuredFirst(ms, "gfx1201").map((m) => m.card_class),
+  unknown: qo.measuredFirst(ms, null).map((m) => m.card_class),
+  none: qo.measuredFirst([], "sm_61")}));""")
+        self.assertEqual(got["here"], ["sm_61", "sm_75"])   # (the P40 row first)
+        self.assertEqual(got["elsewhere"], ["sm_75", "sm_61"])  # (the file's order)
+        self.assertEqual(got["unknown"], ["sm_75", "sm_61"])
         self.assertEqual(got["none"], [])
 
     def test_fmt_value_is_the_page_s_words(self):
@@ -228,13 +275,14 @@ const shown = renderAll(tree);                       // (the rows are function c
 console.log(JSON.stringify({shown, badges: (shown.match(/badge--warn/g) || []).length}));""")   #  their output)
         shown = got["shown"]
         self.assertIn("Speed and accuracy", shown)
-        self.assertIn("This server's card class: Tesla P40 (sm_61)", shown)
+        self.assertIn("This server's card class: sm_61", shown)
         self.assertIn("this server:", shown)                       # (the value the config's block holds)
         self.assertIn("<b>false</b>", shown)
         self.assertIn("(default)", shown)                          # (a key the block leaves out says so)
         self.assertIn("Default true.", shown)
         self.assertIn("the config's &quot;settings&quot; block (&quot;p40_expert&quot;)", shown)  # (where to set it)
         self.assertIn("not measured", shown)                       # (shown as such, in the KL field and the empty list)
+        self.assertIn("not measured on your card (sm_61)", shown)  # (a setting measured on no P40 says so)
         self.assertIn("0.192 on Maya-L", shown)                    # (the measured KL)
         self.assertIn("measured at drop 3-of-8", shown)            # (the row's note)
         self.assertIn("Turbo (lossy)", shown)                      # (Turbo stands apart)

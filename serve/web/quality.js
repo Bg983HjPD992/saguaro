@@ -1,9 +1,11 @@
-// serve/web/quality.js - the Settings > "Speed and accuracy" section (PLAN-settings-quality-page-1 item 3):
-// the rounding/Turbo table the server reads from config/quality.toml (GET api/quality, gated by
+// serve/web/quality.js - the Settings > "Speed and accuracy" section (PLAN-settings-quality-page-1 item 3;
+// PLAN-settings-quality-page-2 item 4: the numbers come from data/setting-measurements.json, the table the
+// measuring tools write, read by serve/quality.py through GET api/quality and gated by
 // tools/quality_check.py) - each setting's sentence, default, this server's value and where to set it,
-// the measurements for this server's card class first, "not measured" shown as such.  Read-only: changing
-// a value from the page is part 2 - the rows say where to set it.  Turbo's options stand apart, marked
-// as lossy (turbo.available is the mode's gate, not a shortcut, and carries no badge).
+// the measurements for this server's card class first, "not measured on your card" when this server's
+// class has none.  Read-only: changing a value from the page is part 3 - the rows say where to set it.
+// Turbo's options stand apart, marked as lossy (turbo.available is the mode's gate, not a shortcut, and
+// carries no badge).
 import {html, useEffect, useState} from "./preact.js";
 import {api} from "./lib.js";
 import {unloaded} from "./server.js";
@@ -13,7 +15,7 @@ import {unloaded} from "./server.js";
 export const measuredFirst = (measured, card) => {
   const list = measured || [];
   if (!card) return list;
-  return list.filter((m) => m.card === card).concat(list.filter((m) => m.card !== card));
+  return list.filter((m) => m.card_class === card).concat(list.filter((m) => m.card_class !== card));
 };
 
 // a value in the page's words: booleans and numbers as written, strings quoted (an empty one reads as ""),
@@ -26,17 +28,26 @@ export const fmtValue = (v) => {
   return JSON.stringify(v);
 };
 
+// one measured figure, or the marker when the run recorded none (the page never fills a gap in)
+const fig = (m, field) => (m[field] && m[field] !== "not measured" ? m[field] : null);
+
 const UNLOADED = "unloaded - the next message loads it";   // (settings.js's own note for the same state)
 
 function Measured({rows, card}) {
   if (!rows.length) return html`<p class="set-note">not measured</p>`;
-  return html`<ul class="qual-measured">${rows.map((m) => html`
-    <li key=${m.card + " " + m.model}
-      class=${m.card === card ? "qual-measured__row qual-measured__row--here" : "qual-measured__row"}>
-      <span class="qual-measured__head">${m.card}${m.card === card ? " (this server)" : ""} · ${m.model}</span>
-      speed: ${m.speed} · KL: ${m.kl} · floor: ${m.floor_kl} · ${m.date}
-      <span class="qual-measured__src">source: ${m.source}${m.note ? ` — ${m.note}` : ""}</span>
-    </li>`)}</ul>`;
+  const here = card ? rows.filter((m) => m.card_class === card) : [];
+  return html`<div>
+    ${card && !here.length
+      ? html`<p class="set-note">not measured on your card (${card}) - what is measured elsewhere:</p>`
+      : null}
+    <ul class="qual-measured">${rows.map((m) => html`
+      <li key=${m.card_class + " " + m.model + " " + m.value}
+        class=${m.card_class === card ? "qual-measured__row qual-measured__row--here" : "qual-measured__row"}>
+        <span class="qual-measured__head">${m.label || m.card_class}${m.card_class === card ? " (this server)" : ""} · ${m.model}${fig(m, "quant") ? ` ${fig(m, "quant")}` : ""} · ${m.value}</span>
+        ${fig(m, "speed") ? `speed: ${fig(m, "speed")}${fig(m, "workload") ? ` (${fig(m, "workload")})` : ""} · ` : ""}KL: ${fig(m, "kl") || "not measured"} · floor: ${fig(m, "kl_floor") || "not measured"} · top-1: ${fig(m, "top1") || "not measured"} · ${m.date || "date not recorded"} · ${m.who || "who ran it not recorded"}
+        <span class="qual-measured__src">source: ${m.source}${m.note ? ` — ${m.note}` : ""}</span>
+      </li>`)}</ul>
+  </div>`;
 }
 
 function QualityRow({s, card, lossy}) {
@@ -68,10 +79,14 @@ export function Quality() {
   const turbo = settings.filter((s) => s.kind === "turbo");
   return html`<h3>Speed and accuracy</h3>
     <p class="set-note">The switches that trade rounding-level output for speed, and Turbo's options: what
-      each does, its default, this server's value, and what it measured.  Changing a value from this page
-      is not wired up yet - each row says where to set it.</p>
+      each does, its default, this server's value, and what it measured.  The numbers are the ones the
+      measuring tools recorded - nothing here is a guess, and a setting nothing measured says so.
+      Changing a value from this page is not wired up yet - each row says where to set it.</p>
     ${q.table_error
       ? html`<div class="callout callout--warn"><span>The table did not load: ${q.table_error}</span></div>`
+      : null}
+    ${q.measurements_error
+      ? html`<div class="callout callout--warn"><span>The measurements did not load: ${q.measurements_error}</span></div>`
       : null}
     <p class="set-note">${q.card_class
       ? `This server's card class: ${q.card_class} - its measurements first.`
