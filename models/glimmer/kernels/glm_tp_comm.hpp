@@ -35,8 +35,10 @@
 // library owns the protocol, the slots, the sums and the refusal, not the driver's fences.
 //
 // The verbs the group carries: all_reduce only.  all_gather / send / recv answer false (not this
-// Comm's - the point-to-point stage hand-off stays the runtime's per-pair make_comm, and the head's
-// vocab all-gather (GL0.5) rides the same slots when that job lands).
+// Comm's - the point-to-point stage hand-off is the family's GlmHandoff, glm_handoff.hpp: the
+// two phases this header names, one peer copy or the chunked bounce per pair, between two
+// different buffers; and the head's vocab all-gather (GL0.5) rides the same slots when that job
+// lands).
 #pragma once
 
 #include "glimmer/kernels/glm_tp.hpp"
@@ -70,7 +72,35 @@ struct GlmTpCommConfig {
     size_t bounce_chunk_bytes = 8ull << 20;       ///< the bounce ring's slot size (CommConfig's figure)
     size_t bounce_ring_slots = 2;                 ///< the ring's depth (ping-pong)
     int64_t stall_polls = 1024;                   ///< the bounded wait budget before a stalled member is refused
+    // ---- the fused reduce-scatter + all-gather (PLAN-gl-speed-collectives; DS4's ar_rs shape) -----------
+    // Off by default: all_reduce / push_reduce / complete_reduce below are then exactly today's path.  On
+    // (and size > 1) the group's sum runs as a reduce-scatter + all-gather instead of every member summing
+    // every element: each member sums ONLY its own chunk in member order (glm_tp_sum's one body, so the
+    // bits are the same), pushes that chunk-sum to every peer, and assembles the full sum from the peers'
+    // chunk-sums.  The per-member add work drops from nm x n to n (each element is summed once, by its
+    // chunk's owner) - DS4's ar_rs_kernel's reason ("each member reads about two rows ... where every
+    // member reading every other row grows with nm", src/ds4/ds4_kernels.cu:3746-3750).  It needs three
+    // buffers beyond the recv slots (the chunk-sums are a second exchange, a second sync point, so the
+    // walk drives it in three phases - push, reduce_chunk, complete_chunk):
+    bool fused = false;                           ///< run the sum as the fused reduce-scatter + all-gather
+    void* sums = nullptr;                         ///< this member's chunk-sum buffer: [size] chunk regions,
+                                                  ///  glm_tp_chunk_stride(max_bytes, dtype, size) elements each
+    void** peers_sums = nullptr;                  ///< [size] every member's sums buffer, same layout (unified
+                                                  ///  addressing - the recv slots' peers_recv pattern)
+    uint64_t* sums_flags = nullptr;               ///< host-visible [size][slots]: sums_flags[from * slots + slot]
+                                                  ///  is the seq that member's chunk-sum of that slot delivered
 };
+
+/// The fused path's chunk stride: the elements one chunk region holds - enough for the largest chunk of
+/// the widest sum the receive slots carry (max_bytes / dtype_bytes cut into `size` contiguous pieces,
+/// rounded up).  The sums buffer is size * this * dtype_bytes (the caller sizes it; the Comm only reads
+/// and writes within it).  0 when the inputs cannot give one.
+inline int64_t glm_tp_chunk_stride(int64_t max_bytes, saguaro::exec::DType dt, int64_t size) {
+    const int64_t per = saguaro::exec::dtype_bytes(dt);
+    if (per <= 0 || size < 1 || max_bytes <= 0) return 0;
+    const int64_t n = max_bytes / per;
+    return (n + size - 1) / size;
+}
 
 /// One member of a TP group's Comm (Q7's family-local PeerComm / HostBounce, behind exec::Comm).
 /// size == 1 is the one-card case (NullComm's own); the verbs otherwise answer false while invalid.
@@ -95,6 +125,10 @@ public:
         recv_ = cfg.recv;
         peers_recv_ = cfg.peers_recv;
         flags_ = cfg.flags;
+        fused_ = cfg.fused;
+        sums_ = cfg.sums;
+        peers_sums_ = cfg.peers_sums;
+        sums_flags_ = cfg.sums_flags;
         if (size_ == 1) {
             valid_ = true;
             return;
@@ -102,6 +136,12 @@ public:
         if (devices_ == nullptr || recv_ == nullptr || peers_recv_ == nullptr || flags_ == nullptr) return;
         for (int j = 0; j < size_; ++j)
             if (peers_recv_[j] == nullptr) return;
+        // the fused path's three buffers beyond the recv slots (the header's note on the config)
+        if (fused_) {
+            if (sums_ == nullptr || peers_sums_ == nullptr || sums_flags_ == nullptr) return;
+            for (int j = 0; j < size_; ++j)
+                if (peers_sums_[j] == nullptr) return;
+        }
         // the per-pair fallback: a Peer kind without P2P is the bounce (make_comm's one sentence)
         bool bounce = false;
         for (int j = 0; j < size_; ++j) {
@@ -234,7 +274,151 @@ public:
         return true;
     }
 
+    /// Whether this Comm runs the fused reduce-scatter + all-gather (the config's `fused`, a group of more
+    /// than one, the sums buffers in place).  The walk reads this to drive the three phases; false is the
+    /// unfused path (push_reduce then complete_reduce), exactly today's.
+    bool fused() const { return valid_ && fused_ && size_ > 1; }
+
+    /// Phase 2 of the fused sum (only after push_reduce, only when fused()): wait the peers' partials,
+    /// then sum THIS member's chunk of the pending reduce in member order - glm_tp_sum's one body over the
+    /// chunk's slice of every member's partial, so the bits are the unfused path's - into this member's
+    /// chunk region of `sums`, push that chunk-sum into every peer's `sums` at this member's region, and
+    /// stamp the sums flag.  The per-member add work is the chunk's n/size elements, not the whole n (DS4's
+    /// ar_rs_kernel's reason, src/ds4/ds4_kernels.cu:3746-3750).  Returns false on a refusal (an invalid /
+    /// unfused Comm, no pending reduce, a stalled member - logged, D-054, never a hang).
+    bool reduce_chunk(saguaro::exec::Stream s, saguaro::exec::Buffer buf) {
+        if (!fused()) return false;
+        if (!pending_) return false;
+        if (pending_bytes_ == 0) return true;   // a group of one / an empty reduce has nothing to move
+        if (buf == nullptr) return false;
+        const int slot = pending_slot_;
+        const uint64_t seq = seq_;
+        for (int j = 0; j < size_; ++j) {
+            if (j == rank_) continue;
+            if (!wait_peer(j, slot, seq)) return stall_refuse("the reduce-scatter", j, slot, seq);
+        }
+        const size_t per = saguaro::exec::dtype_bytes(pending_dt_);
+        const int64_t n = (int64_t) (pending_bytes_ / per);
+        const int64_t stride = glm_tp_chunk_stride((int64_t) max_bytes_, pending_dt_, size_);
+        int64_t c0 = 0, c1 = 0;
+        chunk_range(rank_, n, size_, &c0, &c1);
+        const int64_t nc = c1 - c0;
+        // my chunk-sum, in member order, into my chunk region of `sums` (the in-place form: p[rank] is my
+        // own partial's chunk slice, the peers' are their recv slots' - the same slices complete_reduce sums)
+        char* my_sum = static_cast<char*>(sums_) + (size_t) rank_ * (size_t) stride * per;
+        if (pending_dt_ == saguaro::exec::DType::Float32) {
+            GlmTpPartsF32 parts{};
+            for (int j = 0; j < size_; ++j)
+                parts.p[j] = j == rank_ ? static_cast<const float*>(buf) + c0
+                                        : reinterpret_cast<const float*>(slot_at(slot, j)) + c0;
+            glm_tp_sum_f32(parts, size_, reinterpret_cast<float*>(my_sum), nc, s);
+        } else {
+            GlmTpPartsF16 parts{};
+            for (int j = 0; j < size_; ++j)
+                parts.p[j] = j == rank_ ? static_cast<const uint16_t*>(buf) + c0
+                                        : reinterpret_cast<const uint16_t*>(slot_at(slot, j)) + c0;
+            glm_tp_sum_f16(parts, size_, reinterpret_cast<uint16_t*>(my_sum), nc, s);
+        }
+        // my chunk-sum out to every peer's sums buffer at my region (the peer copy or the bounce, push's shape)
+        for (int j = 0; j < size_; ++j) {
+            if (j == rank_) continue;
+            if (!push_sums(s, j, my_sum, (size_t) nc * per, rank_, stride, per)) return false;
+        }
+        devices_->stream_sync(s);
+        sums_flags_[(size_t) rank_ * (size_t) slots_ + (size_t) slot] = seq;
+        return true;
+    }
+
+    /// Phase 3 of the fused sum (only after reduce_chunk): wait the peers' chunk-sums (bounded - a stalled
+    /// member is refused and logged, D-054), then gather this member's `sums` regions - its own chunk it
+    /// summed, the peers' it was pushed - into `buf` in place, so `buf` holds the group's sum exactly where
+    /// complete_reduce would have left it.  Returns false on a refusal.
+    bool complete_chunk(saguaro::exec::Stream s, saguaro::exec::Buffer buf) {
+        if (!fused()) return false;
+        if (!pending_) return false;
+        if (pending_bytes_ == 0) {
+            pending_ = false;
+            return true;
+        }
+        if (buf == nullptr) return false;
+        const int slot = pending_slot_;
+        const uint64_t seq = seq_;
+        for (int j = 0; j < size_; ++j) {
+            if (j == rank_) continue;
+            if (!wait_sums_peer(j, slot, seq)) return stall_refuse("the all-gather", j, slot, seq);
+        }
+        const size_t per = saguaro::exec::dtype_bytes(pending_dt_);
+        const int64_t n = (int64_t) (pending_bytes_ / per);
+        const int64_t stride = glm_tp_chunk_stride((int64_t) max_bytes_, pending_dt_, size_);
+        const int dev = devs_[rank_];
+        for (int i = 0; i < size_; ++i) {
+            int64_t c0 = 0, c1 = 0;
+            chunk_range(i, n, size_, &c0, &c1);
+            const size_t bytes = (size_t) (c1 - c0) * per;
+            char* const src = static_cast<char*>(sums_) + (size_t) i * (size_t) stride * per;
+            // one device copy a chunk (a memcpy on the CPU / fake layer, a D2D on a card - the same address
+            // space: this member's sums and this member's buf)
+            if (devices_->copy(static_cast<char*>(buf) + (size_t) c0 * per, dev, src, dev, bytes,
+                               saguaro::exec::CopyKind::DeviceToDevice, s) != 0)
+                return false;
+        }
+        pending_ = false;
+        return true;
+    }
+
 private:
+    /// The logged refusal a stalled member earns (D-054): one line per stalled member, then false - the
+    /// caller's refusal, never a hang.  `where` names the phase (the reduce-scatter's push or the
+    /// all-gather's wait) so the line says which sync point stalled.
+    bool stall_refuse(const char* where, int j, int slot, uint64_t seq) {
+        std::fprintf(stderr,
+                     "glimmer tp: member %d stalled: %s's seq %llu slot %d has not been "
+                     "delivered within %lld polls - refused; this step ends with these numbers (D-054)\n",
+                     j, where, (unsigned long long) seq, slot, (long long) stall_polls_);
+        pending_ = false;
+        return false;
+    }
+
+    /// Member r's chunk of `n` elements cut into `size` contiguous pieces: [c0, c1), the first n % size
+    /// pieces one element larger (the remainder spread - DS4's ar_rs_kernel cuts its row the same way).
+    static void chunk_range(int64_t r, int64_t n, int64_t size, int64_t* c0, int64_t* c1) {
+        const int64_t base = n / size, rem = n % size;
+        *c0 = r * base + (r < rem ? r : rem);
+        *c1 = *c0 + base + (r < rem ? 1 : 0);
+    }
+
+    /// One member's chunk-sum out to peer j's sums buffer at this member's region: the peer copy or the
+    /// chunked bounce through the pinned ring - push's move shape with the dst an explicit sums region.
+    bool push_sums(saguaro::exec::Stream s, int j, const void* src, size_t bytes, int region, int64_t stride,
+                   int64_t per) {
+        using namespace saguaro::exec;
+        char* const dst = static_cast<char*>(peers_sums_[j]) + (size_t) region * (size_t) stride * (size_t) per;
+        const int ld = devs_[rank_], rd = devs_[j];
+        if (links_[j] == CommKind::Peer) {
+            return devices_->copy(dst, rd, src, ld, bytes, CopyKind::DeviceToDevice, s) == 0;
+        }
+        const BouncePlan bp = bounce_plan(bytes, chunk_);
+        if (bp.chunks == 0) return false;
+        for (size_t c = 0; c < bp.chunks; ++c) {
+            const size_t off = c * chunk_;
+            const size_t len = c + 1 == bp.chunks ? bp.tail_bytes : chunk_;
+            void* const sl = ring_[c % ring_.size()];
+            if (devices_->copy(sl, -1, static_cast<const char*>(src) + off, ld, len, CopyKind::DeviceToHost, s) != 0)
+                return false;
+            if (devices_->copy(dst + off, rd, sl, -1, len, CopyKind::HostToDevice, s) != 0) return false;
+        }
+        return true;
+    }
+
+    /// The bounded wait for a peer's chunk-sum (sums_flags' shape of wait_peer): the peer's row has
+    /// reached our seq, or the budget is spent (the caller's refusal - D-054's logged end, never a hang).
+    bool wait_sums_peer(int j, int slot, uint64_t seq) {
+        const uint64_t* const f = sums_flags_ + (size_t) j * (size_t) slots_ + (size_t) slot;
+        for (int64_t t = 0; t < stall_polls_; ++t)
+            if (*f >= seq) return true;
+        return false;
+    }
+
     char* slot_at(int slot, int from) {
         return static_cast<char*>(recv_) + ((size_t) slot * (size_t) size_ + (size_t) from) * max_bytes_;
     }
@@ -282,6 +466,7 @@ private:
     uint64_t seq_ = 0;
     bool valid_ = false;
     bool pending_ = false;
+    bool fused_ = false;
     int pending_slot_ = 0;
     saguaro::exec::DType pending_dt_ = saguaro::exec::DType::Float32;
     size_t pending_bytes_ = 0;
@@ -291,6 +476,9 @@ private:
     void* recv_ = nullptr;
     void** peers_recv_ = nullptr;
     uint64_t* flags_ = nullptr;
+    void* sums_ = nullptr;
+    void** peers_sums_ = nullptr;
+    uint64_t* sums_flags_ = nullptr;
     std::vector<void*> ring_;
 };
 

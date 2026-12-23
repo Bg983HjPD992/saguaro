@@ -11,6 +11,13 @@
 // across consecutive sums, the refusals (an over-wide sum, an odd dtype, a dead ring), the one-card
 // group, and the stall: a member that never pushes is refused with a logged line and no hang, and a
 // fresh group with the member in it then sums fine.
+//
+// PLAN-gl-speed-tp's two rows ride here too: the family's stage hand-off (glm_handoff.hpp - the
+// async push's point-to-point half: the two phases, the peer copy / chunked bounce shapes, the fused
+// payload in one transfer per destination, the refusals) and the booking of the two 4-card layouts'
+// per-step transfer shapes on mangonel's 2+2 facts (TP4's collectives cross the sockets over the
+// bounce; TP2 x 2's never leave their pairs - the only bounce is the hand-off).
+#include "glimmer/kernels/glm_handoff.hpp"
 #include "glimmer/kernels/glm_tp.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 
@@ -108,12 +115,20 @@ struct Group {
     std::vector<uint64_t> flags;            // [size][slots], shared
     std::vector<void*> peer_ptrs;           // [size] the recvs' addresses (the config's peers_recv)
     std::vector<std::unique_ptr<GlmTpComm>> comms;
+    // the fused path's chunk-sum exchange (PLAN-gl-speed-collectives): per member a chunk-sum buffer
+    // ([size] regions of glm_tp_chunk_stride elements), the peers' pointers, the sums flags.  Allocated +
+    // wired only when build's `fused` is set; the unfused tests never touch them.
+    std::vector<std::vector<char>> sums;
+    std::vector<void*> peer_sums_ptrs;
+    std::vector<uint64_t> sums_flags;
+    bool fused = false;
 
     void build(int size_, std::vector<std::vector<ex::CommKind>> links, int64_t max_bytes_, int slots_ = 2,
-               size_t chunk = 16, bool fail_pin = false) {
+               size_t chunk = 16, bool fail_pin = false, bool fused_ = false) {
         size = size_;
         max_bytes = max_bytes_;
         slots = slots_;
+        fused = fused_;
         dev.fail_pin = fail_pin;
         for (int a = 0; a < size; ++a)
             for (int b = 0; b < size; ++b)
@@ -123,6 +138,17 @@ struct Group {
         flags.assign((size_t) size * slots, 0);
         peer_ptrs.assign(size, nullptr);
         for (int j = 0; j < size; ++j) peer_ptrs[j] = recvs[j].data();
+        // the fused path's sums: [size] chunk regions a member, sized for the widest sum the slots carry
+        // (F32's stride; F16's is twice the elements at half the bytes - the same buffer)
+        sums.assign(size, {});
+        peer_sums_ptrs.assign(size, nullptr);
+        sums_flags.assign((size_t) size * slots, 0);
+        if (fused) {
+            const int64_t stride = glm_tp_chunk_stride(max_bytes, ex::DType::Float32, size);
+            const size_t sums_bytes = (size_t) size * (size_t) stride * sizeof(float);
+            for (int m = 0; m < size; ++m) sums[m].assign(sums_bytes, 0);
+            for (int j = 0; j < size; ++j) peer_sums_ptrs[j] = sums[j].data();
+        }
         comms.clear();
         for (int m = 0; m < size; ++m) {
             GlmTpCommConfig cfg;
@@ -140,6 +166,12 @@ struct Group {
             cfg.bounce_chunk_bytes = chunk;
             cfg.bounce_ring_slots = 2;
             cfg.stall_polls = 64;
+            cfg.fused = fused;
+            if (fused) {
+                cfg.sums = sums[m].data();
+                cfg.peers_sums = peer_sums_ptrs.data();
+                cfg.sums_flags = sums_flags.data();
+            }
             comms.push_back(std::make_unique<GlmTpComm>(cfg));
         }
     }
@@ -152,6 +184,20 @@ struct Group {
             if (m != skip) ok = comms[m]->push_reduce(nullptr, bufs[m].data(), bytes, dt) && ok;
         for (int m = 0; m < size; ++m)
             if (m != skip) ok = comms[m]->complete_reduce(nullptr, bufs[m].data()) && ok;
+        return ok;
+    }
+
+    /// The fused all-reduce, in its three phases (PLAN-gl-speed-collectives): every member pushes its
+    /// partial, then every member reduce-chunks (sums its own chunk + pushes that chunk-sum), then every
+    /// member completes (gathers the peers' chunk-sums).  `skip` stalls a member at the push, as run_all's.
+    bool run_all_fused(ex::DType dt, size_t bytes, int skip = -1) {
+        bool ok = true;
+        for (int m = 0; m < size; ++m)
+            if (m != skip) ok = comms[m]->push_reduce(nullptr, bufs[m].data(), bytes, dt) && ok;
+        for (int m = 0; m < size; ++m)
+            if (m != skip) ok = comms[m]->reduce_chunk(nullptr, bufs[m].data()) && ok;
+        for (int m = 0; m < size; ++m)
+            if (m != skip) ok = comms[m]->complete_chunk(nullptr, bufs[m].data()) && ok;
         return ok;
     }
 };
@@ -440,6 +486,302 @@ int main() {
         g3.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 64);
         CHECK(g3.comms[0]->push_reduce(nullptr, g3.bufs[0].data(), 16, ex::DType::Float32));
         CHECK(!g3.comms[0]->push_reduce(nullptr, g3.bufs[0].data(), 16, ex::DType::Float32));
+    }
+
+    // ---- PLAN-gl-speed-collectives: the fused reduce-scatter + all-gather (DS4's ar_rs shape,
+    // src/ds4/ds4_kernels.cu:3746).  The group's sum runs as three phases - push the partials, then every
+    // member reduce-chunks (sums ITS OWN chunk in member order and pushes that chunk-sum), then every
+    // member gathers the peers' chunk-sums.  Held: the bits are the unfused path's bitwise (sum_f32_ref /
+    // sum_f16_ref, identical on every member - the switch's two arms agree), the per-member add work is
+    // the chunk's not the whole's, a stalled member is refused at the chunk phase (D-054, no hang), and a
+    // fused group without its sums buffers is invalid. ----
+    {
+        // TP2, all-Peer, F32: the fused sum is the member-order sum bitwise, on both members
+        Group gf;
+        gf.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 256, 2, 16, false, true);
+        CHECK(gf.comms[0]->valid() && gf.comms[0]->fused());
+        Rng rng;
+        for (int m = 0; m < 2; ++m)
+            for (size_t i = 0; i < 16; ++i) gf.bufs[m][i] = rng.next() * (m == 0 ? 1.0f : 0.5f);
+        std::vector<float> want(16);
+        sum_f32_ref(gf.bufs, want, 16);
+        const std::vector<std::vector<float>> gf_parts = gf.bufs;   // the partials, before the sum overwrites them
+        CHECK(gf.run_all_fused(ex::DType::Float32, 64));
+        for (int m = 0; m < 2; ++m)
+            for (size_t i = 0; i < 16; ++i) CHECK(gf.bufs[m][i] == want[i], "fused member %d element %zu", m, i);
+        // the fused path moved the partials AND the chunk-sums (the second exchange): more copies than the
+        // unfused path's two, and a chunk-sum push per member (n/2 = 8 floats = 32 B each here)
+        CHECK(gf.dev.copies.size() > 2);
+        size_t chunk_pushes = 0;
+        for (const auto& c : gf.dev.copies)
+            if (c.bytes == 32) ++chunk_pushes;   // the 8-float chunk-sums (pushed + gathered)
+        CHECK(chunk_pushes >= 2);
+        // the SAME partials through the UNFUSED path land the same bits (the switch's two arms agree)
+        Group gu;
+        gu.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 256);
+        for (int m = 0; m < 2; ++m)
+            for (size_t i = 0; i < 16; ++i) gu.bufs[m][i] = gf_parts[m][i];
+        CHECK(gu.run_all(ex::DType::Float32, 64));
+        for (int m = 0; m < 2; ++m)
+            for (size_t i = 0; i < 16; ++i) CHECK(gu.bufs[m][i] == want[i], "unfused member %d element %zu", m, i);
+
+        // TP4, mangonel's 2+2 mixed links (pairs Peer, across sockets HostBounce): the fused sum is still
+        // the member-order sum bitwise, and the chunk-sums ride the same per-pair links as the partials
+        Group g4;
+        std::vector<std::vector<ex::CommKind>> links(4);
+        for (int m = 0; m < 4; ++m) {
+            links[m].assign(4, ex::CommKind::HostBounce);
+            for (int j = 0; j < 4; ++j)
+                if (j != m) links[m][j] = (m / 2) == (j / 2) ? ex::CommKind::Peer : ex::CommKind::HostBounce;
+        }
+        g4.build(4, links, 512, 2, 32, false, true);
+        CHECK(g4.comms[0]->valid() && g4.comms[0]->fused());
+        Rng rng4;
+        for (int m = 0; m < 4; ++m)
+            for (size_t i = 0; i < 32; ++i) g4.bufs[m][i] = rng4.next() * (1.0f + (float) m);
+        std::vector<float> want4(32);
+        sum_f32_ref(g4.bufs, want4, 32);
+        CHECK(g4.run_all_fused(ex::DType::Float32, 128));
+        for (int m = 0; m < 4; ++m)
+            for (size_t i = 0; i < 32; ++i) CHECK(g4.bufs[m][i] == want4[i], "fused TP4 member %d element %zu", m, i);
+        // no peer copy crosses a socket (the within-pair rule holds for the chunk-sums too)
+        bool cross_peer = false;
+        for (const auto& c : g4.dev.copies)
+            if (c.kind == ex::CopyKind::DeviceToDevice && ((int) c.dst_dev / 2) != ((int) c.src_dev / 2))
+                cross_peer = true;
+        CHECK(!cross_peer);
+
+        // TP2, F16: DS4's arithmetic bitwise through the fused path too (a clamping partial + a NaN)
+        Group g16;
+        g16.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 256, 2, 16, false, true);
+        std::vector<uint16_t> p0(16), p1(16);
+        Rng rng16;
+        for (int i = 0; i < 16; ++i) {
+            p0[i] = maya::kernels::f16_from_f32(rng16.next() * 4.0f);
+            p1[i] = maya::kernels::f16_from_f32(rng16.next() * 0.25f);
+        }
+        p1[3] = maya::kernels::f16_from_f32(70000.0f);
+        p1[7] = 0x7FC0u;
+        std::memcpy(g16.bufs[0].data(), p0.data(), 32);
+        std::memcpy(g16.bufs[1].data(), p1.data(), 32);
+        std::vector<std::vector<uint16_t>> parts16 = {p0, p1};
+        CHECK(g16.run_all_fused(ex::DType::Float16, 32));
+        for (int m = 0; m < 2; ++m) {
+            const uint16_t* out = reinterpret_cast<const uint16_t*>(g16.bufs[m].data());
+            for (int i = 0; i < 16; ++i)
+                CHECK(out[i] == sum_f16_ref(parts16, (size_t) i), "fused F16 member %d element %d", m, i);
+        }
+
+        // the stall at the chunk phase: a member that pushes but never reduce-chunks is refused at the
+        // all-gather (D-054, logged, no hang) - the partial landed, the chunk-sum did not
+        {
+            Group gs;
+            gs.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 256, 2, 16, false,
+                     true);
+            for (int m = 0; m < 2; ++m)
+                for (size_t i = 0; i < 16; ++i) gs.bufs[m][i] = 1.0f + (float) i;
+            CHECK(gs.comms[0]->push_reduce(nullptr, gs.bufs[0].data(), 64, ex::DType::Float32));
+            CHECK(gs.comms[1]->push_reduce(nullptr, gs.bufs[1].data(), 64, ex::DType::Float32));
+            CHECK(gs.comms[0]->reduce_chunk(nullptr, gs.bufs[0].data()));   // member 0 chunks + pushes
+            // member 1 never reduce-chunks: member 0's complete_chunk waits for member 1's chunk-sum and
+            // is refused (the bounded poll, stall_polls = 64), logged
+            std::string err = capture_stderr([&] { CHECK(!gs.comms[0]->complete_chunk(nullptr, gs.bufs[0].data())); });
+            CHECK(err.find("stalled") != std::string::npos);
+            CHECK(err.find("all-gather") != std::string::npos);
+        }
+
+        // the config refuses a fused group without its sums buffers, and the chunk verbs answer false on
+        // an unfused Comm (the caller drives the right phases for the path it built)
+        {
+            GlmTpCommConfig cfg;
+            cfg.rank = 0;
+            cfg.size = 2;
+            cfg.devs = {0, 1};
+            cfg.links = {ex::CommKind::Peer, ex::CommKind::Peer};
+            FakeDevice dv;
+            dv.p2p[{0, 1}] = true;
+            cfg.devices = &dv;
+            std::vector<char> recv0((size_t) 2 * 2 * 64, 0), recv1 = recv0;
+            std::vector<void*> pr = {recv0.data(), recv1.data()};
+            std::vector<uint64_t> fl(4, 0);
+            cfg.recv = recv0.data();
+            cfg.peers_recv = pr.data();
+            cfg.flags = fl.data();
+            cfg.max_bytes = 64;
+            cfg.slots = 2;
+            cfg.fused = true;   // but no sums / peers_sums / sums_flags
+            CHECK(!GlmTpComm(cfg).valid());
+            Group gu;
+            gu.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 256);
+            CHECK(!gu.comms[0]->fused());
+            CHECK(!gu.comms[0]->reduce_chunk(nullptr, gu.bufs[0].data()));
+            CHECK(!gu.comms[0]->complete_chunk(nullptr, gu.bufs[0].data()));
+        }
+    }
+
+    // ---- glm_handoff.hpp: the family's stage hand-off (PLAN-gl-speed-tp's async pushes): the Comm's
+    // two phases over a point-to-point pair - one peer copy within a socket pair, the chunked bounce
+    // across it, the fused payload in ONE transfer per destination, the refusals (PLAT-5) ----
+    {
+        FakeDevice dev;
+        dev.p2p[{0, 1}] = true;
+        std::vector<float> src(16), dst(16, 0.0f);
+        for (int i = 0; i < 16; ++i) src[i] = (float) i;
+        GlmHandoffConfig c;
+        c.kind = ex::CommKind::Peer;
+        c.src = 0;
+        c.dst = 1;
+        c.devices = &dev;
+        GlmHandoff h(c);
+        CHECK(h.valid() && h.kind() == ex::CommKind::Peer);
+        CHECK(h.push(nullptr, dst.data(), src.data(), 64));
+        CHECK(!h.push(nullptr, dst.data(), src.data(), 64));   // one outstanding per hand-off
+        CHECK(h.complete(nullptr));
+        CHECK(!h.complete(nullptr));                           // nothing pending now
+        CHECK(h.moved() == 64);
+        CHECK(dev.copies.size() == 1);
+        CHECK(dev.copies[0].kind == ex::CopyKind::DeviceToDevice);
+        CHECK(dev.copies[0].bytes == 64 && dev.copies[0].dst_dev == 1 && dev.copies[0].src_dev == 0);
+        CHECK(dev.syncs >= 1);
+        CHECK(dst == src);   // the fake's copies MOVE the bytes
+        // 0 bytes: the push queues nothing, the complete succeeds (the Comm's zero-byte case)
+        CHECK(h.push(nullptr, dst.data(), src.data(), 0));
+        CHECK(h.complete(nullptr));
+        CHECK(dev.copies.size() == 1);
+        // the bounce shape: the payload chunked through the pinned ring, both legs per chunk
+        FakeDevice dev2;
+        GlmHandoffConfig c2;
+        c2.kind = ex::CommKind::HostBounce;
+        c2.src = 0;
+        c2.dst = 1;
+        c2.devices = &dev2;
+        c2.bounce_chunk_bytes = 16;
+        GlmHandoff h2(c2);
+        CHECK(h2.valid() && h2.kind() == ex::CommKind::HostBounce);
+        std::vector<float> s2(10, 3.0f), d2(10, 0.0f);   // 40 bytes over 16-byte chunks
+        CHECK(h2.push(nullptr, d2.data(), s2.data(), 40));
+        CHECK(h2.complete(nullptr));
+        CHECK(h2.moved() == 40);
+        CHECK(dev2.copies.size() == 6);   // 3 chunks (16 + 16 + 8) x 2 legs
+        size_t i = 0;
+        const size_t lens[3] = {16, 16, 8};
+        for (int ch = 0; ch < 3; ++ch) {
+            CHECK(dev2.copies[i].kind == ex::CopyKind::DeviceToHost && dev2.copies[i].bytes == lens[ch]);
+            CHECK(dev2.copies[i + 1].kind == ex::CopyKind::HostToDevice && dev2.copies[i + 1].bytes == lens[ch]);
+            i += 2;
+        }
+        CHECK(d2 == s2);
+        // the per-pair fallback: a Peer kind without P2P rides the bounce (GlmTpComm's one sentence)
+        FakeDevice dev3;   // no p2p recorded
+        GlmHandoffConfig c3 = c;
+        c3.devices = &dev3;
+        GlmHandoff h3(c3);
+        CHECK(h3.valid() && h3.kind() == ex::CommKind::HostBounce);
+        // the refusals: no device layer, a card to itself, a ring that will not pin
+        GlmHandoffConfig bad;
+        CHECK(!GlmHandoff(bad).valid());
+        GlmHandoffConfig same = c;
+        same.dst = 0;
+        CHECK(!GlmHandoff(same).valid());
+        FakeDevice dev4;
+        dev4.fail_pin = true;
+        GlmHandoffConfig c4;
+        c4.kind = ex::CommKind::HostBounce;
+        c4.src = 0;
+        c4.dst = 1;
+        c4.devices = &dev4;
+        GlmHandoff h4(c4);
+        CHECK(!h4.valid());
+        CHECK(!h4.push(nullptr, dst.data(), src.data(), 16));
+        CHECK(!h4.complete(nullptr));
+        CHECK(dev4.unpins == 0);   // the dead ring left nothing pinned
+    }
+
+    // ---- PLAN-gl-speed-tp's booking: the two 4-card layouts' per-step transfer shapes on mangonel's
+    // 2+2 facts (P2P within 0-1 / 2-3 only).  TP4: one group of four over the mixed links - every
+    // within-pair leg a peer copy, every cross-socket push the chunked bounce (GR11: the collectives
+    // cross the sockets); TP2 x 2: two TP2 groups inside the pairs - no collective ever leaves its
+    // pair, and the only bounce in a step is the stage hand-off: one fused transfer per destination
+    // (a token crosses the socket once). ----
+    {
+        const size_t SUM = 128;   // the sum's bytes (the test's slot figures)
+        // TP4, mangonel's measured 2+2 links (the mixed-group section's shape), one all-reduce
+        Group g4;
+        std::vector<std::vector<ex::CommKind>> links(4);
+        for (int m = 0; m < 4; ++m) {
+            links[m].assign(4, ex::CommKind::HostBounce);
+            for (int j = 0; j < 4; ++j)
+                if (j != m) links[m][j] = (m / 2) == (j / 2) ? ex::CommKind::Peer : ex::CommKind::HostBounce;
+        }
+        g4.build(4, links, 512, 2, 32);
+        for (int m = 0; m < 4; ++m)
+            for (size_t k = 0; k < 32; ++k) g4.bufs[m][k] = 1.0f + (float) k;
+        CHECK(g4.run_all(ex::DType::Float32, SUM));
+        size_t d2d = 0, legs = 0;
+        bool cross_peer = false;
+        for (const auto& cp : g4.dev.copies) {
+            if (cp.kind == ex::CopyKind::DeviceToDevice) {
+                ++d2d;
+                if (((int) cp.dst_dev / 2) != ((int) cp.src_dev / 2)) cross_peer = true;
+            } else {
+                ++legs;
+            }
+        }
+        CHECK(d2d == 4);     // the four within-pair peer copies (one a member)
+        CHECK(!cross_peer);  // no peer copy crosses a socket
+        CHECK(legs == 64);   // 4 members x 2 cross-socket peers x 4 chunks (128 / 32) x 2 legs
+        // TP2 x 2: two TP2 groups inside the pairs - the collectives never leave the pair
+        for (int grp = 0; grp < 2; ++grp) {
+            Group g2;
+            g2.build(2, {all_links(2, ex::CommKind::Peer), all_links(2, ex::CommKind::Peer)}, 512, 2, 32);
+            for (int m = 0; m < 2; ++m)
+                for (size_t k = 0; k < 32; ++k) g2.bufs[m][k] = 2.0f + (float) k;
+            CHECK(g2.run_all(ex::DType::Float32, SUM));
+            CHECK(g2.dev.copies.size() == 2);   // one peer copy a member, no bounce
+            for (const auto& cp : g2.dev.copies) {
+                CHECK(cp.kind == ex::CopyKind::DeviceToDevice);
+                CHECK(((int) cp.dst_dev / 2) == ((int) cp.src_dev / 2));
+            }
+        }
+        // the hand-off across the sockets (mangonel's boundary): the fused payload - x then cur, one
+        // transfer per destination - chunked through the pinned ring
+        const size_t PAY = 128;
+        FakeDevice hdev;
+        std::vector<char> hand(PAY), rx(PAY, 0);
+        for (size_t k = 0; k < PAY; ++k) hand[k] = (char) (k + 1);
+        GlmHandoffConfig hc;
+        hc.kind = ex::CommKind::HostBounce;
+        hc.src = 1;
+        hc.dst = 2;
+        hc.devices = &hdev;
+        hc.bounce_chunk_bytes = 32;
+        GlmHandoff hbc(hc);
+        CHECK(hbc.valid() && hbc.kind() == ex::CommKind::HostBounce);
+        CHECK(hbc.push(nullptr, rx.data(), hand.data(), PAY));   // ONE push: the whole payload
+        CHECK(hbc.complete(nullptr));
+        CHECK(hbc.moved() == PAY);
+        CHECK(hdev.copies.size() == 8);   // 4 chunks x 2 legs - one transfer per destination
+        CHECK(std::memcmp(rx.data(), hand.data(), PAY) == 0);
+        // within a pair (the layer split inside a pair, or a single-pair box's boundary): one copy
+        FakeDevice hdev2;
+        hdev2.p2p[{1, 2}] = true;
+        GlmHandoffConfig hc2;
+        hc2.kind = ex::CommKind::Peer;
+        hc2.src = 1;
+        hc2.dst = 2;
+        hc2.devices = &hdev2;
+        GlmHandoff hpeer(hc2);
+        std::vector<char> rx2(PAY, 0);
+        CHECK(hpeer.push(nullptr, rx2.data(), hand.data(), PAY));
+        CHECK(hpeer.complete(nullptr));
+        CHECK(hdev2.copies.size() == 1 && hdev2.copies[0].bytes == PAY);   // one copy, the whole payload
+        CHECK(std::memcmp(rx2.data(), hand.data(), PAY) == 0);
+        // the plan's figures, booked from the shapes above (52 layers, 2 sums a layer, the step's width
+        // 1..16 at n_embd 6,656): TP4 pushes 104 x 4 x 2 cross-socket pairs of slots a step, every one
+        // the bounce; TP2 x 2 keeps all 104 collectives inside the pairs (2 peer copies a collective)
+        // and the hand-off takes 2 destinations x one fused transfer - a token crosses the socket once.
+        std::printf("booking: TP4 - 104 collectives/step, 832 cross-socket push pairs a step, every one "
+                    "the bounce; TP2 x 2 - 104 within-pair collectives + 2 fused hand-off transfers\n");
     }
 
     if (g_fail == 0) {

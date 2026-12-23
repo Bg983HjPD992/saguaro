@@ -151,6 +151,18 @@ if(MAYA_BUILD_TESTS)
   endif()
   add_test(NAME nemochonk_gdp_test COMMAND nemochonk_gdp_test)
   set_tests_properties(nemochonk_gdp_test PROPERTIES LABELS nemochonk)
+  # PLAN-nc-speed-gdp-fused: the fused decode chain's bit-identity test (the plan's unit test) - every
+  # fused entry against the plain chain it replaces, byte for byte, on random inputs, with the rows /
+  # positions / checkpoint / window dimensions, the declines and the NR2 draft-rollback identity through
+  # the fused step's in-kernel slots.  On a CUDA / HIP build the same binary runs the device kernels over
+  # host vectors like nemochonk_gdp_test does (NEMOCHONK_SYNC=1 below).
+  add_executable(nemochonk_gdp_fused_test tests/gdp_fused_test.cpp)
+  target_link_libraries(nemochonk_gdp_fused_test PRIVATE nemochonk_kernels)
+  if(MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP)
+    target_link_libraries(nemochonk_gdp_fused_test PRIVATE ${_maya_gpu_runtime_target})
+  endif()
+  add_test(NAME nemochonk_gdp_fused_test COMMAND nemochonk_gdp_fused_test)
+  set_tests_properties(nemochonk_gdp_fused_test PROPERTIES LABELS nemochonk)
   # N0.9's kernel tests: the synthetic ones (the rounding's tie / idempotence rules, the rows
   # dimension, the no-op contracts) need no fixtures; the golden-parity one walks the tiny model's
   # trunk with the library's own kernels and reads the tiny goldens like nemochonk_ref_test does.
@@ -177,6 +189,15 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(nemochonk_gdp_chunk_gate_test PRIVATE nemochonk_kernels)
   add_test(NAME nemochonk_gdp_chunk_gate_test COMMAND nemochonk_gdp_chunk_gate_test)
   set_tests_properties(nemochonk_gdp_chunk_gate_test PROPERTIES LABELS nemochonk)
+
+  # PLAN-nc-speed-mmvq: the GEMV rows-a-warp tables off card - the map per card key (sm_75 / sm_61 /
+  # gfx1201) and the dispatch's rules: the tables, the one switch (NEMOCHONK_MMVQ_IL), the env rows
+  # (NEMOCHONK_MMVQ_IL_ROWS), the tune hook and the rows-cover guard; no card, no GPU (the tables are the
+  # pure header the launchers read)
+  add_executable(nemochonk_mm_il_table_test tests/mm_il_table_test.cpp)
+  target_link_libraries(nemochonk_mm_il_table_test PRIVATE nemochonk_kernels)
+  add_test(NAME nemochonk_mm_il_table_test COMMAND nemochonk_mm_il_table_test)
+  set_tests_properties(nemochonk_mm_il_table_test PROPERTIES LABELS nemochonk)
 
   find_program(MAYA_PYTHON3 python3)
   if(MAYA_PYTHON3)
@@ -281,6 +302,14 @@ if(MAYA_BUILD_TESTS)
     target_link_libraries(nemochonk_model_test PRIVATE nemochonk_model nemochonk_ref maya_warnings)
     add_test(NAME nemochonk_model_test COMMAND nemochonk_model_test)
     set_tests_properties(nemochonk_model_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures LABELS nemochonk)
+    # N2: the verify rollback's replay arm against the snapshot arm's - the accepted state bit-identical on
+    # random inputs (the kernel's premise through the staged layout, the two arms over one golden's flow, the
+    # save / restore under the replay arm, the mode refusal)
+    add_executable(nemochonk_gdp_replay_test tests/gdp_replay_test.cpp)
+    target_link_libraries(nemochonk_gdp_replay_test PRIVATE nemochonk_model nemochonk_ref maya_warnings)
+    add_test(NAME nemochonk_gdp_replay_test COMMAND nemochonk_gdp_replay_test)
+    set_tests_properties(nemochonk_gdp_replay_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
+                     LABELS nemochonk)
     # N1.2: the placement, pure - the pack's prices, exec::choose's rows mapped to the family's stages, the cut
     add_executable(nemochonk_place_test tests/place_test.cpp)
     target_link_libraries(nemochonk_place_test PRIVATE nemochonk_ref maya_artifact maya_exec_comm maya_mem_planner maya_sample
@@ -357,6 +386,17 @@ if(MAYA_BUILD_TESTS)
     target_link_libraries(nemochonk_ep_merge_device_test PRIVATE nemochonk_model maya_warnings)
     add_test(NAME nemochonk_ep_merge_device_test COMMAND nemochonk_ep_merge_device_test)
     set_tests_properties(nemochonk_ep_merge_device_test PROPERTIES LABELS nemochonk-device)
+    # PLAN-nc-speed-mmvq: the GEMV rows-a-warp geometries on a card - every R / RPW the tables and the tune
+    # hook can name runs bit for bit the card's default run's output (the dense Q8_0 GEMVs' mm / mm_q8_multi,
+    # the experts' per-row and rows kernels over moe's own plan), the tables' "only speed" rule
+    # (docs/MMVQ_IL_TABLE.md:6-8) on the card's own bits.  It needs a card: label nemochonk-device, the
+    # manager runs it (a CPU-only build never registers it)
+    add_executable(nemochonk_mm_gemv_parity_device_test tests/mm_gemv_parity_device_test.cpp)
+    target_include_directories(nemochonk_mm_gemv_parity_device_test PRIVATE ${_maya_gpu_include_directories})
+    target_link_libraries(nemochonk_mm_gemv_parity_device_test PRIVATE nemochonk_model ${_maya_gpu_runtime_target}
+                                                                      maya_warnings)
+    add_test(NAME nemochonk_mm_gemv_parity_device_test COMMAND nemochonk_mm_gemv_parity_device_test)
+    set_tests_properties(nemochonk_mm_gemv_parity_device_test PROPERTIES LABELS nemochonk-device)
   endif()
   # N0.5: the device kernels' bodies on the CPU (their own subdirectory: it compiles kernels/dsa.cu as C++)
   add_subdirectory(tests/device)
@@ -364,7 +404,7 @@ endif()
 
 # the kernel tests hand the GPU entries host vectors (read through the driver's HMM): a null-stream call no
 # longer waits for its kernels (the model orders them on the stream), so these run with the debug host sync
-foreach(_t nemochonk_gdp_test nemochonk_dense_test nemochonk_gdp_chunk_test nemochonk_gdp_fixture_test nemochonk_dense_fixture_test nemochonk_gdp_chunk_fixture_test)
+foreach(_t nemochonk_gdp_test nemochonk_gdp_fused_test nemochonk_dense_test nemochonk_gdp_chunk_test nemochonk_gdp_fixture_test nemochonk_dense_fixture_test nemochonk_gdp_chunk_fixture_test)
   if(TEST ${_t})
     set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT NEMOCHONK_SYNC=1)
   endif()

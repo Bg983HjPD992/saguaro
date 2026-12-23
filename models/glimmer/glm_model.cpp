@@ -33,6 +33,7 @@
 #include "glimmer/kernels/cpu_slice.hpp"
 #include "glimmer/kernels/dflash2.hpp"
 #include "glimmer/kernels/glm_attn.hpp"
+#include "glimmer/kernels/glm_handoff.hpp"
 #include "glimmer/kernels/glm_store.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 #include "glimmer/kernels/head.hpp"
@@ -42,6 +43,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -112,12 +114,13 @@ enum Buf : int {
     B_VIEWS, B_PLAN,
     B_CPUP,                                             // the CPU slice's partial down, on the card
     B_HWIN,                                             // the head's vocab shard before its window copy
+    B_HAND,                                             // the stage hand-off's fused payload (x then cur)
     kNBuf
 };
 
 struct Dims {
     int64_t E = 0, hd = 0, heads = 0, kv_n = 0, qdim = 0, kdim = 0, f_n = 0, n_taps = 0, v_n = 0, ff = 0;
-    bool quant = false, cpu = false, hwin = false;
+    bool quant = false, cpu = false, hwin = false, handoff = false;
 };
 
 size_t buf_bytes(int b, const Dims& d, int64_t m) {
@@ -139,6 +142,7 @@ size_t buf_bytes(int b, const Dims& d, int64_t m) {
         case B_PLAN: return M * sizeof(gk::GlmAppendPlan);
         case B_CPUP: return d.cpu ? f(d.E) : 0;
         case B_HWIN: return d.hwin ? f(d.v_n) : 0;
+        case B_HAND: return d.handoff ? 2 * f(d.E) : 0;   // the hand-off's fused payload: x then cur
     }
     return 0;
 }
@@ -217,6 +221,20 @@ struct Work {
         return t;
     }
 };
+
+// SAGUARO_GLM_TP_FUSE: the fused TP collective's one switch (registered in serve/env_switches.py by
+// tools/gen_env_switch_table.py; read here, the model's build_comms).  =1 runs every TP group's sum as the
+// fused reduce-scatter + all-gather (glm_tp_comm.hpp's reduce_chunk / complete_chunk - DS4's ar_rs shape,
+// PLAN-gl-speed-collectives); unset or any other value keeps today's all-reduce (push_reduce /
+// complete_reduce), byte for byte.  The two paths land the same bits (the sum is glm_tp_sum's one body in
+// member order either way), so greedy output is identical - the switch is the card A/B's compare arm.
+bool fused_tp_switch() {
+    static const bool on = [] {
+        const char* v = std::getenv("SAGUARO_GLM_TP_FUSE");
+        return v != nullptr && v[0] == '1';
+    }();
+    return on;
+}
 
 }  // namespace
 
@@ -320,6 +338,7 @@ struct GlimmerModel::Impl {
         Work w;
         std::unique_ptr<gk::GlmTpComm> comm;
         DevBuf recv;                                // the comm's receive slots
+        DevBuf sums;                                // the fused path's chunk-sum buffer (PLAN-gl-speed-collectives)
         ~Member() {
             gm::set_device(g.dev);   // the buffers below free on their own card
             comm.reset();
@@ -352,7 +371,16 @@ struct GlimmerModel::Impl {
     // the TP groups' flags (host-visible; one array per stage)
     std::vector<std::vector<uint64_t>> flags;
     std::vector<std::vector<void*>> peers_recv;
+    // the fused path's chunk-sum exchange (PLAN-gl-speed-collectives): one sums-flag array + one peers'
+    // sums-pointer array per stage, parallel to flags / peers_recv; empty when the fused path is off
+    std::vector<std::vector<uint64_t>> sums_flags;
+    std::vector<std::vector<void*>> peers_sums;
     int64_t comm_cap = 0;
+
+    // the stage hand-offs (glm_handoff.hpp): per stage, one hand-off per next-stage member, built from
+    // that stage's first member (the pusher); the last stage's entry empty (PLAN-gl-speed-tp's async
+    // pushes - the walk pushes every one, then completes every one)
+    std::vector<std::vector<std::unique_ptr<gk::GlmHandoff>>> handoffs;
 
     // the CPU slice
     int cpu_type = -1;
@@ -607,6 +635,7 @@ struct GlimmerModel::Impl {
         d.cpu = placement.cpu_slice();
         d.v_n = g.v_n;
         d.hwin = g.v_n > 0 && !(one() && g.v_n == V);
+        d.handoff = placement.stages.size() > 1;   // a multi-stage placement hands its residual over
         mb.w.dev = g.dev;
     }
 
@@ -615,6 +644,9 @@ struct GlimmerModel::Impl {
         if (slots <= comm_cap) return;
         flags.assign(placement.stages.size(), {});
         peers_recv.assign(placement.stages.size(), {});
+        sums_flags.assign(placement.stages.size(), {});
+        peers_sums.assign(placement.stages.size(), {});
+        const bool fused = fused_tp_switch();
         for (size_t si = 0; si < placement.stages.size(); ++si) {
             const GlmStage& st = placement.stages[si];
             if (st.tp < 2) continue;
@@ -622,6 +654,17 @@ struct GlimmerModel::Impl {
             const int size = (int) st.members.size(), nslots = 2;
             flags[si].assign((size_t) size * nslots, 0);
             peers_recv[si].assign((size_t) size, nullptr);
+            // the fused path's chunk-sum exchange (PLAN-gl-speed-collectives): one sums-flag array + one
+            // peers' sums-pointer array per stage, and each member a chunk-sum buffer of [size] regions
+            // (glm_tp_chunk_stride elements a region).  Nothing is allocated when the switch is off - the
+            // unfused path is byte for byte today's.
+            size_t sums_bytes = 0;
+            if (fused) {
+                const int64_t stride = gk::glm_tp_chunk_stride(max_bytes, saguaro::exec::DType::Float32, size);
+                sums_bytes = (size_t) size * (size_t) stride * sizeof(float);
+                sums_flags[si].assign((size_t) size * nslots, 0);
+                peers_sums[si].assign((size_t) size, nullptr);
+            }
             std::vector<int> devs;
             for (int mi : st.members) {
                 Member& mb = M(mi);
@@ -630,6 +673,10 @@ struct GlimmerModel::Impl {
                 gm::set_device(mb.g.dev);
                 mb.recv.ensure((size_t) nslots * (size_t) size * (size_t) max_bytes);
                 peers_recv[si][(size_t) mb.g.rank] = mb.recv.p;
+                if (fused) {
+                    mb.sums.ensure(sums_bytes);
+                    peers_sums[si][(size_t) mb.g.rank] = mb.sums.p;
+                }
             }
             for (int mi : st.members) {
                 Member& mb = M(mi);
@@ -644,12 +691,44 @@ struct GlimmerModel::Impl {
                 c.flags = flags[si].data();
                 c.max_bytes = max_bytes;
                 c.slots = nslots;
+                c.fused = fused;
+                if (fused) {
+                    c.sums = mb.sums.p;
+                    c.peers_sums = peers_sums[si].data();
+                    c.sums_flags = sums_flags[si].data();
+                }
                 mb.comm = std::make_unique<gk::GlmTpComm>(c);
                 if (!mb.comm->valid())
                     throw std::runtime_error("the TP group's Comm on card " + std::to_string(mb.g.dev) + " is invalid");
             }
         }
         comm_cap = slots;
+    }
+
+    // The stage hand-offs (glm_handoff.hpp), one per next-stage member, from each stage's first member
+    // (the pusher - every member of a TP group holds the same residual after the group's last sum).  The
+    // link kind is the stage plan's handoff (row_plan / choose pick it per pair); a None takes the device
+    // layer's own pick inside the hand-off.  Built once at bind (the placement is fixed; the hand-off is
+    // stateless in slots, unlike the TP groups' Comms).
+    void build_handoffs() {
+        handoffs.clear();
+        handoffs.resize(placement.stages.size());
+        for (size_t si = 0; si + 1 < placement.stages.size(); ++si) {
+            const GlmStage& st = placement.stages[si];
+            Member& src = M(st.members.front());
+            for (int mi : placement.stages[si + 1].members) {
+                Member& dst = M(mi);
+                gk::GlmHandoffConfig c;
+                c.kind = st.handoff;
+                c.src = src.g.dev;
+                c.dst = dst.g.dev;
+                c.devices = gm::device_api();
+                handoffs[si].push_back(std::make_unique<gk::GlmHandoff>(c));
+                if (!handoffs[si].back()->valid())
+                    throw std::runtime_error("the stage hand-off from card " + std::to_string(src.g.dev) + " to card " +
+                                             std::to_string(dst.g.dev) + " is invalid");
+            }
+        }
     }
 
     void grow(int64_t m) {
@@ -723,6 +802,7 @@ struct GlimmerModel::Impl {
             bind_drafter(dm, &weight_bytes_of[(size_t) placement.drafter_member]);
             dm.w.d.n_taps = n_taps;
         }
+        build_handoffs();
 
         spec = describe_placed(pack, placement, kv_override, with_drafter);
         if (spec.info.layers != n_layer) throw std::runtime_error("the declaration failed on a loaded pack");
@@ -821,13 +901,37 @@ struct GlimmerModel::Impl {
 
     // The stage's all-reduce of buffer b (m slots x E) in member order: every member pushes, then every
     // member completes (the concurrency the per-card streams give; one host thread drives the group).
+    // Under SAGUARO_GLM_TP_FUSE the sum runs as the fused reduce-scatter + all-gather (PLAN-gl-speed-
+    // collectives, DS4's ar_rs shape): the same push phase, then a reduce_chunk phase (every member sums
+    // its own chunk in member order and pushes that chunk-sum to every peer) and a complete_chunk phase
+    // (every member gathers the peers' chunk-sums) - three push-then-complete rounds, so no member ever
+    // waits on a chunk-sum that has not been pushed yet.  The bits are the unfused path's either way
+    // (glm_tp_sum's one body in member order), so greedy output is identical - the switch is the A/B's arm.
     void all_reduce(const GlmStage& st, int b, int64_t m) {
         const size_t bytes = (size_t) m * (size_t) E * sizeof(float);
+        const bool fused = M(st.members.front()).comm->fused();
         for (int mi : st.members) {
             Member& mb = M(mi);
             gm::set_device(mb.g.dev);
             if (!mb.comm->push_reduce(nullptr, mb.w.p[b], bytes, saguaro::exec::DType::Float32))
                 throw std::runtime_error("the TP all-reduce's push refused on card " + std::to_string(mb.g.dev));
+        }
+        if (fused) {
+            for (int mi : st.members) {
+                Member& mb = M(mi);
+                gm::set_device(mb.g.dev);
+                if (!mb.comm->reduce_chunk(nullptr, mb.w.p[b]))
+                    throw std::runtime_error("the TP all-reduce's reduce-scatter refused on card " +
+                                             std::to_string(mb.g.dev));
+            }
+            for (int mi : st.members) {
+                Member& mb = M(mi);
+                gm::set_device(mb.g.dev);
+                if (!mb.comm->complete_chunk(nullptr, mb.w.p[b]))
+                    throw std::runtime_error("the TP all-reduce's all-gather refused on card " +
+                                             std::to_string(mb.g.dev));
+            }
+            return;
         }
         for (int mi : st.members) {
             Member& mb = M(mi);
@@ -968,14 +1072,32 @@ struct GlimmerModel::Impl {
                 }
             }
             if (si + 1 < placement.stages.size()) {
-                // the layer split's hand-off: x and cur to every member of the next stage
+                // The stage hand-off (PLAN-gl-speed-tp): the source member pushes the stage's whole
+                // hand-off - the residual and the normed input, staged contiguous on the source - to
+                // every member of the next stage, in the plan's two phases: every push issued, then
+                // every one completed (the concurrency the per-card streams give; one host thread
+                // drives the hand-off).  One transfer per destination: a token crosses the socket once.
+                // The source's kernels have landed (the null-stream path's every entry device-syncs;
+                // on a card with streams the push orders on them - the engine's / P9's wiring).
                 Member& src = M(st.members.front());
-                gm::sync_dev(src.g.dev);
-                for (int mi : placement.stages[si + 1].members) {
-                    Member& dst = M(mi);
+                const std::vector<std::unique_ptr<gk::GlmHandoff>>& hs = handoffs[si];
+                gm::set_device(src.g.dev);
+                char* const hand = (char*) src.w.p[B_HAND];
+                gm::d2d(hand, src.w.p[src.w.xin], act);
+                gm::d2d(hand + act, src.w.p[B_CUR], act);
+                for (size_t di = 0; di < hs.size(); ++di) {
+                    Member& dst = M(placement.stages[si + 1].members[di]);
+                    if (!hs[di]->push(nullptr, dst.w.p[B_HAND], hand, 2 * act))
+                        throw std::runtime_error("the stage hand-off's push refused on card " +
+                                                 std::to_string(dst.g.dev));
+                }
+                for (size_t di = 0; di < hs.size(); ++di) {
+                    Member& dst = M(placement.stages[si + 1].members[di]);
+                    if (!hs[di]->complete(nullptr))
+                        throw std::runtime_error("the stage hand-off refused on card " + std::to_string(dst.g.dev));
                     gm::set_device(dst.g.dev);
-                    gm::d2d(dst.w.p[B_X], src.w.p[src.w.xin], act);
-                    gm::d2d(dst.w.p[B_CUR], src.w.p[B_CUR], act);
+                    gm::d2d(dst.w.p[B_X], dst.w.p[B_HAND], act);
+                    gm::d2d(dst.w.p[B_CUR], (char*) dst.w.p[B_HAND] + act, act);
                     dst.w.xin = B_X;
                 }
             }

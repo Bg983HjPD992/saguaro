@@ -2126,6 +2126,7 @@ src/kernels/cuda/exl3.cu	SAGUARO_EXL3_WIN_TOK
 src/kernels/cuda/exl3.cu	SAGUARO_EXL3_WMMA
 src/kernels/cuda/exl3.cu	SAGUARO_GLM_EXL3_DECODE
 src/kernels/cuda/exl3_legacy.cu	SAGUARO_EXL3_GU_SPLIT
+src/kernels/cuda/glimmer_linear.cu	SAGUARO_GLM_MMVQ
 src/kernels/cuda/glm_batch.cu	SAGUARO_GLM_DSA_SCORE
 src/kernels/cuda/glm_batch.cu	SAGUARO_GLM_MLA_V70
 src/kernels/cuda/glm_batch.cu	SAGUARO_GLM_MLA_V70_SPLITS

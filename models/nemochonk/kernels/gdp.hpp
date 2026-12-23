@@ -113,4 +113,73 @@ void gdp_rollback(float* state, const float* ckpts, int64_t updates, int64_t row
 void gdp_out_norm(const float* core, const float* gate, const float* norm_w, float* y, int64_t rows,
                   const GdpShapes& s, float eps, void* stream);
 
+// --------------------------------------------------------------------------------------------- the fused
+// decode chain (R2 of ref/UPSTREAM-nemochonk.md): upstream runs the whole gated-delta recurrence in ONE
+// kernel per layer per step with the state in registers and the MTP snapshots written from inside
+// (gated_delta_net.cu:4-167, the register shard native_gdn.cu:47-82 and QFN's state-in-registers commit
+// loop verify_kernels.cu:289-324 - the column loaded once, the tokens run inside, the state written once).
+// The family's port keeps its own op order bit for bit (gdp_body.inc's rule) and fuses the launch chain
+// around it: the decode step's ~12 launches a layer become three.  Every fused entry is bit-identical to
+// the chain it replaces - the same per-element and per-column arithmetic in the same order, the state
+// merely held in the caller's storage between the passes instead of round-tripping global memory - and
+// each declines (returns false, writes nothing) to a shape it does not cover, so the caller falls back
+// to the plain entries below.
+
+/// The fused step's register column cap: gdp_step_fused holds a (row, head, j) column's d values in a
+/// local array of this many floats, so it declines d > kGdpFusedD (the family ships d = 128).
+inline constexpr int64_t kGdpFusedD = 128;
+
+/// The fused decode prep: conv + silu + the q/k/v split + L2(q, k) + the beta gate + the decay prep in
+/// ONE launch (gdp_conv_step / gdp_silu_inplace / the caller's split copies / gdp_l2_norm x2 /
+/// gdp_beta_gate / gdp_decay_prep replaced).  One block per row runs the row's w positions in order -
+/// the conv state slides inside the block, so the positions stay sequential exactly as the caller's
+/// per-position gdp_conv_step loop had them.  The L2 of one row is one warp with the plain kernel's own
+/// stride-32 double sum and shuffle tree, so the normalisation is bit for bit gdp_l2_norm's.
+///
+///   conv_state (rows, d_conv-1, channels)  the sliding conv state, in place
+///   qkv        (rows * w, channels)        position-major: token j * rows + ri's qkv column
+///   kW         (channels, d_conv)
+///   q (tokens, h, d), k (tokens, r, h, d), v (tokens, r, h, v)   the split's outputs, L2-normalised
+///                                                              for q and k (eps as gdp_l2_norm's)
+///   beta       (tokens, r, h)  the raw projection's output, gated to fractions IN PLACE
+///   raw (tokens, h)  the ssm_alpha projection's output;  dt_bias (h), a_log (h)
+///   gg         (tokens, h)     gdp_decay_prep's output (the PRE-exp value)
+///   win (optional, rows == 1 only): the verify window's slot stride in floats (gdp_state_elems(s) +
+///     (d_conv - 1) * channels); with it, each position's conv state is copied into slot j + 1's conv
+///     half from inside the kernel (the caller's per-position gdp-conv dev::d2d replaced); the state
+///     half belongs to gdp_step_fused
+///
+/// Returns false (writing nothing) on a shape it does not cover: non-positive rows / w / geometry,
+/// d_conv < 2, a null required pointer, or win without rows == 1.
+bool gdp_prep_fused(float* conv_state, const float* qkv, const float* kW, float* q, float* k, float* v,
+                    float* beta, const float* raw, const float* dt_bias, const float* a_log, float* gg,
+                    const GdpShapes& s, int64_t rows, int64_t w, double eps, double lo, bool has_floor,
+                    float* win = nullptr, int64_t win_slot = 0, void* stream = nullptr);
+
+/// The fused decode step: the row's w positions in ONE launch with the state in registers (the column
+/// loaded once, the positions run inside, the state written once - upstream's shape, native_gdn.cu's and
+/// QFN's commit loop's) and the snapshots written from inside: each position's post-update column can
+/// land in the checkpoint buffer's slots (gdp_step's ckpt contract, the slot count advancing r a
+/// position) and, with win, into the verify window's state slots.  Bit-identical to the caller's
+/// per-position gdp_step loop plus its checkpoint / window copies.
+///
+///   state, q, k, v, decay, beta, o, ckpt, slot0:  gdp_step's contracts, position-major - the token at
+///     position t of row `row` is t * rows + row, and position t's update u checkpoints to slot
+///     slot0 + t * r + u + 1
+///   win (optional, rows == 1 only): the window's slot stride in floats; the state half of slot t + 1
+///     gets the state after position t's last update (the caller's per-position state dev::d2d replaced)
+///
+/// Returns false (writing nothing) on a shape it does not cover: gdp_step's declines plus
+/// d > kGdpFusedD or win without rows == 1.
+bool gdp_step_fused(float* state, const float* q, const float* k, const float* v, const float* decay,
+                    const float* beta, float* o, const GdpShapes& s, int64_t rows, int64_t w,
+                    float* ckpt = nullptr, int64_t slot0 = 0, float* win = nullptr,
+                    int64_t win_slot = 0, void* stream = nullptr);
+
+/// gdp_out_norm whose gate input is the RAW projection output: the silu is applied per element inside
+/// the norm's own loops (gdp_silu_inplace(gate) + gdp_out_norm replaced), bit for bit - the silu'd
+/// value the plain path stores and reads back is the same float the fused path computes inline.
+void gdp_out_norm_silu(const float* core, const float* gate_raw, const float* norm_w, float* y,
+                       int64_t rows, const GdpShapes& s, float eps, void* stream);
+
 }  // namespace nemochonk::kernels
