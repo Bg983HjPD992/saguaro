@@ -192,6 +192,8 @@ class Client:
             except Exception:                                      # noqa: BLE001
                 body = {}
             return e.code, body
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:   # (nobody listens, or no answer in time)
+            raise Refused(f"no answer from {self.base}: {getattr(e, 'reason', e)}") from None
 
     def get(self, path: str, timeout: float | None = None):
         return self._open(urllib.request.Request(self.base + path, headers=self._headers()),
@@ -343,7 +345,9 @@ def run35(run: Run) -> None:
     o = run.opts
     q = "What colour is this picture? Answer with the colour only."
     named = refused = busy_rounds = text_ok = text_total = 0
-    for name, rgb, _names in COLORS:
+    wrong = []                                       # what a picture was called instead: the FAIL line's evidence
+    for colour in COLORS:
+        name, rgb, _names = colour
         if run.out_of_time():
             run.emit("SKIP", "35 picture beside traffic",
                      f"the {o.total_timeout:g} s time limit was reached after {named}/{len(COLORS)} colours")
@@ -365,8 +369,10 @@ def run35(run: Run) -> None:
                 text_ok += 1
         res = _take(t_pic, b_pic, run)
         if res[0] == "ok":
-            if colour_of_answer(answer_text(res[1]), (name, rgb, (name,))):
+            if colour_of_answer(answer_text(res[1]), colour):
                 named += 1
+            else:
+                wrong.append(f"{name}: {answer_text(res[1])[:30]!r}")
         elif res[0] in ("refused", "error"):
             refused += 1
     # Two picture requests at once (two colours, both in flight together).
@@ -377,8 +383,10 @@ def run35(run: Run) -> None:
                 for c in (a, b)]
         for colour, (t, box) in ((a, jobs[0]), (b, jobs[1])):
             res = _take(t, box, run)
-            if res[0] == "ok" and colour_of_answer(answer_text(res[1]), (colour[0], colour[1], (colour[0],))):
+            if res[0] == "ok" and colour_of_answer(answer_text(res[1]), colour):
                 pair_named += 1
+            elif res[0] == "ok":
+                wrong.append(f"pair {colour[0]}: {answer_text(res[1])[:30]!r}")
             elif res[0] in ("refused", "error"):
                 pair_refused += 1
     else:
@@ -388,7 +396,7 @@ def run35(run: Run) -> None:
     run.emit("PASS" if ok else "FAIL", "35 picture beside traffic",
              f"{named}/{len(COLORS)} colours named beside running text (text answered {text_ok}/{text_total}; "
              f"picture sent while the server was busy in {busy_rounds}/{len(COLORS)} rounds; "
-             f"{refused} picture request(s) refused)")
+             f"{refused} picture request(s) refused){'; wrong: ' + ', '.join(wrong) if wrong else ''}")
     run.emit("PASS" if (pair_named == 2 and not pair_refused) else "FAIL", "35 two pictures at once",
              f"{pair_named}/2 named their colour beside each other ({pair_refused} refused) ({run.elapsed():.0f} s)")
 
@@ -451,7 +459,7 @@ def run36(run: Run) -> None:
         answer = answer_text(reply)
         prompt, reused, read = read_figures(reply)
         if turn == 1:
-            first_named = colour_of_answer(answer, (name_a, rgb_a, (name_a,)))
+            first_named = colour_of_answer(answer, COLORS[0])
             turn_lines.append(f"turn 1 read {read if read is not None else '?'} of "
                               f"{prompt if prompt is not None else '?'} (the whole prompt, as a first turn must), "
                               f"answer {answer[:20]!r}")
@@ -502,7 +510,7 @@ def run36(run: Run) -> None:
             reply = run.client.chat(run.model, swapped, o.img_max_tokens, thinking=o.thinking)
             answer = answer_text(reply)
             prompt, reused, read = read_figures(reply)
-            named_b = colour_of_answer(answer, (name_b, rgb_b, (name_b,)))
+            named_b = colour_of_answer(answer, COLORS[3])
             # not reused past the picture: little of the (changed) prompt may come from a stale state.  When the server
             # reports no figures the semantic check alone carries it.
             not_reused = (reused is None) or (prompt is not None and reused < o.reuse_fraction * prompt)

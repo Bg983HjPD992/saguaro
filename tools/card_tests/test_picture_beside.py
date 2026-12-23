@@ -510,5 +510,16 @@ class TestTimeLimit(unittest.TestCase):
         self.assertIn("time limit was reached", out)
 
 
+class ReviewNits(unittest.TestCase):
+    def test_violet_names_the_purple_picture(self):
+        purple = next(c for c in PB.COLORS if c[0] == "purple")
+        self.assertTrue(PB.colour_of_answer("It is violet.", purple))
+        self.assertFalse(PB.colour_of_answer("It is blue.", purple))
+
+    def test_nobody_listening_is_a_refusal(self):
+        with self.assertRaises(PB.Refused):
+            PB.Client("http://127.0.0.1:9", request_timeout=3).health()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
