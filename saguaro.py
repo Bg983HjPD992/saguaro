@@ -5137,6 +5137,15 @@ def do_update(a) -> int:
     # re-exec'd run reads it from the environment (its own HEAD is already the new ref); None when HEAD has not
     # moved, and so there is nothing to put back
     prev_ref = os.environ.pop("SAGUARO_UPDATE_FROM", None) or None
+    # (a pre-1.4 first run moves the checkout and re-execs, but records no ref (SAGUARO_UPDATE_FROM is newer): a
+    #  config this version refuses, or a plan that does not fit, would leave the checkout on the new ref with the
+    #  old version unable to start - the run's own promise is that the old version keeps starting.  This run IS
+    #  that re-exec (SAGUARO_UPDATE_REEXEC), and the first run's checkout is the reflog's newest HEAD move, so
+    #  the entry before it names the ref the update started from.)
+    if prev_ref is None and os.environ.get("SAGUARO_UPDATE_REEXEC"):
+        r = _git(ROOT, "rev-parse", "--verify", "--quiet", "HEAD@{1}")
+        if r.returncode == 0 and r.stdout.strip() and r.stdout.strip() != running:
+            prev_ref = r.stdout.strip()
     # (update-stale-shadow: --check lists the untracked leftovers the checkout would move aside instead of moving
     #  them; the rest of this run goes on as it always has - --update --check has always run the update's build
     #  half.  getattr: the test drives of do_update build their args without the flag)
