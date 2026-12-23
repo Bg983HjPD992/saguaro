@@ -72,6 +72,12 @@ struct NcOptions {
                                // from inside; NEMOCHONK_GDP_FUSED=0 forces the plain chain (bit-identical either
                                // way, tests/gdp_fused_test.cpp)
     bool windows = true;       // steps wider than one token keep the verify window (gdp_window.* parts)
+    // N2: the verify rollback rewinds the GDP state by replaying the scan over the window's staged scan inputs
+    // (ExLlamaV3 gated_delta_net.py's "no per-token snapshots ... replaying the scan"), not by per-position D2D
+    // state snapshots.  The two are bit-identical (gdp_replay_test); NEMOCHONK_GDP_ROLLBACK=snapshot forces the
+    // old path everywhere (the A/B's arm), and a geometry whose state slot cannot hold the staged inputs keeps
+    // the snapshot path too (the geometry decides, so describe() and bind() agree)
+    bool gdp_replay = true;
     int64_t max_context = 0;   // the context the indexer's score tile is planned for (0: cfg.max_context, else trained)
     bool seq_conv = true;      // a read's GDP conv in one launch over the chunk (N1.2's fusion), else token steps
     bool residency = false;    // N1.3: the trunk's routed experts through nc_experts (VRAM cache / RAM / file + lane)
@@ -126,6 +132,9 @@ public:
     const Geo& geo() const { return geo_; }
     const StateLayout& layout() const { return layout_; }
     const NcOptions& options() const { return opt_; }
+    // N2: the rollback mode this model's verify windows run under (the test's assertion that the arm engaged,
+    // and the manager's A/B read): replay_on()'s answer
+    bool gdp_replay_active() const { return replay_on(); }
     size_t weight_device_bytes() const;
     // the bound placement, each state part's card, and the bytes each stage's card holds (weights + scratch)
     const NcPlacement& placement() const { return place_; }
@@ -167,6 +176,12 @@ public:
 
 private:
     sm::Status begin(Row& r, const sm::SeqView& sv, int n);
+    // N2's rollback mode's effective answer: the option's arm, the env's arm (read once per process) and the
+    // geometry's fit of one position's staged scan inputs (q | k | v | decay | beta) into a window state slot
+    bool replay_on() const;
+    // the replay's discard readout seat: gdp_step always writes o and a rewind keeps no readout - one small
+    // buffer per card (host memory in the CPU build), grown on first use
+    float* replay_o(int dev);
     void pass(std::vector<Row>& rows, const int32_t* tokens, int T, bool window, float* logits,
               bool all_logits, float* mtp_logits);
     void gdp_layer(int blk, int g, const float* cur, float* y, std::vector<Row>& rows, int T, bool window);
@@ -222,6 +237,7 @@ private:
     std::vector<std::unique_ptr<NcHandoff>> handoffs_;
     int cur_ = 0;
     dev::Buf argmax_d_;   // the drafter's pick on its card
+    std::vector<dev::Buf> gdp_o_;   // N2's replay readout seats, one per card (replay_o)
     std::unique_ptr<NcExperts> experts_;
     std::vector<int32_t> host_tokens_;
     bool bound_ = false;

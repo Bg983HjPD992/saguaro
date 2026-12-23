@@ -701,12 +701,39 @@ sm::Status NcModel::begin(Row& r, const sm::SeqView& sv, int n) {
                                     std::to_string(m.len) + " positions; a call at " + std::to_string(sv.pos) +
                                     " is neither its next position, 0, nor inside its last step's window");
         const int64_t j = sv.pos - m.win_base;
+        // N2: the window's slots hold what its mode wrote - a window read under the other mode would misread
+        // (a snapshot's state as staged inputs, or staged inputs as a snapshot), so it is refused by name
+        const bool replay = replay_on();
+        if (m.rollback != (replay ? 1 : 0))
+            return sm::Status::fail("nemochonk: the conversation's window was written by the " +
+                                    std::string(m.rollback != 0 ? "replay" : "snapshot") +
+                                    " rollback mode; this build rolls back by " + (replay ? "replay" : "snapshot") +
+                                    "; restore the conversation under the mode that wrote it");
+        const int64_t hd = geo_.gs.h * geo_.gs.d, rhd = geo_.gs.r * hd, rhv = geo_.gs.r * geo_.gs.h * geo_.gs.v;
         for (size_t i = 0; i < r.v.gdp.size(); ++i) {
             GdpSlot& g = r.v.gdp[i];
-            dev::OnDevice on(place_.dev_of_block(L.gdp_blocks[i]));
+            const int gdev = place_.dev_of_block(L.gdp_blocks[i]);
+            dev::OnDevice on(gdev);
             const char* w = reinterpret_cast<const char*>(g.win) + (size_t) j * slot;
-            dev::d2d(g.state, w, ge);
+            if (!replay) {
+                dev::d2d(g.state, w, ge);
+                dev::d2d(g.conv, w + ge, ce);
+                continue;
+            }
+            // the replay arm: the boundary's conv is the window's own per-position copy; the state is rebuilt
+            // by replaying the scan over the positions' staged inputs from the window's base state - the same
+            // gdp_step the pass ran, over the same inputs bit for bit, so the rebuilt state is the pass's own
+            // state at the boundary (gdp_replay_test pins the identity).  The readout is discarded: a rewind
+            // keeps no o, and gdp_step writes it unconditionally
+            const float* const base = g.win;
+            dev::d2d(g.state, base, ge);
             dev::d2d(g.conv, w + ge, ce);
+            float* const o = replay_o(gdev);
+            for (int64_t p = 0; p < j; ++p) {
+                const float* const st = base + slot / 4 + (size_t) p * (slot / 4);
+                k::gdp_step(g.state, st, st + hd, st + hd + rhd, st + hd + rhd + rhv, st + hd + rhd + rhv + geo_.gs.h,
+                            o, geo_.gs, 1, nullptr, 0, nullptr);
+            }
         }
         if (L.mtp) {
             const int64_t E = L.h_dim;
@@ -757,6 +784,8 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
     const bool perm = R > 1 && w > 1;
     const StateLayout& L = layout_;
     const size_t ge = (size_t) L.gdp_elems, ce = (size_t) L.conv_elems, slot = ge + ce;
+    // N2: the replay arm stages the window's scan inputs instead of snapshotting the state per position
+    const bool replay = window && replay_on();
 
     const float* in = cur;
     if (perm) {   // row-major -> position-major: one strided copy a row (N1.2's fusion; was R x w copies)
@@ -820,7 +849,9 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
     float* gg = f(G_GG, (size_t) T * h);
     float* o = f(G_O, (size_t) T * hv);
     bool prep_done = false;
-    if (fused && (w == 1 || (window && R == 1)))
+    // the replay arm's window stages the scan inputs into the state slots (below), so a replay window keeps
+    // the plain chain here - the fused prep's window conv slots are the plain path's own per-position copies
+    if (fused && !replay && (w == 1 || (window && R == 1)))
         prep_done = k::gdp_prep_fused(bconv, qkv, B.conv_w, q, kk, vv, beta, alpha, B.dt_bias, B.ssm_a,
                                       gg, s, R, w, 1e-6, geo_.decay_lo, geo_.decay_floor,
                                       (window && R == 1) ? rows[(size_t) 0].v.gdp[(size_t) gi].win
@@ -854,6 +885,24 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
         k::gdp_decay_prep(gg, alpha, B.dt_bias, B.ssm_a, T, h, geo_.decay_lo, geo_.decay_floor, nullptr);
     }
 
+    if (replay) {   // the window's positions' scan inputs, staged into the window's state slots (dead there in
+                    // this arm): one strided copy a tensor a row - the rewind replays the scan over them, so the
+                    // per-position state snapshots' D2D traffic below does not run (N2; bit-identical either way)
+        for (int ri = 0; ri < R; ++ri) {
+            char* const w0 = reinterpret_cast<char*>(rows[(size_t) ri].v.gdp[(size_t) gi].win) + slot * 4;
+            const float* srcs[5] = {q + (size_t) ri * hd,          kk + (size_t) ri * rhd,
+                                    vv + (size_t) ri * rhv,        gg + (size_t) ri * h,
+                                    beta + (size_t) ri * r * h};
+            const size_t widths[5] = {(size_t) hd * 4, (size_t) rhd * 4, (size_t) rhv * 4, (size_t) h * 4,
+                                      (size_t) r * h * 4};
+            size_t off = 0;
+            for (int t = 0; t < 5; ++t) {
+                dev::copy2d(w0 + off, slot * 4, srcs[t], (size_t) R * widths[t], widths[t], (size_t) w);
+                off += widths[t];
+            }
+        }
+    }
+
     const bool chunk_shape = d == k::kGdpChunkD && v == k::kGdpChunkV && r == k::kGdpChunkR;
     // the chunked scan when it runs; it declines (shape, tier, no workspace) without writing o or the state
     const bool chunked = !window && R == 1 && T > 1 && opt_.gdp_chunk && chunk_shape &&
@@ -863,7 +912,9 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
                                               nullptr);
     if (!chunked) {
         bool step_done = false;
-        if (fused && (!window || R == 1))
+        // the replay arm's window keeps the plain step loop below (the fused step's window state slots are
+        // the staged scan inputs' home - the fused step would overwrite them)
+        if (fused && !replay && (!window || R == 1))
             step_done = k::gdp_step_fused(bstate, q, kk, vv, gg, beta, o, s, R, w, nullptr, 0,
                                           (window && R == 1) ? rows[(size_t) 0].v.gdp[(size_t) gi].win
                                                              : nullptr,
@@ -873,7 +924,9 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
                 const size_t b0 = (size_t) j * R;
                 k::gdp_step(bstate, q + b0 * hd, kk + b0 * rhd, vv + b0 * rhv, gg + b0 * h, beta + b0 * r * h,
                             o + b0 * hv, s, R, nullptr, 0, nullptr);
-                if (window)
+                // the replay arm snapshots no state here: the window's state slots hold the staged scan inputs,
+                // and the rewind rebuilds the state by replaying the scan over them (N2)
+                if (window && !replay)
                     for (int ri = 0; ri < R; ++ri)
                         dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].win + (size_t) (j + 1) * slot, bstate + ri * ge,
                                  ge * 4);
@@ -886,7 +939,7 @@ void NcModel::gdp_layer(int blk, int gi, const float* cur, float* y, std::vector
             dev::d2d(rows[(size_t) ri].v.gdp[(size_t) gi].conv, bconv + ri * ce, ce * 4);
         }
     float* normed = f(G_NORMED, (size_t) T * hv);
-    if (fused)
+    if (fused && !replay)
         k::gdp_out_norm_silu(o, gate, B.ssm_norm, normed, T, s, geo_.eps, nullptr);
     else {
         k::gdp_silu_inplace(gate, (int64_t) T * hv, nullptr);
@@ -1550,6 +1603,7 @@ void NcModel::pass(std::vector<Row>& rows, const int32_t* tokens, int T, bool wi
         if (window) {
             m.win_base = r.pos;
             m.win_n = r.n;
+            m.rollback = replay_on() ? 1 : 0;   // N2: the window's slots hold this mode's record
         }
     }
 }
@@ -1562,6 +1616,33 @@ bool NcModel::pair_split_on() {
 bool NcModel::ep_on() {
     const char* e = std::getenv("NEMOCHONK_EP");
     return pair_split_on() && !(e && e[0] == '0');
+}
+
+// N2's rollback mode (the plan's switch): the option's arm and the env's arm - NEMOCHONK_GDP_ROLLBACK=snapshot
+// forces the old per-position snapshot path for every model (the family's idiom, pair_split_on's arm, read once
+// per process) - and the geometry's fit: the replay arm stages one position's scan inputs (q | k | v | decay |
+// beta, the gdp_step's own inputs) in a window slot's state half, so a geometry whose state (d, h, v) is
+// narrower than the inputs cannot stage and keeps the snapshot path.  The geometry decides, so describe() and
+// bind() - and every model over one geometry - agree on the mode without talking to each other
+bool NcModel::replay_on() const {
+    if (!opt_.gdp_replay) return false;
+    static const bool snap_env = [] {
+        const char* e = std::getenv("NEMOCHONK_GDP_ROLLBACK");
+        return e != nullptr && std::strcmp(e, "snapshot") == 0;
+    }();
+    if (snap_env) return false;
+    const kernels::GdpShapes& s = geo_.gs;
+    if (s.d <= 0 || s.h <= 0 || s.v <= 0 || s.r <= 0) return false;
+    const int64_t stage = s.h * (s.d * (1 + s.r) + s.r * s.v + 1 + s.r);   // q | k | v | decay | beta
+    return stage <= s.d * s.h * s.v;
+}
+
+float* NcModel::replay_o(int dev) {
+    const size_t seat = dev >= 0 && dev < 16 ? (size_t) dev : 0;
+    if (gdp_o_.empty()) gdp_o_.resize(16);
+    const int64_t hv = geo_.gs.h * geo_.gs.v;
+    if (!gdp_o_[seat].get()) gdp_o_[seat] = dev::Buf((size_t) hv * 4);
+    return gdp_o_[seat].as<float>();
 }
 
 bool NcModel::head_split_on(uint32_t head_type) {

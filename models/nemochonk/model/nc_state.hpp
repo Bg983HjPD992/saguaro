@@ -15,7 +15,9 @@
 //     gdp.<b>           the recurrent state (d, h, v) f32 then the conv history ((K-1), C) f32; tiers both
 //     gdp_window.<b>    (windows on) the verify window: the state + conv at each of the last decode step's
 //                       token boundaries, max_window + 1 slots; VRAM, transient (a stale window is never read:
-//                       nc_meta says whether it holds the conversation's last step)
+//                       nc_meta says whether it holds the conversation's last step).  N2's replay arm writes
+//                       the same slots' widths: the base state in slot 0, the conv at every boundary, and the
+//                       boundary's staged scan inputs in the state halves (nc_meta's rollback names the mode)
 //   mtp_h               (drafter on) the trunk's h row the MTP head's next entry reads, then the window's
 //                       max_window + 1 rows of it; VRAM, fixed
 //   nc_meta             host, fixed 64 B: the depth the recurrent parts hold, the window's base and count.
@@ -94,7 +96,10 @@ struct Meta {
     int32_t win_n = 0;      // its tokens
     int32_t has_pend = 0;   // mtp_h's row 0 holds h[len - 1]
     int32_t has_pend_win0 = 0;
-    int32_t pad[7] = {};
+    int32_t rollback = 0;   // N2: the window's rollback mode - 0 snapshot (the per-position state copies),
+                            // 1 replay (the positions' staged scan inputs in the state slots); a window read
+                            // under the other mode is refused by name (the slots would misread)
+    int32_t pad[6] = {};
 };
 static_assert(sizeof(Meta) == 64, "nc_meta is 64 bytes");
 inline constexpr uint32_t kMetaMagic = 0x4d434e31;   // "1NCM"
@@ -112,7 +117,11 @@ struct AttnSlot {
 struct GdpSlot {
     float* state = nullptr;
     float* conv = nullptr;
-    float* win = nullptr;   // slot j at win + j * (gdp_elems + conv_elems): the state, then the conv
+    // slot j at win + j * (gdp_elems + conv_elems): the state, then the conv.  Snapshot mode: the state half of
+    // slot j holds the state at the window's j-th boundary.  Replay mode (N2): slot 0 keeps the base state, the
+    // other slots' state halves hold the boundary's staged scan inputs (q | k | v | decay | beta, the gdp_step's
+    // own inputs, bit for bit) and the rewind replays the scan over them instead of reading a snapshot
+    float* win = nullptr;
 };
 struct ConvView {
     Meta* meta = nullptr;
