@@ -1515,6 +1515,35 @@ class UpdateAsidesStaleShadows(unittest.TestCase):
         with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)):
             self.assertEqual(SG.stale_shadows(), [])
 
+    def test_an_untracked_file_the_ref_tracks_moves_aside_before_the_checkout(self):
+        """(The rc2-upgrade-rehearsal's step 4 collision: a stale untracked file under the NEW folder names -
+        a copy-in deploy's leftover - sits at a path the ref tracks: `git checkout` aborts with git's "would be
+        overwritten" list (not among git's last lines, so the run showed "Aborting" and nothing the user could
+        act on), and a re-run aborts the same way.  The leftover goes aside BEFORE the checkout, by
+        stale_shadows' own rule: kept, never deleted, one line naming it.)"""
+        # (the ref adds the header the install's leftover will sit at - the rename's shape: the old tree tracks
+        #  include/maya/, the new one include/saguaro/, and a deploy left new-name files untracked)
+        (self.root / "include" / "saguaro" / "core").mkdir(parents=True)
+        (self.root / "include" / "saguaro" / "core" / "pinned.hpp").write_text("// the ref's own header\n")
+        (self.root / "VERSION").write_text("1.0.2\n")
+        sh(self.root, "add", "-A")
+        sh(self.root, "commit", "-m", "1.0.2")
+        sh(self.root, "tag", "-a", "v1.0.2", "-m", "v1.0.2")
+        sh(self.root, "checkout", "-q", "v1.0.0")               # (the install back at the old release)
+        (self.root / "include" / "saguaro" / "core").mkdir(parents=True)
+        (self.root / "include" / "saguaro" / "core" / "pinned.hpp").write_text("// STALE copy-in leftover\n")
+        with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)), \
+                patch.object(SG, "ok"), patch.object(SG, "warn"):
+            ref = SG.checkout_ref("v1.0.2")
+        self.assertEqual(ref, "v1.0.2")
+        self.assertEqual(head(self.root), "v1.0.2")
+        self.assertEqual((self.root / "include" / "saguaro" / "core" / "pinned.hpp").read_text(),
+                         "// the ref's own header\n")             # (the ref's own file is in place)
+        self.assertEqual((self.aside() / "include" / "saguaro" / "core" / "pinned.hpp").read_text(),
+                         "// STALE copy-in leftover\n")           # (the leftover, kept byte for byte)
+        moved = [ln for ln in self.lines if ln.strip().startswith("moved ")]
+        self.assertTrue(any("include/saguaro" in ln for ln in moved), moved)
+
     def test_the_real_gitignore_keeps_the_aside_folders_out_of_status(self):
         """(The aside folders are kept, not source: the tree's .gitignore keeps them out of git status, so a
         kept leftover never reads as a dirty folder to the next update's check.)"""
