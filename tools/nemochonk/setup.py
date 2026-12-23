@@ -341,9 +341,10 @@ def host_config(model_dir, exe, geometry: str, files: dict, devices=None, *, par
 
 def entry(name: str, pack_name: str) -> dict:
     """The download entry the setup's offer_download reads for `name`'s pack (the shape saguaro.py's hy4_entry
-    builds): repo, revision, the files with their sizes and sha256, each file's source, download_gb, about.
-    Raises ValueError while the pack's pins are unfilled - the gate holds the pack until then (the message
-    names what to fill, from where)."""
+    builds): repo, revision, the files with their sizes and sha256, each file's source and source folder
+    ("source_folders": the file's folder in its repo - the UD-Q4_K_XL pack's shards live under a subfolder, and
+    file_url builds the download URL from it), download_gb, about.  Raises ValueError while the pack's pins are
+    unfilled - the gate holds the pack until then (the message names what to fill, from where)."""
     files = pack_files(name, pack_name)
     held = [e for e in files if not pinned(e)]
     if held:
@@ -355,12 +356,13 @@ def entry(name: str, pack_name: str) -> dict:
                          f"(Q2/Q11: a published file, pinned, never re-quantized)")
     first = next(e for e in files if e["role"] == "model")
     m = {"about": about(name), "format": "nemochonk-gguf", "repo": first["repo"], "revision": first["revision"],
-         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
+         "folder": "", "files": {}, "sha256": {}, "sources": {}, "source_folders": {}, "download_gb": 0.0,
          "license": catalog()["license"], "license_files": license_files(), "notice": notice()}
     for e in files:
         m["files"][e["name"]] = e["size"]
         m["sha256"][e["name"]] = e["sha256"]
         m["sources"][e["name"]] = (e["repo"], e["revision"])
+        m["source_folders"][e["name"]] = (e.get("folder") or "").strip("/")
     m["download_gb"] = sum(m["files"].values()) / 1e9
     return m
 
