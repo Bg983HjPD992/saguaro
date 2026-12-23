@@ -176,6 +176,9 @@ on every host, not release candidates.
   (#36, thanks to StrikeDeader). In StrikeDeader's own test the same 15,270-token request went from 10.6 s to 1.0 s.
 - Qwen: the engine no longer hangs when the picture encoder stops while a prompt is being read (#37, thanks to
   StrikeDeader). The read and the encoder's VRAM waited for each other until the stall watch ended the engine after 60 s.
+- Windows: the Qwen, GLM, DeepSeek and MiniMax engines and the new `saguaro-model` compile again. rc1 stopped in
+  `lock.cpp` (#40, thanks to Maro-Valenday) and in several places after it. Compiled and started on a Windows PC
+  without a GPU; not yet tried with a card.
 - New speed paths for NemoChonk and Glimmer are in, off until measured on a card: `SAGUARO_GLM_MMVQ=1` (Glimmer's
   decode MMVQ route), `NEMOCHONK_MMVQ_IL=1` (the decode GEMVs' rows-a-warp tables), `NEMOCHONK_GDP_FUSED=1` (GDP's
   fused decode chain) and `NEMOCHONK_GDP_ROLLBACK=replay` (GDP's verify rollback by replay). With nothing set the

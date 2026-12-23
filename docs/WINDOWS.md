@@ -6,8 +6,8 @@ The same installer sets Saguaro up natively on Windows 10/11 (64-bit), and the e
 encoder compile there with Visual Studio 2022 and CUDA 12.8 (CUDA 13 works for RTX 20 and newer). Saguaro is developed
 and measured on Linux; on Windows 11 a user runs Maya-L on an RTX 4090, built with CUDA 13.4
 ([#63](https://github.com/mw00/project-maya/issues/63)). Tell us how it runs on yours. GitHub Actions compiles the QFN
-engine, its picture reader vision-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3 here when a maintainer starts it
-by hand ([windows.yml](../.github/workflows/windows.yml): VS 2022, CUDA 12.8, sm_75 - compile only, no GPU on the
+engine, its picture reader vision-qfn, saguaro-glm, saguaro-ds4, saguaro-mm3 and saguaro-model (NemoChonk Nano,
+Muse Glimmer) here when a maintainer starts it by hand ([windows.yml](../.github/workflows/windows.yml): VS 2022, CUDA 12.8, sm_75 - compile only, no GPU on the
 runner).
 Qwen4, Qwen3.8-Flash-Next and Hy4-Flash are offered since 1.3.5 as source builds - written for Windows, not yet
 built or run on a Windows PC ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-windows)).

@@ -31,6 +31,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <psapi.h>   // PROCESS_MEMORY_COUNTERS, K32GetProcessMemoryInfo
 #endif
 
 namespace saguaro::platform {
@@ -86,12 +87,13 @@ PinFigures read_pin_figures(const std::string& status_path) {
     (void) parse_status_field_kb(text, "VmLck", f.vmlck_bytes);
     (void) parse_status_field_kb(text, "VmPin", f.vmpin_bytes);
 #elif defined(_WIN32)
-    // The locked working set: GetProcessWorkingSetSizeEx's current figure after the locks
+    // The working set after the locks, as engines/qfn's host_telemetry.cpp reads it
     // (approximate - WDDM has no per-process locked-bytes figure, MEM-3's own rule's shape).
-    SIZE_T cur = 0, peak = 0;
-    if (GetProcessWorkingSetSizeEx(GetCurrentProcess(), &cur, &peak)) {
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof pmc;
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) {
         f.known = true;
-        f.locked_working_set = (uint64_t) cur;
+        f.locked_working_set = (uint64_t) pmc.WorkingSetSize;
     }
 #elif defined(__APPLE__)
     // iogpu.wired_limit_mb (CTX-3a): the raised wired limit, 0 = not raised (the term does not

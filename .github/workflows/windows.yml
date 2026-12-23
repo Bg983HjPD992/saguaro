@@ -26,13 +26,19 @@ name: windows
 # By hand only (Actions tab, or gh workflow run): every push started it and mailed its failures.
 on:
   workflow_dispatch:
+    inputs:
+      only_model_host:
+        description: only the model host (NemoChonk, Glimmer)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   qfn-windows:
-    runs-on: windows-latest
+    if: ${{ !inputs.only_model_host }}
+    runs-on: windows-2022
     # 150, as the two-configure job had: the same five CUDA targets, one configure now (build/, clang-cl for
     # every family), on the 4-core runner at -j 3
     timeout-minutes: 150
@@ -41,11 +47,11 @@ jobs:
       # CUDA 12.8, the minimal component set: nvcc, cudart and cublas - the two libraries engines/qfn links
       # (CUDA::cudart / CUDA::cublas, engines/qfn/CMakeLists.txt).  The action caches the install under the runner's
       # cache.  use-gpu-arch is left off: no GPU is on the runner to detect.
-      - uses: Jimver/cuda-toolkit@v0.2.25
+      - uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda-version: "12.8"
+          cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "nvtx", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
@@ -146,12 +152,13 @@ jobs:
       # kernels (saguaro.py's compile_engine caps its jobs the same way, at RAM / 4 GB), and 6 would OOM the 16 GB.
       - name: Build saguaro-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3
         shell: bash
-        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 -j 3
+        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 -j 3 -- -k 0
       # vision-qfn (engines/qfn/tools/vision, the CMake target strata-vision): the picture reader the setup compiles
       # for QFN's vision path (saguaro.py's compile_vision_qfn) - its own CMake project and build folder
       # (<build-vision-qfn>/bin/vision-qfn.exe), the same llama.cpp and the same sm_75 CUDA as the engine, and the
       # same clang-cl for its C++ (compile_vision_qfn's Windows branch names clang-cl too; nvcc's host stays cl)
       - name: Configure vision-qfn (the setup's line, clang-cl for its C++)
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: >-
           cmake -S engines/qfn/tools/vision -B build-vision-qfn -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -159,6 +166,7 @@ jobs:
           -DSAGUARO_VISION_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DSAGUARO_PORTABLE=OFF
           -DCMAKE_C_COMPILER="$CLANG_CL" -DCMAKE_CXX_COMPILER="$CLANG_CL"
       - name: Build vision-qfn
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: cmake --build build-vision-qfn --target strata-vision -j 3
       # linked and loadable: each engine's --help exits in its option parser before any device call, and loading the
@@ -166,13 +174,27 @@ jobs:
       # --help: the unknown option prints its usage and exits 2 - the same parse-before-device guarantee, so the
       # exit code is what the step checks; vision-qfn answers --version the same way, it has no --help either.)
       - name: The engines load and answer (no GPU touched)
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: |
           ./build/qfn/saguaro-qfn.exe --help > /dev/null
           ./build/saguaro-glm.exe --help > /dev/null
           ./build/saguaro-ds4.exe --help > /dev/null
           ./build/saguaro-mm3.exe --help > /dev/null || [ $? -eq 2 ]
-          ./build-vision-qfn/bin/vision-qfn.exe --version > /dev/null
+          # vision-qfn's ggml links the driver's own nvcuda.dll, which a runner without a GPU does not have: then
+          # that must be the ONLY library missing (exit 127 = the loader found no DLL)
+          rc=0; ./build-vision-qfn/bin/vision-qfn.exe --version > /dev/null || rc=$?
+          if [ $rc -eq 127 ]; then
+            missing=""
+            for dll in $(dumpbin -nologo -dependents build-vision-qfn/bin/vision-qfn.exe | tr -d '\r' | grep -oiE '[A-Za-z0-9_.+-]+\.dll' | sort -u); do
+              case "$dll" in api-ms-win-*) continue;; esac
+              [ -e "build-vision-qfn/bin/$dll" ] || where.exe "$dll" > /dev/null 2>&1 || missing="$missing $dll"
+            done
+            echo "vision-qfn.exe: not on this runner:$missing"
+            [ "$(echo $missing | tr 'A-Z' 'a-z')" = "nvcuda.dll" ]
+          else
+            [ $rc -eq 0 ]
+          fi
       # === the HIP group: the AMD build, where the runner has the HIP SDK (D-015, D-021: hipcc clang) ===
       # The hosted Windows runner carries no AMD HIP SDK, so this skips there with a notice; a runner that has one -
       # ROCM_PATH, HIP_PATH, or the newest C:\Program Files\AMD\ROCm\<ver>, as saguaro.py's windows_rocm finds it -
@@ -263,10 +285,158 @@ jobs:
       # the installer and tools suite, as tests.yml runs it - with no GPU visible.  It has never run on Windows: it
       # gates once a green run here proves it does.  Until then its failure is a warning, not a red workflow (the
       # compile check above is the point of this file).
+
+  # saguaro-model: the model host NemoChonk and Glimmer run in, configured like the engines above; -k 0 lists every error
+  model-host-windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # CUDA 12.8, the minimal component set: nvcc, cudart and cublas - the two libraries engines/qfn links
+      # (CUDA::cudart / CUDA::cublas, engines/qfn/CMakeLists.txt).  The action caches the install under the runner's
+      # cache.  use-gpu-arch is left off: no GPU is on the runner to detect.
+      - uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: "12.8.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "nvtx", "visual_studio_integration"]'
+      # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
+      # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
+      # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
+      # its gguf-py and tools/mtmd for the tools tests below (tools/_paths.py and test_inkling2v_patch.py look for
+      # them there, as tests.yml's python job checks them out).  The tarball is cached - the fetch, not the toolkit,
+      # is the other slow part of a cold run.
+      - name: llama.cpp (cached tarball)
+        id: ggml
+        uses: actions/cache@v4
+        with:
+          path: third_party/llama-cpp-3cf03257f.tar.gz
+          key: llama-cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d-windows
+      - name: Download llama.cpp
+        if: steps.ggml.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p third_party
+          curl -sSL --retry 3 -o third_party/llama-cpp-3cf03257f.tar.gz \
+            https://codeload.github.com/ggml-org/llama.cpp/tar.gz/3cf03257f219afbe7334045ff7c6a06ac68c627d
+      - name: Unpack llama.cpp
+        shell: bash
+        run: |
+          rm -rf third_party/llama.cpp
+          tar -xzf third_party/llama-cpp-3cf03257f.tar.gz -C third_party
+          mv third_party/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d third_party/llama.cpp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # a venv with the same packages tests.yml's python job installs: the tools tests import saguaro.py, which
+      # imports these; the engine build itself needs nothing from Python
+      - name: Python packages
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/Scripts/python.exe" -m pip install --quiet numpy jinja2 regex pyyaml tqdm psutil 'jsonschema>=4.18,<5'
+      # MSVC's environment for Ninja (cl.exe, link.exe and the SDK on PATH), as the setup's build-saguaro.bat gets it
+      # from vcvars64.bat.  This cl is also nvcc's host compiler: no CMAKE_CUDA_HOST_COMPILER is set below, so nvcc
+      # takes it - the 12-08 split's other half, now D-021's (the engines' C++ by clang-cl, CUDA's host by cl).
+      - uses: ilammy/msvc-dev-cmd@v1
+      # clang-cl (D-021): the C and C++ compiler of EVERY engine's C++ below.  The setup's find_clang_cl order,
+      # so CI builds exactly what ships: Visual Studio's 'C++ Clang tools for Windows' component first (vswhere
+      # -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang, then VC\Tools\Llvm\x64\bin\clang-cl.exe under
+      # the installation it names), then standalone LLVM under Program Files, then PATH - and a choco install of
+      # LLVM when none of the three is there.  nvcc's host compiler stays the cl of the msvc-dev-cmd environment.
+      - name: clang-cl (the engines' C++ compiler - VS component, else LLVM)
+        id: clangcl
+        shell: bash
+        run: |
+          find_clang_cl() {
+            local d p vswhere vs_install
+            vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+            [ -f "$vswhere" ] || vswhere="$(command -v vswhere.exe 2>/dev/null || true)"
+            if [ -n "$vswhere" ]; then
+              vs_install="$("$vswhere" -latest -prerelease -products '*' -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath 2>/dev/null | tr -d '\r' || true)"
+              if [ -n "$vs_install" ]; then
+                d="$(cygpath -u "$vs_install")/VC/Tools/Llvm/x64/bin/clang-cl.exe"
+                [ -f "$d" ] && { echo "$d"; return 0; }
+              fi
+            fi
+            for d in "/c/Program Files/LLVM/bin/clang-cl.exe" "/c/Program Files (x86)/LLVM/bin/clang-cl.exe"; do
+              [ -f "$d" ] && { echo "$d"; return 0; }
+            done
+            p="$(command -v clang-cl.exe 2>/dev/null || command -v clang-cl 2>/dev/null || true)"
+            [ -n "$p" ] && { echo "$p"; return 0; }
+            return 1
+          }
+          CLANG_CL="$(find_clang_cl || true)"
+          if [ -z "$CLANG_CL" ]; then
+            echo "clang-cl not on the runner - installing LLVM (choco)"
+            choco install llvm -y --no-progress || echo "::warning::choco install llvm failed"
+            CLANG_CL="$(find_clang_cl || true)"
+          fi
+          if [ -z "$CLANG_CL" ]; then
+            echo "::error::clang-cl is not on this runner and 'choco install llvm' did not provide it - every engine's C++ is compiled by clang-cl on Windows (D-021; docs/WINDOWS.md:29-36)"
+            exit 1
+          fi
+          echo "CLANG_CL=$(cygpath -w "$CLANG_CL")" >> "$GITHUB_ENV"
+          echo "clang-cl: $(cygpath -w "$CLANG_CL")"
+      - name: Configure (the setup's line)
+        shell: bash
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DMAYA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF
+          -DMAYA_GGML_DIR="$GITHUB_WORKSPACE/third_party/llama.cpp"
+          -DCMAKE_C_COMPILER="$CLANG_CL" -DCMAKE_CXX_COMPILER="$CLANG_CL"
+      - name: Build saguaro-model
+        shell: bash
+        run: cmake --build build --target saguaro-model -j 3 -- -k 0
+      - name: It loads and prints its usage (no GPU touched)
+        shell: bash
+        # (--help is no option of its own: the usage and exit 2, as saguaro-mm3's)
+        run: ./build/saguaro-model.exe --help || [ $? -eq 2 ]
+
+  # the installer and tools tests, side by side on the runner's 4 CPUs; no build, no GPU
+  tools-tests-windows:
+    runs-on: windows-2022
+    continue-on-error: true   # (many tests still assume Linux paths and shells)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
+      # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
+      # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
+      # its gguf-py and tools/mtmd for the tools tests below (tools/_paths.py and test_inkling2v_patch.py look for
+      # them there, as tests.yml's python job checks them out).  The tarball is cached - the fetch, not the toolkit,
+      # is the other slow part of a cold run.
+      - name: llama.cpp (cached tarball)
+        id: ggml
+        uses: actions/cache@v4
+        with:
+          path: third_party/llama-cpp-3cf03257f.tar.gz
+          key: llama-cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d-windows
+      - name: Download llama.cpp
+        if: steps.ggml.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p third_party
+          curl -sSL --retry 3 -o third_party/llama-cpp-3cf03257f.tar.gz \
+            https://codeload.github.com/ggml-org/llama.cpp/tar.gz/3cf03257f219afbe7334045ff7c6a06ac68c627d
+      - name: Unpack llama.cpp
+        shell: bash
+        run: |
+          rm -rf third_party/llama.cpp
+          tar -xzf third_party/llama-cpp-3cf03257f.tar.gz -C third_party
+          mv third_party/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d third_party/llama.cpp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # a venv with the same packages tests.yml's python job installs: the tools tests import saguaro.py, which
+      # imports these; the engine build itself needs nothing from Python
+      - name: Python packages
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/Scripts/python.exe" -m pip install --quiet numpy jinja2 regex pyyaml tqdm psutil 'jsonschema>=4.18,<5'
       - name: Installer and tools tests
-        continue-on-error: true
-        timeout-minutes: 15
         env:
           CUDA_VISIBLE_DEVICES: ""
         shell: bash
-        run: '"$RUNNER_TEMP/venv/Scripts/python.exe" -m unittest discover -s tools -p "test_*.py"'
+        run: '"$RUNNER_TEMP/venv/Scripts/python.exe" tools/run_tests.py -j 4'

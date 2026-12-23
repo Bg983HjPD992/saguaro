@@ -12,8 +12,6 @@
 // the GDP k/v's r whole segments, the FFN cut, the refusals) on Nano's and the tiny fixture's geometry.
 #include "nemochonk/model/nc_tp_comm.hpp"
 
-#include <unistd.h>
-
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

@@ -30,6 +30,7 @@
 // accumulator (GL_ACC, double by default) and rounds once to f32, and a norm is a double sum of f32
 // squares with an f32 mean and scale.
 
+#include "maya/kernels/msvc_builtins.hpp"
 #include "maya/kernels/f16_bits.hpp"
 
 #include "maya/kernels/bf16_bits.hpp"

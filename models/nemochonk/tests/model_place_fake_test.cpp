@@ -537,7 +537,11 @@ int main() {
         // pool's greedy pick, nc_ep.hpp's ep_select_pool), and the combine is still the single card's
         // logits (the far's rows land where the owner's table has none, exactly once)
         {
+#if defined(_WIN32)
+            _putenv_s("NEMOCHONK_EP_SHARE", "0.25");
+#else
             setenv("NEMOCHONK_EP_SHARE", "0.25", 1);
+#endif
             NcPlacement p;
             CHECK(place(costs, row_plan(NcLayout::layer_split, {0, 1}), mangonel(), NcPlaceOpts{}, &p).empty() &&
                       p.n() == 2,
@@ -560,7 +564,11 @@ int main() {
             }
             CHECK(checked > 0, "the share's pool checked on %d layers", checked);
             CHECK(same(script(m, tok, "EP share 0.25"), ref), "EP share: the single-card logits");
+#if defined(_WIN32)
+            _putenv_s("NEMOCHONK_EP_SHARE", "");
+#else
             unsetenv("NEMOCHONK_EP_SHARE");
+#endif
         }
 
         // ---- PLAN-nc-speed-ep's runtime walk: tp-stages binds, runs, and answers greedy-identical to the

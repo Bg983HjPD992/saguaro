@@ -25,6 +25,7 @@
 // thread, splits in order - the one definition the policy header carries.
 #pragma once
 
+#include "maya/kernels/msvc_builtins.hpp"
 #include "maya/kernels/glimmer_attn.hpp"
 #include "maya/kernels/glimmer_splitk.hpp"
 

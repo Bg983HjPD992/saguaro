@@ -25,3 +25,6 @@ serve/fixtures/minimax_m31/chat_template.jinja -text
 # the wire replay fixture is recorded engine<->server frames (a TOKEN frame's payload is binary):
 # replayed and re-compared byte for byte, never convert line endings (tools/wire/record_replay.py)
 wire/fixtures/** -text
+
+# the models' chat templates are published byte for byte with LF
+*.jinja text eol=lf

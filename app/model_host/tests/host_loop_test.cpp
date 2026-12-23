@@ -24,7 +24,14 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>   // the draft-line case's stderr capture (pipe / dup2): the tests are POSIX-only here
+#if defined(_WIN32)
+#include <process.h>   // _getpid: the unique temp-file names (the CRT's own)
+#define TEST_GETPID() _getpid()
+#else
+#include <unistd.h>   // the temp names' getpid; the draft-line case's stderr capture (pipe / dup2) is
+                      // POSIX-only and guarded below - the Windows build does not compile the tests
+#define TEST_GETPID() ::getpid()
+#endif
 
 namespace sm = saguaro::model;
 using namespace saguaro;
@@ -259,7 +266,7 @@ void cases(bool device) {
     }
     {   // the session dir: keep 1 saves the older one, a restart reads the dir, the continuation comes from the file
         const std::string dir = (std::filesystem::temp_directory_path() /
-                                 ("host_loop_test-" + std::to_string(::getpid()) + (device ? "-d" : "-h"))).string();
+                                 ("host_loop_test-" + std::to_string(TEST_GETPID()) + (device ? "-d" : "-h"))).string();
         std::filesystem::remove_all(dir);
         std::vector<int32_t> next;
         {
@@ -283,7 +290,7 @@ void cases(bool device) {
     }
     {   // F3: the reply-start checkpoint survives a restart (an edited reply after it reuses the checkpoint)
         const std::string dir = (std::filesystem::temp_directory_path() /
-                                 ("host_loop_test-ck-" + std::to_string(::getpid()) + (device ? "-d" : "-h"))).string();
+                                 ("host_loop_test-ck-" + std::to_string(TEST_GETPID()) + (device ? "-d" : "-h"))).string();
         std::filesystem::remove_all(dir);
         std::vector<int32_t> reply;
         {
@@ -305,7 +312,7 @@ void cases(bool device) {
     }
     {   // F6: a memory shortage while a saved conversation comes back keeps it (file and parked bytes)
         const std::string dir = (std::filesystem::temp_directory_path() /
-                                 ("host_loop_test-sh-" + std::to_string(::getpid()) + (device ? "-d" : "-h"))).string();
+                                 ("host_loop_test-sh-" + std::to_string(TEST_GETPID()) + (device ? "-d" : "-h"))).string();
         std::filesystem::remove_all(dir);
         std::vector<int32_t> next[2];
         {
@@ -354,7 +361,7 @@ void cases(bool device) {
         // allocated or restored: the request reads anew
         for (int how = 0; how < 2; ++how) {
             const std::string dir = (std::filesystem::temp_directory_path() /
-                                     ("host_loop_test-bad-" + std::to_string(::getpid()) + (device ? "-d" : "-h"))).string();
+                                     ("host_loop_test-bad-" + std::to_string(TEST_GETPID()) + (device ? "-d" : "-h"))).string();
             std::filesystem::remove_all(dir);
             std::vector<int32_t> next;
             {
@@ -425,7 +432,7 @@ void cases(bool device) {
     }
     {   // F10 nit: a file saved under a larger context is kept (not served) by a host with a smaller one
         const std::string dir = (std::filesystem::temp_directory_path() /
-                                 ("host_loop_test-ctx-" + std::to_string(::getpid()) + (device ? "-d" : "-h"))).string();
+                                 ("host_loop_test-ctx-" + std::to_string(TEST_GETPID()) + (device ? "-d" : "-h"))).string();
         std::filesystem::remove_all(dir);
         const auto big = prompt_of(23, 300);
         std::vector<int32_t> next;
@@ -452,7 +459,7 @@ void cases(bool device) {
     }
     {   // F9: the identity names the pack by content - the same name with other bytes is another identity
         const std::filesystem::path f = std::filesystem::temp_directory_path() /
-                                        ("host_loop_test-pack-" + std::to_string(::getpid()) + ".gguf");
+                                        ("host_loop_test-pack-" + std::to_string(TEST_GETPID()) + ".gguf");
         const sm::ModelSpec spec = toy::describe(sm::ModelConfig{});
         auto put = [&](char c) {
             std::ofstream o(f, std::ios::binary | std::ios::trunc);
@@ -527,6 +534,8 @@ void cases(bool device) {
         CHECK(b.ev.s[1].finish == "stop");
         CHECK(b.ev.s[1].toks == toy::toy_greedy(p2, 50, ref[5]));
     }
+#if !defined(_WIN32)   // (the case's stderr capture is pipe / dup2 - POSIX-only; the Windows build does not
+    // compile the tests - MAYA_BUILD_TESTS=OFF on every Windows path - and the case stays out of its reach)
     {   // nc-gl-draft-measure: the per-request draft line finish() prints - the fields the card tool reads
         // (tools/card_tests/draft_measure.py parses exactly this shape): tokens, steps, drafts offered and
         // accepted, the acceptance by position summing to them, and the solo-step timing fields.
@@ -624,6 +633,7 @@ void cases(bool device) {
         CHECK(off_line.find("accepted by position none") != std::string::npos);
         CHECK(off_line.find("verify ") != std::string::npos);   // the plain step still carries its time
     }
+#endif
 }
 
 }  // namespace

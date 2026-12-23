@@ -11,7 +11,15 @@
 #include "saguaro/serve/engine_server.hpp"
 #include "stop_signals.hpp"
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -39,6 +47,18 @@ struct ArchFamily {
     const char* family;
 };
 constexpr ArchFamily kArchFamily[] = {{"nemochonk", "nemochonk"}, {"muse-glimmer", "glimmer"}};
+
+// The host's RAM, bytes (the machine's facts): sysconf's product on POSIX, GlobalMemoryStatusEx on Windows -
+// the same figure engines/qfn's total_physical_memory reads.
+uint64_t total_ram_bytes() {
+#if defined(_WIN32)
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    return ::GlobalMemoryStatusEx(&ms) ? (uint64_t) ms.ullTotalPhys : 0;
+#else
+    return (uint64_t) ::sysconf(_SC_PHYS_PAGES) * (uint64_t) ::sysconf(_SC_PAGE_SIZE);
+#endif
+}
 
 struct Args {
     std::string family, pack, session_dir, mode = "serve", layout, mtp;
@@ -247,7 +267,7 @@ mem::MachineFacts facts_of(const std::vector<int>& devs, mem::PartMemory& memory
         df.vram_bytes = tot;
         f.devices.push_back(df);
     }
-    f.ram_bytes = (uint64_t) sysconf(_SC_PHYS_PAGES) * (uint64_t) sysconf(_SC_PAGE_SIZE);
+    f.ram_bytes = total_ram_bytes();
     ttm_facts(f, ttm_limit);
     return f;
 }
@@ -289,7 +309,7 @@ HostPlan host_plan(const Args& a, const sm::ModelSpec& spec, int64_t ctx, mem::P
         h.why = card_demand(spec, a.devices, a.parallel, 1 + a.draft, &d, ctx, a.kv_window);
         if (!h.why.empty()) return h;
         h.per_card = true;
-        const uint64_t ram = (uint64_t) sysconf(_SC_PHYS_PAGES) * (uint64_t) sysconf(_SC_PAGE_SIZE);
+        const uint64_t ram = total_ram_bytes();
         h.plan = mem::plan(card_facts(a.devices, memory, ram, a.ttm_limit), d, pc);
         // book as used: the conversations start at the Store's first size (initial_cells) and grow; the cache at
         // load is sized past that, the floor checked at the full context

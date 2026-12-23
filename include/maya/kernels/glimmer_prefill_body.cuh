@@ -27,6 +27,7 @@
 // is ref.py's is_masked_swa (p - k < window) and the causal k <= p in one range.
 #pragma once
 
+#include "maya/kernels/msvc_builtins.hpp"
 #include "maya/kernels/glimmer_attn.hpp"
 #include "maya/kernels/glimmer_splitk.hpp"
 #include "maya/kernels/glimmer_decode_body.cuh"   // GLM_TC_BODY, kTileStride, stage_tile, the loader concept

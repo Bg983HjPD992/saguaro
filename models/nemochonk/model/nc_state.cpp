@@ -7,10 +7,52 @@
 #include <cstring>
 #include <stdexcept>
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 namespace nemochonk::model {
+
+namespace {
+// The tiered host regions' reserve / commit / release (N1.4's host tier; the house pattern - maya's
+// include/maya/core/granule_arena.hpp and qfn's address_range.hpp, the same four calls).  A
+// reserved range costs nothing - address space only (VirtualAlloc MEM_RESERVE, the MAP_NORESERVE mmap's Windows
+// arm) - and the rows a spill is about to write are committed before it writes them (MEM_COMMIT: zeroed pages,
+// as a fresh anonymous mapping's - a position not yet written reads as zero on either arm); MEM_RELEASE ends the
+// reservation.  The Linux path is unchanged: the same mmap / munmap calls, the commit a no-op (the copy faults
+// the pages in).
+void* reserve_host(size_t bytes) {
+#if defined(_WIN32)
+    return ::VirtualAlloc(nullptr, (SIZE_T) bytes, MEM_RESERVE, PAGE_READWRITE);
+#else
+    void* m = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return m == MAP_FAILED ? nullptr : m;
+#endif
+}
+void release_host(void* p, size_t bytes) {
+#if defined(_WIN32)
+    (void) bytes;
+    ::VirtualFree(p, 0, MEM_RELEASE);
+#else
+    ::munmap(p, bytes);
+#endif
+}
+bool commit_host(void* p, size_t bytes) {
+#if defined(_WIN32)
+    return ::VirtualAlloc(p, (SIZE_T) bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
+#else
+    (void) p, (void) bytes;
+    return true;
+#endif
+}
+}  // namespace
 
 StateLayout make_layout(const loader::Geometry& g, bool f32_kv, bool f32_keys, bool mtp, bool windows,
                         int max_window, int tp) {
@@ -167,7 +209,7 @@ sm::Status bind_view(const StateLayout& L, const sm::KvView& kv, ConvView& out, 
 
 void PartArena::alloc(const StateLayout& L, int64_t cells, const std::vector<int>& devs) {
     for (Map& m : maps_)
-        if (m.p) ::munmap(m.p, m.n);
+        if (m.p) release_host(m.p, m.n);
     maps_.clear();
     tiered_ = false;
     views_.assign(L.parts.size(), sm::PartView{});
@@ -233,7 +275,7 @@ size_t PartArena::device_bytes() const {
 
 PartArena::~PartArena() {
     for (Map& m : maps_)
-        if (m.p) ::munmap(m.p, m.n);
+        if (m.p) release_host(m.p, m.n);
 }
 
 namespace {
@@ -254,8 +296,8 @@ void PartArena::alloc_tiered(const StateLayout& L, int64_t window, int64_t max_c
         if (!windowed(L, d)) continue;
         Map& m = maps_[i];
         m.n = (size_t) d.per_cell * (size_t) max_cells;
-        m.p = ::mmap(nullptr, m.n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (m.p == MAP_FAILED) {
+        m.p = reserve_host(m.n);
+        if (m.p == nullptr) {
             m.p = nullptr;
             throw std::runtime_error("PartArena::alloc_tiered: the host region's reserve failed");
         }
@@ -282,6 +324,10 @@ void PartArena::ensure(const StateLayout& L, int64_t need) {
             const int64_t ns = need - c / 2, mv = ns - v.split, keep = c - mv;
             char* vb = static_cast<char*>(v.vram.base);
             dev::OnDevice on(dev::on_device() ? v.vram.dev : -1);
+            // the host rows the spill is about to write exist before it writes them (Windows: committed here,
+            // zeroed; elsewhere nothing to do - the copy faults the pages in)
+            if (!commit_host(v.host.base, (size_t) ns * d.per_cell))
+                throw std::runtime_error("PartArena::ensure: the host region's commit failed");
             if (mv >= c) {   // a jump past the window (a restore): no rows of the window survive
                 dev::d2h(static_cast<char*>(v.host.base) + (size_t) v.split * d.per_cell, vb, (size_t) c * d.per_cell);
             } else {
@@ -349,6 +395,24 @@ void PartArena::restore(const StateLayout& L, const std::vector<std::vector<uint
 }
 
 size_t PartArena::host_bytes_touched() const {
+#if defined(_WIN32)
+    // Windows has no mincore: the honest figure is what the region has COMMITTED - the rows a spill has written,
+    // to the commit's granularity - read off the OS's own region states (VirtualQuery), the bytes the reserve /
+    // commit owns.  Physical residency (the working set) is the OS's to move; the Linux figure below is the
+    // kernel's own view of the same rows.
+    size_t n = 0;
+    for (const Map& m : maps_) {
+        if (!m.p) continue;
+        MEMORY_BASIC_INFORMATION mbi{};
+        const uintptr_t lo = (uintptr_t) m.p, hi = lo + m.n;
+        for (uintptr_t at = lo; at < hi && ::VirtualQuery((void*) at, &mbi, sizeof mbi) != 0;) {
+            const uintptr_t rlo = (uintptr_t) mbi.BaseAddress, rhi = rlo + mbi.RegionSize;
+            if (mbi.State == MEM_COMMIT) n += (size_t) (std::min(rhi, hi) - std::max(at, rlo));
+            at = rhi;
+        }
+    }
+    return n;
+#else
     const size_t pg = (size_t) ::sysconf(_SC_PAGESIZE);
     size_t n = 0;
     for (const Map& m : maps_) {
@@ -358,6 +422,7 @@ size_t PartArena::host_bytes_touched() const {
         for (unsigned char c : vec) n += (c & 1) ? pg : 0;
     }
     return n;
+#endif
 }
 
 std::vector<uint64_t> state_balance(const loader::Geometry& g, int64_t ctx, int rows, int64_t window, int max_window) {

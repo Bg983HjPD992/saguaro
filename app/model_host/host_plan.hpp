@@ -23,7 +23,9 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__)   // (probe_ttm_pinned_limit's sysconf - the TTM probe is Linux's own)
 #include <unistd.h>
+#endif
 
 namespace saguaro::app {
 

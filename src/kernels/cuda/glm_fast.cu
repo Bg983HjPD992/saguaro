@@ -7450,8 +7450,15 @@ bool moe_win_experts(int gu_type, int d_type, const MoeWin& w, cudaStream_t s, b
 // (a launch hook a capturing engine (ds4's graphs) installs; undefined - a null - without it: a plain launch.  The
 //  kernel's argument travels by value; the hook takes its address and its size.  Weak: the GLM engines that never
 //  install it link as before, the plain launch theirs)
+#if defined(_MSC_VER) && !defined(__clang__)   // (no weak symbols: the linker falls back to the null one)
+extern "C" void (*glmf_launch_hook)(const void* kernel, dim3 grid, dim3 block, size_t smem, cudaStream_t s,
+                                    const void* arg, int bytes);
+extern "C" void (*glmf_launch_hook_none)(const void*, dim3, dim3, size_t, cudaStream_t, const void*, int) = nullptr;
+#pragma comment(linker, "/alternatename:glmf_launch_hook=glmf_launch_hook_none")
+#else
 extern "C" __attribute__((weak)) void (*glmf_launch_hook)(const void* kernel, dim3 grid, dim3 block, size_t smem,
                                                           cudaStream_t s, const void* arg, int bytes);
+#endif
 
 void moe_win_group(const MoeWin& w, cudaStream_t s, bool par) {
     if (glmf_launch_hook != nullptr) {
