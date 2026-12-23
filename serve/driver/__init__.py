@@ -33,6 +33,8 @@ from pathlib import Path
 from serve import models
 from serve.update import RESTART_EXIT
 
+import settings_schema  # noqa: E402  (tools/) who reads a config's "settings" block (serve.models' import puts tools/ on the path)
+
 
 def close_for_restart(svc, why: str = "Saguaro is starting again"):
     """Before the server ends for an update: the engine, the pictures encoder and the MCP servers stop first."""
@@ -134,6 +136,20 @@ class CardsHeld(ValueError):
     H2.3)."""
 
 
+class SettingsRefused(ValueError):
+    """The config a switch or restart would start is one the server refuses (settings_schema.connection_refusal): said
+    here, before this server ends - else nothing would answer on the port and only the terminal would say why."""
+
+
+def settings_gate(svc, path):
+    """SettingsRefused when the config at `path` cannot start for its "settings" block (`svc`: the Service or the failed
+    page's LoadState - start_flags are the flags saguaro.py passes to the next start too).  Names keys, no values."""
+    p = Path(path)
+    why = settings_schema.connection_refusal(models.read(p) or {}, getattr(svc, "start_flags", None))
+    if why:
+        raise SettingsRefused(f"{p.name} cannot start: {why}. This server stays as it is")
+
+
 def hold_gate(svc, cfg=None):
     """CardsHeld when a live card hold covers `cfg`'s cards (the running config's when None).  Only a production
     server checks (svc.card_hold_cfg is set in main for a real engine; in-process test servers have None)."""
@@ -146,6 +162,7 @@ def hold_gate(svc, cfg=None):
 
 
 def _restart_into(svc, p: Path, why: str):
+    settings_gate(svc, p)
     hold_gate(svc, models.read(p) or {})          # (review H2.3: before the note and the exit, not after)
     _, port = getattr(svc, "listen", None) or ("127.0.0.1", None)
     note = {"config": str(p.resolve()), "port": port, "why": why, "time": time.time()}
@@ -159,8 +176,9 @@ def _restart_for_models(svc, name: str, why: str):
     with svc.fifo:                                  # the request in flight finishes first
         try:                                         # review R4: a hold taken since the request - cancel, stay up
             p = svc.models_root() / name
+            settings_gate(svc, p)                    # (... or the config edited since)
             hold_gate(svc, models.read(p) or {} if p.exists() else None)
-        except CardsHeld as e:
+        except (CardsHeld, SettingsRefused) as e:
             try:
                 (svc.models_root() / models.SWITCH_FILE).unlink()
             except OSError:

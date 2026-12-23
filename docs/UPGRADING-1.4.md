@@ -73,14 +73,16 @@ The names `MAYA_*` and `STRATA_*` in an `"env"` block are renamed to `SAGUARO_*`
 ## Command-line options and config keys
 
 All options and config keys of 1.3.x still work. **Keep using them.** The new list of settings
-(`config/settings.toml`) has a name for each, and a start that uses an old form prints one line with that name. In
-1.4.0 the new names of these settings have no effect in the config's `"settings"` block, so do not move them there.
+(`config/settings.toml`) has a name for each. In 1.4.0 the new names of these settings have no effect in the config's
+`"settings"` block, so do not move them there. A start names the ones it finds there in one line. When `api_key`,
+`host`, `allow` or `cors_origins` is set only there, Saguaro does not start, and the update stops before it builds
+anything.
 [SETTINGS-TOML.md](SETTINGS-TOML.md) says which settings do go into the block.
 
 ## Switches that are settings now
 
-These 18 `SAGUARO_*` switches of 1.3.11 no longer work, and there is no message about it. If you set one, put the
-settings key in the config's `"settings"` block. They are for the Qwen engine. The defaults are in
+These 18 `SAGUARO_*` switches of 1.3.11 no longer work. A start prints one line that names the ones you still set. Put
+the settings key in the config's `"settings"` block. They are for the Qwen engine. The defaults are in
 [SETTINGS.md](SETTINGS.md).
 
 | Old switch (no longer works) | Key in the `"settings"` block |
@@ -132,9 +134,10 @@ earlier default. The other nine had no effect before either.
 | `SAGUARO_SM75_Q8G_ROWS` | always 2 |
 | `SAGUARO_ALLOWED_HOSTS`, `SAGUARO_DROP_CACHE_ON_EXIT`, `SAGUARO_KEEP_EMPTY_TURNS`, `SAGUARO_NO_PRESET`, `SAGUARO_OFFLINE`, `SAGUARO_OWNER_ATTEST_KEY`, `SAGUARO_REPLICA_START`, `SAGUARO_REPLY_REUSE`, `SAGUARO_TELEMETRY_KEY` | nothing: they were never read |
 
-These names do nothing any more either, and there is no message about them: `SAGUARO_ELASTIC_SLOTS_MIB` (always 1024
-MiB now), `SAGUARO_RAM_PRESSURE` and `SAGUARO_VRAM_GIVEWAY` (memory is now always given back under pressure unless
-`memory_mode` is `dedicated`), and `SAGUARO_SLOT_TAKEOVER` with its variants.
+The engine does not read these names any more either, and a start names them in one line: `SAGUARO_ELASTIC_SLOTS_MIB`
+(always 1024 MiB now), `SAGUARO_RAM_PRESSURE` and `SAGUARO_VRAM_GIVEWAY` (memory is now always given back under
+pressure unless `memory_mode` is `dedicated`). `SAGUARO_SLOT_TAKEOVER` and its variants do nothing either, without a
+message.
 
 `force_config`, from early 1.4.0 betas, is gone too. A config that still has it loads with one warning.
 

@@ -17,7 +17,13 @@ There are two places in the config, and in 1.4.0 it matters which one you use:
   `sm61_dense_mmq_skip` in the table.
 - **Everything else** - the context, the port, the GPUs, the API key, the sampling defaults and so on - keeps its
   command-line option or its key at the top level of the config, as in 1.3.x. The table's "Old flag / key" column
-  names it. In 1.4.0 these settings have no effect inside the `"settings"` block.
+  names it. In 1.4.0 these settings have no effect inside the `"settings"` block. A start prints one line that names
+  the ones it finds there and says where to set them.
+
+**Saguaro does not start when `api_key`, `host`, `allow` or `cors_origins` is set only in the `"settings"` block.**
+These settings decide who can connect, so it says which one it found and where to put it, instead of running without
+it. It does start when the same value is also set in the right place. `--update` stops for the same reason, before it
+builds anything.
 
 ```json
 {
@@ -27,8 +33,8 @@ There are two places in the config, and in 1.4.0 it matters which one you use:
 }
 ```
 
-A start that uses an old option or key prints one line that names a settings key for it. The old form still works and
-is the one to use in 1.4.0.
+A Qwen config with `no_peer` at the top level gets one line at the start that names its place in the block. Both forms
+work.
 
 ## Checking a config
 
@@ -37,8 +43,9 @@ python3 tools/settings_schema.py <config.json>
 ```
 
 This checks the `"settings"` block. It prints every unknown key, wrong type and value out of range, and exits 0 when
-the block is clean. The Qwen engine makes the same check when it loads: a wrong key stops the load and is named. The
-other engines do not check the block.
+the block is clean. It also names the settings that have no effect in the block. The Qwen engine makes the same check
+when it loads: a wrong key stops the load and is named. With the other engines, a start names the keys it cannot use
+in one line and goes on.
 
 ## What wins
 

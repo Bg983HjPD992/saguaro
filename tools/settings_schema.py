@@ -21,9 +21,10 @@ reader warns about it once at load, settings_file.hpp).
 
 Since 1.4 P6 (PLAN-p6-settings-complete) the file is COMPLETE - every user-facing knob the server and the
 setup take today (the CLI flags of serve/server.py and saguaro.py, the config JSON keys) has its key here,
-and each entry names the old flag / config key it replaces (`replaces`): the old form keeps working, is
-mapped to the key (deprecated_forms / deprecation_note below, wired into both entry points as the one
-start line), and the docs table (docs/SETTINGS.md, tools/gen_settings_doc.py) is generated from the file.
+and each entry names the old flag / config key it replaces (`replaces`): the old form keeps working and is
+mapped to the key (deprecated_forms).  A key is only read from the block where BLOCK_READERS below says so:
+deprecation_note names a replacement for those alone, connection_refusal stops a start whose block sets who
+can connect where nothing reads it, unread_note names every other key without effect.  And the docs table (docs/SETTINGS.md, tools/gen_settings_doc.py) is generated from the file.
 Three entry additions came with that, each backwards compatible:
   * `replaces` - the old flag ("--port") / config JSON key ("gpu") the key replaces (a non-empty list);
   * `free = true` - a table whose subtables are the user's own (mcp_servers: any server name, Claude
@@ -414,9 +415,9 @@ def defaults(schema=None) -> dict:
 # ----------------------------------------------------------------------------------------- the mapping (1.4 P6)
 #
 # Every schema entry may name the old flag ("--port") / config JSON key ("gpu") it replaces (`replaces`).
-# The old form keeps working exactly as today - nothing here changes a value - and a start that uses one
-# says so in ONE line naming the settings key that replaces it (deprecation_note, wired into
-# serve/server.py's main() and saguaro.py's main()).  Migrating a config's old keys into its "settings"
+# The old form keeps working exactly as today - nothing here changes a value - and a start that uses one whose
+# settings key IS read from the block (BLOCK_READERS below) says so in ONE line naming that key
+# (deprecation_note, wired into serve/server.py's main() and saguaro.py's main()).  Migrating a config's old keys into its "settings"
 # block is the caller's (P6 item 10: the stock update migrates the live configs).
 
 def _walk(schema, prefix=""):
@@ -438,8 +439,8 @@ def replaced_by(schema=None) -> dict:
 
 
 def deprecated_flags(argv=None, schema=None) -> list:
-    """The old CLI flags a command line uses, as [(flag, key)], sorted by the flag: a token equal to the
-    flag, or "--flag=value".  argv defaults to this process's (without the script name)."""
+    """The CLI flags with a settings key that a command line uses, as [(flag, key)], sorted by the flag: a
+    token equal to the flag, or "--flag=value".  argv defaults to this process's (without the script name)."""
     argv = list(sys.argv[1:] if argv is None else argv)
     out = [(old, key) for old, key in sorted(replaced_by(schema).items())
            if old.startswith("--") and any(tok == old or tok.startswith(old + "=") for tok in argv)]
@@ -461,17 +462,202 @@ def deprecated_forms(argv=None, cfg=None, schema=None) -> list:
     return deprecated_flags(argv, schema) + deprecated_keys(cfg, schema)
 
 
-def deprecation_note(argv=None, cfg=None, schema=None, flags=True) -> str | None:
-    """The ONE start line for the old forms a start uses (the plan's "a one-line deprecation note in the
-    log"): every old flag / config key and the settings key that replaces it.  None when there are none.
-    `flags=False` skips the command line (serve/server.py passes it when saguaro.py spawned the server
-    with --parent-pipe: the parent passes the flags, the user typed none).  Message only."""
+def deprecation_note(argv=None, cfg=None, schema=None, flags=True, driver=None) -> str | None:
+    """The ONE start line for the old forms a start uses: every old flag / config key whose settings key is READ
+    from the block for this engine (read_from_block), and that key.  An old form whose block key nothing reads is
+    not named: the block does not replace it, the old form is the only one that works.  None when there are none.
+    `driver` is serve/server.py's engine_kind(cfg); None (saguaro.py, before a config is picked) names only a key
+    every engine reads.  `flags=False` skips the command line (serve/server.py passes it when saguaro.py spawned the
+    server with --parent-pipe: the parent passes the flags, the user typed none).  Message only."""
     used = (deprecated_flags(argv, schema) if flags else []) + deprecated_keys(cfg, schema)
+    used = [(old, key) for old, key in used if read_from_block(key, driver)]
     if not used:
         return None
     pairs = "; ".join(f"{old} -> settings.{key}" for old, key in used)
     return (f"[saguaro] {len(used)} old setting form{'s' if len(used) > 1 else ''} still working, replaced "
             f"by the config's \"settings\" block (config/settings.toml, docs/SETTINGS.md): {pairs}")
+
+
+# ----------------------------------------------------------------------------------- who reads the block
+#
+# A key the schema knows is not a key something reads: most of them still have only their flag or their key at the
+# top level of the config.  BLOCK_READERS is the ONE table of the keys that ARE read from a config's "settings"
+# block, and by what.  tools/test_settings_readers.py finds the reads in the sources (the engine's C++, the Python
+# functions that open the block) and fails when a reader comes or goes without this table following.
+#
+#   engine   saguaro-qfn (--settings-file; settings_file.hpp, generate.cpp, kernel_switches()'s readers)
+#   profile  the Qwen driver's machine profile (tools/calibrate_driver/profile.py, from serve/qfn_engine.py)
+#   setup    saguaro.py's setup of a Qwen model (no_peer_of)
+#   server   serve/server.py for every engine (tools/turbo_registry.py)
+#
+# READER_DRIVERS: the engine kinds (serve/server.py's engine_kind) a reader runs for.  Only the Qwen engine opens the
+# block; GLM, DeepSeek, MiniMax, Hy4, Ling, Inkling and ERNIE ("line") and the model host ("host") do not.
+DRIVERS = ("batch", "line", "host", "mock")
+READER_DRIVERS = {"engine": ("batch",), "profile": ("batch",), "setup": ("batch",), "server": DRIVERS}
+
+# The 1.3.11 switches that became settings: their SAGUARO_<KEY> names are read no more (the six of 1.3.12 / 1.3.13
+# keep theirs: settings_file.hpp's legacy_env_settings).
+CONVERTED_1311 = ("spec_pipe", "spec_pipe_rows", "spec_pipe_chain", "spec_pipe_gate", "spec_pipe_copy",
+                  "spec_pipe_copy_rows", "spec_pipe_adapt", "spec_pipe_rows_lo", "spec_pipe_gate_lo",
+                  "hc_p40", "qkv_packed", "p40_shgate", "attn_p40", "p40_expert", "router_p40", "router_p40_dry",
+                  "scores_p40", "topk_p40")
+CONVERTED_1313 = ("dirty_cap_mb", "qsa_beside", "gdn_p40", "prefill_mmq_skip", "sm61_dense_mmq",
+                  "sm61_dense_mmq_skip")
+
+BLOCK_READERS = {
+    **dict.fromkeys(("memory_mode", "oom_priority", "ram_cap_mib", "vram_cap_mib", "full_context_conversations",
+                     *CONVERTED_1311, *CONVERTED_1313), "engine"),
+    "ignore_machine_profile": "profile",
+    "no_peer": "setup",
+    "turbo": "server",
+}
+
+# The keys about who can connect.  One of them set where nothing reads it must not start a server: it would run more
+# open than its config says.
+CONNECTION_KEYS = ("allow", "api_key", "cors_origins", "host")
+
+EX_CONFIG = 78                  # the exit code of a start connection_refusal stops (sysexits.h's)
+DEFAULT_HOST = "127.0.0.1"      # (serve/server.py's and saguaro.py's, when neither a flag nor the config names one)
+
+
+def read_from_block(key, driver=None) -> bool:
+    """Whether anything reads `key` from the "settings" block for this engine kind; driver None: for every kind."""
+    drivers = READER_DRIVERS.get(BLOCK_READERS.get(key), ())
+    return set(DRIVERS) <= set(drivers) if driver is None else driver in drivers
+
+
+def where_to_set(key, schema=None) -> str:
+    """The forms of `key` that work, as words: '--port or "port" at the top level of the config'; "" for none."""
+    schema = load_schema() if schema is None else schema
+    forms = (schema.get(key) or {}).get("replaces") or ()
+    out = [f for f in forms if f.startswith("--")]
+    top = [f'"{f}"' for f in forms if not f.startswith("--")]
+    if top:
+        out.append(" / ".join(top) + " at the top level of the config")
+    return " or ".join(out)
+
+
+def _connection_key(name) -> str | None:
+    """The connection key a block's key means, however it is spelled ("api-key", "apiKey", "API_KEY"), else None."""
+    bare = "".join(c for c in str(name).lower() if c.isalnum())
+    return next((k for k in CONNECTION_KEYS if k.replace("_", "") == bare), None)
+
+
+def _meaning(key, value):
+    """A connection value in one comparable form: None for "not set" (the default).  Raises on a value that has none;
+    the callers never show it."""
+    if key == "host":
+        if value is not None and not isinstance(value, str):
+            raise ValueError
+        return None if (value or "").strip() in ("", DEFAULT_HOST) else value.strip()
+    if value is None or value == "" or value == [] or value == {}:
+        return None
+    items = value if isinstance(value, (list, tuple)) else [value] if isinstance(value, dict) else str(value).split(",")
+    if key == "allow":
+        import ipaddress
+        return frozenset(ipaddress.ip_network(str(x).strip(), strict=False) for x in items if str(x).strip()) or None
+    if key == "api_key":
+        return frozenset(json.dumps(x, sort_keys=True) if isinstance(x, dict) else str(x).strip()
+                         for x in items if not isinstance(x, str) or x.strip()) or None
+    return frozenset(str(x).strip().rstrip("/") for x in items if str(x).strip()) or None
+
+
+def _unread_connection_keys(cfg, given=None) -> list:
+    """The connection keys in a config's block that nothing reads there, as [(name as written, key, same, unset)]:
+    `same` - the start has the same setting from a flag or the config's top level, `unset` - it has none at all.
+    `given`: the start's flags {"host": ..., "api_key": ..., "allow": ...}, which win over the config as they do in
+    the server."""
+    block = cfg.get("settings") if isinstance(cfg, dict) else None
+    out = []
+    for name in sorted(block, key=str) if isinstance(block, dict) else ():
+        key = _connection_key(name)
+        if key is None or read_from_block(key):
+            continue
+        effective = (given or {}).get(key) or cfg.get(key)
+        try:
+            now = _meaning(key, effective)
+            meant = _meaning(key, block[name])
+            # (no key / no networks in the block asks for no protection: a start that has some is not more open)
+            same = meant == now or (meant is None and key in ("api_key", "allow"))
+        except (TypeError, ValueError):
+            now, same = effective, False            # (not a value this setting takes: never "the same")
+        out.append((str(name), key, same, not now))
+    return out
+
+
+def refused_keys(cfg, given=None) -> list:
+    """The block's keys connection_refusal stops at, as written."""
+    return [name for name, _key, same, _unset in _unread_connection_keys(cfg, given) if not same]
+
+
+def connection_refusal(cfg, given=None, schema=None) -> str | None:
+    """Why a server must not start from this config, else None: its "settings" block names a key about who can connect,
+    nothing reads it there, and the start does not have the same setting from a flag or the config's top level.  The
+    text names the keys, what the server would do without them and where to set them - never a value."""
+    would = {"api_key": ("the server would run without an API key", "the server would use a different API key"),
+             "host": (f"the server would listen on {DEFAULT_HOST}, this computer only",
+                      "the server would listen on a different address"),
+             "allow": ("the server would answer clients from every network that reaches it",
+                       "the server would use a different list of networks"),
+             "cors_origins": ("the server would allow no other web pages",
+                              "the server would use a different list of web pages")}
+    bad = [(name, key, unset) for name, key, same, unset in _unread_connection_keys(cfg, given) if not same]
+    if not bad:
+        return None
+    said = "; ".join(f'"{name}" ({would[key][0 if unset else 1]}; set it with {where_to_set(key, schema)})'
+                     for name, key, unset in bad)
+    return (f"the config's \"settings\" block sets who can connect, but this is not read from there: {said}. "
+            f"Set {'it' if len(bad) == 1 else 'them'} that way and take {'it' if len(bad) == 1 else 'them'} "
+            "out of the \"settings\" block")
+
+
+def unread_note(cfg, driver, given=None, schema=None) -> str | None:
+    """The ONE start line for the keys in a config's "settings" block that have no effect with this engine kind, and
+    where to set each; None when every key is read.  The keys connection_refusal stops at are not repeated.  The Qwen
+    engine's load stops at an unknown key or a wrong value by itself (qfn_settings_args); no other engine checks the
+    block, so for those this line names them too.  Keys only, never a value."""
+    block = cfg.get("settings") if isinstance(cfg, dict) else None
+    if block is None or (driver == "batch" and not isinstance(block, dict)):
+        return None
+    head = "[saguaro] the config's \"settings\" block"
+    if not isinstance(block, dict):
+        return f"{head} is not a table of settings: it has no effect"
+    schema = load_schema() if schema is None else schema
+    refused = set(refused_keys(cfg, given))
+    said = []
+    for name in sorted(block, key=str):
+        if name in refused:
+            continue
+        if name not in schema:
+            if driver != "batch":
+                said.append(f"{name} (not a setting Saguaro knows)")
+        elif not read_from_block(name, driver):
+            where = where_to_set(name, schema) if name not in BLOCK_READERS else ""
+            said.append(f"{name} ({'set it with ' + where if where else 'not used by this model'})")
+        elif driver != "batch" and validate({name: block[name]}, schema):
+            said.append(f"{name} (not a valid value)")
+    if not said:
+        return None
+    return f"{head} has {len(said)} setting{'s' if len(said) > 1 else ''} without effect: " + "; ".join(said)
+
+
+# Environment names 1.4 stopped reading without a word: the 18 switches above, and three with no successor.
+DEAD_SWITCHES = {**{"SAGUARO_" + k.upper(): k for k in CONVERTED_1311},
+                 **{"SAGUARO_" + k: None for k in ("ELASTIC_SLOTS_MIB", "RAM_PRESSURE", "VRAM_GIVEWAY")}}
+
+
+def dead_switch_note(environ, cfg, driver) -> str | None:
+    """The ONE start line for the DEAD_SWITCHES set in the environment or the config's "env": they are ignored, and
+    what to use instead; None when none is set.  Names only, never a value."""
+    env = cfg.get("env") if isinstance(cfg, dict) else None
+    env = env if isinstance(env, dict) else {}
+    on = [k for k in DEAD_SWITCHES if str(environ.get(k) or "") != "" or str(env.get(k, "")) != ""]
+    if not on:
+        return None
+    said = [f"{k} (set \"{DEAD_SWITCHES[k]}\" in the config's \"settings\" block instead)"
+            if DEAD_SWITCHES[k] and read_from_block(DEAD_SWITCHES[k], driver) else f"{k} (remove it)" for k in on]
+    return (f"[saguaro] {len(on)} switch{'es' if len(on) > 1 else ''} set in the environment or the config's \"env\" "
+            "without effect, not read any more: " + "; ".join(said))
 
 
 def validate_config(cfg, schema=None) -> list:
@@ -510,6 +696,12 @@ def main(argv=None) -> int:
         for p in validate_config(cfg, schema):
             print(f"{name}: {p}")
             rc = 1
+        if why := connection_refusal(cfg, schema=schema):
+            print(f"{name}: {why}")
+            rc = 1
+        # (the keys no engine reads from the block: "batch" has every reader.  Said, not a problem: it starts)
+        if note := unread_note(cfg, "batch", schema=schema):
+            print(f"{name}: {note.removeprefix('[saguaro] ')}")
     return rc
 
 

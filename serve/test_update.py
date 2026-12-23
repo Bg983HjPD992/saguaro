@@ -153,7 +153,7 @@ class Updating(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def svc(self):
-        s = mock.Mock()
+        s = mock.Mock(config_path=None)
         s.fifo = threading.Lock()
         return s
 
@@ -296,7 +296,7 @@ class BetaChannel(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def svc(self):
-        s = mock.Mock()
+        s = mock.Mock(config_path=None)
         s.fifo = threading.Lock()
         return s
 

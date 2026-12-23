@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,11 +121,16 @@ class TheNote(unittest.TestCase):
     def setUp(self):
         self.schema = SS.load_schema()
 
+    def all_read(self):
+        return mock.patch.dict(SS.BLOCK_READERS, dict.fromkeys(self.schema, "server"))
+
     def test_no_old_form_no_line(self):
         self.assertIsNone(SS.deprecation_note(["saguaro.py", "--setup"], {"exe": "bin/x"}, self.schema))
 
     def test_one_line_naming_every_form_and_its_key(self):
-        note = SS.deprecation_note(["server.py", "--port", "9000"], {"gpu": [0, 1]}, self.schema)
+        # (every key read from the block, as a finished settings file would have it)
+        with self.all_read():
+            note = SS.deprecation_note(["server.py", "--port", "9000"], {"gpu": [0, 1]}, self.schema)
         self.assertIsNotNone(note)
         self.assertNotIn("\n", note)
         self.assertTrue(note.startswith("[saguaro] "))
@@ -132,14 +138,23 @@ class TheNote(unittest.TestCase):
         self.assertIn("--port -> settings.port", note)
         self.assertIn("gpu -> settings.gpus", note)
 
+    def test_a_form_whose_key_nothing_reads_from_the_block_is_not_named(self):
+        # (the block does not replace it: following such a note would lose the setting)
+        self.assertIsNone(SS.deprecation_note(["server.py", "--port", "9000"], {"gpu": [0, 1], "api_key": "k"},
+                                              self.schema, driver="batch"))
+        self.assertIn("1 old setting form still working", SS.deprecation_note(
+            ["server.py", "--port", "9000"], {"gpu": [0, 1], "no_peer": True}, self.schema, driver="batch"))
+
     def test_the_singular_counts(self):
-        note = SS.deprecation_note(["server.py", "--port", "9000"], {}, self.schema)
+        with self.all_read():
+            note = SS.deprecation_note(["server.py", "--port", "9000"], {}, self.schema)
         self.assertIn("1 old setting form still working", note)
 
     def test_flags_false_skips_the_command_line(self):
         # (serve/server.py's rule when saguaro.py spawned it with --parent-pipe)
-        note = SS.deprecation_note(["server.py", "--port", "9000"], {"host": "127.0.0.1"},
-                                   self.schema, flags=False)
+        with self.all_read():
+            note = SS.deprecation_note(["server.py", "--port", "9000"], {"host": "127.0.0.1"},
+                                       self.schema, flags=False)
         self.assertIn("host -> settings.host", note)
         self.assertNotIn("--port", note)
         self.assertIsNone(SS.deprecation_note(["server.py", "--port", "9000"], {}, self.schema,
