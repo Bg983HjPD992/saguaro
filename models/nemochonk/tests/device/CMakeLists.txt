@@ -18,3 +18,19 @@ target_include_directories(nemochonk_mqa_device_test PRIVATE ${CMAKE_CURRENT_SOU
 target_link_libraries(nemochonk_mqa_device_test PRIVATE nemochonk_kernels maya_warnings)
 add_test(NAME nemochonk_mqa_device_test COMMAND nemochonk_mqa_device_test)
 set_tests_properties(nemochonk_mqa_device_test PROPERTIES LABELS nemochonk)
+
+# N1.x: the same for the matmul kernels (kernels/mm.cu as C++), driven one thread at a time against the CPU
+# backend - which this target compiles in rather than takes from the library: under a GPU build the archive
+# carries the launchers, whose mm() syncs the device (a card this box has none of), while the dsa / mqa
+# tests' host references (dsa.cpp, mqa.cpp) are in the archive on every build.  The weights come from the
+# pinned ggml's own quantizer, so this one needs ggml-base.
+if(TARGET ggml-base)
+  add_executable(nemochonk_mm_device_test mm_device_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../kernels/mm.cu
+                                                             ${CMAKE_CURRENT_SOURCE_DIR}/../../kernels/mm_cpu.cpp)
+  set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../../kernels/mm.cu PROPERTIES LANGUAGE CXX)
+  target_include_directories(nemochonk_mm_device_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                              ${PROJECT_SOURCE_DIR}/models)
+  target_link_libraries(nemochonk_mm_device_test PRIVATE ggml-base maya_warnings)
+  add_test(NAME nemochonk_mm_device_test COMMAND nemochonk_mm_device_test)
+  set_tests_properties(nemochonk_mm_device_test PROPERTIES LABELS nemochonk)
+endif()
