@@ -1,5 +1,6 @@
 // Per-turn saves of a conversation that stays where it is (SessionDir::write_turn, session_log_capture): the state
 // is captured from its sources, written in the background, and later turns write only what changed.  CPU only.
+#include "strata/core/progress.hpp"
 #include "strata/core/session_dir.hpp"
 
 #include <atomic>
@@ -633,6 +634,128 @@ int main() {
                   "handoff: the delta lands on the extended file - no miss, no second file");
             check(!heard("the file is not at the commit this turn continues"), "handoff: no turn save failed");
         }
+    }
+    {   // a resume that arrives while its turn save is still on its way to the file (the P40, 12-22: a prompt read
+        // paused at 26,624 tokens was asked for 64 ms before its save landed, found nothing and read from 0)
+        using TurnWait = SessionDir::TurnWait;
+        using std::chrono::milliseconds;
+        SessionDir::Options o2 = so;
+        o2.dir = (dir / "resume-race").string();
+        auto queue = [](SessionDir& sd, const Live& l, std::shared_ptr<SessionTurnTrack> tr, uint64_t n, size_t unchanged) {
+            SessionTurnJob j;
+            j.turn = l.capture(unchanged); j.track = std::move(tr); j.seq = n; j.base_seq = n - 1; j.label = "slot0";
+            sd.write_turn(std::move(j));
+        };
+        auto longer = [](const Live& l) {   // the whole prompt whose read was cut: what was read and more
+            std::vector<int32_t> ids = l.s.live.ids;
+            for (int32_t i = 0; i < 500; ++i) ids.push_back(700000 + i);
+            return ids;
+        };
+        auto until_stalled = [&] { while (!stalled.load()) std::this_thread::sleep_for(milliseconds(1)); };
+        auto nap = [] { std::this_thread::sleep_for(milliseconds(1)); return true; };
+        Live cut;
+        cut.turn(0, 3000, 31);
+        const std::vector<int32_t> whole = longer(cut);
+        auto tr = std::make_shared<SessionTurnTrack>();
+        SessionDir sd(o2);
+        sd.open();
+        stalled = 0; stall = true;
+        queue(sd, cut, tr, 1, 0);
+        until_stalled();
+        check(sd.best_tokens(whole, {}, false) == 0, "resume race: a save being written is in no index");
+        int steps = 0;
+        bool allowed = false;
+        const TurnWait landed = sd.wait_turn_save(whole, {}, false, 0, milliseconds(20000), [&] {
+            allowed = allowed || progress().allow_until_ms.load() > 0;
+            (void) sd.files();   // (the folder's lock is free: the caller's windows go on, whatever they ask of it)
+            if (++steps == 5) stall = false;
+            return nap();
+        });
+        check(landed == TurnWait::over && steps >= 5, "resume race: the request waits for the save, its own work going on");
+        check(allowed && progress().allow_until_ms.load() == 0, "resume race: the watchdog's allowance, for the wait only");
+        int64_t t = 0;
+        auto got = sd.fetch(whole, {}, false, 0, t);
+        check(got && t == 3000 && same(cut.s, *got), "resume race: it continues from every token that was read");
+        check(heard("it landed"), "resume race: the wait is logged");
+        auto never = [&] { check(false, "resume race: nothing to wait for"); return false; };
+        check(sd.wait_turn_save(whole, {}, false, 0, milliseconds(20000), never) == TurnWait::none,
+              "resume race: a landed save is not waited for");
+
+        // two saves of it, the newer (a delta onto the same file) queued behind the running one: the deepest is waited for
+        cut.turn(3000, 3600, 31);
+        stalled = 0; stall = true;
+        queue(sd, cut, tr, 2, 3000);
+        until_stalled();
+        cut.turn(3600, 4000, 31);
+        queue(sd, cut, tr, 3, 3600);
+        const std::vector<int32_t> more = longer(cut);
+        Live other;
+        other.turn(0, 2000, 77);
+        check(sd.wait_turn_save(longer(other), {}, false, 0, milliseconds(20000), never) == TurnWait::none &&
+                  sd.wait_turn_save(more, {}, false, 4000, milliseconds(20000), never) == TurnWait::none,
+              "resume race: another conversation, or one a slot holds as deep, does not wait");
+        const auto t0 = std::chrono::steady_clock::now();
+        check(sd.wait_turn_save(more, {}, false, 0, milliseconds(60), nap) == TurnWait::gave_up &&
+                  std::chrono::steady_clock::now() - t0 < milliseconds(5000),
+              "resume race: a save that does not land is given up at the limit");
+        steps = 0;
+        check(sd.wait_turn_save(more, {}, false, 0, milliseconds(20000), [&] { return ++steps < 3; }) == TurnWait::gave_up &&
+                  steps == 3, "resume race: the client left (or the engine quits): the wait ends at once");
+        check(sd.wait_turn_save(more, {}, false, 0, milliseconds(20000), [&] { stall = false; return nap(); }) == TurnWait::over,
+              "resume race: the superseded save and the newer one are waited out");
+        got = sd.fetch(more, {}, false, 0, t);
+        check(got && t == 4000 && same(cut.s, *got) && sd.files() == 1, "resume race: the newer save is what it continues");
+
+        // the save is lost on the way (the exit's drop: the queued one goes, the running one stops at its next block)
+        cut.turn(4000, 4400, 31);
+        stalled = 0; stall = true;
+        queue(sd, cut, tr, 4, 4000);
+        until_stalled();
+        cut.turn(4400, 4800, 31);
+        queue(sd, cut, tr, 5, 4400);
+        check(sd.wait_turn_save(longer(cut), {}, false, 0, milliseconds(20000), [&] {
+                  if (stall.exchange(false)) sd.drop_queued();
+                  return nap();
+              }) == TurnWait::over && heard("it did not land"), "resume race: a dropped save ends the wait");
+        check(sd.best_tokens(longer(cut), {}, false) == 4000, "resume race: ... at what the file still holds");
+    }
+    {   // the same with a save the disk refuses, and with one still waiting out its delay
+        using TurnWait = SessionDir::TurnWait;
+        Live l;
+        l.turn(0, 3000, 41);
+        std::vector<int32_t> next = l.s.live.ids;
+        next.push_back(7);
+        SessionDir::Options full = so;
+        full.dir = (dir / "resume-fails").string();
+        full.min_free_bytes = 1ull << 62;   // (no disk has it: every write fails)
+        Live first;
+        first.turn(0, 1000, 42);
+        auto put = [](SessionDir& sd, const Live& x) {
+            SessionTurnJob j;
+            j.turn = x.capture(0); j.track = std::make_shared<SessionTurnTrack>(); j.seq = 1; j.label = "slot0";
+            sd.write_turn(std::move(j));
+        };
+        {
+            SessionDir sd(full);
+            sd.open();
+            put(sd, first);
+            put(sd, l);
+            const TurnWait w = sd.wait_turn_save(next, {}, false, 0, std::chrono::milliseconds(20000), [] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                return true;
+            });
+            int64_t t = 0;
+            check(w != TurnWait::gave_up && !sd.fetch(next, {}, false, 0, t), "resume race: a failed save ends the wait; the prompt is read");
+        }
+        SessionDir::Options late = so;
+        late.dir = (dir / "resume-delay").string();
+        setenv("SAGUARO_TURN_SAVE_DELAY_S", "60", 1);   // (the folder's constructor reads it over the option)
+        SessionDir sd(late);
+        setenv("SAGUARO_TURN_SAVE_DELAY_S", "0", 1);
+        sd.open();
+        put(sd, l);
+        check(sd.wait_turn_save(next, {}, false, 0, std::chrono::milliseconds(20000), [] { return false; }) == TurnWait::none,
+              "resume race: a save waiting out its delay is not waited for (its place still holds the conversation)");
     }
     fs::remove_all(dir);
     std::printf("turn_save_test: %d checks passed\n", checks);

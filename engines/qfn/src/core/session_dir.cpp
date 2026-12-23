@@ -707,7 +707,7 @@ void SessionDir::turn_write(std::unique_lock<std::mutex>& lk) {
     const bool extend = !path.empty();
     if (!extend) path = (fs::path(o_.dir) / random_name(kSessionLogExt)).string();
     turn_busy_ = true;
-    turn_writing_bytes_ = j.turn->bytes();
+    turn_writing_ = j.turn;
     const bool paced = !flushing_;   // (the stop's flush is not paced: read under the lock, used after the write)
     lk.unlock();
     SessionWriteOptions wo = write_options();
@@ -726,7 +726,7 @@ void SessionDir::turn_write(std::unique_lock<std::mutex>& lk) {
     if (ok && paced) pacer_.after_write(path, ls.written_bytes);
     lk.lock();
     turn_busy_ = false;
-    turn_writing_bytes_ = 0;
+    turn_writing_.reset();
     if (ok) {
         note_rate_locked(ls.written_bytes, ms / 1000.0);
         // (the file moved on: every track naming it - this job's own and any other place's - takes its commit;
@@ -968,6 +968,43 @@ bool SessionDir::land_turn(const std::shared_ptr<SessionTurnTrack>& track) {
                   turn_jobs_.front().label.c_str(), moved, early_s);
     say(b);
     return true;
+}
+
+SessionDir::TurnWait SessionDir::wait_turn_save(const std::vector<int32_t>& ids,
+                                                const std::vector<ConversationImageKey>& imgs, bool cvec, int64_t beat,
+                                                std::chrono::milliseconds limit, const std::function<bool()>& step) {
+    const auto in_flight = [&] {
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto now = std::chrono::steady_clock::now();
+        int64_t t = turn_writing_ ? match_image(turn_writing_->meta, ids, imgs, cvec) : 0;
+        for (const SessionTurnJob& j : turn_jobs_)
+            if (j.due <= now) t = std::max(t, match_image(j.turn->meta, ids, imgs, cvec));
+        return t;
+    };
+    // (the save first, then the folder: one that lands between the two looks is seen in the folder)
+    const auto ahead = [&] {
+        const int64_t t = in_flight();
+        return t > beat && t > best_tokens(ids, imgs, cvec) ? t : 0;
+    };
+    int64_t tokens = ahead();
+    if (tokens == 0) return TurnWait::none;
+    const auto t0 = std::chrono::steady_clock::now();
+    const ProgressWait pw("a turn save this request continues");
+    progress_allow(std::chrono::ceil<std::chrono::seconds>(limit).count());
+    bool over = false;
+    while (!over && std::chrono::steady_clock::now() - t0 < limit && step()) {
+        const int64_t t = ahead();
+        over = t == 0;
+        tokens = std::max(tokens, t);
+    }
+    progress_allow(0);
+    char b[200];
+    std::snprintf(b, sizeof b, "a request waited %.0f ms for the turn save it continues (%lld tokens): %s",
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                  (long long) tokens, !over ? "given up, its prompt is read"
+                                      : best_tokens(ids, imgs, cvec) >= tokens ? "it landed" : "it did not land");
+    say(b);
+    return over ? TurnWait::over : TurnWait::gave_up;
 }
 
 // F10: the reader pool (submit_fetch / take_fetch_job / fetch_loop).  A returning conversation's file is read on a
@@ -1386,7 +1423,7 @@ bool SessionDir::past_exit_deadline() const {
 
 uint64_t SessionDir::pending_bytes() const {
     std::lock_guard<std::mutex> lk(mu_);
-    uint64_t n = turn_writing_bytes_;
+    uint64_t n = turn_writing_ ? turn_writing_->bytes() : 0;
     for (const Job& j : jobs_) n += j.image->bytes();
     for (const SessionTurnJob& j : turn_jobs_) n += j.turn->bytes();
     if (writing_img_) n += writing_img_->bytes();

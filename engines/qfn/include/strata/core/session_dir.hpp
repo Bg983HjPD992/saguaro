@@ -110,6 +110,10 @@ private:
 };
 using FetchJobPtr = std::shared_ptr<FetchJob>;
 
+// How long a request waits for the turn save it would continue from (wait_turn_save) before it reads its prompt
+// instead: a save lands far faster than its tokens are read again, and this stays under the watchdog's 60 s.
+constexpr std::chrono::seconds kTurnSaveWait{30};
+
 // The exit save's time budget for `bytes` at `rate` bytes/s (0: none measured - kExitSaveAssumedRate, a slow SATA
 // disk's): half again the plain write time plus 5 s, in [kExitSaveMinS, kExitSaveMaxS].
 constexpr double kExitSaveAssumedRate = 100e6, kExitSaveMinS = 10.0, kExitSaveMaxS = 600.0;
@@ -258,6 +262,15 @@ public:
     // caller then writes nothing itself).  Queued only: a save already mid-write is not reported, and such a
     // persist_slot falls through to a redundant-but-harmless write.
     bool land_turn(const std::shared_ptr<SessionTurnTrack>& track);
+    // A turn save on its way to its file - running, or queued and due - is in no index yet, and (a delta holds only
+    // what changed) cannot be taken back from the writer as a parked image can: a request that continues it further
+    // than `beat` and than anything the folder has waits here until it is over (landed, failed or dropped), for at
+    // most `limit`.  Off the folder's lock `step` runs between two looks: the caller's own work (the batch's windows)
+    // or a short sleep; false from it gives up.  A save still waiting out its delay is not waited for: its place still
+    // holds the conversation.
+    enum class TurnWait { none, over, gave_up };   // nothing to wait for / look in the folder again / read the prompt
+    TurnWait wait_turn_save(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& imgs, bool cvec,
+                            int64_t beat, std::chrono::milliseconds limit, const std::function<bool()>& step);
     // F10: queue the file a request's prompt continues for the reader pool (the stdin reader calls this when a
     // text GEN/BGEN line arrives, so several returning conversations' files read together while the serve loop is
     // still on another request).  nullptr when the folder has no reader pool (fetch_threads 0) or the ids are
@@ -391,7 +404,7 @@ private:
     uint64_t cap_bytes_ = 0;
     bool cap_said_ = false;
     bool turn_busy_ = false;
-    uint64_t turn_writing_bytes_ = 0;           // the running turn save's capture (pending_bytes)
+    std::shared_ptr<const SessionLogTurn> turn_writing_;   // the running turn save's capture (pending_bytes, wait_turn_save)
     uint64_t rate_bytes_ = 0;                   // write_rate: bytes written and seconds spent by this run's writes
     double rate_s_ = 0.0;
     // save-tuning (SAGUARO_WRITE_BUDGET_GIB): the local day the budget counter stands on, and its written bytes
