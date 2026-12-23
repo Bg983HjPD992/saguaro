@@ -1337,6 +1337,8 @@ class WinVariables(unittest.TestCase):
                 with self.subTest(step=name):
                     self.assertRegex(script, r"(?m)^\$BETA = '")
                     self.assertNotRegex(script, r"(?m)^BETA=")
+                    # "$exe: text" in a string is a drive reference to PowerShell: the whole script does not parse
+                    self.assertNotRegex(script, r"\$(?!env:|script:|global:|using:)[A-Za-z_]\w*:(?!:)")
 
 
 class WinUpdateStep(unittest.TestCase):

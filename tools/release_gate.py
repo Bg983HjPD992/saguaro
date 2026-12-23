@@ -1911,7 +1911,7 @@ def _win_config_pick(a) -> str:
             '$CFG = (Get-ChildItem "$BETA\\saguaro-*.json" -ErrorAction SilentlyContinue |\n'
             '        Where-Object { $_.Name -ne "saguaro-bench.json" } |\n'
             '        Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName\n'
-            'if (-not $CFG) { Write-Output "no run config (saguaro-*.json) in $BETA: the beta install is not set up - the setup step stops before the model download on purpose; run saguaro.py --setup --model qwen4 --download-model once, then run the gate again"; exit 1 }\n')
+            'if (-not $CFG) { Write-Output "no run config (saguaro-*.json) in $($BETA): the beta install is not set up - the setup step stops before the model download on purpose; run saguaro.py --setup --model qwen4 --download-model once, then run the gate again"; exit 1 }\n')
 
 
 def _win_server_up(a) -> str:
@@ -1930,7 +1930,7 @@ $up = $false
 curl.exe -fsS -o NUL --max-time 5 $health 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) {{ $up = $true }}
 if (-not $up) {{
-  Write-Output "the install's server is not answering on its port $PORT: starting it (the stock start)"
+  Write-Output "the install's server is not answering on its port $($PORT): starting it (the stock start)"
   $started = Start-Process -FilePath (Join-Path $BETA ".venv\\Scripts\\python.exe") -WorkingDirectory $BETA -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $BETA "saguaro-gate-server.log") -RedirectStandardError (Join-Path $BETA "saguaro-gate-server.err.log") -ArgumentList ('saguaro.py --config "' + $CFG + '"')
   for ($i = 0; $i -lt {waits}; $i++) {{
     curl.exe -fsS -o NUL --max-time 5 $health 2>$null | Out-Null
@@ -2142,7 +2142,7 @@ def _step_update_running_win(ref: str, beta: str) -> str:
             f"$env:GATE_REF = {_psq(ref)}\n"
             + "Set-Location $BETA\n"
             + """$exe = "build\\qfn\\saguaro-qfn.exe"
-if (-not (Test-Path $exe)) { Write-Output "no engine at $exe: the setup step builds it"; exit 1 }
+if (-not (Test-Path $exe)) { Write-Output "no engine at $($exe): the setup step builds it"; exit 1 }
 $hold = $null
 try { $hold = [System.IO.File]::Open((Resolve-Path $exe).Path, "Open", "Read", "ReadDelete") }
 catch { Write-Output "the engine file could not be held ($($_.Exception.Message))"; exit 1 }
