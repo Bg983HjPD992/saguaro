@@ -1,19 +1,19 @@
 // src/core/session.cpp - one token through all 48 layers.  See the header for why the graphs are per-layer.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/session.hpp"
-#include "strata/core/pin_budget.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/core/progress.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/session.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/core/progress.hpp"
 
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/loop_adapter.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/platform/aux_cpus.hpp"
-#include "strata/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/platform/aux_cpus.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
 
 #include <cuda_runtime.h>
 
@@ -34,10 +34,10 @@
 #else
 #define STRATA_SPIN_PAUSE() ((void) 0)
 #endif
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 #endif
 
 namespace strata::core {

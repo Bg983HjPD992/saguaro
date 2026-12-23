@@ -8,9 +8,9 @@
 // So this builds a fixture where that happens, computes the greedy pick under BOTH orders, and requires them to
 // DIFFER - then requires the kernel to agree with the specified one.  Without the first half, the test would
 // pass against either order.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/sampler.hpp"
-#include "strata/kernels/host_sampler.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
+#include "saguaro_qfn/kernels/host_sampler.hpp"
 
 #include <cuda_runtime.h>
 
@@ -134,7 +134,7 @@ int run(const char* name, const std::vector<float>& logits, int n_tokens, const 
 }
 
 // The Philox draw and the Gumbel-max noise, host side - so the SAMPLED pick (not just the greedy argmax) can be
-// pinned against a reference: the shared host sampler's (include/strata/kernels/host_sampler.hpp - the Metal
+// pinned against a reference: the shared host sampler's (include/saguaro_qfn/kernels/host_sampler.hpp - the Metal
 // engine samples with them).  Since p8-one-sampler (PLAN-migration P8 item 1) the shared sampler's two draws
 // delegate to the runtime's one transcription (saguaro::sample::rng), which recorded_logits_gen.cpp pinned
 // against the kernels' host twins over 205 fixtures with 0 mismatches before the delegation
@@ -266,7 +266,7 @@ int sampled_cut(const std::vector<float>& l, const std::vector<int>& hist, const
 // a round that finds nothing stores id 0 with a -inf logit (and later rounds treat id 0 as taken, as `sampler_kernel`
 // does).  The mirror below follows the kernels, so rows with -inf, NaN, +inf and more requested than finite logits
 // can be pinned exactly.  On rows without those it is `sampled_reference`.
-// The mirror lives in include/strata/kernels/host_sampler.hpp, shared with the Metal engine's host sampler (whose
+// The mirror lives in include/saguaro_qfn/kernels/host_sampler.hpp, shared with the Metal engine's host sampler (whose
 // fast RowSampler tests/core/host_sampler_test.cpp pins to it): this test keeps pinning the mirror to the kernels.
 using strata::kernels::host_sampler::mirror_pick;
 using strata::kernels::host_sampler::mirror_select;

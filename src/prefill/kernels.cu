@@ -1,9 +1,9 @@
-// src/prefill/kernels.cu - see include/maya/prefill/kernels.hpp.
-#include "maya/prefill/kernels.hpp"
-#include "maya/kernels/mrope.hpp"
-#include "maya/kernels/q8_1_finite.hpp"
-#include "maya/kernels/router_top10.hpp"
-#include "maya/prefill/failure.hpp"
+// src/prefill/kernels.cu - see include/saguaro/prefill/kernels.hpp.
+#include "saguaro/prefill/kernels.hpp"
+#include "saguaro/kernels/mrope.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/router_top10.hpp"
+#include "saguaro/prefill/failure.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -69,7 +69,7 @@ __device__ float block_sum(float v, float* sh) {
     return sh[0];
 }
 // A failed launch (an allocation, most of the time) ends this request, not the process: the reason is thrown and
-// the caller turns it into an error for the request (include/maya/prefill/failure.hpp).
+// the caller turns it into an error for the request (include/saguaro/prefill/failure.hpp).
 void check(const char* what) {
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {

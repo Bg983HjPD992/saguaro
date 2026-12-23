@@ -25,8 +25,8 @@
 //
 // No llama.cpp source is lifted here, so this file carries no MIT notice (the native_flash_attn.cu
 // rule: a lifted kernel keeps its notice).
-#include "maya/kernels/glimmer_prefill.hpp"
-#include "maya/kernels/glimmer_prefill_body.cuh"
+#include "saguaro/kernels/glimmer_prefill.hpp"
+#include "saguaro/kernels/glimmer_prefill_body.cuh"
 
 #include <cuda_runtime.h>
 

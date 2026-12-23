@@ -8,7 +8,7 @@ CPU), so a table is only speed - a wrong cell costs time, never tokens.
 
 ## Where the tables live
 
-- `engines/qfn/include/strata/kernels/mmvq_il_table.hpp` - pure header (no CUDA): the tables, the lookup
+- `engines/qfn/include/saguaro_qfn/kernels/mmvq_il_table.hpp` - pure header (no CUDA): the tables, the lookup
   (`rows_for`), the per-card switches, and `arch_allowed` (whether a card takes the IL kernels at all).  Moved out of
   native_mmvq.cu by arch-nv-gating step 4 so the map can be printed and pinned without a card.
 - `engines/qfn/src/kernels/cuda/native_mmvq.cu` - the launch side: `native_mmvq_il_rows_for` delegates to

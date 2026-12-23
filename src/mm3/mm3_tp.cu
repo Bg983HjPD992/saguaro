@@ -27,8 +27,8 @@
 #include "mm3_kernels.cuh"
 #include "mm3_os.hpp"
 #include "mm3_vision.hpp"
-#include "maya/program/prompt_chunks.hpp"
-#include "maya/program/read_layers.hpp"
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro/program/read_layers.hpp"
 
 namespace mm3 {
 namespace x3 = maya::mm3::exl3;
@@ -2049,7 +2049,7 @@ struct TpEngine::Impl {
                 err = "token id " + std::to_string(ids[t]) + " outside the vocabulary";
                 return false;
             }
-        // the chunks: equal ones of at most `chunk` tokens (PF1, a light tail kept: maya/program/prompt_chunks.hpp), the
+        // the chunks: equal ones of at most `chunk` tokens (PF1, a light tail kept: saguaro/program/prompt_chunks.hpp), the
         // last holding every wanted row
         std::vector<PChunk> cks;
         const int w = (int) std::max<int64_t>(1, maya::program::even_chunk(n, chunk));

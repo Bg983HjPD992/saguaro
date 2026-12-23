@@ -33,8 +33,8 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include "strata/prefill/moe_fused.hpp"
-#include "strata/core/kernel_geo.hpp"
+#include "saguaro_qfn/prefill/moe_fused.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 #if !defined(SAGUARO_KGEO_NS)
 #error "moe_f16_common.cuh is shaped: include it from a source compiled once per shape (SAGUARO_KGEO_TU)"
 #endif

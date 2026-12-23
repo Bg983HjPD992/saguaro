@@ -2,9 +2,9 @@
 // exclusive give-back section; the epoch check marks a captured graph stale exactly after a bump; and the
 // backed bound (Part 2) accepts exactly the row ranges the registration covers. Pure structs - a HostGate
 // is atomics, qsa_host_write_covers is one compare.
-#include "strata/core/layer.hpp"
-#include "strata/core/host_gate.hpp"
-#include "strata/core/host_ring.hpp"
+#include "saguaro_qfn/core/layer.hpp"
+#include "saguaro_qfn/core/host_gate.hpp"
+#include "saguaro_qfn/core/host_ring.hpp"
 
 #include <atomic>
 #include <cstdio>

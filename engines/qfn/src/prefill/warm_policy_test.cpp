@@ -1,5 +1,5 @@
-// warm_policy_test: when the HIP start-up warm-up of hipBLAS may run (include/strata/prefill/warm_policy.hpp). Pure.
-#include "strata/prefill/warm_policy.hpp"
+// warm_policy_test: when the HIP start-up warm-up of hipBLAS may run (include/saguaro_qfn/prefill/warm_policy.hpp). Pure.
+#include "saguaro_qfn/prefill/warm_policy.hpp"
 
 #include <cstdio>
 

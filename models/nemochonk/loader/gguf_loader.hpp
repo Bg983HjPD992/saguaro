@@ -3,11 +3,11 @@
 // header-only reader, the two name maps and the geometry mirror tools/nemochonk/{names,geometry}.py, and the
 // ModelSpec mirrors ARCH 3's struct and the plan's section 7. Published quantizations are supported as
 // offered (no requantizing): MXFP4 / IQ3_S / IQ2-class experts x BF16 / Q8_0 dense; "IQ2_M" is the plan's
-// estimate type (2.75 bits, include/maya/kernels/glmd_batch.hpp:95) for the sizing rows the tree cannot
+// estimate type (2.75 bits, include/saguaro/kernels/glmd_batch.hpp:95) for the sizing rows the tree cannot
 // read from a file yet. Errors are std::runtime_error with the key / tensor / id that failed.
 #pragma once
 
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 
 #include <cmath>
 #include <cstdint>

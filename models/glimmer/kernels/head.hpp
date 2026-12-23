@@ -41,7 +41,7 @@
 // are the linear layers'.
 #pragma once
 
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 namespace glimmer::kernels {
 

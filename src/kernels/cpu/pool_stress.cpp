@@ -8,8 +8,8 @@
 // hang into a failure instead of a frozen test.
 //
 //   pool_stress [seconds]        (default 20)
-#include "maya/kernels/cpu/pool.hpp"
-#include "maya/kernels/cpu/expert.hpp"
+#include "saguaro/kernels/cpu/pool.hpp"
+#include "saguaro/kernels/cpu/expert.hpp"
 
 #include <atomic>
 #include <chrono>

@@ -17,7 +17,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 GEMM_CU = ROOT / "engines" / "qfn" / "src" / "prefill" / "gemm.cu"
 PARITY_CU = ROOT / "engines" / "qfn" / "src" / "prefill" / "gemm_f32_parity.cu"
-GEMM_HPP = ROOT / "engines" / "qfn" / "include" / "strata" / "prefill" / "gemm.hpp"
+GEMM_HPP = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "prefill" / "gemm.hpp"
 
 RULE = re.compile(r"if \((.+?)\) return (\d+);")
 

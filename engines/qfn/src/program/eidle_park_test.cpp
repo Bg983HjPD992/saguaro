@@ -2,8 +2,8 @@
 // (SAGUARO_ELASTIC_IDLE_FAST_S unset: off, the timer alone - 1.3.4's 2 s default evicted agent slots in their
 // tool-call gaps) and the room check (no host room for the capture: KEEP the slot, never a direct-to-disk
 // write on the batch thread).
-#include "strata/program/eidle_park.hpp"
-#include "strata/program/idle_reclaim.hpp"
+#include "saguaro_qfn/program/eidle_park.hpp"
+#include "saguaro_qfn/program/idle_reclaim.hpp"
 
 #include <cstdio>
 #include <optional>

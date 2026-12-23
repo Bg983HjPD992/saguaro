@@ -1,6 +1,6 @@
-// S3 (a): the GLM pool's residency report (include/maya/core/glm_residency_report.hpp) - experts resident, the
+// S3 (a): the GLM pool's residency report (include/saguaro/core/glm_residency_report.hpp) - experts resident, the
 // lane's share, and the freed-GiB slope.  Header-only, CPU only.
-#include "maya/core/glm_residency_report.hpp"
+#include "saguaro/core/glm_residency_report.hpp"
 
 #include <cstdio>
 #include <cstdlib>

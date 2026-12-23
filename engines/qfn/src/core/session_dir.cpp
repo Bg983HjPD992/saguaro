@@ -1,8 +1,8 @@
 // --session-dir: a folder of session files, one per conversation (session_dir.hpp).
-#include "strata/core/session_dir.hpp"
-#include "strata/core/progress.hpp"
-#include "strata/platform/io_prio.hpp"
-#include "strata/platform/thread_name.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/platform/io_prio.hpp"
+#include "saguaro_qfn/platform/thread_name.hpp"
 
 #include <algorithm>
 #include <cinttypes>

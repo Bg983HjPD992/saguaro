@@ -2,8 +2,8 @@
 // half's norm row scale and BF16 image) timed at the prompt path's shapes, with the bytes it moves, and a checksum of its
 // outputs so a variant can be compared bit for bit (run twice with SAGUARO_GRW_V=0 / 1).
 //   gr_write_bench [T=16384] [reps=20]
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/kernels.hpp"
 
 #include <cuda_runtime.h>
 

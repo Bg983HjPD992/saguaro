@@ -19,11 +19,11 @@
 // SOFTWARE.
 
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/native_ple_postops.hpp"
-#include "strata/core/geometry.hpp"
-#include "strata/kernels/native_gr_norm.hpp"
-#include "strata/kernels/ngram.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/native_ple_postops.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/kernels/native_gr_norm.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cmath>

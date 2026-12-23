@@ -14,7 +14,7 @@
 // still holding nearly all of its give-way room - mortar's 48 refusal lines.
 #include "grow_path.hpp"
 #include "slot_fit_card.hpp"
-#include "strata/core/slot_sizing.hpp"
+#include "saguaro_qfn/core/slot_sizing.hpp"
 #include "gpu_fake.hpp"
 
 #include <cstdio>

@@ -47,7 +47,7 @@ public:
 };
 
 // The CUDA backend (runtime/mem/src/backend_cuda.cpp). The HIP build compiles the SAME source through
-// include/maya/hip_compat (ARCH 14: "CUDA and HIP from one source"), and the Metal build compiles it
+// include/saguaro/hip_compat (ARCH 14: "CUDA and HIP from one source"), and the Metal build compiles it
 // through engines/qfn/metal/include/metal_compat (ARCH 17.1: "mem:: gets a Metal backend under that
 // shim"), so on both of those builds this one function IS their backend.
 Backend* make_cuda_backend();

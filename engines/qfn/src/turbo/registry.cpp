@@ -1,11 +1,11 @@
 // src/turbo/registry.cpp - the turbo registry (P4 item 1's second unit, PLAN-p4-unit-2; the map's M4): generate.cpp's
-// file scope R12 moved here verbatim (include/strata/turbo/registry.hpp).  CPU only: no model, no GPU, no device.
+// file scope R12 moved here verbatim (include/saguaro_qfn/turbo/registry.hpp).  CPU only: no model, no GPU, no device.
 // The bodies diffed against the pre-move generate.cpp are byte-identical; the test pins the moved behaviour.
 
-#include "strata/turbo/registry.hpp"
+#include "saguaro_qfn/turbo/registry.hpp"
 
-#include "strata/program/repeatable.hpp"   // bl33 --repeatable: the mode's flag the refusals read
-#include "strata/program/turbo_skip.hpp"   // the wire value's translation (wire_of / refusal / bar_of)
+#include "saguaro_qfn/program/repeatable.hpp"   // bl33 --repeatable: the mode's flag the refusals read
+#include "saguaro_qfn/program/turbo_skip.hpp"   // the wire value's translation (wire_of / refusal / bar_of)
 
 #include <algorithm>   // std::clamp (turbo_key's drop cap)
 #include <cstdio>      // std::fprintf (the refusals, said once)

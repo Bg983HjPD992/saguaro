@@ -4,8 +4,8 @@
 // Real geometry (n_embd 2560, hc 4, hc_lr 320), the pinned native MMVF path, every T = 1..8, with and without an
 // injection weight (a layer read vs the final mixer), and the write both out of place and in place (R_out == R).
 // Each output of the multi call must equal the token-by-token one bit for bit. GPU, synthetic, no model.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/gr.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/gr.hpp"
 
 #include <cuda_runtime.h>
 

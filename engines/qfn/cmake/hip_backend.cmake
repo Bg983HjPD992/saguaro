@@ -91,7 +91,7 @@ endif()
 # HIP's link step produces a PIE; make Strata and ggml objects PIC for the ROCm linker.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# The CUDA-to-HIP names are Saguaro's one shared layer (include/maya/hip_compat at the project's top, used by every
+# The CUDA-to-HIP names are Saguaro's one shared layer (include/saguaro/hip_compat at the project's top, used by every
 # engine's HIP build); SAGUARO_HIP_COMPAT_DIR points elsewhere for a tree built on its own.
 # The default is not cached: the header folder moved in 1.4.0, and a build folder an earlier 1.4.0 beta configured
 # holds the old path in its cache - dropped here, or every configure of that folder stops below.
@@ -99,11 +99,11 @@ if("$CACHE{SAGUARO_HIP_COMPAT_DIR}" MATCHES "/include/(maya|saguaro)/hip_compat/
   unset(SAGUARO_HIP_COMPAT_DIR CACHE)
 endif()
 if(NOT SAGUARO_HIP_COMPAT_DIR)
-  set(SAGUARO_HIP_COMPAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../include/maya/hip_compat")
+  set(SAGUARO_HIP_COMPAT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../include/saguaro/hip_compat")
 endif()
 get_filename_component(SAGUARO_HIP_COMPAT_INCLUDE_DIR "${SAGUARO_HIP_COMPAT_DIR}" ABSOLUTE)
 if(NOT EXISTS "${SAGUARO_HIP_COMPAT_INCLUDE_DIR}/cuda_runtime.h")
-  message(FATAL_ERROR "engines/qfn's HIP build takes Saguaro's include/maya/hip_compat; not found at ${SAGUARO_HIP_COMPAT_INCLUDE_DIR} "
+  message(FATAL_ERROR "engines/qfn's HIP build takes Saguaro's include/saguaro/hip_compat; not found at ${SAGUARO_HIP_COMPAT_INCLUDE_DIR} "
                       "(set SAGUARO_HIP_COMPAT_DIR)")
 endif()
 add_library(strata_hip_runtime INTERFACE)
@@ -146,11 +146,11 @@ endif()
 # compiler is ROCm's clang++ too (tools/hip/build_windows.bat: CMake refuses to mix cl.exe with Clang HIP), which takes
 # -include like it does on Linux; an MSVC-style front end (cl / clang-cl) takes /FI instead. Forward slashes, so /FI
 # does not read the path's backslashes as escapes.
-# Saguaro's shared shim sits between this engine's own two (include/strata/hip_qfn_pre.h: lean windows.h;
+# Saguaro's shared shim sits between this engine's own two (include/saguaro_qfn/hip_qfn_pre.h: lean windows.h;
 # hip_qfn_post.h: the Windows WDDM-budgeted free VRAM).  SHELL: keeps the three -include pairs from being de-duplicated.
-file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/include/strata/hip_qfn_pre.h" _strata_hip_pre)
+file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/include/saguaro_qfn/hip_qfn_pre.h" _strata_hip_pre)
 file(TO_CMAKE_PATH "${SAGUARO_HIP_COMPAT_INCLUDE_DIR}/cuda_runtime.h" _strata_hip_force)
-file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/include/strata/hip_qfn_post.h" _strata_hip_post)
+file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/include/saguaro_qfn/hip_qfn_post.h" _strata_hip_post)
 foreach(_h IN ITEMS "${_strata_hip_pre}" "${_strata_hip_force}" "${_strata_hip_post}")
   if(MSVC)
     target_compile_options(strata_hip_runtime INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/FI${_h}>")

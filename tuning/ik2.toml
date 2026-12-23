@@ -74,7 +74,7 @@ adjusters = ["expert_grp"]   # ARCH 4.1; inert elsewhere
 
 [class.capabilities]   # declared, never inherited (CFG-5): all twelve, every class
 dp4a = true
-#   __dp4a is from 6.1 (engines/qfn/include/strata/kernels/dp4a.hpp:7); sm_60 takes the vmad fallback
+#   __dp4a is from 6.1 (engines/qfn/include/saguaro_qfn/kernels/dp4a.hpp:7); sm_60 takes the vmad fallback
 mma_f16 = false
 mma_i8 = false
 bf16 = false
@@ -325,7 +325,7 @@ fp8 = false
 wgmma_sm90a = false
 tcgen05_sm100a = false
 wmma_gfx11 = true
-#   gfx1100/1101/1102/1103 are in the WMMA list (engines/qfn/include/strata/kernels/gfx_arch.hpp:23-26)
+#   gfx1100/1101/1102/1103 are in the WMMA list (engines/qfn/include/saguaro_qfn/kernels/gfx_arch.hpp:23-26)
 wmma_gfx12 = false
 mfma = false
 simdgroup_mm = false

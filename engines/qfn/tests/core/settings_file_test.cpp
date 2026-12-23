@@ -1,4 +1,4 @@
-// settings_file_test.cpp - the settings-file reader (strata/core/settings_file.hpp; P3, p3-engine-settings;
+// settings_file_test.cpp - the settings-file reader (saguaro_qfn/core/settings_file.hpp; P3, p3-engine-settings;
 // CFG-1, ERR-12): the config's "settings" block - a valid block read into the struct, an unknown
 // key stopping (CFG-1), a wrong type or range stopping with the key named, the "parallel" sentinel
 // resolving against the config's "parallel" (absent, false, a non-number or below 1: 1, the server's
@@ -15,7 +15,7 @@
 //     ctest -R settings_file_test
 //     (or standalone: g++ -std=c++17 -Wall -Wextra -I include -I ../../src tests/core/settings_file_test.cpp -o settings_file_test)
 
-#include "strata/core/settings_file.hpp"
+#include "saguaro_qfn/core/settings_file.hpp"
 
 #include <cstdio>
 #include <cstdlib>

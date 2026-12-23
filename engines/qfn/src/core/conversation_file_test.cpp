@@ -1,7 +1,7 @@
-// CPU-only tests for the on-disk session format (include/strata/core/conversation_file.hpp).
+// CPU-only tests for the on-disk session format (include/saguaro_qfn/core/conversation_file.hpp).
 // Built with -DSAGUARO_BUILD_CONVERSATION_TESTS=ON; no CUDA, no model.
-#include "strata/core/conversation_file.hpp"
-#include "strata/core/session_save_reclaim.hpp"
+#include "saguaro_qfn/core/conversation_file.hpp"
+#include "saguaro_qfn/core/session_save_reclaim.hpp"
 
 #include <array>
 #include <algorithm>

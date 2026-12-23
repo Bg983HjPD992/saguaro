@@ -1,10 +1,10 @@
-#include "maya/kernels/cpu/expert.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
-#include "maya/kernels/cpu/exl3_cpu.hpp"
-#include "maya/kernels/cpu/iq_avx2.hpp"
-#include "maya/kernels/cpu/iq_avx512.hpp"
-#include "maya/kernels/cpu/iq_avx512_one.hpp"
-#include "maya/kernels/cpu/kq_avx512.hpp"
+#include "saguaro/kernels/cpu/expert.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/iq_avx2.hpp"
+#include "saguaro/kernels/cpu/iq_avx512.hpp"
+#include "saguaro/kernels/cpu/iq_avx512_one.hpp"
+#include "saguaro/kernels/cpu/kq_avx512.hpp"
 
 #include <atomic>
 #include <cmath>

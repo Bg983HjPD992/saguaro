@@ -2,7 +2,7 @@
 // @rule LIFE-I6
 // @rule SCHED-3
 // engines/qfn/src/program/conv_identity_test.cpp - the engine's continuation identity and placement
-// (include/strata/program/conv_identity.hpp; PLAN-migration P5 item 5; ref/SPEC-saguaro.md LIFE-I5,
+// (include/saguaro_qfn/program/conv_identity.hpp; PLAN-migration P5 item 5; ref/SPEC-saguaro.md LIFE-I5,
 // LIFE-I6, SCHED-3; ref/DECISIONS.md D-003; ref/PLAN-conversation-identity.md).
 //
 // The fixtures the plan names, walked by hand over the same token shapes the server's own identity tests
@@ -17,7 +17,7 @@
 //
 // CPU only: no GPU, no engine, no device - the decisions are pure (the header is token arithmetic and a
 // table), and the slot views are the engine's bs[] projected by hand.
-#include "strata/program/conv_identity.hpp"
+#include "saguaro_qfn/program/conv_identity.hpp"
 
 #include <cstdio>
 #include <cstdlib>

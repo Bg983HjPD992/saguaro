@@ -1,4 +1,4 @@
-// engines/qfn/src/core/step_metal.cpp - MU-6a: MetalStep's method bodies (strata/core/step_metal.hpp).
+// engines/qfn/src/core/step_metal.cpp - MU-6a: MetalStep's method bodies (saguaro_qfn/core/step_metal.hpp).
 //
 // NOT BUILT HERE (Linux): the whole file is under #if defined(SAGUARO_GPU_METAL), so on a CUDA/HIP build it
 // compiles to nothing.  The Mac agent builds and tests it as mu-6b; this file is listed unbuilt in
@@ -8,7 +8,7 @@
 // declarations below repeat the seam's (the ones verify.cpp / prefill.cpp / mtp.cpp / session.cpp /
 // conversation_state.cpp / conversation_snapshot.cpp / generate.cpp already declare under the same guard); they
 // match window.cpp's definitions, so the Metal build links them exactly as it linked the direct calls.
-#include "strata/core/step_metal.hpp"
+#include "saguaro_qfn/core/step_metal.hpp"
 
 #if defined(SAGUARO_GPU_METAL)
 
@@ -18,8 +18,8 @@
 #include <string>
 #include <vector>
 
-// The session-state types the seam signatures speak (defined in strata/core/session.hpp, layer.hpp, geometry.hpp,
-// conversation_cache.hpp on the Metal build; forward-declared by strata/core/step.hpp).
+// The session-state types the seam signatures speak (defined in saguaro_qfn/core/session.hpp, layer.hpp, geometry.hpp,
+// conversation_cache.hpp on the Metal build; forward-declared by saguaro_qfn/core/step.hpp).
 namespace strata::core {
 struct ModelGeometry;
 struct SessionState;

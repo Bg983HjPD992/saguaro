@@ -1,8 +1,8 @@
 // src/program/fast_lane_test.cpp - SAGUARO_FAST_LANE's row bookkeeping (header-only, CPU): the lane slot's rows in a
 // group window, the cursor, every row kept, the first token from the prompt's last row, the drafter's catch-up tokens.
-#include "strata/program/fast_lane.hpp"
-#include "strata/program/window_plan.hpp"
-#include "strata/core/batch_rows.hpp"
+#include "saguaro_qfn/program/fast_lane.hpp"
+#include "saguaro_qfn/program/window_plan.hpp"
+#include "saguaro_qfn/core/batch_rows.hpp"
 
 #include <cstdio>
 #include <vector>

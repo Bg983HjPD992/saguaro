@@ -1,5 +1,5 @@
 // tests/core/mtp_prefill_pass_test.cpp - issue #31: the MTP drafter's prompt pass never replays a graph through a
-// host-copy alias a prefix remap killed (include/strata/core/mtp_prefill_pass.hpp; header-only, CPU, no GPU).
+// host-copy alias a prefix remap killed (include/saguaro_qfn/core/mtp_prefill_pass.hpp; header-only, CPU, no GPU).
 //
 // A fake prefix-mode pool (the Windows P40's P124e path: every grow re-registers the prefix and the device alias
 // MOVES, bumping the pool epoch through the real HostGate) and a fake drafter holding graphs that bake the alias
@@ -15,7 +15,7 @@
 //   6-7. review S1: a refused grow or a refused launch skips the pass and the request is answered;
 //   8. the group records both prefill loops build, positions with rope_off.
 // It tests the header MtpDrafter::prefill drives, not mtp.cpp's wiring of it (no GPU-less MtpDrafter).
-#include "strata/core/mtp_prefill_pass.hpp"
+#include "saguaro_qfn/core/mtp_prefill_pass.hpp"
 
 #include <cstdint>
 #include <cstdio>

@@ -1,7 +1,7 @@
-// The decode windows' one decision (include/strata/program/window_plan.hpp): the rows each slot gets for a window's
+// The decode windows' one decision (include/saguaro_qfn/program/window_plan.hpp): the rows each slot gets for a window's
 // conditions, the copy drafts from its text, the accepted prefix, and a slot's state as other conversations come and go.
-#include "strata/program/window_plan.hpp"
-#include "strata/core/batch_rows.hpp"
+#include "saguaro_qfn/program/window_plan.hpp"
+#include "saguaro_qfn/core/batch_rows.hpp"
 
 #include <cstdio>
 #include <vector>

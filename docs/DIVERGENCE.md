@@ -44,7 +44,7 @@ Biggest first.
    reference 0.0105); no dropped compute.
 3. **AVX1 multi-token CPU-lane rows (IQ2_XXS/XS/S, IQ3_XXS/S, Q5_K, IQ4_XS).** Why: our live host has AVX but no AVX2,
    and ggml's dots waste it. Where: `iq128_rows()` in `src/kernels/cpu/iq_avx1.cpp`, the shared kernels in
-   `include/maya/kernels/cpu/iq_avx1_kern.inc` (also DeepSeek's lane and hy4). Switch and default: on where the CPU is
+   `include/saguaro/kernels/cpu/iq_avx1_kern.inc` (also DeepSeek's lane and hy4). Switch and default: on where the CPU is
    AVX1-only; `SAGUARO_NO_IQ128=1` keeps ggml's dots (`src/kernels/cpu/native_expert.cpp:118`).
    Gain: ~+10 % (ref/live-stack-notes.md:73). Exact (the 931-case test says 0 differ from ggml's dot).
 4. **Prompt CPU-lane gate 2.0 -> 1.** Why: with the old gate the lane refused prompt experts on PCIe that was only
@@ -191,7 +191,7 @@ upstream reads are renamed in the engine; a config's bare keys are rewritten at 
    host -6.7 % energy per read (ref/PERF-LEDGER.md:35, 495). Answer-changing: KL 0.0151 accepted against the par5
    calibrator's 0.0258 (ref/PERF-LEDGER.md:30).
 8. **Our AVX1 CPU-lane rows (and the PR #1204 scale table we took instead of its rows).** Where: `own()` in
-   `src/ds4/ds4_iq_cpu.cpp` with the shared kernels in `include/maya/kernels/cpu/iq_avx1_kern.inc`
+   `src/ds4/ds4_iq_cpu.cpp` with the shared kernels in `include/saguaro/kernels/cpu/iq_avx1_kern.inc`
    (`OddScales` / `k_odd()`). Switch and default: on for AVX1-only hosts; `SAGUARO_DS4_IQ_OWN=0` gives the rows back to
    ggml's / the GLM lane's (`src/ds4/ds4_iq_cpu.cpp:916`). Gain: live GSQ decode +2.5 % code and prose, n2 flat, from
    the scale table alone
@@ -410,7 +410,7 @@ The Hy4-Flash engine (saguaro-hy4). Installed in the live stack since 11-23 with
    ref/reports/REPORT-upstream-v1.1.75.md:81-82) - kept here because it is a per-PC file we ship. Exact.
 7. **Elastic K/V: host and VRAM rows grow with what a conversation writes (G3).** Host: the KV-streaming rows live
    in a granule arena per indexed layer (`kv_host_rows()` / `kv_host_grow()` / `kv_host_give_back()` in
-   `src/hy4/hy4_model.cu`, `include/maya/core/granule_arena.hpp` - GLM's P125g arena), a granule registered when a
+   `src/hy4/hy4_model.cu`, `include/saguaro/core/granule_arena.hpp` - GLM's P125g arena), a granule registered when a
    conversation's rows first land in it; the step is QFN's host-growth rule (`src/hy4/hy4_elastic.hpp`,
    `SAGUARO_HY4_KV_HOST_STEP` cells). The gate is `maya::core::lazy_wanted` since P125w: the CUDA promise
    (`CanUseHostPointerForRegisteredMem`) or a probe proving a registered page keeps its host address - which is how
@@ -501,7 +501,7 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
 
 1. **The sm_75 exact kernel stack.** Why: the T4s are our live box and upstream's kernels leave 3-4x on the table there.
    Where: the umbrella is `strata::sm75_series()` / `sm75_default()` in
-   `engines/qfn/include/strata/core/sm75_series.hpp:24-37` (reads `SAGUARO_SM75_PERF`; each kernel keeps its own
+   `engines/qfn/include/saguaro_qfn/core/sm75_series.hpp:24-37` (reads `SAGUARO_SM75_PERF`; each kernel keeps its own
    switch, which wins in both directions); under it `kql_bits()` in `src/kernels/cuda/iq_kernels.cu`, `q8g_on()` in
    `src/kernels/cuda/native_mmvq.cu`, `gdn_keyhead_ok()` and `argmax` rows in `src/prefill/kernels.cu` /
    `src/kernels/cuda/verify_kernels.cu`. `engines/qfn/src/core/nv_defaults.cpp:nv_default_env` is not the umbrella:
@@ -569,7 +569,7 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
 11. **GDN chunked recurrence ported to Turing - correct, parked by the 70 W cap.** Where: the dispatch and the
     ran/refused counters `gdn_rec_chunked_sm75_logged()` in `engines/qfn/src/prefill/kernels.cu`, the kernels in
     `engines/qfn/src/prefill/gdn_chunk_sm75.cuh`, the host rules (the cc gate, the token floor) in
-    `engines/qfn/include/strata/prefill/gdn_chunk_sm75.hpp` with its CPU test
+    `engines/qfn/include/saguaro_qfn/prefill/gdn_chunk_sm75.hpp` with its CPU test
     `engines/qfn/tests/prefill/gdn_chunk_sm75_gate_test.cpp` (X6), the card test `gdn_rec_parity` (1e-4 against
     the scan, T = 1..32768, `--bench`). Switch and default: `SAGUARO_GDN_CHUNKED_SM75=1`, off; a forced switch
     on a pre-Turing card (the P40 first class) refuses once and the default scan answers.
@@ -582,7 +582,7 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
     Gain: none - both tries lost: -7..-10 % (10-22) and 2 chats -11 % with `--pool-workers 19` on Q8, where it is noise
     on Q4, so Q4 keeps 19 workers and Q8 keeps the 9-worker default (ref/PERF-LEDGER.md:859-863).
 13. **RDNA4 (RX 9070 XT): the shared CUDA-to-HIP layer, register warp sums, and the RAM tier sized by the setup.**
-    Where: `include/maya/hip_compat` (QFN's own copy deleted; the CMake path `SAGUARO_HIP_COMPAT_DIR`,
+    Where: `include/saguaro/hip_compat` (QFN's own copy deleted; the CMake path `SAGUARO_HIP_COMPAT_DIR`,
    `engines/qfn/cmake/hip_backend.cmake:96`, for a tree built alone),
     `warp_sum()` in `engines/qfn/src/kernels/cuda/iq_kernels.cu`, the arch defaults in
     `src/core/arch_defaults.cpp`, `resident_budget_gib()` in `tools/qfn_fit.py`.
@@ -611,9 +611,9 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
     `docs/SETTINGS.md`), all off by default until that sweep says otherwise.  The prompt side got its own int8 path
     in S4 (12-03): `SAGUARO_MMQ_DP4A=1` (CUDA builds, cc 6.x cards only, logged once when taken) runs the K-quant
     and Q8_0 experts' prompt products on dp4a tiles - `src/kernels/cuda/dp4a_mmq.cu` over the shared arithmetic of
-    `include/strata/kernels/dp4a_mmq.hpp`, wired behind `dp4a::active()` in `src/prefill/moe_mmq.cu`: the q8_1
+    `include/saguaro_qfn/kernels/dp4a_mmq.hpp`, wired behind `dp4a::active()` in `src/prefill/moe_mmq.cu`: the q8_1
     activations staged per token tile, the weights read in their GGUF blocks (the value/byte orders transcribed
-    from `include/strata/artifact/dequant.hpp`), the products in int32 `__dp4a` with FP32 per-group scales - the
+    from `include/saguaro_qfn/artifact/dequant.hpp`), the products in int32 `__dp4a` with FP32 per-group scales - the
     sm_75 MMQ tile with the mma replaced by the instruction Pascal does have, aimed at the FP16-dequant read path
     the sm_61 audit found compute-bound (ref/SURVEY-single-card-20261203.md).  Answer-changing (a new int8 product:
     neither the FP16 path's bits nor llama.cpp MMQ's), and nothing enters the sm_61 defaults table until the card
@@ -622,7 +622,7 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
  15. **Turbo: drop and skip, per request.** Why: the request-level Turbo (the chat's bolt, Settings > Turbo, live)
      is a GLM feature; the QFN engine applies both since its s1 skip. Where: `turbo_drop_apply`
      (`src/core/verify.cpp`) for drop; for skip the wire value is translated to the kernel bar once in
-     `turbo_skip_of` (`include/strata/program/turbo_skip.hpp`), the pick is left out by the residency table (and
+     `turbo_skip_of` (`include/saguaro_qfn/program/turbo_skip.hpp`), the pick is left out by the residency table (and
      the RAM mirror for `ssd`), and the engine reports `INFO turbo_skip=1` (generate.cpp:12707) so the page
      offers Skip - a build from before it parses the key and leaves it off, which is the only case the page
      hides the choice for; what still runs exact (re-pick on, no residency table, `ssd` without a RAM-tier
@@ -641,7 +641,7 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
     with the split saying `26 threaded / 39 single memcpy` - every K/V part is its own threaded call today, so a
     13-layer image pays 65 calls, 39 of them one runtime memcpy each under the 4 MiB threshold, and every threaded
     call spawns and joins its threads afresh. Where: `conversation_kv_restore[_prefix]`
-    (`engines/qfn/src/core/conversation_snapshot.cpp`), the shared worker and pool (`include/strata/core/host_copy.hpp`),
+    (`engines/qfn/src/core/conversation_snapshot.cpp`), the shared worker and pool (`include/saguaro_qfn/core/host_copy.hpp`),
     the INFO counter and split note in `generate.cpp` (`sess_copy_batched`, `batched <n> layers`); the off-engine
     reproducer is `bench/micro/park_copy_bench.cpp`.
     Switch and default: `SAGUARO_RESTORE_BATCH=1`, off; unset/`0` runs the per-part path exactly as before.
@@ -652,9 +652,9 @@ since 1.3.x - Strata's own server and the generator that extracted the driver fr
     outlive their first park - the block pool (`SAGUARO_PARK_POOL_MIB`) hands them to whoever parks next, on whichever
     socket that thread runs on, and the pages never follow their reader: the restore reads parked bytes over the UPI if
     the parking thread ran on the other socket (the 12-02 restore suspicion next to the pinned-pool work, QFN entry 16).
-    Where: `include/strata/core/conversation_buffer.hpp` (the pool blocks carry their node tag now, a take prefers a
+    Where: `include/saguaro_qfn/core/conversation_buffer.hpp` (the pool blocks carry their node tag now, a take prefers a
     same-node block, and a fresh segment's placement is set before its first touch), `src/core/park_numa.cpp` +
-    `include/strata/core/park_numa.hpp` (the hooks: mbind preferred-and-move, get_mempolicy probes, the node of the
+    `include/saguaro_qfn/core/park_numa.hpp` (the hooks: mbind preferred-and-move, get_mempolicy probes, the node of the
     current CPU), installed from `generate.cpp` at startup; the CPU module is `park_numa_test.cpp`.
     Switch and default: `SAGUARO_PARK_NUMA=1`, off; unset/`0` leaves the pool exactly as it was (the tests install no
     hooks). Linux multi-node only: a single-node box says so at startup and ignores it.
@@ -712,14 +712,14 @@ The things that keep an intake routine (docs/UPSTREAM.md §2) and what our setup
 
 1. **The rename layer, as tools.** Where: `main()` in `tools/saguaro/rename_env.py` (settings by suffix pattern,
    `--check`), `tools/saguaro/migrate_configs.py` (our configs), `rename_log_prefixes.py:rewrite`, and
-   `rename_internal_maya.py:rename` (the internal `include/strata` -> `include/maya` rename, reproducing upstream's
+   `rename_internal_maya.py:rename` (the internal `include/saguaro_qfn` -> `include/saguaro` rename, reproducing upstream's
    own commit). Switch and default: not runtime - each tool is idempotent and tested, and a missed name is a tool bug
    fixed in the tool (docs/UPSTREAM.md §2). Gain: not measured per run; the target is an intake of "a few hours, not a
    rewrite".
 2. **(removed) `tools/saguaro/extract_qfn_engine.py`.** The QFN driver used to be generated from Strata's own server;
    `serve/qfn_engine.py` is now the source and that server and the generator are deleted.
 3. **The AMD compile checks.** Where: `tools/check_hip_compat.py` + its test `tools/test_hip_compat.py` (every CUDA
-   name the HIP build compiles must have a mapping in `include/maya/hip_compat/`; since 90fcee373 it also finds inline
+   name the HIP build compiles must have a mapping in `include/saguaro/hip_compat/`; since 90fcee373 it also finds inline
    PTX and CUDA headers an AMD device pass compiles, evaluating each file's `#if` chain for gfx1201 / gfx1100 - no
    ROCm or GPU needed), and `tools/hip_syntax_check.py` (`check()` at `:78`: the real thing - every HIP source through
    ROCm's clang with `-fsyntax-only`, host and device passes, `--arch gfx1201|gfx1100`). In this tree the syntax check
@@ -817,7 +817,7 @@ so a new upstream setting is caught automatically; a missed name is a tool bug, 
   own configs. The engine code reads the SAGUARO_ name. Upstream's v1.1.16 note that `MAYA_X` aliases `STRATA_X` still
   holds for old installs' configs (ref/live-stack-notes.md:82-83); a compatibility map for user settings is the open
   item in docs/UPSTREAM.md §2.
-- **The v1.1.75 internal rename is adopted** (upstream dc6e746a4): `include/strata` -> `include/maya`,
+- **The v1.1.75 internal rename is adopted** (upstream dc6e746a4): `include/saguaro_qfn` -> `include/saguaro`,
   `namespace strata` -> `maya`, CMake targets `strata_*` -> `maya_*`, build options and defines `STRATA_X` -> `MAYA_X`.
   It is one generated commit (f784321fd) made by `tools/saguaro/rename_internal_maya.py`, which reproduces upstream's
   commit for 1292 of its 1315 files; `-DSTRATA_X` is still accepted, with one deprecation line, so deploy scripts
@@ -856,7 +856,7 @@ so a new upstream setting is caught automatically; a missed name is a tool bug, 
   `docs/SETTINGS.md` rows already say so; and the SYCL build's three environment names are `SAGUARO_SYCL_{PROF,
   GEMM,EVENTS}` (the rename tool's settings pattern caught them by itself).
 - **Bare per-engine families renamed (1.3.x)**: upstream's DeepSeek and Hy4 engines read bare `DS4_*` / `HY4_*`;
-  here every read goes through `maya::platform::saguaro_env` (include/maya/platform/saguaro_env.hpp) or names the
+  here every read goes through `maya::platform::saguaro_env` (include/saguaro/platform/saguaro_env.hpp) or names the
   `SAGUARO_*` form directly, with no bare fallback (tools/test_engine_env_names.py guards it). saguaro.py rewrites a
   config's bare keys at start (`migrate_engine_env_names`). An upstream merge that brings a bare read must rename it.
 - **Program and log names**: the engine programs are `saguaro-glm`, `saguaro-ds4`, `saguaro-mm3`, `saguaro-hy4`,

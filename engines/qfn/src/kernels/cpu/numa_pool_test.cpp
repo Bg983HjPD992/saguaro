@@ -1,6 +1,6 @@
-// numa_pool_test: when the CPU expert pool splits per NUMA node (include/strata/kernels/cpu/numa_pool.hpp), on mock machines.
+// numa_pool_test: when the CPU expert pool splits per NUMA node (include/saguaro_qfn/kernels/cpu/numa_pool.hpp), on mock machines.
 // No threads, no OS topology: a fake sysfs node folder in a temp directory and a made-up core -> node map. It runs anywhere.
-#include "strata/kernels/cpu/numa_pool.hpp"
+#include "saguaro_qfn/kernels/cpu/numa_pool.hpp"
 
 #include <cstdio>
 #include <ctime>

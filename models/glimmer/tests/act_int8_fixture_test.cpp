@@ -18,7 +18,7 @@
 // Usage: act_int8_fixture_test [model.gguf] [golden.gld]  - the defaults are the committed tiny fixtures.
 #include "glimmer/ref/fixture.hpp"
 
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <cmath>
 #include <cstdio>

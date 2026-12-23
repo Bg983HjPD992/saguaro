@@ -1,11 +1,11 @@
 // metal/src/engine/stream.cpp - see stream.h.
 #include "stream.h"
-#include "strata/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
 
 #include "ref_quant.h"
 #include "platform/mac_facts.hpp"   // MU-5: the arena-budget rule, moved here from engine/arena_budget.h (runtime/mem/platform/)
 #include "platform/mac/mac_memory.hpp"   // MU-5: the macOS samplers' one copy (hw.memsize: mac_phys_bytes)
-#include "strata/core/expert_cache.hpp"
+#include "saguaro_qfn/core/expert_cache.hpp"
 
 
 #include <fcntl.h>

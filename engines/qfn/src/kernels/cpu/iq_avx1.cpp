@@ -18,7 +18,7 @@
 // This file is compiled for SSE4.2 + AVX with AVX2/FMA/F16C explicitly off (CMakeLists.txt), and the engine
 // calls it only behind cpu_avx1_ok().  No static constructors at namespace scope (#391): the tables below
 // are constexpr, like iq_avx2.cpp's.
-#include "strata/kernels/cpu/iq_avx1.hpp"
+#include "saguaro_qfn/kernels/cpu/iq_avx1.hpp"
 
 #include "ggml.h"
 

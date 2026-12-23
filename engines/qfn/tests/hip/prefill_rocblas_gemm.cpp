@@ -4,13 +4,13 @@
 // first two shapes, at their token bucket and at a smaller odd T that resolves to the same row.  Like the hipBLASLt
 // test it does not check that rocBLAS ran the table's solution: an id the library refuses falls back to the default
 // kernel and the test still passes; SAGUARO_ROCBLAS_VERBOSE=1 prints the "tuned_launches=... fallbacks=..." summary.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cuda_runtime.h>
 #include <hip/hip_fp16.h>
 #include <hipblas/hipblas.h>
 #include <rocblas/rocblas.h>
 
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 #include "rocblas_tuning.hpp"
 
 #include <algorithm>

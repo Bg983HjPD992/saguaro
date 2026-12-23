@@ -28,7 +28,7 @@
 #include "saguaro/mem/backend.hpp"
 #include "saguaro/mem/ledger.hpp"
 #include "saguaro/mem/planner.hpp"
-#include "strata/core/load_plan.hpp"
+#include "saguaro_qfn/core/load_plan.hpp"
 
 #include <cstdio>
 #include <cstdlib>

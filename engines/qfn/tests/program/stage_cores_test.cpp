@@ -5,7 +5,7 @@
 //   3. a node that is not known puts every stage on all the cores;
 //   4. fewer cores than stages: they share, and every stage still has a worker;
 //   5. the cpulist parser.
-#include "strata/program/stage_cores.hpp"
+#include "saguaro_qfn/program/stage_cores.hpp"
 
 #include <cstdio>
 

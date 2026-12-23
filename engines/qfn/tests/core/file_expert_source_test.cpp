@@ -1,11 +1,11 @@
-#include "strata/core/expert_source.hpp"
-#include "strata/core/foresight_swap.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/program/tier_stats.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"
+#include "saguaro_qfn/core/foresight_swap.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/program/tier_stats.hpp"
 
 #if defined(SAGUARO_NATIVE_EXPERTS)
-#include "strata/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
 #include "ggml.h"
 #endif
 

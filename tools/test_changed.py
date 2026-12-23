@@ -45,14 +45,14 @@ class CMakeReading(unittest.TestCase):
     def test_include_closure_follows_quoted_includes(self):
         with tempfile.TemporaryDirectory() as d:
             r = Path(d)
-            for rel, text in {"src/b/main.cpp": '#include "b.hpp"\n#include "maya/x.hpp"\n#include <vector>\n',
+            for rel, text in {"src/b/main.cpp": '#include "b.hpp"\n#include "saguaro/x.hpp"\n#include <vector>\n',
                               "src/b/b.hpp": '#include "../a/os.hpp"\n', "src/a/os.hpp": '#include "deep.hpp"\n',
-                              "src/a/deep.hpp": "", "src/a/unused.hpp": "", "include/maya/x.hpp": ""}.items():
+                              "src/a/deep.hpp": "", "src/a/unused.hpp": "", "include/saguaro/x.hpp": ""}.items():
                 (r / rel).parent.mkdir(parents=True, exist_ok=True)
                 (r / rel).write_text(text)
             got = C.include_closure(["src/b/main.cpp"], r)
             self.assertEqual(got, {"src/b/main.cpp", "src/b/b.hpp", "src/a/os.hpp", "src/a/deep.hpp",
-                                   "include/maya/x.hpp"})
+                                   "include/saguaro/x.hpp"})
 
 
 class RealTree(unittest.TestCase):

@@ -18,7 +18,7 @@
 #include "saguaro/artifact/source.hpp"
 #include "saguaro/artifact/qfn_source.hpp"
 
-#include "strata/core/weights.hpp"   // the engine's current reader: strata::core::WeightTable
+#include "saguaro_qfn/core/weights.hpp"   // the engine's current reader: strata::core::WeightTable
 
 #include <cuda_runtime.h>            // the gpu::fake shim (src/gpu/fake/compat, first on the include path)
 #include "gpu_fake.hpp"

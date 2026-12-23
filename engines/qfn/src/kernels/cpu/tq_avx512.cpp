@@ -10,7 +10,7 @@
 // token of a group costs ~10% less than on AVX2.  ggml-cpu's AVX-512 decode for these types - all states from two
 // VPERMB and the table rows by VPGATHERQQ - was 20-30% slower here: Zen gathers are slow, and so are Intel ones
 // under the Gather Data Sampling microcode mitigation.
-#include "strata/kernels/cpu/tq_cpu.hpp"
+#include "saguaro_qfn/kernels/cpu/tq_cpu.hpp"
 
 #include "tq_states.hpp"
 

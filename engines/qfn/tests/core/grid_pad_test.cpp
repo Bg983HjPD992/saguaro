@@ -1,8 +1,8 @@
 // engines/qfn/tests/core/grid_pad_test.cpp - the GRID_PAD port's off-card half (no GPU needed): the switch, the
-// device-geometry wave slots and the pad rule of include/strata/kernels/grid_pad.hpp (Strata #2492 port).
+// device-geometry wave slots and the pad rule of include/saguaro_qfn/kernels/grid_pad.hpp (Strata #2492 port).
 // The on-card half (the padded launches computing the same bits, and the A/B's decode tok/s) is owed on mortar -
 // REPORT-port-grid-pad.md lists the arms.
-#include "strata/kernels/grid_pad.hpp"
+#include "saguaro_qfn/kernels/grid_pad.hpp"
 
 #include <cstdio>
 #include <cstdlib>

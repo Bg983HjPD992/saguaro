@@ -6,7 +6,7 @@
 // dequantizer lands (GL0.1's REPORT says so), so decode() reads F32 and refuses the rest.
 #pragma once
 
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 
 #include <cmath>
 #include <cstdint>

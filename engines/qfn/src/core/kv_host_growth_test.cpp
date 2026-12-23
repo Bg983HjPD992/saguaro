@@ -1,9 +1,9 @@
-// P124e: the sizing of the streamed host K/V's elastic growth (include/strata/core/kv_host_growth.hpp):
+// P124e: the sizing of the streamed host K/V's elastic growth (include/saguaro_qfn/core/kv_host_growth.hpp):
 // the start one conversation pays at load (~32768 cells whatever --max-context says), the doubling
 // steps a growing conversation pays for the positions it uses, and the trim that gives RAM back to
 // the expert tier when it is parked.  Pure arithmetic - no GPU, no allocation.
-#include "strata/core/kv_host_growth.hpp"
-#include "strata/core/va_debug.hpp"   // P124e round 12 (card B1): the SAGUARO_DEBUG_VA line
+#include "saguaro_qfn/core/kv_host_growth.hpp"
+#include "saguaro_qfn/core/va_debug.hpp"   // P124e round 12 (card B1): the SAGUARO_DEBUG_VA line
 
 #include <cstdio>
 #include <cstdlib>

@@ -1,11 +1,11 @@
 // tests/hip/prefill_wmma_gemm_parity.cpp - Numerical parity test for RDNA3 / RDNA4 WMMA GEMM kernels.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cuda_runtime.h>
 #include <hip/hip_bfloat16.h>
 #include <hip/hip_fp16.h>
 
 #include "wmma_gemm.h"
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 
 #include <algorithm>
 #include <cmath>

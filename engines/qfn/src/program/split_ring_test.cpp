@@ -1,4 +1,4 @@
-#include "strata/program/split_ring.hpp"
+#include "saguaro_qfn/program/split_ring.hpp"
 
 #include <cstdint>
 #include <cstdio>

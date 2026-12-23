@@ -12,7 +12,7 @@
 //
 // Formats: IQ2_XXS (16), IQ2_XS (17), IQ3_XXS (18), IQ3_S (21), IQ2_S (22), IQ4_XS (23), Q4_K (12), Q5_K (13).
 // IQ1_M (29) shares its grid, scale and delta decode across tokens, preserving ggml's two float accumulators.
-#include "maya/kernels/cpu/iq_avx2.hpp"
+#include "saguaro/kernels/cpu/iq_avx2.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP

@@ -20,8 +20,8 @@
 // The positive comparison holds the f32 kernel to ref/glm.py's f64 arithmetic.  Two fixtures: the
 // structural one (hc_eps 1e-2, so the eps readings separate) and the real-epsilon one (1e-6, the released
 // value - the floor and guards vanish below the f32 noise there, which is itself worth knowing).
-#include "maya/kernels/glm_hc.hpp"
-#include "maya/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_hc.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
 
 #include <cuda_runtime.h>
 

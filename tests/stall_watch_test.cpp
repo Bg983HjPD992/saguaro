@@ -1,7 +1,7 @@
 // stall_watch.hpp: PLAN-nhs-other-engines - the batch stall detector's policy (the bar's parsing) and the
 // one-line-per-stall decision, the no-hard-stalls rule's port from QFN (engines/qfn's stall_watch_test.cpp,
 // saguaro/q1-no-hard-stalls).  Header-only, CPU.
-#include "maya/program/stall_watch.hpp"
+#include "saguaro/program/stall_watch.hpp"
 
 #include <chrono>
 #include <cstdio>

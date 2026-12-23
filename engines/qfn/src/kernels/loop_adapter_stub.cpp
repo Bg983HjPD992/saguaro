@@ -1,6 +1,6 @@
 // src/kernels/loop_adapter_stub.cpp - Unloaded no-op implementation of loop_adapter.hpp for backends that do not
 // compile src/kernels/cuda/loop_adapter.cu (Metal, SYCL, CPU-only builds).
-#include "strata/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
 
 #include <stdexcept>
 

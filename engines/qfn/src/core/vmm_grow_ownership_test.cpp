@@ -8,7 +8,7 @@
 // another owner's live allocation (the libamdhip64 crash loop in the 1.2.4-pre reports). This test
 // pins strata::core::take_grown_chunk, the fixed protocol: every handle is released exactly once on
 // both outcomes, and it pins that the pre-P124y protocol (take without the handover) is what doubled.
-#include "strata/core/vmm.hpp"
+#include "saguaro_qfn/core/vmm.hpp"
 
 #include <cstdio>
 #include <cstdlib>

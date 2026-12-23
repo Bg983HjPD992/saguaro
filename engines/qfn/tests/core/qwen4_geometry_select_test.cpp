@@ -12,7 +12,7 @@
 // Flash-Next file still selects back to Flash-Next (the fix is a no-op for it).
 #include "gguf_fixture.hpp"
 
-#include "strata/core/geometry_table.hpp"
+#include "saguaro_qfn/core/geometry_table.hpp"
 
 #include <chrono>
 #include <cstdio>

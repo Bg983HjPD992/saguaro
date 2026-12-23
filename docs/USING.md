@@ -441,8 +441,8 @@ What else to pick, per workload:
 
 These switches are the Qwen engines' (engines/qfn): the session-dir machinery lives in `engines/qfn/src/core`
 (`session_dir.cpp`, `session_log.cpp`). The other engines (GLM/DS4, Hy4, IK2, Ling, MM3) have their own save
-paths (`maya/program/restore.hpp`, `bg_writer.hpp`) and do not use SessionDir - the write-behind delay is the one
-switch ported onto those paths (1.3.6: default 120 there, one parse in `maya/program/bg_writer.hpp`): their saves
+paths (`saguaro/program/restore.hpp`, `bg_writer.hpp`) and do not use SessionDir - the write-behind delay is the one
+switch ported onto those paths (1.3.6: default 120 there, one parse in `saguaro/program/bg_writer.hpp`): their saves
 are whole files, so a queued save is dropped when the conversation goes on and the engine can serve it from RAM
 (DS4's slot hand-back, IK2's unpark, Ling's points the conversation goes past), and a chat that comes back has its
 queued write urged instead of dropped (GLM, Hy4, MM3 - the file is the only copy there; Hy4's writer sorts its

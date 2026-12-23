@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-#include "strata/core/vmm.hpp"
+#include "saguaro_qfn/core/vmm.hpp"
 
 #include <cuda_runtime.h>
 

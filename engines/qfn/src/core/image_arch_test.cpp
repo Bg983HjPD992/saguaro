@@ -1,8 +1,8 @@
-// src/core/image_arch_test.cpp - the image-version rule for the sm_80+ tensor-core kernels (strata/core/image_arch.hpp):
+// src/core/image_arch_test.cpp - the image-version rule for the sm_80+ tensor-core kernels (saguaro_qfn/core/image_arch.hpp):
 // a kernel gated on __CUDA_ARCH__ >= 800 runs only on an sm_80+ card with an sm_80+ image loaded; an older image
 // JIT-compiled on a newer card is a trap, so the host keeps the pre-sm_80 kernel.  No GPU: the card is the
 // (cc_major, ptx, binary) triple the rule is given, faking cudaDeviceGetAttribute and cudaFuncGetAttributes.
-#include "strata/core/image_arch.hpp"
+#include "saguaro_qfn/core/image_arch.hpp"
 
 #include <cstdio>
 

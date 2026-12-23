@@ -33,7 +33,7 @@ if(SAGUARO_QFN_IN_PARENT)
 endif()
 
 # p2-route-allocs (PLAN-migration P2 item 4): the Ledger's headers (runtime/mem) for
-# strata/core/mem_route.hpp, which every routed allocation site in this tree includes. Directory scope on
+# saguaro_qfn/core/mem_route.hpp, which every routed allocation site in this tree includes. Directory scope on
 # purpose: the engine, its tests and the benches all compile routed sources. The Ledger's backend source
 # (runtime/mem/src/backend_cuda.cpp) is NOT compiled here yet - P2's route records allocations in the
 # Ledger, it does not allocate through it (P3's DeviceArena does); the Metal build already compiles the
@@ -59,7 +59,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../runtime/platform/include)
 #  (../../include, just below): CMake puts the directory-scope entries on a target's compile line before the
 #  target's own (target_include_directories appends), and the engine's own include is added by the targets
 #  below - so a stale UNTRACKED include/strata/ left by a hand-made install at the top of the tree shadowed
-#  this tree's strata/core/pinned.hpp through the path below (83 errors in pinned.cu).  The same dir the
+#  this tree's saguaro_qfn/core/pinned.hpp through the path below (83 errors in pinned.cu).  The same dir the
 #  targets carry themselves, only earlier; no header path exists in both trees, so nothing else moves.)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../include)
@@ -73,7 +73,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../include)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/kernel_targets_generated.cmake)
 
 # p8-one-sampler (PLAN-migration P8 item 1, A9 2.6): the one sampler's headers (runtime/sample,
-# saguaro::sample) for strata/kernels/sampler.hpp, which now aliases saguaro::sample's SamplerParams /
+# saguaro::sample) for saguaro_qfn/kernels/sampler.hpp, which now aliases saguaro::sample's SamplerParams /
 # kSampleTempFloor / sampler_greedy_request / penalty_rows onto them, and for sampler_parity.cpp's delegated
 # host twins.  Directory scope on purpose, as above: the engine's kernels, its tests and the parity programs
 # all compile against the alias.  Header-only - nothing here links or compiles a runtime/sample source.
@@ -166,7 +166,7 @@ endif()
 
 option(SAGUARO_ENABLE_CUDA "Build the CUDA targets (Phase 2+)" OFF)
 # AMD gfx906 (MI50, wave64): the same .cu sources compiled as HIP through the gfx906 compat layer.  The CUDA runtime and
-# cuBLAS names are mapped by Saguaro's one shared hip_compat layer (include/maya/hip_compat at the project's top -
+# cuBLAS names are mapped by Saguaro's one shared hip_compat layer (include/saguaro/hip_compat at the project's top -
 # the SAGUARO_HIP_GFX906 branches of its headers), which go first on the include path,
 # and CUDA::cudart / CUDA::cublas become aliases of HIP's targets, so every CUDA target below stays as it is.  This is
 # separate from SAGUARO_ENABLE_HIP (the wave32 RDNA backend): with it on, SAGUARO_ENABLE_CUDA is on and
@@ -441,12 +441,12 @@ if(SAGUARO_HIP_GFX906)
   if(NOT DEFINED CMAKE_HIP_ARCHITECTURES)
     set(CMAKE_HIP_ARCHITECTURES gfx906 CACHE STRING "HIP architectures" FORCE)
   endif()
-  # The CUDA-to-HIP names are Saguaro's one shared layer (include/maya/hip_compat at the project's top, the same
+  # The CUDA-to-HIP names are Saguaro's one shared layer (include/saguaro/hip_compat at the project's top, the same
   # set every engine's HIP build includes; this path's variant is the layer's SAGUARO_HIP_GFX906 branches -
-  # PLAN-p1-hip-compat item 2 merged the engine's own copy, include/strata/platform/hip_compat/, into it).
-  set(_strata_gfx906_hip_compat "${CMAKE_CURRENT_SOURCE_DIR}/../../include/maya/hip_compat")
+  # PLAN-p1-hip-compat item 2 merged the engine's own copy, include/saguaro_qfn/platform/hip_compat/, into it).
+  set(_strata_gfx906_hip_compat "${CMAKE_CURRENT_SOURCE_DIR}/../../include/saguaro/hip_compat")
   if(NOT EXISTS "${_strata_gfx906_hip_compat}/cuda_runtime.h")
-    message(FATAL_ERROR "engines/qfn's gfx906 build takes Saguaro's include/maya/hip_compat; not found at "
+    message(FATAL_ERROR "engines/qfn's gfx906 build takes Saguaro's include/saguaro/hip_compat; not found at "
                         "${_strata_gfx906_hip_compat} (the tree must keep engines/qfn inside the repo)")
   endif()
   enable_language(HIP)
@@ -520,7 +520,7 @@ elseif(SAGUARO_ENABLE_CUDA)
   endforeach()
   if(_strata_pre75)
     # every target sees it: the Pascal / Volta code paths (the Volta prompt attention, PR #600; the two intrinsics
-    # they miss are replaced in include/strata/kernels/dp4a.hpp - `__dp4a` (6.1+) bit-exactly, `__nanosleep` (7.0+)
+    # they miss are replaced in include/saguaro_qfn/kernels/dp4a.hpp - `__dp4a` (6.1+) bit-exactly, `__nanosleep` (7.0+)
     # as a busy pause) are compiled into a build whose arch list asks for sm_60/61/70, so an sm_75-and-newer build
     # keeps exactly the code it had
     add_compile_definitions(SAGUARO_PRE75_BUILD=1)
@@ -1406,7 +1406,7 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
   # header and the strata target instantiates the templates.
   # P4 item 1's sixteenth unit (PLAN-p4-unit-16; the map's R72 - serve/'s read-beat): the fast lane (fl_take +
   # its nested pre), the three SAGUARO_BATCH_READS_DECODE_* figures and the decode-turn gate moved out of
-  # generate.cpp's main() (strata/serve/read_beat.hpp, with the explicit ReadBeatState the moved lambdas'
+  # generate.cpp's main() (saguaro_qfn/serve/read_beat.hpp, with the explicit ReadBeatState the moved lambdas'
   # captures became) - the map's C7: the second file on unit 15's seat, keep-both.  Same gate and same reason
   # (the header reaches <cuda_runtime.h> through admission_parse.hpp's prefill.hpp -> session.hpp chain, and
   # through ../conv/checkpoint.hpp); fl_take is a header-inline template too (the state carries generate.cpp's
@@ -1420,7 +1420,7 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
   # P4 item 1's fourteenth unit (PLAN-p4-unit-14; the map's R41 - conv/'s second slice, M7's): the session identity +
   # the ckpt-usage counters + the park/spill preflight moved out of generate.cpp's main() (session_identity / ckpt_use /
   # park_ss / park_draft / disk_checks_of, with the explicit SessionIdentityState the moved lambdas' captures became;
-  # include/strata/conv/session_identity.hpp).  NOT a CPU-only unit - disk_checks_of's state_of reads SessionState's
+  # include/saguaro_qfn/conv/session_identity.hpp).  NOT a CPU-only unit - disk_checks_of's state_of reads SessionState's
   # qsa_alloc through conversation_snapshot.hpp, which reaches <cuda_runtime.h> via session.hpp (the unit-12 coupling) -
   # so it joins the GPU gate beside strata_mem, and the Metal build compiles the file under metal_compat
   # (metal/CMakeLists.txt's host list).  The moved body keeps generate.cpp's `#if defined(SAGUARO_USE_HIP)` backend-name
@@ -1433,7 +1433,7 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
   endif()
 
   # P4 item 1's seventeenth unit (PLAN-p4-unit-17; the map's M12 leaf, R16): the stage serve threads moved out of
-  # generate.cpp's anonymous namespace (include/strata/exec/stage_serve.hpp).  NOT a CPU-only unit - the moved
+  # generate.cpp's anonymous namespace (include/saguaro_qfn/exec/stage_serve.hpp).  NOT a CPU-only unit - the moved
   # types' serve loop calls strata::core::Verifier, whose header reaches <cuda_runtime.h> (verify.hpp - the
   # strata_mem coupling above) - and the types are templates over generate.cpp's file-local Drive (the map's
   # R14/R15 stay - qwen4-ep-build's territory), so every definition rides the header and the TU is the unit's
@@ -1468,12 +1468,12 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
 
   add_executable(strata src/program/generate.cpp src/program/evict_experts.cpp src/program/evict_conversations.cpp
     src/program/evict_ple_cache.cpp   # p3-grow-path: the glue's Broker walks evict_registry()'s two evictables (the PLE rows + the page cache)
-    src/exec/split_search.cpp   # P4 item 1's thirteenth unit: the layer split's search moved out of generate.cpp (strata/exec/split_search.hpp)
+    src/exec/split_search.cpp   # P4 item 1's thirteenth unit: the layer split's search moved out of generate.cpp (saguaro_qfn/exec/split_search.hpp)
     ${CMAKE_CURRENT_SOURCE_DIR}/../../runtime/platform/src/lock.cpp)   # p3-memory-modes (MEM-11): the platform lock library's one source, compiled into the engine (the backend_cuda.cpp shape - one source per tree's link)
   set_target_properties(strata PROPERTIES OUTPUT_NAME saguaro-qfn)   # the program's name (the target keeps its old one)
   strata_utf8_manifest(strata)
   target_include_directories(strata PRIVATE ${_strata_gpu_include_directories})
-  # P3 (p3-engine-settings): --settings-file's reader (strata/core/settings_file.hpp) takes the top tree's
+  # P3 (p3-engine-settings): --settings-file's reader (saguaro_qfn/core/settings_file.hpp) takes the top tree's
   # JSON reader (src/strata_fmt/sf_json.h) the way the engine takes Saguaro's shared hip_compat layer from
   # ../../include: the include path crosses the trees ("strata_fmt/sf_json.h"; the tree keeps engines/qfn
   # inside the repo)
@@ -1657,14 +1657,14 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
     add_test(NAME dequant_s2_parity COMMAND dequant_s2_parity --selftest)
   endif()
 
-  # the Pascal dp4a tiles' arithmetic (include/strata/kernels/dp4a_mmq.hpp): header-only CPU check - the value/byte
+  # the Pascal dp4a tiles' arithmetic (include/saguaro_qfn/kernels/dp4a_mmq.hpp): header-only CPU check - the value/byte
   # layouts against dequant.hpp and the block walk against a scalar walk.  -ffp-contract=off so the FP32 fmaf chain
   # is exactly what the kernel's __fmaf_rn computes (GNU/Clang default fast would contract stray mul+add).
   add_executable(dp4a_tile_parity src/kernels/dp4a_tile_parity.cpp)
   target_include_directories(dp4a_tile_parity PRIVATE include)
   target_compile_options(dp4a_tile_parity PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
   add_test(NAME dp4a_tile_parity COMMAND dp4a_tile_parity)
-  # the INT8 tensor-core decode experts' arithmetic (include/strata/kernels/sm75_mma.hpp): header-only CPU check -
+  # the INT8 tensor-core decode experts' arithmetic (include/saguaro_qfn/kernels/sm75_mma.hpp): header-only CPU check -
   # the value/byte orders against dequant.hpp, the m8n8k16 fragment words against them, the integer bounds the
   # float steps' (float) conversions need, and the row sum against the canonical lane-strided + warp_sum walk and
   # a double reference within bounds (the float scale step regroups - not bitwise; SAGUARO_SM75_EXPERT_MMA's
@@ -1815,7 +1815,7 @@ if(SAGUARO_ENABLE_CUDA OR SAGUARO_ENABLE_HIP)
     endif()
     add_executable(gdn_rec_parity src/prefill/gdn_rec_parity.cu)
     # gdn_rec_parity.cu includes gdn_chunk_sm75.cuh, which includes the host-rules header
-    # strata/prefill/gdn_chunk_sm75.hpp from include/ - this target links only the CUDA runtime, so like
+    # saguaro_qfn/prefill/gdn_chunk_sm75.hpp from include/ - this target links only the CUDA runtime, so like
     # dma_batch_parity above it needs the include dir itself (strata_prefill's PUBLIC dir is not in its path)
     target_include_directories(gdn_rec_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(gdn_rec_parity PRIVATE ${_strata_gpu_runtime_target})
@@ -2352,7 +2352,7 @@ if(DEFINED _strata_gpu_runtime_target)
   target_link_libraries(strata_sched PUBLIC strata_prefill)
 endif()
 # P4 item 1's eighth unit (PLAN-p4-unit-8; the map's M2 remainders, R18 + R19): the host-memory telemetry + the
-# disk/IO probes moved out of generate.cpp's anonymous namespace (include/strata/platform/host_telemetry.hpp).
+# disk/IO probes moved out of generate.cpp's anonymous namespace (include/saguaro_qfn/platform/host_telemetry.hpp).
 # CPU only: no model, no GPU - the /proc and sysfs reads, the two env reads and the stdio are the whole of it.
 # ram_note reaches strata::core::memory_source_name (conversation_memory.cpp, compiled into the GPU-gated
 # strata_engine), so this is a static archive the CPU build compiles but never links into an executable - only the
@@ -2366,7 +2366,7 @@ if(DEFINED _strata_gpu_runtime_target)
 endif()
 # P4 item 1's ninth unit (PLAN-p4-unit-9; the map's R08 + R21's obs half): the batch stall detector + the stall
 # report + the adaptive-tier readers moved out of generate.cpp's anonymous namespace
-# (include/strata/obs/batch_stall.hpp).  CPU only: no model, no GPU - the clock reads, the env reads and the stdio
+# (include/saguaro_qfn/obs/batch_stall.hpp).  CPU only: no model, no GPU - the clock reads, the env reads and the stdio
 # are the whole of it (the map's "host-only", "GPU owed: none").  stall_report reaches strata::platform
 # (stage_text / mem_sample / disk_wait_threads, host_telemetry.cpp) and strata::core::progress (inline), so this is
 # a static archive the CPU build compiles but never links into an executable - only the GPU-gated strata target
@@ -2376,7 +2376,7 @@ endif()
 add_library(strata_obs STATIC src/obs/batch_stall.cpp)
 target_include_directories(strata_obs PUBLIC include)
 # P4 item 1's eleventh unit (PLAN-p4-unit-11; the map's M11's leaf, R24): the control vector's GGUF loader moved
-# out of generate.cpp's main() (a free host function - include/strata/model/control_vectors.hpp).  It needs no GPU
+# out of generate.cpp's main() (a free host function - include/saguaro_qfn/model/control_vectors.hpp).  It needs no GPU
 # headers to compile (the host's GGUF file reads are its own); the one strata::kernels::cvec_upload call the moved
 # body carries resolves through the strata target's strata_kernels link, exactly as it did in generate.cpp.
 add_library(strata_model STATIC src/model/control_vectors.cpp)
@@ -2412,7 +2412,7 @@ if(SAGUARO_BUILD_TESTS)
     add_test(NAME suffix_drafter_test COMMAND suffix_drafter_test)
   endif()
   # Strata #9326's copy-ahead gate: the deferred DFlash2 round's decision + this tree's suffix drafter
-  # (pure functions, no GPU - include/strata/spec/suffix_copy.hpp)
+  # (pure functions, no GPU - include/saguaro_qfn/spec/suffix_copy.hpp)
   add_executable(suffix_copy_test src/spec/suffix_copy_test.cpp)
   target_link_libraries(suffix_copy_test PRIVATE strata_spec)
   add_test(NAME suffix_copy_test COMMAND suffix_copy_test)
@@ -2940,7 +2940,7 @@ if(SAGUARO_NATIVE_EXPERTS)
     add_executable(dequant_q5_1_test tests/core/dequant_q5_1_test.cpp)
     target_link_libraries(dequant_q5_1_test PRIVATE strata_artifact ggml-base)
     add_test(NAME dequant_q5_1_test COMMAND dequant_q5_1_test)
-    # SAGUARO_DF2_HEAD_Q4's re-quant (include/strata/kernels/df2_head_q4.hpp - the DFlash2 kernel's own arithmetic,
+    # SAGUARO_DF2_HEAD_Q4's re-quant (include/saguaro_qfn/kernels/df2_head_q4.hpp - the DFlash2 kernel's own arithmetic,
     # host copy) against ggml's, byte for byte: the Q4_0 quantization of random rows and the Q8_0 / Q6_K de-quant +
     # re-quant end to end, random and structured blocks.  -ffp-contract=off keeps the reference's x*id + 8.5 as the
     # two roundings ggml's source has - as ggml's own compiled reference is on this (FMA-less) build host; the test
@@ -3740,22 +3740,22 @@ if(SAGUARO_BUILD_TESTS)
   target_include_directories(warm_policy_test PRIVATE include)
   add_test(NAME warm_policy_test COMMAND warm_policy_test)
   # read-prefix keep: what one layer pass copies into a kept staging region, and every way the record goes stale
-  # (pure bookkeeping, no GPU - include/strata/prefill/kv_prefix_keep.hpp)
+  # (pure bookkeeping, no GPU - include/saguaro_qfn/prefill/kv_prefix_keep.hpp)
   add_executable(kv_prefix_keep_test src/prefill/kv_prefix_keep_test.cpp)
   target_include_directories(kv_prefix_keep_test PRIVATE include)
   add_test(NAME kv_prefix_keep_test COMMAND kv_prefix_keep_test)
   # the layer split's tap mapping: which stage captures which DFlash2 / DMTP tap row, the final mixer on the last
-  # stage (pure bookkeeping, no GPU - include/strata/prefill/tap_split.hpp, PLAN-bl36)
+  # stage (pure bookkeeping, no GPU - include/saguaro_qfn/prefill/tap_split.hpp, PLAN-bl36)
   add_executable(tap_split_test src/prefill/tap_split_test.cpp)
   target_include_directories(tap_split_test PRIVATE include)
   add_test(NAME tap_split_test COMMAND tap_split_test)
   # the DFlash2 pack gate and the block's geometry arithmetic: the loader's constraint predicate, conv_stride and the
-  # attention's group mapping (pure functions, no GPU - include/strata/core/df2_pack_gate.hpp, DESIGN-qwen4-dflash2.md)
+  # attention's group mapping (pure functions, no GPU - include/saguaro_qfn/core/df2_pack_gate.hpp, DESIGN-qwen4-dflash2.md)
   add_executable(df2_pack_gate_test tests/core/df2_pack_gate_test.cpp)
   target_include_directories(df2_pack_gate_test PRIVATE include)
   add_test(NAME df2_pack_gate_test COMMAND df2_pack_gate_test)
   # the DFlash2 drafter's dynamic restricted vocab band: the band geometry, the index mapping and the
-  # mid-vocab fallback state machine (pure functions, no GPU - include/strata/spec/dflash2_vocab_band.hpp)
+  # mid-vocab fallback state machine (pure functions, no GPU - include/saguaro_qfn/spec/dflash2_vocab_band.hpp)
   add_executable(dflash2_vocab_band_test tests/core/dflash2_vocab_band_test.cpp)
   target_include_directories(dflash2_vocab_band_test PRIVATE include)
   add_test(NAME dflash2_vocab_band_test COMMAND dflash2_vocab_band_test)

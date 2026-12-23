@@ -1,7 +1,7 @@
 // The quiet hold against a serving loop that launches windows and must answer each one (window_guard.hpp): no hold
 // stands with a window in flight, no window starts under a hold, neither side stops, and the check names exactly the
 // waits that break the rule.  CPU only: threads, no device.
-#include <strata/core/window_guard.hpp>
+#include <saguaro_qfn/core/window_guard.hpp>
 
 #include <mutex>
 #include <vector>

@@ -78,7 +78,7 @@ class ValidateRequest(unittest.TestCase):
     def test_the_bound_matches_the_engine(self):
         """The server and the engine count against the vocabulary alike: one entry per id, a longer list refused by its
         count with the same words."""
-        hdr = (ROOT / "engines/qfn/include/strata/core/logit_bias.hpp").read_text(encoding="utf-8")
+        hdr = (ROOT / "engines/qfn/include/saguaro_qfn/core/logit_bias.hpp").read_text(encoding="utf-8")
         self.assertIn("if (vocab > 0 && entries > (size_t) vocab) {", hdr)
         self.assertIn('" entries for a vocabulary of "', hdr)
         self.assertIn('" - at most one per token id (the request is refused, not truncated)"', hdr)
@@ -91,7 +91,7 @@ class ValidateRequest(unittest.TestCase):
 class SamplingStage(unittest.TestCase):
     """Live test 1 (12-19): on Metal the bias never reached the sampler - Verifier::last_stage() reads the window
     verifier's le_ -1 ("to the last layer") as "not the last", and set_slot_logit_bias kept nothing there.  Every bias
-    site now asks sampling_stage() (strata/core/logit_bias.hpp slot_bias_stage: -1 or the last layer; the CPU test pins
+    site now asks sampling_stage() (saguaro_qfn/core/logit_bias.hpp slot_bias_stage: -1 or the last layer; the CPU test pins
     the rule), and the admission reads the bias back and says whether it landed."""
 
     def test_the_bias_sites_ask_the_sampling_stage(self):
@@ -103,7 +103,7 @@ class SamplingStage(unittest.TestCase):
             self.assertIn("sampling_stage()", body, fn)
             self.assertNotIn("last_stage()", body, fn)
             self.assertNotIn("le_ <", body, fn)
-        hdr = (ROOT / "engines/qfn/include/strata/core/verify.hpp").read_text(encoding="utf-8")
+        hdr = (ROOT / "engines/qfn/include/saguaro_qfn/core/verify.hpp").read_text(encoding="utf-8")
         self.assertIn("strata::core::slot_bias_stage(le_, g_->n_layers)", hdr)
 
     def test_the_admission_says_what_it_took(self):

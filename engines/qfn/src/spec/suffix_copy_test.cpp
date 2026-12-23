@@ -4,8 +4,8 @@
 // the decision takes no match source (this tree's suffix drafter has none) and the master switch is
 // SAGUARO_DF2_FASTDRAFT's parse.
 
-#include "strata/spec/suffix_copy.hpp"
-#include "strata/spec/suffix_drafter.hpp"
+#include "saguaro_qfn/spec/suffix_copy.hpp"
+#include "saguaro_qfn/spec/suffix_drafter.hpp"
 
 #include <cstdio>
 #include <cstdint>

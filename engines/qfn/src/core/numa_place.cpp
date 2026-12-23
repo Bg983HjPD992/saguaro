@@ -1,12 +1,12 @@
-// src/core/numa_place.cpp - see include/strata/core/numa_place.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/numa_place.hpp"
+// src/core/numa_place.cpp - see include/saguaro_qfn/core/numa_place.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/numa_place.hpp"
 
-#include "strata/platform/numa.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
 
 #include <atomic>
 #include <set>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 namespace strata::core {
 

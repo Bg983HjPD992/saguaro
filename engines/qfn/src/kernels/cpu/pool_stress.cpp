@@ -8,8 +8,8 @@
 // hang into a failure instead of a frozen test.
 //
 //   pool_stress [seconds]        (default 20)
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
 
 #include <atomic>
 #include <chrono>

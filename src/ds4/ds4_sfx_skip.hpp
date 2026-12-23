@@ -14,8 +14,8 @@
 // them.
 #pragma once
 
-#include "maya/spec/draft_policy.hpp"
-#include "maya/spec/suffix_drafter.hpp"
+#include "saguaro/spec/draft_policy.hpp"
+#include "saguaro/spec/suffix_drafter.hpp"
 
 #include <algorithm>
 #include <cstdlib>

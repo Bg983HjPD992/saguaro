@@ -1,5 +1,5 @@
 """serve/test_engine_exit_save.py - StrataEngine.close() waits on the engine's own exit-save estimate
-(`INFO exit_save_s=<s> exit_save_bytes=<n>`, include/maya/program/exit_save.hpp) instead of its fixed
+(`INFO exit_save_s=<s> exit_save_bytes=<n>`, include/saguaro/program/exit_save.hpp) instead of its fixed
 SAGUARO_ENGINE_QUIT_S, and still kills an engine that outlives it.
 
     python -m unittest serve.test_engine_exit_save -v
@@ -77,7 +77,7 @@ class Close(unittest.TestCase):
 
 
 class EveryEngine(unittest.TestCase):
-    """Each GEN/STOP engine says its exit save's estimate through the one helper (include/maya/program/exit_save.hpp)
+    """Each GEN/STOP engine says its exit save's estimate through the one helper (include/saguaro/program/exit_save.hpp)
     and notes its writes into the rate the estimate uses."""
 
     def test_each_engine_uses_the_helper(self):
@@ -85,7 +85,7 @@ class EveryEngine(unittest.TestCase):
         for src in ("src/program/generate.cpp", "src/mm3/mm3_main.cpp", "src/hy4/hy4_main.cpp", "src/ik2/ik2_main.cu",
                     "src/ling/ling_main.cu"):
             text = (root / src).read_text(encoding="utf-8")
-            self.assertIn('#include "maya/program/exit_save.hpp"', text, src)
+            self.assertIn('#include "saguaro/program/exit_save.hpp"', text, src)
             self.assertIn("maya::exit_save::Exit ex(", text, src)
             # (Inkling's writes live in its kept-conversations table since bl12: src/ik2/ik2_convs.hpp)
             writes = text + ((root / "src/ik2/ik2_convs.hpp").read_text(encoding="utf-8") if "ik2" in src else "")

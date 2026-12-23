@@ -1,7 +1,7 @@
 // The conversation copy streams and events are pooled across threads (#3350, #3470): short-lived threads (the layer
 // split's later stages run each prompt chunk on a fresh std::async thread) must not leave a stream and an event behind
 // each.  Synthetic 4 KiB copies, no model; needs a CUDA device (skips, exit 77, without one).
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "conversation_copy.hpp"
 
 #include <atomic>

@@ -30,7 +30,7 @@
 #include <thread>
 #include <vector>
 
-#include "maya/kernels/cpu/iq_avx1_kern.inc"
+#include "saguaro/kernels/cpu/iq_avx1_kern.inc"
 
 #ifdef AVX1_BASE_KERN   // a copy of the rows before a change, in namespace base_avx1: the "base" variant
 #include AVX1_BASE_KERN

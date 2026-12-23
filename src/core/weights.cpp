@@ -1,7 +1,7 @@
 // src/core/weights.cpp - the dense-weight loader.  See the header for the engine-vs-pack distinction.
-#include "maya/core/weights.hpp"
+#include "saguaro/core/weights.hpp"
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

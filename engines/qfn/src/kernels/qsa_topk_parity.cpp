@@ -9,9 +9,9 @@
 //
 // Usage: qsa_topk_parity --selftest
 //        qsa_topk_parity CONTEXT [QUERIES=256] [REPS=10] [CAPACITY=CONTEXT] [COUNT=1]   (COUNT=0: no block count)
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_select.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
 
 #include <cuda_runtime.h>
 

@@ -16,10 +16,10 @@
 //
 // The old paths are reached through the public dispatchers with SAGUARO_QSA_CLUSTER=0 / SAGUARO_ARGMAX_MULTI=0, set
 // here before their first call (they read the variables once).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/sampler.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
 
 #include <cuda_runtime.h>
 

@@ -1,15 +1,15 @@
-// src/kernels/cuda/qsa_decode_attn.cu - see include/strata/kernels/qsa_decode_attn.hpp.
+// src/kernels/cuda/qsa_decode_attn.cu - see include/saguaro_qfn/kernels/qsa_decode_attn.hpp.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: attn_p40.cuh's attn_p40_on reads the store (global scope: the .cuh is included inside a namespace)
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/sm120_series.hpp"
-#include "strata/core/geometry.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/kv_q4.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: attn_p40.cuh's attn_p40_on reads the store (global scope: the .cuh is included inside a namespace)
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/sm120_series.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
 #if defined(SAGUARO_HIP_GFX906)
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 #endif
 
 #include <cuda_fp16.h>

@@ -726,7 +726,7 @@ class PerRequestEngineStats(unittest.TestCase):
 #include <atomic>
 #include <cstdio>
 #include <cstdint>
-#include <strata/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro_qfn/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 long long pp_rid = 0, pp_total = 6000, pp_from = 0;
 std::atomic<long long> pp_run_us{2400000};
 double pp_running_ms() { return 2400.0; }

@@ -1,9 +1,9 @@
-// #9449: the cap on --expert-cache auto's slot count (include/strata/core/expert_cache.hpp's
+// #9449: the cap on --expert-cache auto's slot count (include/saguaro_qfn/core/expert_cache.hpp's
 // cap_auto_cache_slots) - the cache holds one slot per (layer, expert) pair, so a cache sized past
 // n_layers * n_expert would hold phantom slots; a loaded profile's pairs are the tighter ceiling.
 // The auto sizing used to cap only when a profile loaded; the cap is now unconditional.
 // Header-only, CPU.
-#include "strata/core/expert_cache.hpp"
+#include "saguaro_qfn/core/expert_cache.hpp"
 
 #include <cstdio>
 #include <cstdlib>

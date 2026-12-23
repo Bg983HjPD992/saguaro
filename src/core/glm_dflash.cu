@@ -1,4 +1,4 @@
-// src/core/glm_dflash.cu - the DFlash2 drafter (include/maya/core/glm_dflash.hpp) and its decode on the GLM trunk.
+// src/core/glm_dflash.cu - the DFlash2 drafter (include/saguaro/core/glm_dflash.hpp) and its decode on the GLM trunk.
 //
 // The drafter's forward follows beellama's llama_model_dflash (src/models/dflash.cpp), DFlash2 path:
 //   context (per committed position p, from the trunk): g = rms(fc . [f_k0 | f_k1 | ...]) * enc.output_norm, then
@@ -16,15 +16,15 @@
 // conv(x, c, side): out[t][e] = sum_tap (c[t][side][tap][e / group] + base[side][tap][e]) * x[t - tap][e], within the
 // block (x[t - tap] = 0 before row 0).  The context window is the GGUF's sliding window: a row at position P reads
 // the ring's positions above P - window.
-#include "maya/core/glm_dflash.hpp"
-#include "maya/core/glm_lookup.hpp"
+#include "saguaro/core/glm_dflash.hpp"
+#include "saguaro/core/glm_lookup.hpp"
 
 #include "glm_fast_state.hpp"
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/core/glm_model.hpp"
-#include "maya/core/glm_verify_commit.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/core/glm_verify_commit.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
 #include "ggml.h"
 

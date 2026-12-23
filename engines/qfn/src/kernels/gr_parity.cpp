@@ -19,10 +19,10 @@
 //      rounding from reduction order, and graph replay must preserve the precision chosen at capture.
 //   6. `gr_write`'s `2*sigmoid`, which centres the gate on 1 so a ZERO injection is a plain residual add.
 //      Asserted as a property, not as a value, because that is what the source comment claims.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/gr.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/gr.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

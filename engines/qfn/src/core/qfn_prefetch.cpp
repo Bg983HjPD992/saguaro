@@ -1,6 +1,6 @@
-// X2: the guess behind SAGUARO_QFN_PREFETCH (see include/strata/core/qfn_prefetch.hpp).  Host-side bookkeeping
+// X2: the guess behind SAGUARO_QFN_PREFETCH (see include/saguaro_qfn/core/qfn_prefetch.hpp).  Host-side bookkeeping
 // only - the ring and its copies are ForesightSwap's, and no CUDA call is made from here.
-#include "strata/core/qfn_prefetch.hpp"
+#include "saguaro_qfn/core/qfn_prefetch.hpp"
 
 #include <algorithm>
 #include <cstdio>

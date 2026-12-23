@@ -1,6 +1,6 @@
-// src/kernels/cuda/cvec.cu - see include/strata/kernels/cvec.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/cvec.hpp"
+// src/kernels/cuda/cvec.cu - see include/saguaro_qfn/kernels/cvec.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/cvec.hpp"
 
 #include <cuda_runtime.h>
 

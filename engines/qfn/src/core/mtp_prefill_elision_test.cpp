@@ -11,7 +11,7 @@
 //      window lands at or past its row count and fills nothing, a chunk straddling it fills only the tail;
 //   3. the invariants the engine's passes follow: prefill is K/V only, the full layer is one row at a time;
 //   4. a 4K prompt's chunks: only the chunk reaching the window fills K/V, and only for the window's rows.
-#include "strata/core/mtp_prefill_elision.hpp"
+#include "saguaro_qfn/core/mtp_prefill_elision.hpp"
 
 #include <cstdint>
 #include <cstdio>

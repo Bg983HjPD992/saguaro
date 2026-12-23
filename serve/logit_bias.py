@@ -107,7 +107,7 @@ def engine_key(value):
 
 
 # batch-logit-bias (Ken 12-19, "support them"): a batch slot applies its request's bias on every backend (the engine's
-# BGEN parse, strata/core/logit_bias.hpp parse_slot_logit_bias; CUDA/HIP sample_rows, Metal metal_sample_rows).  The
+# BGEN parse, saguaro_qfn/core/logit_bias.hpp parse_slot_logit_bias; CUDA/HIP sample_rows, Metal metal_sample_rows).  The
 # slot keeps the bias dense (one float per vocabulary id), so its cost does not grow with the count: a slot takes up to
 # one entry per id of the vocabulary - a standing ban of a whole script (100K ids and more) included.  Only a list
 # longer than the vocabulary is refused by its count (it must repeat an id or name one outside the vocabulary - the

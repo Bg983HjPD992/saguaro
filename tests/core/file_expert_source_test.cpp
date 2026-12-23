@@ -1,9 +1,9 @@
-#include "maya/core/expert_source.hpp"
-#include "maya/kernels/cpu/expert.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/core/expert_source.hpp"
+#include "saguaro/kernels/cpu/expert.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 
 #if defined(MAYA_NATIVE_EXPERTS)
-#include "maya/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
 #include "ggml.h"
 #endif
 

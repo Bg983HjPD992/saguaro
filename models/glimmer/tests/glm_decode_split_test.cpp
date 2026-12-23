@@ -3,7 +3,7 @@
 // end when gqa < 16.  FP16 K/V (the TC path on a card with matrix cores; the CPU backend otherwise), the
 // partials buffer followed by a canary tail, the answer against an f64 softmax.  CPU, CUDA and HIP builds.
 #include "glimmer/glm_mem.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <cmath>
 #include <cstdint>

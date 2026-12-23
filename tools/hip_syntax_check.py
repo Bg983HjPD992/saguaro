@@ -69,7 +69,7 @@ NON_TARGET_KIND = {"INTERFACE", "ALIAS", "IMPORTED"}
 # The include roots the engine's sources resolve against (the recorded compiles' -I set, plus the engine's own
 # source tree for the quoted "src/..." includes).
 SCAN_ROOTS = ("include", "src", "runtime/mem/include", "runtime/platform/include", "runtime/sample/include",
-              "include/maya/hip_compat")
+              "include/saguaro/hip_compat")
 
 _INC = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[>"]', re.M)
 

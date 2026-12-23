@@ -17,11 +17,11 @@
 // and per expert (native_gu_rows -> native_quant_h -> native_down_rows, the engine's entry points, which now take
 // these kernels) against the same expert computed with ggml-cpu's vec_dot: float rounding plus the odd Q8_0
 // rounding flip of the intermediate.
-#include "strata/kernels/cpu/tq_cpu.hpp"
-#include "strata/kernels/cpu/native_expert.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/cpu/tq_cpu.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

@@ -16,8 +16,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 QFN = ROOT / "engines" / "qfn"
 LAYER = QFN / "src" / "core" / "layer.cpp"
-STALL = QFN / "include" / "strata" / "obs" / "batch_stall.hpp"
-PROGRESS = QFN / "include" / "strata" / "core" / "progress.hpp"
+STALL = QFN / "include" / "saguaro_qfn" / "obs" / "batch_stall.hpp"
+PROGRESS = QFN / "include" / "saguaro_qfn" / "core" / "progress.hpp"
 GEN = QFN / "src" / "program" / "generate.cpp"
 
 

@@ -1,10 +1,10 @@
 // src/core/park_numa_test.cpp - SAGUARO_PARK_NUMA (X3): the enable gate, the pool unchanged with the hooks off,
 // and - on a multi-node box - fresh binding, the block tags and the local-first take.  CPU only; the pool and the
 // hooks are the ones in conversation_buffer.hpp, the placement is raw syscalls (src/platform/numa.cpp).
-#include "strata/core/park_numa.hpp"
-#include "strata/core/conversation_buffer.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/platform/numa_cpus.hpp"
+#include "saguaro_qfn/core/park_numa.hpp"
+#include "saguaro_qfn/core/conversation_buffer.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <cstdlib>
 #include <cstdio>

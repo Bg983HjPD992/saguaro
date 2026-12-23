@@ -1,8 +1,8 @@
 // GPU contract test for the optional gfx1100 port of PR1825. Synthetic, no model or coding score.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cmath>

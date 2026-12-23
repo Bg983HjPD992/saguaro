@@ -1,60 +1,60 @@
 
 // src/core/layer.cpp - the GDN layer, composed.  See the header for the operation order and its traps.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "saguaro/mem/host_arena.hpp"   // p3-host-arena: the elastic host K/V's pre-registered chunks (host_arena())
 #include "saguaro/mem/pregrow_wiring.hpp"   // p3-mem-thread-pregrow item 3: the mem worker's handler over the arena (pregrow_wiring())
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/route_window.hpp"
-#include "strata/core/conversation_memory.hpp"
-#include "strata/core/devnotes.hpp"
-#include "strata/core/host_ring.hpp"   // P125z2: the silent host-range event ring (pins, unpins, bound failures)
-#include "strata/core/host_grow_room.hpp"
-#include "strata/core/kv_host_growth.hpp"
-#include "strata/core/kv_resident_elastic.hpp"   // SAGUARO_KV_RESIDENT_ELASTIC: the window's pure sizing arithmetic
-#include "strata/core/vram_policy.hpp"           // the card's paging floor (the window's fresh-VRAM cap)
-#include "strata/core/layer.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/slot_sizing.hpp"
-#include "strata/core/vmm_grow.hpp"
-#include "strata/core/pin_budget.hpp"
-#include "strata/core/progress.hpp"   // hang-2111: a finished host K/V (un)registration step beats
-#include "strata/platform/numa.hpp"
-#include "strata/platform/address_range.hpp"   // the elastic host copies' reserve / commit / give-back (Windows too)
-#include "strata/core/native_dense.hpp"
-#include "strata/core/native_head.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/gdn.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/split_copy.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/fuse_decode.hpp"
-#include "strata/kernels/gdn_conv_fuse.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/yarn_step.hpp"
-#include "strata/kernels/router_top10.hpp"
-#include "strata/kernels/s2_gemv_q8.hpp"
-#include "strata/kernels/s_gemv.hpp"
-#include "strata/kernels/shared_expert.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/native_moe.hpp"
-#include "strata/kernels/native_gdn.hpp"
-#include "strata/kernels/native_gdn_preprocess.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/native_rope.hpp"
-#include "strata/kernels/native_flash_attn.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/cvec.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/fused_gdn.hpp"
-#include "strata/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/route_window.hpp"
+#include "saguaro_qfn/core/conversation_memory.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
+#include "saguaro_qfn/core/host_ring.hpp"   // P125z2: the silent host-range event ring (pins, unpins, bound failures)
+#include "saguaro_qfn/core/host_grow_room.hpp"
+#include "saguaro_qfn/core/kv_host_growth.hpp"
+#include "saguaro_qfn/core/kv_resident_elastic.hpp"   // SAGUARO_KV_RESIDENT_ELASTIC: the window's pure sizing arithmetic
+#include "saguaro_qfn/core/vram_policy.hpp"           // the card's paging floor (the window's fresh-VRAM cap)
+#include "saguaro_qfn/core/layer.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/slot_sizing.hpp"
+#include "saguaro_qfn/core/vmm_grow.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
+#include "saguaro_qfn/core/progress.hpp"   // hang-2111: a finished host K/V (un)registration step beats
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/address_range.hpp"   // the elastic host copies' reserve / commit / give-back (Windows too)
+#include "saguaro_qfn/core/native_dense.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/gdn.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/split_copy.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/fuse_decode.hpp"
+#include "saguaro_qfn/kernels/gdn_conv_fuse.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/yarn_step.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
+#include "saguaro_qfn/kernels/s2_gemv_q8.hpp"
+#include "saguaro_qfn/kernels/s_gemv.hpp"
+#include "saguaro_qfn/kernels/shared_expert.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_gdn.hpp"
+#include "saguaro_qfn/kernels/native_gdn_preprocess.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/native_rope.hpp"
+#include "saguaro_qfn/kernels/native_flash_attn.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/cvec.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/fused_gdn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
 #include <algorithm>
 #include <functional>
 #include <optional>
@@ -76,7 +76,7 @@
 #include <atomic>
 #include <numeric>
 #include <vector>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 namespace strata::core {
 namespace { bool g_shared_early = true; bool g_fused_gr = false; bool g_fast_attn = true; bool g_publish_kernel = true; bool g_fused_gdn = true; bool g_fast_select = true; }
 namespace {constexpr int Q8K_BYTES_PER_BLOCK = 292;
@@ -846,7 +846,7 @@ bool g_arena_dedicated = false;    // (p3-memory-modes: the settings read sets i
 uint64_t g_arena_ttm_limit = 0;    // (p3-memory-modes: the ROCm TTM pages_limit, CTX-3a)
 saguaro::mem::HostArena* g_arena_ptr = nullptr;   // (the arena, made at first use - leaked on purpose, like the Ledger)
 // (host_arena_on moved out of the anonymous namespace below - p3-pregrow-wiring: generate.cpp's serve setup
-// gates its pregrow wiring on the same switch, and the declaration now lives in strata/core/layer.hpp.)
+// gates its pregrow wiring on the same switch, and the declaration now lives in saguaro_qfn/core/layer.hpp.)
 // p3-host-arena item 2: does the arena already hold the registration for EVERY array's prefix at `pages`
 // pages?  True means the growth path takes the pages without registering (the off-step ensure put them
 // ahead - PERF-9).  Prefix mode only: pieces mode registers piece by piece and checks is_backed per piece.

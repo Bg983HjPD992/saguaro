@@ -1,6 +1,6 @@
-// kv_prefix_keep_test: the read-prefix keep's bookkeeping (include/strata/prefill/kv_prefix_keep.hpp).
+// kv_prefix_keep_test: the read-prefix keep's bookkeeping (include/saguaro_qfn/prefill/kv_prefix_keep.hpp).
 // Pure: the view a layer pass copies, what the commit records, and every way the record is stale. No CUDA.
-#include "strata/prefill/kv_prefix_keep.hpp"
+#include "saguaro_qfn/prefill/kv_prefix_keep.hpp"
 
 #include <cstdio>
 

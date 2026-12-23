@@ -91,7 +91,7 @@ ENGINE_CHECKED = [
     "SAGUARO_LINK_PICK", "SAGUARO_LINK_PICK_MARGIN",
     # the Apple engine and the shared engine-wide names (the Inkling 2 knobs are documented in docs/INKLING2.md)
     "SAGUARO_IK2_KV", "SAGUARO_METAL_ARENA_GB", "SAGUARO_CUDA_STACK_BYTES",
-    # the batch stall detector every src/ engine reads (include/maya/program/stall_watch.hpp, PLAN-nhs-other-engines)
+    # the batch stall detector every src/ engine reads (include/saguaro/program/stall_watch.hpp, PLAN-nhs-other-engines)
     "SAGUARO_STALL_WARN_MS",
     # Qwen (saguaro-qfn)
     "SAGUARO_SLOT_ADMIT", "SAGUARO_SLOT_ADMIT_MULTI", "SAGUARO_READ_YIELD", "SAGUARO_BATCH_READS",

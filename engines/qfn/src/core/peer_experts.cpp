@@ -1,16 +1,16 @@
-// src/core/peer_experts.cpp - see include/strata/core/peer_experts.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/peer_experts.hpp"
+// src/core/peer_experts.cpp - see include/saguaro_qfn/core/peer_experts.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
 
-#include "strata/core/device.hpp"   // primary_device() (SAGUARO_PRIMARY_DEVICE)
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/core/device.hpp"   // primary_device() (SAGUARO_PRIMARY_DEVICE)
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -19,7 +19,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <vector>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 namespace strata::core {
 

@@ -14,12 +14,12 @@
 // drafter's own replay).  A round whose participants' chain bounds differ, or any of them in a mode the passes
 // do not carry, is sent slot by slot instead (round_drafts), so its drafts stay the per-slot path's exactly.
 
-#include "strata/core/mtp.hpp"
-#include "strata/core/mtp_pass.hpp"
-#include "strata/core/host_gate.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/core/mtp.hpp"
+#include "saguaro_qfn/core/mtp_pass.hpp"
+#include "saguaro_qfn/core/host_gate.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
 
 #include <cuda_runtime.h>
 

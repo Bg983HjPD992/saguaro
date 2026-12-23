@@ -5,7 +5,7 @@ scratch/ cannot be made): one tree with a known set of violated edges and one cl
 Rules checked here, mirroring the lint's table:
 
 - C++ layer classification: the directory prefixes (families src/{ds4,...,metal}, runtime
-  include/maya + src + engines/qfn, kernels, platform, artifact, tests), the test-name rule
+  include/saguaro + src + engines/qfn, kernels, platform, artifact, tests), the test-name rule
   for implementation files only (test_*, *_test, *_parity, *_bench, *_stress) so a shipped
   header with a test word (src/ling/ling_parity.hpp) stays in its directory's layer;
 - the C++ direction rule: a file may include its own layer or one below (tests > families >
@@ -43,27 +43,27 @@ _spec.loader.exec_module(L)
 # One fake tree with a known violation set. Every edge that is NOT in EXPECTED_VIOLATIONS
 # below is an edge the lint must leave alone (same layer or downward).
 FAKE_FILES = {
-    "include/maya/kernels/kk.hpp": "#pragma once\n",
-    "include/maya/core/rc.hpp": "#pragma once\n",
-    "include/maya/platform/pp.hpp": "#pragma once\n",
-    "include/maya/artifact/aa.hpp": "#pragma once\n",
-    "include/maya/kernels/up.hpp": '#include "maya/core/rc.hpp"\n',
-    "include/maya/kernels/fam.hpp": '#include "../../../src/ds4/ds4_kern.cuh"\n',
-    "include/maya/core/rev.hpp": '#include "maya/kernels/kk.hpp"\n',
-    "include/maya/core/tofam.hpp": '#include "ds4_kern.cuh"\n',
-    "include/maya/platform/up.hpp": '#include "maya/core/rc.hpp"\n',
-    "include/maya/artifact/up.hpp": '#include "maya/platform/pp.hpp"\n',
-    "src/ds4/ds4_main.cpp": '#include "maya/core/rc.hpp"\n#include "maya/kernels/kk.hpp"\n',
+    "include/saguaro/kernels/kk.hpp": "#pragma once\n",
+    "include/saguaro/core/rc.hpp": "#pragma once\n",
+    "include/saguaro/platform/pp.hpp": "#pragma once\n",
+    "include/saguaro/artifact/aa.hpp": "#pragma once\n",
+    "include/saguaro/kernels/up.hpp": '#include "saguaro/core/rc.hpp"\n',
+    "include/saguaro/kernels/fam.hpp": '#include "../../../src/ds4/ds4_kern.cuh"\n',
+    "include/saguaro/core/rev.hpp": '#include "saguaro/kernels/kk.hpp"\n',
+    "include/saguaro/core/tofam.hpp": '#include "ds4_kern.cuh"\n',
+    "include/saguaro/platform/up.hpp": '#include "saguaro/core/rc.hpp"\n',
+    "include/saguaro/artifact/up.hpp": '#include "saguaro/platform/pp.hpp"\n',
+    "src/ds4/ds4_main.cpp": '#include "saguaro/core/rc.hpp"\n#include "saguaro/kernels/kk.hpp"\n',
     "src/ds4/ds4_kern.cuh": "#pragma once\n",
-    "src/ds4/ds4_test.cpp": '#include "maya/core/rc.hpp"\n',
+    "src/ds4/ds4_test.cpp": '#include "saguaro/core/rc.hpp"\n',
     "src/ds4/ds4_parity.hpp": "#pragma once\n",
-    "src/kernels/kt.cpp": '#include "maya/artifact/aa.hpp"\n',
-    "src/core/ct.cpp": '#include "maya/kernels/kk.hpp"\n',
+    "src/kernels/kt.cpp": '#include "saguaro/artifact/aa.hpp"\n',
+    "src/core/ct.cpp": '#include "saguaro/kernels/kk.hpp"\n',
     "src/core/ct_parity.hpp": "#pragma once\n",
-    "tests/t_test.cpp": '#include "maya/core/rc.hpp"\n#include <cuda_runtime.h>\n#include "nope_xyz_header.h"\n',
-    "engines/qfn/include/strata/core/qc.hpp": "#pragma once\n",
-    "engines/qfn/src/kernels/qk.cu": '#include "strata/core/qc.hpp"\n',
-    "engines/qfn/src/ngram/nn.cpp": '#include "strata/core/qc.hpp"\n',
+    "tests/t_test.cpp": '#include "saguaro/core/rc.hpp"\n#include <cuda_runtime.h>\n#include "nope_xyz_header.h"\n',
+    "engines/qfn/include/saguaro_qfn/core/qc.hpp": "#pragma once\n",
+    "engines/qfn/src/kernels/qk.cu": '#include "saguaro_qfn/core/qc.hpp"\n',
+    "engines/qfn/src/ngram/nn.cpp": '#include "saguaro_qfn/core/qc.hpp"\n',
     "serve/__init__.py": "",
     "serve/helper.py": "X = 1\n",
     "serve/srv.py": "import json\nimport serve.helper\nimport mymod\nimport rootmod\nfrom strata_control import procs\n",
@@ -79,12 +79,12 @@ FAKE_FILES = {
 }
 
 EXPECTED_VIOLATIONS = [
-    ("include", "kernels", "runtime", "include/maya/kernels/up.hpp", "include/maya/core/rc.hpp"),
-    ("include", "kernels", "runtime", "engines/qfn/src/kernels/qk.cu", "engines/qfn/include/strata/core/qc.hpp"),
-    ("include", "kernels", "families", "include/maya/kernels/fam.hpp", "src/ds4/ds4_kern.cuh"),
-    ("include", "runtime", "families", "include/maya/core/tofam.hpp", "src/ds4/ds4_kern.cuh"),
-    ("include", "platform", "runtime", "include/maya/platform/up.hpp", "include/maya/core/rc.hpp"),
-    ("include", "artifact", "platform", "include/maya/artifact/up.hpp", "include/maya/platform/pp.hpp"),
+    ("include", "kernels", "runtime", "include/saguaro/kernels/up.hpp", "include/saguaro/core/rc.hpp"),
+    ("include", "kernels", "runtime", "engines/qfn/src/kernels/qk.cu", "engines/qfn/include/saguaro_qfn/core/qc.hpp"),
+    ("include", "kernels", "families", "include/saguaro/kernels/fam.hpp", "src/ds4/ds4_kern.cuh"),
+    ("include", "runtime", "families", "include/saguaro/core/tofam.hpp", "src/ds4/ds4_kern.cuh"),
+    ("include", "platform", "runtime", "include/saguaro/platform/up.hpp", "include/saguaro/core/rc.hpp"),
+    ("include", "artifact", "platform", "include/saguaro/artifact/up.hpp", "include/saguaro/platform/pp.hpp"),
     ("import", "server", "tools", "serve/srv.py", "mymod"),
     ("import", "server", "root", "serve/srv.py", "rootmod"),
     ("import", "server", "engine", "serve/srv.py", "strata_control"),
@@ -104,10 +104,10 @@ EXPECTED_COUNTS = {
 # A tree with no edge against the table: families -> runtime/kernels, runtime -> kernels,
 # kernels -> artifact, server -> server, tools -> server, root -> tools, engine -> engine.
 CLEAN_FILES = {
-    "src/ds4/m.cpp": '#include "maya/core/r.hpp"\n#include "maya/kernels/k.hpp"\n',
-    "include/maya/core/r.hpp": '#include "maya/kernels/k.hpp"\n',
-    "include/maya/kernels/k.hpp": '#include "maya/artifact/a.hpp"\n',
-    "include/maya/artifact/a.hpp": "#pragma once\n",
+    "src/ds4/m.cpp": '#include "saguaro/core/r.hpp"\n#include "saguaro/kernels/k.hpp"\n',
+    "include/saguaro/core/r.hpp": '#include "saguaro/kernels/k.hpp"\n',
+    "include/saguaro/kernels/k.hpp": '#include "saguaro/artifact/a.hpp"\n',
+    "include/saguaro/artifact/a.hpp": "#pragma once\n",
     "serve/__init__.py": "",
     "serve/s.py": "import serve.t\n",
     "serve/t.py": "",
@@ -145,19 +145,19 @@ class TestClassification(FakeTreeCase):
         self.assertEqual(L.cpp_layer("src/ling/x.cpp"), "families")
         self.assertEqual(L.cpp_layer("src/mm3/x.cpp"), "families")
         self.assertEqual(L.cpp_layer("src/metal/x.cpp"), "families")
-        self.assertEqual(L.cpp_layer("include/maya/kernels/x.hpp"), "kernels")
+        self.assertEqual(L.cpp_layer("include/saguaro/kernels/x.hpp"), "kernels")
         self.assertEqual(L.cpp_layer("src/kernels/cpu/x.cpp"), "kernels")
         self.assertEqual(L.cpp_layer("engines/qfn/src/kernels/cuda/x.cu"), "kernels")
-        self.assertEqual(L.cpp_layer("engines/qfn/include/strata/kernels/x.hpp"), "kernels")
-        self.assertEqual(L.cpp_layer("include/maya/platform/x.hpp"), "platform")
+        self.assertEqual(L.cpp_layer("engines/qfn/include/saguaro_qfn/kernels/x.hpp"), "kernels")
+        self.assertEqual(L.cpp_layer("include/saguaro/platform/x.hpp"), "platform")
         self.assertEqual(L.cpp_layer("engines/qfn/src/platform/x.hpp"), "platform")
-        self.assertEqual(L.cpp_layer("include/maya/artifact/x.hpp"), "artifact")
-        self.assertEqual(L.cpp_layer("engines/qfn/include/strata/artifact/x.hpp"), "artifact")
-        self.assertEqual(L.cpp_layer("include/maya/core/x.hpp"), "runtime")
+        self.assertEqual(L.cpp_layer("include/saguaro/artifact/x.hpp"), "artifact")
+        self.assertEqual(L.cpp_layer("engines/qfn/include/saguaro_qfn/artifact/x.hpp"), "artifact")
+        self.assertEqual(L.cpp_layer("include/saguaro/core/x.hpp"), "runtime")
         self.assertEqual(L.cpp_layer("src/core/x.cpp"), "runtime")
         self.assertEqual(L.cpp_layer("src/program/generate.cpp"), "runtime")
         self.assertEqual(L.cpp_layer("engines/qfn/src/core/x.cpp"), "runtime")
-        self.assertEqual(L.cpp_layer("engines/qfn/include/strata/program/x.hpp"), "runtime")
+        self.assertEqual(L.cpp_layer("engines/qfn/include/saguaro_qfn/program/x.hpp"), "runtime")
         self.assertEqual(L.cpp_layer("engines/qfn/metal/src/engine/x.cpp"), "runtime")
         self.assertEqual(L.cpp_layer("tests/x.cpp"), "tests")
         self.assertEqual(L.cpp_layer("bench/x.cu"), "tests")
@@ -177,7 +177,7 @@ class TestClassification(FakeTreeCase):
         # A shipped header whose name ends in a test word stays in its directory's layer.
         self.assertEqual(L.cpp_layer("src/ling/ling_parity.hpp"), "families")
         self.assertEqual(L.cpp_layer("src/core/ct_parity.hpp"), "runtime")
-        self.assertEqual(L.cpp_layer("include/maya/kernels/glm_expert_bench.hpp"), "kernels")
+        self.assertEqual(L.cpp_layer("include/saguaro/kernels/glm_expert_bench.hpp"), "kernels")
         # A test header inside a tests directory is still tests (directory rule).
         self.assertEqual(L.cpp_layer("engines/qfn/metal/tests/coop_probe.h"), "tests")
 
@@ -212,8 +212,8 @@ class TestIncludeResolution(FakeTreeCase):
             "src/core/ct2.hpp": "#pragma once\n",
             "src/ds4/a.cpp": '#include "../core/ct2.hpp"\n',
             "src/deep/dup.hpp": "#pragma once\n",
-            "engines/qfn/include/strata/deep/dup.hpp": "#pragma once\n",
-            "include/maya/core/rc.hpp": "#pragma once\n",
+            "engines/qfn/include/saguaro_qfn/deep/dup.hpp": "#pragma once\n",
+            "include/saguaro/core/rc.hpp": "#pragma once\n",
         })
         files = list(L.iter_source_files(root, L.CPP_SOURCE_EXTS))
         bidx = {}
@@ -223,16 +223,16 @@ class TestIncludeResolution(FakeTreeCase):
         self.assertEqual(L.resolve_include("../core/ct2.hpp", "src/ds4/a.cpp", bidx, root),
                          ("src/core/ct2.hpp", "relative"))
         # An include root (the maya/... form).
-        self.assertEqual(L.resolve_include("maya/core/rc.hpp", "src/ds4/a.cpp", bidx, root),
-                         ("include/maya/core/rc.hpp", "root"))
+        self.assertEqual(L.resolve_include("saguaro/core/rc.hpp", "src/ds4/a.cpp", bidx, root),
+                         ("include/saguaro/core/rc.hpp", "root"))
         # Unique basename fallback.
         self.assertEqual(L.resolve_include("dup.hpp", "src/core/x.hpp", bidx, root)[0], "src/deep/dup.hpp")
         # Ambiguous: two matches, none in the includer's tree.
-        t, how = L.resolve_include("dup.hpp", "include/maya/core/x.hpp", bidx, root)
+        t, how = L.resolve_include("dup.hpp", "include/saguaro/core/x.hpp", bidx, root)
         self.assertEqual((t, how), (None, "ambiguous"))
         # The includer's tree breaks the tie.
         t, how = L.resolve_include("dup.hpp", "engines/qfn/src/core/x.hpp", bidx, root)
-        self.assertEqual((t, how), ("engines/qfn/include/strata/deep/dup.hpp", "fallback"))
+        self.assertEqual((t, how), ("engines/qfn/include/saguaro_qfn/deep/dup.hpp", "fallback"))
         # Unresolvable.
         self.assertEqual(L.resolve_include("nope_xyz.h", "src/core/x.hpp", bidx, root), (None, "unresolved"))
 
@@ -276,7 +276,7 @@ class TestScan(FakeTreeCase):
             self.assertEqual(L.main(["--detail", str(dirty)]), 0)
         out = buf.getvalue()
         self.assertIn("details:", out)
-        self.assertIn("include/maya/kernels/up.hpp:1 -> include/maya/core/rc.hpp", out)
+        self.assertIn("include/saguaro/kernels/up.hpp:1 -> include/saguaro/core/rc.hpp", out)
         self.assertIn("serve/srv.py:3 -> mymod", out)
 
 

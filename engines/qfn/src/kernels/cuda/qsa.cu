@@ -1,4 +1,4 @@
-// src/kernels/cuda/qsa.cu - P2.S2: the QSA cache, indexer and attention (see include/strata/kernels/qsa.hpp).
+// src/kernels/cuda/qsa.cu - P2.S2: the QSA cache, indexer and attention (see include/saguaro_qfn/kernels/qsa.hpp).
 //
 // The header documents the layouts and the scope; this file documents the four decisions that are about the
 // KERNEL rather than about the interface.
@@ -40,15 +40,15 @@
 //    Every comparison still passed at any sane tolerance, the spare key landing 0.4 f32 ulp away; only a
 //    BIT-EXACT assertion plus a full-precision probe of the intermediate found it.  That is the strongest
 //    argument in this file for keeping both.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/kernels/qsa.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
 
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
-#include "strata/kernels/kv_stream.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/kernels/kv_stream.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
 
 #include <cuda_runtime.h>
 

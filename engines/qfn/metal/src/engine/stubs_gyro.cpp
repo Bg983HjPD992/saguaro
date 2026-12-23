@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "strata/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
 
 namespace strata::metal_engine {
 void missing(const char* name);

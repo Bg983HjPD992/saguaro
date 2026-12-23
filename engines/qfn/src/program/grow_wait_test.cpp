@@ -1,11 +1,11 @@
-// grow_wait_test.cpp - 1.3.11 (grow-or-wait-1311): the grow-short decision (include/strata/program/grow_wait.hpp,
+// grow_wait_test.cpp - 1.3.11 (grow-or-wait-1311): the grow-short decision (include/saguaro_qfn/program/grow_wait.hpp,
 // generate.cpp's slot_grow_or_end / slot_yarn) on the CPU - no GPU, no engine.
 //
 // Ken's binding rule the decision carries: a conversation within --max-context is never ended for memory.  A
 // RAM or VRAM short is a WAIT (the slot stays, the give-way runs, the window retries); `length` (the slot
 // budget) keeps its end; and the one case the wait can never answer - the RAM give-way exhausted, no other
 // conversation holding or running memory, nothing produced yet - ends with the clear error before any output.
-#include "strata/program/grow_wait.hpp"
+#include "saguaro_qfn/program/grow_wait.hpp"
 
 #include <cstdio>
 #include <initializer_list>

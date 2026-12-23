@@ -12,32 +12,32 @@
 //     glmfast::expert_stride), the others are copied from the pinned RAM tier (or read from disk) into a small ring
 //     of staging groups on the copy stream while the resident ones compute.
 //
-// The kernels are the token path's arithmetic (maya/kernels/glm_batch.hpp); what differs is the projections'
+// The kernels are the token path's arithmetic (saguaro/kernels/glm_batch.hpp); what differs is the projections'
 // rounding (FP16 activations instead of q8_1), as between llama.cpp's batched and one-token paths.  The prompt's
 // routing also feeds the expert tiers' LFU counts, so the decode that follows starts from this conversation's
 // experts.  SAGUARO_GLM_NO_PREFILL=1 keeps the token-at-a-time prompt (A/B).
 #include "glm_fast_state.hpp"
 
-#include "maya/core/exl3_mma_rows.hpp"
-#include "maya/core/prefill_chunks.hpp"
-#include "maya/core/prefill_gaps.hpp"
-#include "maya/core/progress.hpp"
-#include "maya/kernels/cpu/exl3_cpu.hpp"
-#include "maya/kernels/cpu/kq_avx512.hpp"
-#include "maya/kernels/dequant_bf16.hpp"
-#include "maya/kernels/exl3.hpp"
-#include "maya/kernels/glm_batch.hpp"
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/platform/env_switch.hpp"
-#include "maya/platform/host_ram.hpp"
+#include "saguaro/core/exl3_mma_rows.hpp"
+#include "saguaro/core/prefill_chunks.hpp"
+#include "saguaro/core/prefill_gaps.hpp"
+#include "saguaro/core/progress.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/kq_avx512.hpp"
+#include "saguaro/kernels/dequant_bf16.hpp"
+#include "saguaro/kernels/exl3.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/platform/env_switch.hpp"
+#include "saguaro/platform/host_ram.hpp"
 #if defined(MAYA_USE_HIP)
-#include "maya/prefill/gemm.hpp"
-#include "maya/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/gemm.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
 #endif
-#include "maya/prefill/moe_mmq.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
-#include "maya/program/read_layers.hpp"
+#include "saguaro/program/read_layers.hpp"
 
 #include <cublas_v2.h>
 #include <cuda_fp16.h>
@@ -564,7 +564,7 @@ void x3_run_blas(const X3Lane& L, const uint8_t* blob, int a, int nrows, int r0)
 // one set's experts in set order (the window takes the rows in order): runs of light experts to the tensor cores, the
 // rest alone.  SAGUARO_GLM_EXL3_MMA_ROWS=<rows>: the largest expert the tensor-core kernels take (0: none);
 // SAGUARO_GLM_EXL3_MMA_ROWS_SHORT=<rows>[,<max chunk tokens>]: that in a chunk of up to <max chunk tokens> (4096)
-// tokens instead (maya/core/exl3_mma_rows.hpp)
+// tokens instead (saguaro/core/exl3_mma_rows.hpp)
 void x3_run_set(const X3Lane& L, const uint8_t* wbase, int n_exp, size_t stride, const int* d_bounds, const int* hb,
                 int r0) {
     static const int mma_base = [] {
@@ -4567,7 +4567,7 @@ int Glm5Model::prefill_chunk_for(int64_t nn) const {   // (prefill's own choice 
 }
 
 // The fewest chunks a split cuts a call of nn tokens into: the call's own floor (prefill_min_chunks, none under 256
-// tokens) or SAGUARO_GLM_PREFILL_MIN_CHUNKS's (maya/core/prefill_chunks.hpp), whichever is more; one GPU: 1
+// tokens) or SAGUARO_GLM_PREFILL_MIN_CHUNKS's (saguaro/core/prefill_chunks.hpp), whichever is more; one GPU: 1
 int64_t Glm5Model::prefill_floor(int64_t nn, int call_min) const {
     static const maya::core::PrefillMinChunks set = [] {
         const maya::core::PrefillMinChunks s =
@@ -5181,7 +5181,7 @@ bool Glm5Model::prefill_run(const std::vector<int32_t>& tokens, std::string& err
         std::condition_variable cv;
         // produced[k]: chunks part k has put in its slots; consumed[k]: chunks part k + 1 has copied out of them
         std::vector<int> produced((size_t) np, 0), consumed((size_t) np, 0);
-        // gaps: the chunks each part has read and the boundaries released (maya/core/prefill_gaps.hpp)
+        // gaps: the chunks each part has read and the boundaries released (saguaro/core/prefill_gaps.hpp)
         maya::core::PipelineGaps G(np, nc);
         bool stop = false;
         // a cancel stops the FIRST part before its next chunk and the later ones finish what it produced: every part

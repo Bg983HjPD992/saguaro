@@ -10,9 +10,9 @@
 //      f32 instead is a 2^-9 = 1.95e-03 relative change, which is above any 1e-3 tolerance.  An fp16
 //      activation is the rival reading, computed and required to differ, because it is what the engine did
 //      before `docs/activation-contract.md` settled the question and it produces perfectly plausible output.
-#include "maya/kernels/bf16_bits.hpp"
-#include "maya/kernels/bf16_gemv.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/bf16_bits.hpp"
+#include "saguaro/kernels/bf16_gemv.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

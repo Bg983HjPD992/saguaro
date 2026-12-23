@@ -15,7 +15,7 @@ Engines in this tree (one repository, two build roots):
 | `engines/qfn/` | `strata` (QFN) | `strata` (`src/program/generate.cpp`) | `strata::` | flagship engine; own CPU kernels under `engines/qfn/src/kernels/cpu`; Metal (arm64) compat under `engines/qfn/metal` |
 | `.` (top level) | `maya` | `maya-ds4`, `maya-hy4`, `maya-mm3`, `saguaro-ik2`, `saguaro-ling`, GLM in `maya_engine` | `maya::` | model engines, each gated on `MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP`; a CPU "lane" computes experts from RAM/SSD |
 
-Shared CPU kernel library: `src/kernels/cpu` + `include/maya/kernels/cpu` (target `maya_kernels_cpu`), used by GLM
+Shared CPU kernel library: `src/kernels/cpu` + `include/saguaro/kernels/cpu` (target `maya_kernels_cpu`), used by GLM
 (`src/core/glm_*`) and as the native-expert lane. The model engines reuse the DS4 rows (`src/ds4/ds4_iq_cpu.cpp`,
 `src/ds4/ds4_gguf_cpu.cpp`) and copies of them (`src/hy4/ds4/…`, `src/ling/…`).
 
@@ -56,7 +56,7 @@ on any x86-64; on arm64 the compat `<cpuid.h>` (§6) makes every leaf read zero,
 | `src/kernels/cpu/expert_layout.cpp:29` | `cpu_avx512_ok()` | AVX-512 F/BW/VL/DQ + VNNI + VBMI, OS XCR0 `0xE6`; `SAGUARO_FORCE_AVX2=1` → no | maya (GLM, native experts) |
 | `src/kernels/cpu/expert_layout.cpp:61` | `cpu_avx512bw_ok()` | AVX-512 F/BW/VL/DQ (no VNNI/VBMI) | maya |
 | `src/kernels/cpu/expert_layout.cpp:96` | `cpu_avx2_ok()` | AVX2 + FMA, OS saves YMM | maya |
-| `include/maya/kernels/cpu/expert_layout.hpp:43-49` | declarations | — | maya |
+| `include/saguaro/kernels/cpu/expert_layout.hpp:43-49` | declarations | — | maya |
 | `engines/qfn/src/kernels/cpu/expert_layout.cpp:26` | `cpu_isa_cap()` | `SAGUARO_FORCE_ISA=avx2\|avx\|sse` cap | strata |
 | `engines/qfn/src/kernels/cpu/expert_layout.cpp:42` | `cpu_avx512_ok()` | as maya + `cpu_isa_cap()` | strata |
 | `engines/qfn/src/kernels/cpu/expert_layout.cpp:77` | `cpu_avx512bw_ok()` | AVX-512 F/BW/VL/DQ | strata |
@@ -88,7 +88,7 @@ Startup gating in the QFN engine: `engines/qfn/src/program/generate.cpp:4245-427
 
 ---
 
-## 3. Area A — shared / maya CPU kernels (`src/kernels/cpu`, `include/maya/kernels/cpu`)
+## 3. Area A — shared / maya CPU kernels (`src/kernels/cpu`, `include/saguaro/kernels/cpu`)
 
 Used by GLM (`src/core/glm_*`) and as the native-expert lane. Library `maya_kernels_cpu`
 (`CMakeLists.txt:2220-2222`), `MAYA_NATIVE_EXPERTS=1` (`:2267`).
@@ -99,7 +99,7 @@ Used by GLM (`src/core/glm_*`) and as the native-expert lane. Library `maya_kern
 | `src/kernels/cpu/q2_avx2.cpp` | Q2_0 rows + Q8_1 act-quant, AVX2; AVX-VNNI copy under `SAGUARO_AVXVNNI` | **P1** (`/arch:AVX2` `:2130`, `-mavx2;-mfma;-mf16c` `:2158`) + **P3** `SAGUARO_AVXVNNI` compile def; runtime `cpu_avx2_ok()` / `cpu_avxvnni_ok()` | Already dispatched (VNNI copy is compile-gated *and* runtime-gated). 1.4: fold `SAGUARO_AVXVNNI` into the runtime probe |
 | `src/kernels/cpu/iq_avx512.cpp` | multi-token IQ expert rows, AVX-512 F/BW/VL/DQ | **P1** (`/arch:AVX512` `:2229`, `-mavx512f…` `:2254`); `cpu_avx512_ok()` | Already dispatched |
 | `src/kernels/cpu/iq_avx2.cpp` | multi-token IQ rows, AVX2 (+AVX-VNNI); note `:70` no run-time ctor before `cpu_avx2_ok()` | **P1** (`/arch:AVX2` `:2232`, `-mavx2;-mfma;-mf16c` `:2256`); `cpu_avx2_ok()` | Already dispatched; P1 means the whole TU is AVX2 — 1.4 could prefer P2 `target()` to scope it |
-| `src/kernels/cpu/iq_avx1.cpp` | GLM native rows on AVX-only CPUs (Sandy/Ivy), 128-bit | **P2**: `target("avx,sse4.2,ssse3")` per function via `include/maya/kernels/cpu/iq_avx1_kern.inc`; `cpu_avx1_only():28`; **MSVC → `false`** (`:20`, no AVX1 rows on MSVC) | Already dispatched (GCC/Clang). 1.4: MSVC has no AVX1 rung — either add a `target()`-equivalent or drop the rung |
+| `src/kernels/cpu/iq_avx1.cpp` | GLM native rows on AVX-only CPUs (Sandy/Ivy), 128-bit | **P2**: `target("avx,sse4.2,ssse3")` per function via `include/saguaro/kernels/cpu/iq_avx1_kern.inc`; `cpu_avx1_only():28`; **MSVC → `false`** (`:20`, no AVX1 rows on MSVC) | Already dispatched (GCC/Clang). 1.4: MSVC has no AVX1 rung — either add a `target()`-equivalent or drop the rung |
 | `src/kernels/cpu/iq_avx512_one.cpp` | one-token IQ2_XXS rows, AVX-512 VBMI + BMI2 (`pdep`) | **P1** (`/arch:AVX512` `:2233`, `-mavx512…vbmi…bmi2` `:2260`); `cpu_avx512_ok()` + `cpu_bmi2_ok():97` | Already dispatched |
 | `src/kernels/cpu/kq_avx512.cpp` | router / KQ dot, AVX-512 F/BW/VL/DQ | **P1** (`/arch:AVX512` `:2230`, `-mavx512f…` `:2263`); `cpu_avx512bw_ok()` | Already dispatched |
 | `src/kernels/cpu/iq2v_rows.cpp` (+ `iq2v_avx2.inc`) | 2nd-gen IQ2 rows; per-tier `target("avx2,fma")` / `target("avx2,fma,avxvnni")` (`:143-151`) | **P2** (`IQX_TARGET:39`); MSVC uses **P3** `MAYA_IQV_SPLIT` split files `iq2v_rows_z.cpp` (`/arch:AVX512` `:2242`) | Already dispatched (GCC/Clang). 1.4: the MSVC split-file workaround is build-time — replace with `target()`-equivalent or `/arch:` per TU |
@@ -107,7 +107,7 @@ Used by GLM (`src/core/glm_*`) and as the native-expert lane. Library `maya_kern
 | `src/kernels/cpu/native_expert.cpp` | native (IQ) expert dispatch: `pick_rows():106`, `pick_rows1():159` | **runtime**: `cpu_avx512_ok():115`, `cpu_avx2_ok():116`, `cpu_avx1_only():118`; env `SAGUARO_NO_IQ512/IQ256/IQ128`, `SAGUARO_GLM_CPU_MT/1T` | Already dispatched. This is the model 1.4 wants everywhere |
 | `src/kernels/cpu/exl3_cpu.cpp` | EXL3 routed experts; tiers scalar/AVX2/AVX-512/VNNI/VBMI2 | **P2**: `target(...)` macros `:33-38` (MSVC → empty `:40-51`); runtime `tier_mask():1147`; `.inc` included twice (`exl3_cpu_avx512.inc`) | Already dispatched (GCC/Clang). MSVC empty-macro path needs the §7 treatment |
 | `src/kernels/cpu/portable.cpp` | non-x86 (aarch64) scalar fallback; `unsupported():19` aborts x86-only kernels; `cpu_features():31` empty | **compile-time**: built instead of the x86 kernels when `NOT MAYA_CPU_X86` (`CMakeLists.txt:2224-2225`) | **P3** build-time arch choice. 1.4: a single binary would need this compiled *in* and selected at run time (it already reports "no AVX-512") |
-| `include/maya/platform/cpu_relax.hpp:8-20` | spin-wait hint + store fence, per arch (`_mm_pause`/`_mm_sfence` vs `yield`/`dmb oshst`) | **`#ifdef`** on `__x86_64__` / `__aarch64__` | Not compute SIMD (synchronisation). Fine as `#ifdef`; 1.4 platform layer owns it |
+| `include/saguaro/platform/cpu_relax.hpp:8-20` | spin-wait hint + store fence, per arch (`_mm_pause`/`_mm_sfence` vs `yield`/`dmb oshst`) | **`#ifdef`** on `__x86_64__` / `__aarch64__` | Not compute SIMD (synchronisation). Fine as `#ifdef`; 1.4 platform layer owns it |
 
 ---
 
@@ -184,7 +184,7 @@ served by:
 | `src/kernels/cpu/portable.cpp` | scalar fallback; aborts x86-only kernels (`:19`) | built instead of x86 kernels | See Area A |
 | `engines/qfn/metal/include/metal_compat/cpuid.h` | arm64 CPUID shim → all probes false | **`#ifdef`** (Metal build) | Runtime gate already excludes x86 kernels on arm64 |
 | `engines/qfn/metal/include/metal_compat/immintrin.h`, `src/engine/stubs*.cpp` | arm64 pause/fence + CPUID/intrinsic stubs | **`#ifdef`** | Sync only |
-| `include/maya/platform/cpu_relax.hpp:13-16` | aarch64 `yield` / `dmb oshst` | **`#ifdef`** | Sync only |
+| `include/saguaro/platform/cpu_relax.hpp:13-16` | aarch64 `yield` / `dmb oshst` | **`#ifdef`** | Sync only |
 | ggml-cpu (external `third_party/ggml`, fetched `CMakeLists.txt:2204-2212`) | NEON / AVX / AVX-512 dot products | upstream runtime dispatch (`ggml_cpu_has_*`) when `GGML_NATIVE`, else build-time | External; 1.4 must decide whether ggml-cpu's level is a build-time or run-time choice |
 
 ---

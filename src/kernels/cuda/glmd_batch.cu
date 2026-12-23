@@ -1,5 +1,5 @@
 // src/kernels/cuda/glmd_batch.cu - the glm-dsa batched prompt kernels (glm-dsa B9.2-B9.5); see
-// include/maya/kernels/glmd_batch.hpp.
+// include/saguaro/kernels/glmd_batch.hpp.
 //
 // The per-row arithmetic of the prep and rope kernels is glmd_fast.cu's (the same expressions in the same order), so
 // a row written here equals the token path's bytes.  The rope is glmd_rope.cuh: no --use_fast_math (the header
@@ -19,11 +19,11 @@
 // HIP builds compile every kernel here; B9.5's nvcuda::wmma one is GLMD_WMMA's (glmd_arch.cuh: 0 on HIP, its body
 // traps) and is never launched there: mla_prompt_wmma_ok() is false on HIP, so the prompt attention is the RDNA WMMA
 // kernel on gfx11 / gfx12 (mla_prompt_rdna, S7) and the F32 kernel (mla_prompt_f32) on every other AMD device.
-#include "maya/kernels/glmd_batch.hpp"
-#include "maya/kernels/glmd_f16_guard.hpp"
-#include "maya/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/glmd_batch.hpp"
+#include "saguaro/kernels/glmd_f16_guard.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
 
-#include "maya/kernels/glmd_route.hpp"
+#include "saguaro/kernels/glmd_route.hpp"
 
 #include "glmd_arch.cuh"   // MAYA_GRID_CONSTANT, GLMD_WMMA (Pascal pass)
 #include "glmd_had.cuh"

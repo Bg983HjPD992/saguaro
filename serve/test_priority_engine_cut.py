@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from tools import engine_lines
 
 GEN = ROOT / "engines/qfn/src/program/generate.cpp"
-ADM = ROOT / "engines/qfn/include/strata/serve/admission_parse.hpp"
+ADM = ROOT / "engines/qfn/include/saguaro_qfn/serve/admission_parse.hpp"
 
 
 class PrioParse(unittest.TestCase):

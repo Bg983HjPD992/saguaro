@@ -40,7 +40,7 @@
 // (device_sync, cudaStreamSynchronize, the OnDevice wraps, stage_stream's cudaStream_t); zero <<< in the
 // region, no kernel launch.  The G0 on CUDA/HIP after the move (placement/behavior identity, the unit-13
 // pattern) is the manager's.  The header carries the CUDA type below; everything else stays library-free by
-// forward declaration, as strata/sched/group_policy.hpp's ExpertPool one does.
+// forward declaration, as saguaro_qfn/sched/group_policy.hpp's ExpertPool one does.
 #pragma once
 
 #include <cuda_runtime.h>   // cudaStream_t (the state's stage_stream callable's return - unit 10's precedent)

@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "strata/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
 
 #include <algorithm>
 #include <cerrno>

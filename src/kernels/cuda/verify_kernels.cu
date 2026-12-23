@@ -1,8 +1,8 @@
-// src/kernels/cuda/verify_kernels.cu - see include/maya/kernels/verify_kernels.hpp.
+// src/kernels/cuda/verify_kernels.cu - see include/saguaro/kernels/verify_kernels.hpp.
 //
 // The per-token arithmetic of every kernel here is transcribed from its single-token original (fused_gdn.cu,
 // elementwise.cu) with the same operation order, so a verify window reproduces plain decode bit for bit.
-#include "maya/kernels/verify_kernels.hpp"
+#include "saguaro/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>
 

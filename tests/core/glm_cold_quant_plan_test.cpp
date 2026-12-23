@@ -1,6 +1,6 @@
-// S3 (c): the GLM cold-quant residency plan (include/maya/core/glm_cold_quant_plan.hpp) - coldest residents
+// S3 (c): the GLM cold-quant residency plan (include/saguaro/core/glm_cold_quant_plan.hpp) - coldest residents
 // at a smaller quant, the freed bytes buying more residents, KL-bounded.  Header-only, CPU only.
-#include "maya/core/glm_cold_quant_plan.hpp"
+#include "saguaro/core/glm_cold_quant_plan.hpp"
 
 #include <cmath>
 #include <cstdio>

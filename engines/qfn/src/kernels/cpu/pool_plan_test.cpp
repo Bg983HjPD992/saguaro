@@ -1,6 +1,6 @@
-// pool_plan_test: the default CPU expert worker count on mock CPUs (include/strata/kernels/cpu/pool_plan.hpp).
+// pool_plan_test: the default CPU expert worker count on mock CPUs (include/saguaro_qfn/kernels/cpu/pool_plan.hpp).
 // Pure arithmetic, no threads and no OS calls: it runs on any machine.
-#include "strata/kernels/cpu/pool_plan.hpp"
+#include "saguaro_qfn/kernels/cpu/pool_plan.hpp"
 
 #include <cstdio>
 #include <string>

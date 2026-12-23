@@ -20,7 +20,7 @@
 // (the byte-wise signed dp4a form, q8il.hpp:47-53); everything below is float addition order, and the runs use
 // -ffp-contract=off so no FMA stands in for the card's contraction choice (which stays the card's gate -
 // mmvq_il_parity and the engine's identity gate; q8il.hpp:16-22). No GPU, header-only.
-#include "strata/kernels/q8il.hpp"
+#include "saguaro_qfn/kernels/q8il.hpp"
 
 #include <cmath>
 #include <cstdint>

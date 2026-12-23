@@ -3,7 +3,7 @@
 // CUDA, HIP and the later Metal build share this file.  The kernels, the launch wrappers and their dispatch stay
 // in gr.cu; their reads of the two switches go through the accessors below (gr_native_mmvf_enabled already
 // existed; gr_fp32_activations_enabled is its new sibling, declared in gr.hpp).
-#include "strata/kernels/gr.hpp"
+#include "saguaro_qfn/kernels/gr.hpp"
 
 #include <cstddef>
 #include <cstdint>

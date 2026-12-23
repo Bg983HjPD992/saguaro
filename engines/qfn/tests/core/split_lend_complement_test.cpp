@@ -3,8 +3,8 @@
 // borrowed experts from RAM instead of reading the model files through page faults.  Runs on a CPU-only
 // PC: the device calls are wrapped at the link (`--wrap` in CMakeLists.txt, conversation_transfer_test's
 // pattern), the memory is ordinary memory, and `pin = false` keeps the copy pageable.
-#include "strata/core/expert_source.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 
 #include <cuda_runtime.h>
 

@@ -3,9 +3,9 @@
 // Backend-neutral: CUDA, HIP and the later Metal build share this file.  The kernels and their launches stay in
 // native_rope.cu, and so do rope_table_set/release/for and the mrope table state beside them (they read the
 // current device through cudaGetDevice).
-#include "strata/kernels/mrope.hpp"       // rope_table_enabled
-#include "strata/kernels/native_rope.hpp" // native_rope_set_enabled / native_rope_enabled
-#include "strata/kernels/rope.hpp"        // rope_table_force
+#include "saguaro_qfn/kernels/mrope.hpp"       // rope_table_enabled
+#include "saguaro_qfn/kernels/native_rope.hpp" // native_rope_set_enabled / native_rope_enabled
+#include "saguaro_qfn/kernels/rope.hpp"        // rope_table_force
 
 #include <atomic>
 #include <cstdlib>

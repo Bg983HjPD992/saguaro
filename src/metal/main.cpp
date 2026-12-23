@@ -4,7 +4,7 @@
 //   maya-metal --gguf MODEL.gguf --ids 1,2,3 [--n 64]            greedy continuation of token ids, with timings
 #include "glm_metal.hpp"
 #include "spec.hpp"
-#include "../../include/maya/platform/env_switch.hpp"   // (header only; maya-metal's include path is src/metal)
+#include "../../include/saguaro/platform/env_switch.hpp"   // (header only; maya-metal's include path is src/metal)
 
 #include <chrono>
 #include <cstdio>

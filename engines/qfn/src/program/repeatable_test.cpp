@@ -1,6 +1,6 @@
-// strata/program/repeatable.hpp: --repeatable (level 1)'s overrides and refusals - a pure function of the view, no GPU
+// saguaro_qfn/program/repeatable.hpp: --repeatable (level 1)'s overrides and refusals - a pure function of the view, no GPU
 // (bl33, DESIGN.md 2/4.2-4.4; PLAN-bl33-qfn-repeatable-l1.md step 1).
-#include "strata/program/repeatable.hpp"
+#include "saguaro_qfn/program/repeatable.hpp"
 
 #include <cstdio>
 

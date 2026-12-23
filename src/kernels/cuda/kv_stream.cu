@@ -1,7 +1,7 @@
-// src/kernels/cuda/kv_stream.cu - see include/maya/kernels/kv_stream.hpp.
-#include "maya/kernels/kv_stream.hpp"
-#include "maya/kernels/kv_q4.hpp"
-#include "maya/kernels/kv_q8.hpp"
+// src/kernels/cuda/kv_stream.cu - see include/saguaro/kernels/kv_stream.hpp.
+#include "saguaro/kernels/kv_stream.hpp"
+#include "saguaro/kernels/kv_q4.hpp"
+#include "saguaro/kernels/kv_q8.hpp"
 
 #include <cuda_runtime.h>
 

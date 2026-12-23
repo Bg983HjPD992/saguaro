@@ -36,7 +36,7 @@ target_link_libraries(ik2_mtl_rt PUBLIC "-framework Metal" "-framework Foundatio
 # gguf_ik2.hpp is frozen at tests/ref/.  This is a standalone project, so the top-level CMake's saguaro_artifact
 # target is not visible here and the library's sources are compiled here instead: the same three, the same two
 # include seats (PUBLIC the artifact headers, PRIVATE engines/qfn/include for gguf_source.cpp's pimpl over
-# strata/artifact/gguf_reader.hpp).  maya_warnings is a top-level target and is not linked here; the sources are
+# saguaro_qfn/artifact/gguf_reader.hpp).  maya_warnings is a top-level target and is not linked here; the sources are
 # -Wall -Wextra clean anyway (the top-level build pins that).
 add_library(ik2_artifact STATIC
   ${SAGUARO_ROOT}/runtime/artifact/src/source.cpp

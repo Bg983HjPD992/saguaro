@@ -4,7 +4,7 @@
 // and the block tables are file-internal and shared with the launch wrappers that remain there, and the
 // interleaved-path functions carry CUDA/HIP #if variants a once-compiled .cpp cannot express (the cleanup
 // phase's mapping is in REPORT-mu-11-host-halves.md).
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 namespace strata::kernels {
 

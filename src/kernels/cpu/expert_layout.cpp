@@ -1,7 +1,7 @@
 // src/kernels/cpu/expert_layout.cpp - plan v0.3 P6: the per-layer expert table.  See the header.
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 
-#include "maya/platform/cpu_relax.hpp"
+#include "saguaro/platform/cpu_relax.hpp"
 
 #include <cstdio>
 #include <cstdlib>

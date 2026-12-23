@@ -7,12 +7,12 @@
 //
 // Needs SAGUARO_HIPBLASLT_TUNING (the gfx1151 table in tools/hip) on a gfx11 card: exit 77 (SKIP) otherwise, or when no
 // T is taken by the kernel at all.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cuda_runtime.h>
 
-#include "strata/core/compiled_geo.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 
 #include <cstdint>
 #include <cstdio>

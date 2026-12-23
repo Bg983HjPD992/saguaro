@@ -22,7 +22,7 @@
 // scales one vpermb a pair (the zmm's two halves - one chunk each - added at the block's end: ggml's lanes).
 // Every form gives the same bits (own_check against ggml-cpu's dot, and the lane's own test), so the choice is time only.
 
-#include "maya/kernels/cpu/iq2v_rows.hpp"
+#include "saguaro/kernels/cpu/iq2v_rows.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define GGML_COMMON_DECL_CPP

@@ -1,4 +1,4 @@
-// metal/src/gpu/runtime.cpp - include/strata/gpu/runtime.hpp on Metal (metal-cpp).  Skeleton of MAC-PLAN Phase 1.
+// metal/src/gpu/runtime.cpp - include/saguaro_qfn/gpu/runtime.hpp on Metal (metal-cpp).  Skeleton of MAC-PLAN Phase 1.
 //
 // Memory model (measured on the M5 Max, phaseA-tests/mac-design.md):
 //   - every allocation is one MTLBuffer, storageModeShared, hazard tracking untracked (the engine orders its own work
@@ -16,8 +16,8 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 
-#include "strata/gpu/metal.hpp"
-#include "strata/gpu/runtime.hpp"
+#include "saguaro_qfn/gpu/metal.hpp"
+#include "saguaro_qfn/gpu/runtime.hpp"
 
 #include <sys/sysctl.h>
 

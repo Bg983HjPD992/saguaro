@@ -1,10 +1,10 @@
-#include "maya/core/remote_experts.hpp"
+#include "saguaro/core/remote_experts.hpp"
 
-#include "maya/core/device.hpp"   // apply_stack_limit (SAGUARO_CUDA_STACK_BYTES)
-#include "maya/kernels/cpu/expert_layout.hpp"
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/kernels/quantize_act.hpp"
-#include "maya/kernels/s2_expert_grouped.hpp"
+#include "saguaro/core/device.hpp"   // apply_stack_limit (SAGUARO_CUDA_STACK_BYTES)
+#include "saguaro/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/quantize_act.hpp"
+#include "saguaro/kernels/s2_expert_grouped.hpp"
 
 #include <algorithm>
 #include <chrono>

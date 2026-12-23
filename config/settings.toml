@@ -724,7 +724,7 @@ doc = "Live API prices in the savings ledger (Settings > Savings); off by defaul
 # 1.3.11 arrived with env reads and a config read the 1.4 ban (CFG-2) would not seed: the P40 kernels' and
 # the spec-pipe's SAGUARO_* reads (19 read sites, 18 names) and the config's "no_peer".  Each is a
 # settings.toml entry here (the plan's 22-row table is in REPORT-settings-1311-env-to-toml.md); the readers
-# read the settings block (the engine: strata/core/settings_file.hpp over strata/core/kernel_settings.hpp,
+# read the settings block (the engine: saguaro_qfn/core/settings_file.hpp over saguaro_qfn/core/kernel_settings.hpp,
 # the setup: saguaro.py), and the old SAGUARO_* env reads are gone (config/env_reads_allow.txt's 1.3.11
 # pairs dropped; the two test-file pairs - a fixture-dict read and a source-shape pin on pre-ban switches
 # that stay env - were reshaped out of the lint's shapes, the house pattern, and are disclosed in the
@@ -882,7 +882,7 @@ doc = "The P40 top-k kernel on a Pascal card (was SAGUARO_TOPK_P40): true (the d
 # ------------------------------------------------- 1.3.12/1.3.13's reads, converted (env-reads-1313-settings)
 # The six SAGUARO_* reads rel13x-fwd forwarded from the released 1.3.12/1.3.13 engines (the int-14l
 # follow-up, 28006ca9c): each becomes a settings.toml entry here, the engine reads the config's "settings"
-# block (strata/core/settings_file.hpp into strata/core/kernel_settings.hpp's store) - and the old env
+# block (saguaro_qfn/core/settings_file.hpp into saguaro_qfn/core/kernel_settings.hpp's store) - and the old env
 # names stay accepted through the reader's old-form shim: the engine reads SAGUARO_<KEY> at load for the
 # keys the block does not name, with the 1.3's parse and ONE notice line (settings_file.hpp's
 # legacy_env_settings).  The names are built at runtime, so the env-read lint (tools/check_env_ban.py) and

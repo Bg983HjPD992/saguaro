@@ -1,7 +1,7 @@
-// The engine's start-up line of the GLM settings set in the environment (include/maya/platform/env_report.hpp,
+// The engine's start-up line of the GLM settings set in the environment (include/saguaro/platform/env_report.hpp,
 // #6): only when one is set, each under its name, and the value used when the engine clamps it.
 // Host code only: a made-up environment table, no GPU.
-#include "maya/platform/env_report.hpp"
+#include "saguaro/platform/env_report.hpp"
 
 #include <cstdio>
 #include <string>

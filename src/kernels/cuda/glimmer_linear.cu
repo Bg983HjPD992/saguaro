@@ -17,13 +17,13 @@
 // Pointer space: device pointers for every entry, EXCEPT embd_norm, which dequantises the embedding row
 // on the HOST by design (glimmer_linear.hpp's note, the plan's "Q4_K row dequant on the host") and so
 // takes host pointers here exactly as on the CPU backend - and runs no kernel at all.
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 #include <cuda_runtime.h>
 
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback (the plan keeps sm_60 on q8_1, but the
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback (the plan keeps sm_60 on q8_1, but the
                                    // source still compiles for it; sm_61+ and HIP take nothing from it)
 
 #include <cmath>

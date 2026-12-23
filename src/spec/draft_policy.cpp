@@ -1,5 +1,5 @@
-// src/spec/draft_policy.cpp - see include/maya/spec/draft_policy.hpp.
-#include "maya/spec/draft_policy.hpp"
+// src/spec/draft_policy.cpp - see include/saguaro/spec/draft_policy.hpp.
+#include "saguaro/spec/draft_policy.hpp"
 
 #include <algorithm>
 #include <cstdio>

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tools/lint/stdout_lint.py - PLAN-p1-stdout-swap item 2: the engine's stdout carries only protocol lines.
 
-Every engine main routes its stdout through the protocol writer (include/maya/platform/protocol_out.hpp and
-engines/qfn/include/strata/platform/protocol_out.hpp): at serve start the real stdout fd is dup'd for the
+Every engine main routes its stdout through the protocol writer (include/saguaro/platform/protocol_out.hpp and
+engines/qfn/include/saguaro_qfn/platform/protocol_out.hpp): at serve start the real stdout fd is dup'd for the
 writer and fd 1 points at stderr, so a stray printf/puts/cout can never corrupt a protocol line.  This lint
 keeps it that way: a direct write to stdout in an engine source fails it, unless the file sits on the
 EXPIRING allowlist (tools/lint/stdout_allowlist.txt) - the grandfathered legacy files (tests, parity tools,
@@ -129,7 +129,7 @@ def main() -> int:
             "#",
             "# The engine sources that write straight to stdout and are grandfathered: the tests, the parity tools,",
             "# the benches, the Mac engines and the CLI tools beside the engines - not the served engines' mains,",
-            "# which go through the protocol writer (include/maya/platform/protocol_out.hpp) and must stay off this",
+            "# which go through the protocol writer (include/saguaro/platform/protocol_out.hpp) and must stay off this",
             "# list.  One entry per line:  <path> <count> expires:<YYYY-MM-DD>  # <reason>",
             "#",
             "# The ratchet: a file's count may go down, never up - a new stdout write in a listed file fails the",

@@ -5,7 +5,7 @@
 // The store logic is glm_store.hpp's inline host code (the fake-host test runs the same resolution over
 // fake device memory); the appends are models/glimmer/kernels/glm_attn_cpu.cpp's.
 #include "glimmer/kernels/glm_attn.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <algorithm>
 #include <cmath>

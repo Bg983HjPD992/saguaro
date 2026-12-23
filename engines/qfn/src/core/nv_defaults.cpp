@@ -1,7 +1,7 @@
-// src/core/nv_defaults.cpp - see include/strata/core/nv_defaults.hpp.
-#include "strata/core/nv_defaults.hpp"
+// src/core/nv_defaults.cpp - see include/saguaro_qfn/core/nv_defaults.hpp.
+#include "saguaro_qfn/core/nv_defaults.hpp"
 
-#include "strata/core/emulate.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
 #include "saguaro/config/arch_rows_generated.hpp"
 
 #include <cstdio>

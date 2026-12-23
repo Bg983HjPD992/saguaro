@@ -7,7 +7,7 @@
 // 12xa compile: the quantizer (quantize.cu) is this target's second object, compiled by saguaro_kernel_variants()
 // under the same renames (BLD-4: no #include of a source), and quantize.cuh below declares its entry points.
 // Their non-static symbols are renamed so they cannot fold with strata_mmq's plain-arch copies.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "common.cuh"
 
 #define mul_mat_q_switch_J strata_w4a4_mul_mat_q_switch_J

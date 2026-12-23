@@ -57,19 +57,19 @@
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #endif
-#include "maya/kernels/cpu/exl3_cpu.hpp"
-#include "maya/program/prompt_chunks.hpp"
-#include "maya/kernels/exl3.hpp"
-#include "maya/kernels/bf16_bits.hpp"
-#include "maya/kernels/f16_bits.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/sampler.hpp"
-#include "maya/platform/dedicated.hpp"
-#include "maya/platform/host_ram.hpp"
-#include "maya/platform/saguaro_env.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro/kernels/exl3.hpp"
+#include "saguaro/kernels/bf16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/sampler.hpp"
+#include "saguaro/platform/dedicated.hpp"
+#include "saguaro/platform/host_ram.hpp"
+#include "saguaro/platform/saguaro_env.hpp"
 using maya::platform::saguaro_env;
-#include "maya/platform/idle_gate.hpp"
-#include "maya/program/read_layers.hpp"
+#include "saguaro/platform/idle_gate.hpp"
+#include "saguaro/program/read_layers.hpp"
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
@@ -129,7 +129,7 @@ size_t align256(size_t n) { return (n + 255) & ~(size_t) 255; }
 
 // cudaMemGetInfo for the current device - on Windows, an APU's kept within its DEDICATED memory: HIP counts its
 // carve-out plus shared system memory there, and what fills into the shared part pages (Maya-S on a 160 GB Strix Halo,
-// HIP's 172: 2.45 tok/s - maya/platform/dedicated.hpp).  Its total is then the dedicated memory, its free what of
+// HIP's 172: 2.45 tok/s - saguaro/platform/dedicated.hpp).  Its total is then the dedicated memory, its free what of
 // that is not in use, so every budget read from it (the experts', the prompt path's room, the split's) keeps within
 // it.  DS4_APU_DEDICATED_GB=<n>: n GB (a test: a smaller carve-out), =0: HIP's figures.
 // Linux, an integrated NVIDIA GPU (a DGX Spark's GB10: one memory with the CPU), DS4_UMA_FREE=1 (opt-in until
@@ -19066,7 +19066,7 @@ struct Model::Impl {
         // 2 ms spin and 20 us sleeps always) without a route it polls every 0.1 ms, after 10x that every 2 ms, and
         // after SAGUARO_DS4_SERVICE_DEEP_S (60; 0 = never) of quiet it sleeps on the idle gate, SAGUARO_DS4_SERVICE_DEEP_MS
         // (100) at a time: the thread that reads the engine's input pokes the gate at each line, so the next request
-        // finds it awake (maya/platform/idle_gate.hpp).  The first route after a quiet spell is answered up to one
+        // finds it awake (saguaro/platform/idle_gate.hpp).  The first route after a quiet spell is answered up to one
         // sleep later, as the GLM path's service thread (src/core/glm_fast_path.cu) already does.
         static const int kIdleMs = [] {
             const char* v = saguaro_env("DS4_SERVICE_IDLE_MS");

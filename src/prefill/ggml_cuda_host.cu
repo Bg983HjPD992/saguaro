@@ -1,7 +1,7 @@
 // src/prefill/ggml_cuda_host.cu - prompt-speed plan step 2b: the host-side symbols of llama.cpp's ggml-cuda that its MMQ
 // and quantize code reference, for the MMQ kernels compiled into maya_mmq without the rest of ggml-cuda.cu.
 #include "common.cuh"
-#include "maya/prefill/failure.hpp"
+#include "saguaro/prefill/failure.hpp"
 
 #include <algorithm>
 #include <atomic>

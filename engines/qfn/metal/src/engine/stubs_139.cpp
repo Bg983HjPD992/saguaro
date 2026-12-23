@@ -3,7 +3,7 @@
 // its moe_hit_add + combine path and never calls native_moe_combine_multi_hits_added; that one stops the engine with
 // its name (like stubs.cpp) should a future caller reach it.
 
-#include "strata/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
 
 namespace strata::metal_engine {
 void missing(const char* name);

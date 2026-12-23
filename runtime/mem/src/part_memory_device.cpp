@@ -1,6 +1,6 @@
 // runtime/mem/src/part_memory_device.cpp - the device seat of part_memory.hpp. Allocation through the
 // mem::Backend (MEM-1: backend_cuda.cpp holds the raw calls); the copies and the zero fill through the device
-// runtime. One source for CUDA, HIP (include/maya/hip_compat) and gpu::fake (src/gpu/fake/compat).
+// runtime. One source for CUDA, HIP (include/saguaro/hip_compat) and gpu::fake (src/gpu/fake/compat).
 #include "saguaro/mem/backend.hpp"
 #include "saguaro/mem/part_memory.hpp"
 

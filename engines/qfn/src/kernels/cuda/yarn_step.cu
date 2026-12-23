@@ -1,9 +1,9 @@
-// src/kernels/cuda/yarn_step.cu - see include/strata/kernels/yarn_step.hpp.
-#include "strata/kernels/yarn_step.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
-#include "strata/kernels/rope_scaling.hpp"
+// src/kernels/cuda/yarn_step.cu - see include/saguaro_qfn/kernels/yarn_step.hpp.
+#include "saguaro_qfn/kernels/yarn_step.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/kernels/rope_scaling.hpp"
 
 #include <cuda_runtime.h>
 

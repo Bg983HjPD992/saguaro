@@ -10,15 +10,15 @@
 #include "ling_parity.hpp"
 #include "ling_sys.hpp"
 #include "ling_vmm.hpp"
-#include "maya/platform/give_back.hpp"
+#include "saguaro/platform/give_back.hpp"
 #include "ds4_iq.cuh"
 #include "hy4_kernels.cuh"
-#include "maya/program/prompt_chunks.hpp"
-#include "maya/kernels/glm_batch.hpp"
-#include "maya/kernels/glmd_batch.hpp"
-#include "maya/kernels/glmd_dec.hpp"
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/program/read_layers.hpp"
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
+#include "saguaro/kernels/glmd_batch.hpp"
+#include "saguaro/kernels/glmd_dec.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/program/read_layers.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -5120,7 +5120,7 @@ const float* Model::prefill(const int* tokens, int n, int pos0, std::vector<floa
         }
     }
 
-    // PF1: equal macro-blocks, a tail under 1024 tokens kept (maya/program/prompt_chunks.hpp) - the same block count,
+    // PF1: equal macro-blocks, a tail under 1024 tokens kept (saguaro/program/prompt_chunks.hpp) - the same block count,
     // never above the B_max the buffers above are carved for, and the stage pipeline's last turn not a stub
     B_max = (int) std::max<int64_t>(1, maya::program::even_chunk(n, B_max));
     const int n_blocks = (n + B_max - 1) / B_max;

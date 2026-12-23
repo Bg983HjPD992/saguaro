@@ -2,8 +2,8 @@
 // NextN block against tools/mtp_from_gguf.py's folder (dense.txt, dense.bin, experts.bin), tensor by tensor; the
 // compiled shape's sizes (core/geometry.hpp).  Exit 0 when the table matches and every byte agrees but for Q2_0 blocks
 // whose scale search ties (counted, not failed: numpy sums the squared errors in another order).
-#include "strata/core/geometry.hpp"
-#include "strata/core/mtp_gguf.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/core/mtp_gguf.hpp"
 
 #include <chrono>
 #include <cstdio>

@@ -486,7 +486,7 @@ def priority_idle_seconds() -> float:
 def priority_reads_on(env=None) -> bool:
     """SAGUARO_PRIORITY_READS (default OFF): priority-aware prompt reads in QFN.  While any high request is decoding
     or reading, a lower-priority prompt read runs only in the gaps - smaller chunks and a decode share that protects
-    the high rows (include/strata/program/priority_reads.hpp::decide) - and is paused, keeping what it read, when a
+    the high rows (include/saguaro_qfn/program/priority_reads.hpp::decide) - and is paused, keeping what it read, when a
     high request arrives; normal vs low keeps today's rule (a low read steps aside for a normal one).  Off by
     default the reads are scheduled exactly as before.  The engine reads the same name (serve passes it down); the
     flag is what makes the whole feature opt-in.  SHIP STATE (P4-wire): the flag now arms the serve-side read
@@ -2260,7 +2260,7 @@ class StrataEngine:
         queue, the engine's (STAT, NOTE) are handled here; True when the line was taken."""
         if line.startswith("RHB "):
             # (PLAN-pa10: a reading request's live beat - `RHB rid=<id> ...`, the shared helper's line
-            #  (include/maya/program/read_beat.hpp); routed to its request's queue like its PP lines, the request's
+            #  (include/saguaro/program/read_beat.hpp); routed to its request's queue like its PP lines, the request's
             #  own loop parses it (_rhb) and books it.  A beat for a request already gone is dropped, as its
             #  T / PP lines are)
             rid = 0
@@ -2510,7 +2510,7 @@ class StrataEngine:
         """`RHB rid=<rid|0> stage=read done=<n> new=<n> reused=<n> pass=<i>/<n> ms=<ms> stage_ms=<ms>
         pos0=<p> chunk=<c>` (PLAN-pa10): the non-QFN engines' live read beat - the same line QFN's driver parses
         (serve/qfn_engine.py's _rhb), printed from inside their chunk loops by the shared helper
-        (include/maya/program/read_beat.hpp): GLM, DS4/ERNIE, MM3, Hy4, IK2 and Ling, so the web graph follows
+        (include/saguaro/program/read_beat.hpp): GLM, DS4/ERNIE, MM3, Hy4, IK2 and Ling, so the web graph follows
         their prompt reads at the beat cadence instead of showing the per-chunk PP lines as bursts.  -> the hb
         dict Service._note_hb takes (the live per-second read rate), or None when the line cannot be parsed.
         done= is belted per read - never decreasing within one, a new read (another rid or another `new`) starts
@@ -3213,7 +3213,7 @@ class StrataEngine:
 
     def close(self):
         """QUIT, then wait for the engine to end: SAGUARO_ENGINE_QUIT_S seconds (50) - or, once the engine says what its
-        exit save holds (`INFO exit_save_s=<s> exit_save_bytes=<n>`, include/maya/program/exit_save.hpp; QFN's design),
+        exit save holds (`INFO exit_save_s=<s> exit_save_bytes=<n>`, include/saguaro/program/exit_save.hpp; QFN's design),
         that budget plus the time to free the memory it holds (serve/qfn_engine.py release_budget_s, QFN's rule)."""
         wait = float(os.environ.get("SAGUARO_ENGINE_QUIT_S", "50") or 50)
         try:
@@ -12249,7 +12249,7 @@ def qfn_settings_args(cfg: dict, config_path) -> list[str]:
     shown today (no new Monitor row).  The engine gets the config's PATH, never the values (the settings are
     config-file only - CFG-1 - and a path on argv is not the value; force_config is withdrawn - Ken 12-17,
     UPDATE 1, D-041): --settings-file <absolute path of the model config>,
-    and the engine reads only the "settings" block itself (engines/qfn/include/strata/core/settings_file.hpp).
+    and the engine reads only the "settings" block itself (engines/qfn/include/saguaro_qfn/core/settings_file.hpp).
     A config without the block is valid (every 1.3.10 config passes) and still carries the flag - the engine's
     reader defaults the block, so the feature-off path is the behaviour it has always had."""
     problems = settings_schema.validate_config(cfg)

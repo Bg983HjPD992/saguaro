@@ -14,12 +14,12 @@
 //                                                skipping the rotation is caught
 //   native_hadamard_test --pack <dir> --gguf <file> [layer expert]...   real experts of a prism.hadamard GGUF
 //                                                (Gyro-S / Gyro-M) through the pack tools/iq_pack.py made of it
-#include "strata/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
 #include <bitset>
-#include "strata/kernels/cpu/native_expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

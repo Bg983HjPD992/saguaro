@@ -1,7 +1,7 @@
 // exl3_mma_rows (SAGUARO_GLM_EXL3_MMA_ROWS_SHORT): the parse, and the rows an expert takes through the tensor-core
 // kernels by chunk length - the base (SAGUARO_GLM_EXL3_MMA_ROWS) unless the chunk is short and the setting is on.
 // CPU only.
-#include "maya/core/exl3_mma_rows.hpp"
+#include "saguaro/core/exl3_mma_rows.hpp"
 
 #include <cstdio>
 

@@ -15,9 +15,9 @@
 // (< 64 tokens) and the output norm are part of what is compared - the recurrence kernels' raw FP32 output for
 // the kernel comparisons (0.1.38's gdn_out_norm_kernel leaves it in place and writes only the FP16 copy), and
 // the norm's FP16 output once against the host reference's normalized values.
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/gdn_chunk.hpp"
-#include "strata/prefill/kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk.hpp"
+#include "saguaro_qfn/prefill/kernels.hpp"
 
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
@@ -58,7 +58,7 @@ struct Rng {
     }
 };
 
-/// The GDN chunk as a double-precision transcription of the recurrence in strata/kernels/gdn.hpp: the state
+/// The GDN chunk as a double-precision transcription of the recurrence in saguaro_qfn/kernels/gdn.hpp: the state
 /// (S, h_v, S) f32 layout, decay BEFORE the rank-1 update, modulo head pairing.  `yraw_out` is the raw output
 /// the recurrence kernels leave for gdn_out_norm_kernel; `y_out` is the norm's value, formed exactly as
 /// gdn_out_norm_kernel forms it (sqrt(S) in the oc scale, +eps on the SCALED squared norm).

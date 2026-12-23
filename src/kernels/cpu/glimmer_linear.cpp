@@ -8,9 +8,9 @@
 // Numerics: a GEMV row accumulates f32 products in double and rounds once to f32, and a norm follows
 // ggml-cpu's order - a double sum of f32 squares, an f32 mean and scale, then f32 (x * scale) * w.  That
 // is ref.py's mm and rms_norm, and it is what the goldens are held to at 1e-5.
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 #include <cmath>
 #include <stdexcept>

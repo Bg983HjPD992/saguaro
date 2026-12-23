@@ -1,5 +1,5 @@
-// src/spec/suffix_drafter.cpp - see include/strata/spec/suffix_drafter.hpp.
-#include "strata/spec/suffix_drafter.hpp"
+// src/spec/suffix_drafter.cpp - see include/saguaro_qfn/spec/suffix_drafter.hpp.
+#include "saguaro_qfn/spec/suffix_drafter.hpp"
 
 #include <algorithm>
 

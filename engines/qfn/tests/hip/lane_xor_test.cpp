@@ -1,9 +1,9 @@
-// The register warp sum (include/strata/kernels/lane_xor.hpp) against the shuffle loop it replaces: the same bits in every
+// The register warp sum (include/saguaro_qfn/kernels/lane_xor.hpp) against the shuffle loop it replaces: the same bits in every
 // lane, over random warps of mixed magnitudes and signs (a sum's order of operations is what keeps its bits).
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <hip/hip_runtime.h>
-#include "intrinsics.hpp"   // (Saguaro's shared include/maya/hip_compat, on the HIP include path)
-#include "strata/kernels/lane_xor.hpp"
+#include "intrinsics.hpp"   // (Saguaro's shared include/saguaro/hip_compat, on the HIP include path)
+#include "saguaro_qfn/kernels/lane_xor.hpp"
 
 #include <cmath>
 #include <cstdint>

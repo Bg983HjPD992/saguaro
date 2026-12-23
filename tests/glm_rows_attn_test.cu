@@ -13,8 +13,8 @@
 // pieces: the rows' scores (dsa_score_rows), KV resolves (glm_kv_resolve_rows: each selected cell reads its position's
 // bytes, as glm_kv_resolve's) and the experts' grouping with a thread an entry, against the one-a-row / one-thread
 // kernels.
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_kv_stream.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_kv_stream.hpp"
 
 #include <cuda_runtime.h>
 

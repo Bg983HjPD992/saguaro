@@ -19,12 +19,12 @@
 //
 // Random bytes are valid codes for every format here (all grid indices are in range); only the fp16 block scales
 // are set, small enough that the grouped path's SwiGLU output keeps a finite fp16 q8_1 scale.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/core/geometry.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

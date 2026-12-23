@@ -1,6 +1,6 @@
-// The NO_* on/off switches (include/maya/platform/env_switch.hpp, #860): unset, empty, 0, false, off and no are
+// The NO_* on/off switches (include/saguaro/platform/env_switch.hpp, #860): unset, empty, 0, false, off and no are
 // OFF; 1 and any other value ON, as before.  Host code only, no GPU.
-#include "maya/platform/env_switch.hpp"
+#include "saguaro/platform/env_switch.hpp"
 
 #include <cstdio>
 #include <cstdlib>

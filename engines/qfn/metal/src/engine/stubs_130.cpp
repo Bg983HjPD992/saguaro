@@ -1,10 +1,10 @@
 // metal/src/engine/stubs_130.cpp - entry points the 1.3.0 path-B quant commits call from shared host code that Metal does not implement.
 // The x86 'x' CPU rows answer "not supported" (native_expert.cpp then takes its plain rows); the rest stop the engine with their name.
 
-#include "strata/kernels/dequant_bf16.hpp"
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/kernels/cpu/iq_avx1.hpp"
-#include "strata/kernels/cpu/iq_avx2.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/cpu/iq_avx1.hpp"
+#include "saguaro_qfn/kernels/cpu/iq_avx2.hpp"
 
 namespace strata::metal_engine { void missing(const char* name); }
 

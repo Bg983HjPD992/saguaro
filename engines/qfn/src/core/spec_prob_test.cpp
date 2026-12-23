@@ -1,4 +1,4 @@
-// src/core/spec_prob_test.cpp - probabilistic draft acceptance (include/strata/core/spec_prob.hpp), no GPU.
+// src/core/spec_prob_test.cpp - probabilistic draft acceptance (include/saguaro_qfn/core/spec_prob.hpp), no GPU.
 //
 // A reference rejection sampler on synthetic target distributions p and drafter distributions q over a 16-token
 // vocabulary; 2,000,000 trials per case.  Each trial draws a draft d from q, judges it with spec_verify_row and
@@ -19,7 +19,7 @@
 // qualities (q = p the perfect drafter, a perturbed q, a point-mass argmax draft, a q disjoint from p), the
 // emitted-token histograms with drafting ON vs OFF agreeing within a two-sample chi-square bound (99.9%), and a
 // deliberately biased verify (always accept) failing it - which shows the bound can tell.
-#include "strata/core/spec_prob.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
 
 #include <algorithm>
 #include <cmath>

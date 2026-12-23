@@ -1,5 +1,5 @@
 // slot_persist.hpp: which --batch slot conversation --session-dir saves before the slot is overwritten.
-#include "strata/program/slot_persist.hpp"
+#include "saguaro_qfn/program/slot_persist.hpp"
 
 #include <cstdio>
 

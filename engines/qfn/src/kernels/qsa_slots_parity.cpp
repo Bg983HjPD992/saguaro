@@ -5,12 +5,12 @@
 // attention output must be bitwise identical.  Synthetic data, no model.  Run it once more with
 // SAGUARO_ATTN_LANECELL=1 for the lane-cell kernels.  Where a launcher declines by design (SAGUARO_SCORES_MULTI=0, the
 // pre-sm_75 attention, the gfx906 query swizzle) the engine keeps its per-row calls and the test skips (77).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_select.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
 
 #include <cuda_runtime.h>
 

@@ -1,7 +1,7 @@
 // src/ik2/ik2_draft.cu - saguaro-ik2's drafter (the design: ik2_draft.hpp).
 #include "ik2_draft.hpp"
 #include "ik2_kernels.cuh"
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 
 #include <cuda_fp16.h>
 #include <fcntl.h>

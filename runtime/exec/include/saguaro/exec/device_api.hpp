@@ -6,7 +6,7 @@
 //   SAGUARO_EXEC_CUDA -> <cuda_runtime.h>: cudaMemcpyPeerAsync, cudaDeviceCanAccessPeer, cudaMemcpyAsync,
 //                        cudaHostAlloc / cudaFreeHost (the pinned staging), cudaStreamSynchronize;
 //   SAGUARO_EXEC_HIP  -> <hip/hip_runtime.h>: the hip* names for the same five (hipMemcpyPeerAsync and
-//                        friends - include/maya/hip_compat maps the cuda spellings for the tree's shared
+//                        friends - include/saguaro/hip_compat maps the cuda spellings for the tree's shared
 //                        sources; this library spells HIP's own, so it needs no compat header).
 //
 // Neither flag (a CPU-only build): device_api() returns nullptr and the interface, the per-pair pick and

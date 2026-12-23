@@ -2,7 +2,7 @@
 
 Compile the engine's actual helpers with fixture-backed procfs reads (meminfo, ARC stats) and a fixture
 directory standing in for /sys/fs/cgroup - the cgroup files are real there, as the one RAM helper
-(include/maya/platform/host_ram.hpp) reads them with std::ifstream.  No ZFS installation, model or GPU is required.
+(include/saguaro/platform/host_ram.hpp) reads them with std::ifstream.  No ZFS installation, model or GPU is required.
 
     python -m unittest tools.test_ds4_ram_avail
 """
@@ -26,7 +26,7 @@ FIXTURE = r'''
 #include <string>
 #include <unordered_map>
 
-#include "maya/platform/host_ram.hpp"
+#include "saguaro/platform/host_ram.hpp"
 
 std::unordered_map<std::string, std::string> files;
 std::string read_file(const std::string& path) {

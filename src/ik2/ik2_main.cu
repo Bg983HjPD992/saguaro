@@ -39,26 +39,26 @@
 #include "ik2_plan.hpp"   // (the load-time sizing decision as helpers: the committed start step vs the ceiling)
 #include "ik2_vmm.hpp"    // (P125o a2 / a3: the elastic K / V as an address range with chunks of VRAM behind it)
 #include "mm3_link.cuh"   // (two GPUs: the copies between them, peer only where tested)
-#include "maya/program/prompt_chunks.hpp"   // (PF1: a read's equal chunks)
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/program/restore.hpp"   // (a saved conversation's disk read off the serve thread)
+#include "saguaro/program/prompt_chunks.hpp"   // (PF1: a read's equal chunks)
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/program/restore.hpp"   // (a saved conversation's disk read off the serve thread)
 #include "sf_codecs.h"
 #include "strata_inkling.hpp"
-#include "maya/spec/suffix_drafter.hpp"
+#include "saguaro/spec/suffix_drafter.hpp"
 #include "../ds4/ds4_watchdog.hpp"   // (--serve's heartbeat rule, maya-ds4's)
 #ifdef MAYA_USE_HIP
 #include "ds4_lt.hpp"   // (AMD: the prompt's FP16 GEMMs on hipBLASLt, the kernel a shape measured and kept)
 #endif
-#include "maya/kernels/cpu/pool.hpp"
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/host_ram.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/exit_save.hpp"
-#include "maya/program/session_cap.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/read_layers.hpp"
-#include "maya/program/slot_persist.hpp"   // (bl15: which slot's conversation is saved before its slot is overwritten)
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/kernels/cpu/pool.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/host_ram.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/session_cap.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/read_layers.hpp"
+#include "saguaro/program/slot_persist.hpp"   // (bl15: which slot's conversation is saved before its slot is overwritten)
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
 // the commit and the release this binary was built from (cmake/build_id.cmake, at every build): --drafting auto's key
 #if __has_include("maya_build_id.h")
 #include "maya_build_id.h"
@@ -11525,7 +11525,7 @@ void check_preview(int n_gpu, bool serve) {
         cudaDeviceProp p{};
         CU(cudaGetDeviceProperties(&p, d));
 #ifdef MAYA_USE_HIP
-        // (AMD, Linux: every arch of this build - include/maya/hip_compat; the device check of the build's arch
+        // (AMD, Linux: every arch of this build - include/saguaro/hip_compat; the device check of the build's arch
         //  list stops a card it has no code for with a clear line, as the other engines)
         std::string arch = p.gcnArchName;
         arch = arch.substr(0, arch.find(':'));
@@ -15270,7 +15270,7 @@ int main(int argc, char** argv) {
                               //  the parked conversations, their payloads' RAM is the first to give: they are on disk)
         auto& parked = tbl.parked;
         std::string act_file;   // (the folder's file the conversation in the cache came from)
-        // saved conversations' disk reads off the serve thread (maya/program/restore.hpp, QFN's SessionDir read
+        // saved conversations' disk reads off the serve thread (saguaro/program/restore.hpp, QFN's SessionDir read
         // ported); the parse and the rows into the model stay on this thread
         maya::restore::Restores restores;
         // (the folder's room planning never removes the cache's file, nor one whose read is in flight or landed)
@@ -16876,7 +16876,7 @@ int main(int argc, char** argv) {
                     const size_t s1 = p_ms > s0 ? p_ms : ids.size();
                     if (T_sup > 0 && (n_gpu == 1 || dual()) && (int) (s1 - s0) > 64) {
                         BigScratch bs;
-                        // (PF1: equal passes of the segment, a light tail kept - maya/program/prompt_chunks.hpp)
+                        // (PF1: equal passes of the segment, a light tail kept - saguaro/program/prompt_chunks.hpp)
                         const int T_pass = (int) std::max<int64_t>(1, maya::program::even_chunk(
                             (int64_t) (s1 - s0), big_begin(M, g_dev[0].W, dev_cache(0), (int) (s1 - s0), (int) s1, bs)));
                         for (size_t p0 = s0; p0 < s1; p0 += T_pass) {

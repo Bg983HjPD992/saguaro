@@ -256,7 +256,7 @@ def resolve(lines: list[str], anchor: str, kind: str) -> list[dict]:
 MOVED: dict[str, str] = {
     "R04": "engines/qfn/src/spec/draft_glue.cpp",        # df2_vram_note (P4 spec/ move)
     "R11": "engines/qfn/src/spec/draft_glue.cpp",        # chain_tail
-    "R12": "engines/qfn/include/strata/turbo/registry.hpp",   # Turbo (strata::turbo)
+    "R12": "engines/qfn/include/saguaro_qfn/turbo/registry.hpp",   # Turbo (strata::turbo)
     "R30": "engines/qfn/src/exec/split_search.cpp",        # carve_bytes (P4 exec/ move)
     "R31": "engines/qfn/src/sched/group_policy.cpp",     # batch_groups_for (P4 sched/ move)
     "R63": "engines/qfn/src/sched/group_policy.cpp",     # decode_turn (p4-unit-7)
@@ -265,14 +265,14 @@ MOVED: dict[str, str] = {
     "R22": "engines/qfn/src/conv/checkpoint.hpp",   # CheckpointPool (P4 conv/ move)
     "R24": "engines/qfn/src/model/control_vectors.cpp",  # load_control_vectors (P4 model/ move)
     "R35": "engines/qfn/src/mem/chunk_plan.cpp",         # slots_from_bytes (P4 mem/ move)
-    "R67": "engines/qfn/include/strata/serve/admission_parse.hpp",   # adm_parse (P4 serve/ move; the unit's functions are header-inline templates - BSlot/PfPart are generate.cpp's main()-local types)
-    "R08": "engines/qfn/include/strata/obs/batch_stall.hpp",   # BatchStallWatch (P4 obs/ move; SwapHome stays - device type)
+    "R67": "engines/qfn/include/saguaro_qfn/serve/admission_parse.hpp",   # adm_parse (P4 serve/ move; the unit's functions are header-inline templates - BSlot/PfPart are generate.cpp's main()-local types)
+    "R08": "engines/qfn/include/saguaro_qfn/obs/batch_stall.hpp",   # BatchStallWatch (P4 obs/ move; SwapHome stays - device type)
     "R21": "engines/qfn/src/obs/batch_stall.cpp",              # stall_report (P4 obs/ move).  R20 (g_req_vram_free_mib/
                                                                # kVramSafeMib) co-located with stall_report in the same cpp,
                                                                # but its #2065 call sites keep the lit anchor resolving in
                                                                # generate.cpp, so no MOVED entry is needed for R20.
     "R41": "engines/qfn/src/conv/session_identity.cpp",        # session_identity (P4 conv/ move)
-    "R16": "engines/qfn/include/strata/exec/stage_serve.hpp",  # StageServe (P4 exec/ move; the type is a template over
+    "R16": "engines/qfn/include/saguaro_qfn/exec/stage_serve.hpp",  # StageServe (P4 exec/ move; the type is a template over
                                                                # generate.cpp's file-local Drive - the anchor resolves in
                                                                # the header, strata::exec)
     "R71": "engines/qfn/src/sched/read_run.cpp",           # sync_stages (P4 sched/ move; the map's M10 core - read (with

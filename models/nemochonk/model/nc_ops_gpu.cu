@@ -17,7 +17,7 @@
 #include "nemochonk/moe/moe_gpu.cuh"
 #include "nemochonk/mtp/mtp.hpp"
 #if NEMOCHONK_MMQ
-#include "maya/prefill/moe_mmq.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
 #endif
 
 #include <cuda_runtime.h>

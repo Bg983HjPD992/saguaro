@@ -19,11 +19,11 @@
 //     block per token, `top_k` block-argmax rounds, each over the logits after the previous pick;
 //   - `sampler_kernel` (`SAGUARO_OLD_SAMPLER=1`), the kernel of engine 0.1.20, kept as the reference.
 // The two new ones share `sampled_tail_warp` (top_p / min_p / temperature / draw on one warp).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/sampler.hpp"
-#include "strata/core/coupled_draft.hpp"
-#include "strata/core/spec_prob.hpp"
-#include "strata/core/emulate.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
+#include "saguaro_qfn/core/coupled_draft.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
 
 #include <cuda_runtime.h>
 
@@ -799,7 +799,7 @@ sampler_split_merge_kernel(const int2* __restrict__ cand, int n_blocks, int n_vo
     sampled_tail_warp(sel_ids, sel_logit, k, p, t, out, ex);
 }
 
-// ---- COUPLED DRAFT SAMPLING (include/strata/core/coupled_draft.hpp): the MTP draft layer samples its draft with the
+// ---- COUPLED DRAFT SAMPLING (include/saguaro_qfn/core/coupled_draft.hpp): the MTP draft layer samples its draft with the
 // target's chain and the target's Philox draw.  Everything that varies per request or per round - the chain's
 // parameters, the seed, the counter (from the cell's step record), the penalty history - is read from DEVICE memory:
 // these kernels are captured into the drafter's round/step graphs.  One row, `nv` logits: the draft head's
@@ -884,8 +884,8 @@ coupled_merge_kernel(const int2* __restrict__ cand, int n_blocks, int nv, int kp
     }
 }
 
-// ---- PROBABILISTIC DRAFT ACCEPTANCE (include/strata/core/spec_prob.hpp; the method comes from the temperature
-// table, include/strata/core/verify_method.hpp - the sampled band judges by rejection) ----
+// ---- PROBABILISTIC DRAFT ACCEPTANCE (include/saguaro_qfn/core/spec_prob.hpp; the method comes from the temperature
+// table, include/saguaro_qfn/core/verify_method.hpp - the sampled band judges by rejection) ----
 //
 // `sampled_probs_warp` is `sampled_tail_warp`'s chain without the pick: the same arithmetic instruction for
 // instruction (top_p's cut in double over the top_k list, min_p's threshold in logit space, temperature, the two

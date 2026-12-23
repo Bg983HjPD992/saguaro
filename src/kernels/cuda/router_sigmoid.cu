@@ -14,7 +14,7 @@
 // which is "stable argsort of -sel, ties by ascending index" - what ref/glm.py's top_k_desc
 // produces with numpy's stable sort.  The bias is applied to sel ONLY; the gathered weights are
 // the unbiased p (router_sigmoid.hpp's trap).
-#include "maya/kernels/router_sigmoid.hpp"
+#include "saguaro/kernels/router_sigmoid.hpp"
 
 #include <cuda_runtime.h>
 

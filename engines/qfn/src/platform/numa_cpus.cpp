@@ -1,5 +1,5 @@
 // src/platform/numa_cpus.cpp - see numa_cpus.hpp.
-#include "strata/platform/numa_cpus.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <algorithm>
 #include <cctype>

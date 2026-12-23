@@ -2,7 +2,7 @@
 // event), keeps the last N readable in time order, publishes every range with its base/size/dptr/pool/
 // epoch/thread/monotonic time, prints the last N ordered (the FATAL path's and SIGUSR1's format), and a
 // slot being overwritten mid-read reports the gap instead of a torn event.
-#include "strata/core/host_ring.hpp"
+#include "saguaro_qfn/core/host_ring.hpp"
 
 #include <cstdio>
 #include <cstring>

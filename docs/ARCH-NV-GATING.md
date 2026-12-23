@@ -20,7 +20,7 @@ makes a host-side query answer as another card; the gates below that read it say
 No `__dp4a` (6.1+), no tensor cores, no `__nanosleep` (7.0+), 48 KB of shared memory per block with no opt-in
 above it.  Two things the engine's kernels rely on are therefore compiled per architecture:
 
-* the byte-wise int8 dot: `STRATA_DP4A` (include/strata/kernels/dp4a.hpp:27-43) - on `__CUDA_ARCH__ < 610` the
+* the byte-wise int8 dot: `STRATA_DP4A` (include/saguaro_qfn/kernels/dp4a.hpp:27-43) - on `__CUDA_ARCH__ < 610` the
   bit-exact four-`vmad` form `strata_dp4a` (dp4a.hpp:28-39, ~2.2x faster in isolation on a P100; pinned
   bit-for-bit against the byte-wise form by tests/dp4a_sm60_test.cu - dp4a.hpp:12's cite of
   tools/sm60_dp4a_check.cu is a path this tree does not carry), on every newer pass `__dp4a` itself;

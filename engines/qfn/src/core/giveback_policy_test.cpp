@@ -1,10 +1,10 @@
 // @rule MEM-7
 // @rule LIFE-11
-// The order of give-way under RAM pressure (include/strata/core/ram_giveback_policy.hpp, PLAN-p125y): the expert
+// The order of give-way under RAM pressure (include/saguaro_qfn/core/ram_giveback_policy.hpp, PLAN-p125y): the expert
 // RAM tier gives back its coldest experts FIRST (in steps, down to its floor), only the shortfall can take parked
 // conversations (and with a session folder, never unsaved), and the tier grows back only while the RAM is calm.
 // Pure policy, like park_policy_test: the serve tick (generate.cpp, park_tick) does the sampling and the calls.
-#include "strata/core/ram_giveback_policy.hpp"
+#include "saguaro_qfn/core/ram_giveback_policy.hpp"
 
 #include <cstdio>
 #include <cstdlib>

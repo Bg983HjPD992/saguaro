@@ -1,5 +1,5 @@
 // src/sched/group_policy_test.cpp - P4 item 1's third unit: the batch-group policy moved out of generate.cpp's
-// main() (include/strata/sched/group_policy.hpp - the map's R31 pure half: batch_groups_for, slots_in_windows;
+// main() (include/saguaro_qfn/sched/group_policy.hpp - the map's R31 pure half: batch_groups_for, slots_in_windows;
 // P4 item 1's fourth unit, PLAN-p4-unit-4: R31's auto-resolution, resolve_groups_auto, joined the file; P4 item
 // 1's fifth unit, PLAN-p4-unit-5: R38's prompt-path pool selector, prompt_pool_of, joined the file; P4 item 1's
 // sixth unit, PLAN-p4-unit-6: R61's quiet predicate, stage_quiet, joined the file; P4 item 1's seventh unit,
@@ -13,9 +13,9 @@
 // predicate's truth table with the state's live view of the flags and the group table (stage_quiet), and the
 // decode turn's truth table with fake pump / pipe_inflight callables and the state's live view of the grouped
 // flag (decode_turn).
-#include "strata/sched/group_policy.hpp"
+#include "saguaro_qfn/sched/group_policy.hpp"
 
-#include "strata/kernels/cpu/pool.hpp"   // ExpertPool: the pool objects the prompt_pool_of arms build (the selector itself only points at them)
+#include "saguaro_qfn/kernels/cpu/pool.hpp"   // ExpertPool: the pool objects the prompt_pool_of arms build (the selector itself only points at them)
 
 #include <cstdio>
 #include <cstdlib>

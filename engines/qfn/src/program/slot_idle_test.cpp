@@ -1,7 +1,7 @@
 // slot_idle.hpp: when a --batch slot's idle stretch (SAGUARO_ELASTIC_IDLE) starts over.
 // slot_budget_order.hpp: the give decision SAGUARO_ELASTIC_IDLE's load-time budget shrink waits on.
-#include "strata/program/slot_idle.hpp"
-#include "strata/program/slot_budget_order.hpp"
+#include "saguaro_qfn/program/slot_idle.hpp"
+#include "saguaro_qfn/program/slot_budget_order.hpp"
 
 #include <cstdio>
 

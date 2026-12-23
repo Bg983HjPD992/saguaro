@@ -1,7 +1,7 @@
 // src/kernels/gdn_conv_fuse_test.cpp - the conv+SiLU expressions `gdn_conv_fuse.cu` shares, against
 // transcriptions of the standalone kernels (CPU only).
 //
-// The fused kernel computes the causal conv step and the SiLU from `strata/kernels/gdn_conv_dev.cuh` -
+// The fused kernel computes the causal conv step and the SiLU from `saguaro_qfn/kernels/gdn_conv_dev.cuh` -
 // ONE copy of each standalone kernel's expressions, the same arrangement `s_rowdev.cuh` is for the GEMV
 // rows and for the same reason: the fused and unfused pipelines must agree BITWISE.  This test pins that
 // copy against transcriptions of `gdn_conv_kernel` (gdn.cu) and `silu_kernel` (elementwise.cu) over many
@@ -20,7 +20,7 @@
 //
 // d_conv == 1 is not tested: it is ill-defined in BOTH the standalone kernel (it reads st[-1]) and the
 // fused one (which declines it), and no artifact this repo knows uses it - d_conv is 4.
-#include "strata/kernels/gdn_conv_dev.cuh"
+#include "saguaro_qfn/kernels/gdn_conv_dev.cuh"
 
 #include <cmath>
 #include <cstdint>

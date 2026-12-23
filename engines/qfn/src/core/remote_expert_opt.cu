@@ -1,11 +1,11 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/remote_expert_opt.hpp"
-#include "strata/core/remote_experts.hpp"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/remote_expert_opt.hpp"
+#include "saguaro_qfn/core/remote_experts.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <algorithm>
 #include <cstring>

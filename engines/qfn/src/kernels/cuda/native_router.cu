@@ -20,13 +20,13 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/native_router_pick.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/native_router_pick.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
 #include "resident_plan_body.cuh"
 #include "s26_tsum.cuh"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: router_p40 / router_p40_dry (were SAGUARO_ROUTER_P40 / _DRY)
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: router_p40 / router_p40_dry (were SAGUARO_ROUTER_P40 / _DRY)
 #include <cuda_runtime.h>
 #include <atomic>
 #include <cfloat>

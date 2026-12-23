@@ -1,8 +1,8 @@
 // paul-kv-180k (CTX-3): the configured context is guaranteed at load - the pure arithmetic of
-// include/strata/core/kv_ctx_guarantee.hpp: the room a box can pin the sessions' whole-context K/V
+// include/saguaro_qfn/core/kv_ctx_guarantee.hpp: the room a box can pin the sessions' whole-context K/V
 // copies in, the verdict on the configured --max-context, and the largest context the room holds.
 // Pure arithmetic - no GPU, no allocation (the kv_host_growth_test pattern).
-#include "strata/core/kv_ctx_guarantee.hpp"
+#include "saguaro_qfn/core/kv_ctx_guarantee.hpp"
 
 #include <cstdio>
 #include <cstdlib>

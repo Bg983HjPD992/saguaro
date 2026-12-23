@@ -436,7 +436,7 @@ class EngineSideContract(unittest.TestCase):
 #include <cstdio>
 #include <cstdint>
 #include <mutex>
-#include <strata/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro_qfn/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 using Clock = std::chrono::steady_clock;
 std::mutex rhb_mu;
 long long rhb_rid = 0;

@@ -29,9 +29,9 @@
 // run aligned: the same bits, and nothing but zeros written (zero weights).  The down_off misalignment fall-through
 // is not constructible here: native_expert_layout derives down_off, and for these shapes it is always a 16-byte
 // multiple (2 * n_ff * gu_row), so that half of the check is launch-time insurance the layout cannot violate.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
 
 #include <cuda_runtime.h>
 

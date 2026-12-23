@@ -20,7 +20,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import pcie_fast_link_ab as ab    # noqa: E402
 
-HEADER = ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "pcie_fast_link.hpp"
+HEADER = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "pcie_fast_link.hpp"
 
 # recorded snippets, the line shapes of engines/qfn/src/program/generate.cpp: the start-up probe block's
 # three lines, the INFO printf's pcie_frac=, PcieAuto's refinement line, the DONE line

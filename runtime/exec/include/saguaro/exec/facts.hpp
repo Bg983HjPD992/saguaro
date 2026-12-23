@@ -35,7 +35,7 @@ struct DeviceFact {
 /// - `nvlink_gbs[a][b]`: the NVLink bandwidth in GB/s, 0 where the pair has none (the V100-box case);
 /// - `host_gbs`: the measured pinned-host bounce bandwidth (D2H + H2D over the ring); 0 = not measured, and
 ///   the table's default stands in (choose.hpp's kHostBounceDefaultGbs, the tree's measured PCIe 3.0 x16
-///   figure - strata/core/pcie_fast_link.hpp:11).
+///   figure - saguaro_qfn/core/pcie_fast_link.hpp:11).
 struct LinkFacts {
     std::vector<std::vector<double>> p2p_gbs;
     std::vector<std::vector<double>> nvlink_gbs;

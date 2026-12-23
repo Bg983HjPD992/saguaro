@@ -1,9 +1,9 @@
-// tests/read_beat_test.cpp - PLAN-pa10 (parity item 10): the shared read beat (include/maya/program/read_beat.hpp)
+// tests/read_beat_test.cpp - PLAN-pa10 (parity item 10): the shared read beat (include/saguaro/program/read_beat.hpp)
 // the six non-QFN engines print from inside their chunk loops.  Host only - no GPU, no model: the beats' format
 // (the line serve/server.py parses for QFN), the ~four-a-second rate limit per rid, the done= belt (never
 // decreasing within a read, starting over on a new one) and the no-unit / unit shapes (pos0=-1 chunk=0 vs the
 // chunk just finished).  The beats' stdout is captured through a pipe swapped onto fd 1.
-#include "../include/maya/program/read_beat.hpp"
+#include "../include/saguaro/program/read_beat.hpp"
 
 #include <unistd.h>
 

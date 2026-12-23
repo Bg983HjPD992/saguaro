@@ -264,7 +264,7 @@ class TargetListTests(unittest.TestCase):
     def test_hip_list_is_the_gfx11_12_parts_of_gfx_arch_hpp(self):
         # The WMMA kernels' compile targets today (gfx_arch.hpp's lists) - the same parts the
         # runtime gates match, so the list and the gates cannot drift.
-        src = read(ROOT / "engines" / "qfn" / "include" / "strata" / "kernels" / "gfx_arch.hpp")
+        src = read(ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "kernels" / "gfx_arch.hpp")
         gfx11 = re.search(r"gfx_arch_is_gfx11_wmma.*?\n(.*?)\n}", src, re.S).group(1)
         gfx12 = re.search(r"gfx_arch_is_gfx12_wmma.*?return (.*?);", src, re.S).group(1)
         names11 = re.findall(r'"(gfx\d+)"', gfx11)

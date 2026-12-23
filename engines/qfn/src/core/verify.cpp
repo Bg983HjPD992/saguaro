@@ -1,24 +1,24 @@
-// src/core/verify.cpp - see include/strata/core/verify.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: p40_shgate (was SAGUARO_P40_SHGATE)
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/route_window.hpp"
-#include "strata/core/batch_rows.hpp"
-#include "strata/core/nonfinite.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/sm120_series.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/core/verify.hpp"
-#include "strata/prefill/tap_split.hpp"   // PLAN-bl36: which stage of a layer split captures which tap row
-#include "strata/core/window_evict.hpp"
-#include "strata/core/pin_budget.hpp"
+// src/core/verify.cpp - see include/saguaro_qfn/core/verify.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: p40_shgate (was SAGUARO_P40_SHGATE)
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/route_window.hpp"
+#include "saguaro_qfn/core/batch_rows.hpp"
+#include "saguaro_qfn/core/nonfinite.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/sm120_series.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/verify.hpp"
+#include "saguaro_qfn/prefill/tap_split.hpp"   // PLAN-bl36: which stage of a layer split captures which tap row
+#include "saguaro_qfn/core/window_evict.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
 #if !defined(SAGUARO_USE_HIP) && !defined(SAGUARO_HIP_GFX906)
-#include "strata/core/host_graph_launch.hpp"
+#include "saguaro_qfn/core/host_graph_launch.hpp"
 #endif
-#include "strata/core/remote_expert_opt.hpp"
-#include "strata/core/dma_batch.hpp"
-#include "strata/core/spec_prob.hpp"
+#include "saguaro_qfn/core/remote_expert_opt.hpp"
+#include "saguaro_qfn/core/dma_batch.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -27,50 +27,50 @@
 #include <intrin.h>
 #endif
 
-#include "strata/core/native_head.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/peer_experts.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/splitk.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/router_top10.hpp"
-#include "strata/kernels/native_moe.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/qsa_prompt_attn.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/route_prior.hpp"
-#include "strata/kernels/cvec.hpp"
-#include "strata/kernels/loop_adapter.hpp"
-#include "strata/kernels/gr.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/native_gr_postops.hpp"
-#include "strata/kernels/native_ple_postops.hpp"
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/native_rope.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/pdl.hpp"
-#include "strata/kernels/ple.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/kernels/sampler.hpp"
-#include "strata/core/progress.hpp"
-#include "strata/kernels/shared_expert.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/splitk.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/qsa_prompt_attn.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/route_prior.hpp"
+#include "saguaro_qfn/kernels/cvec.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/gr.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_gr_postops.hpp"
+#include "saguaro_qfn/kernels/native_ple_postops.hpp"
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/native_rope.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/pdl.hpp"
+#include "saguaro_qfn/kernels/ple.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/kernels/shared_expert.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 #if defined(SAGUARO_HAVE_DFLASH2)
-#include "strata/kernels/dflash2.hpp"
-#include "strata/kernels/dmtp.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
+#include "saguaro_qfn/kernels/dmtp.hpp"
 #endif
 
 #include <algorithm>
@@ -89,10 +89,10 @@
 #include <cstring>
 #include <exception>
 #include <immintrin.h>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 // The Metal backend's decode window (metal/src/engine/window.cpp): this file's init/run/commit hand over to it.
 namespace strata::metal_engine {
 void window_destroy(void* w);
@@ -108,11 +108,11 @@ bool window_run_rows(void* w, const int* slot, int S, const int32_t* tokens, con
 bool window_commit_rows(void* w, const int* keep, std::string& err);
 const float* window_logits_row(void* w, int t);
 }  // namespace strata::metal_engine
-#include "strata/gpu/runtime.hpp"            // host_view: the penalty rows' CPU address (unified memory)
+#include "saguaro_qfn/gpu/runtime.hpp"            // host_view: the penalty rows' CPU address (unified memory)
 #endif
 // the sampled / penalised / biased picks on the host: Metal's metal_sample / metal_sample_rows, and CUDA's sample_rows
 // when a batch slot's logit_bias cannot be put on the device (batch-logit-bias: degrade, never refuse)
-#include "strata/kernels/host_sampler.hpp"
+#include "saguaro_qfn/kernels/host_sampler.hpp"
 
 namespace strata::core {
 namespace {

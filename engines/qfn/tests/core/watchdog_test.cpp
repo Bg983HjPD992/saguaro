@@ -1,11 +1,11 @@
-// The serve watchdog's decision (include/strata/core/progress.hpp's WatchdogState - issues #29, #31, #1407):
+// The serve watchdog's decision (include/saguaro_qfn/core/progress.hpp's WatchdogState - issues #29, #31, #1407):
 // what the --serve thread runs once a second over the request's heartbeat, the file tier's activity and a
 // blocking step's allowance.  Header-only, CPU, no device, no threads: the clock is fed in.
 // PLAN-metal-slot-watchdog: the last two blocks run a fake Metal slot decode loop over the engine's real
 // progress() - the shape generate.cpp's pump gives a Metal stage - with its beats only where verify.cpp's
 // Metal branches now beat.
-#include "strata/core/progress.hpp"
-#include "strata/obs/batch_stall.hpp"   // hang-2111: BatchStallPhase names its stage
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/obs/batch_stall.hpp"   // hang-2111: BatchStallPhase names its stage
 
 #include <cstring>
 

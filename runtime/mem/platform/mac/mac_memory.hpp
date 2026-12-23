@@ -5,7 +5,7 @@
 // stream.cpp, mtl_ledger.hpp), the engine's host code (generate.cpp, conversation_memory.cpp, expert_source.cpp,
 // host_telemetry.cpp), PressureMonitor's Mac adapter (mac_pressure.cpp), the MEM-3 reconcile's host figure
 // (platform_use.cpp) and the platform lock's wired-limit check (lock.cpp).  Moved here from the engine's
-// strata/platform/mac_memory.hpp, which is gone; mac_pressure.cpp's and platform_use.cpp's own copies are deleted.
+// saguaro_qfn/platform/mac_memory.hpp, which is gone; mac_pressure.cpp's and platform_use.cpp's own copies are deleted.
 // Header-only (no link dependency for the engine trees); every function answers false / 0 / -1 off macOS, so the
 // cross-platform engine sources include it unguarded.  No state beyond the constants (hw.memsize) and the
 // footprint-mode switch, no caching: callers that read often carry their own cadence.

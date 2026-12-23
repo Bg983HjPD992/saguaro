@@ -17,8 +17,8 @@
 // Activations are random rows; the reference dequantizes the weights with ggml's own NVFP4 decode and sums in double.
 // Reported per product: relative Frobenius error and the worst element relative to the row's largest output.
 // 8-bit activations land near 0.5%; FP4 activations near 10% - the difference between the two modes.
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

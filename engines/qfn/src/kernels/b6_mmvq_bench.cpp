@@ -12,10 +12,10 @@
 // Two layouts side by side: the default exact layout (A) and SAGUARO_B6_MMVQ_ROWS (B, native_mmvq_set_b6_rows).  For
 // every case and ncols: B's output against A's, bit for bit (memcmp), and both against ncols single-column calls.
 // Exit code 1 if any comparison differs.  GPU time only: immune to the host and to any generated text.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

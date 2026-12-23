@@ -1,7 +1,7 @@
 // models/nemochonk/moe/moe_gpu.cu - N0.7 / N0.7b's device path: the router, the grouped MXFP4 / IQ3_S / Q8_0 /
 // Q2_K / IQ2_XXS / IQ2_XS / IQ2_S / IQ1_S / IQ3_XXS experts with the relu^2 tanh-clamp epilogue, the latent and
 // shared-expert matmuls, for NemoChonk (Mistral 5 Nano).  One source for CUDA and HIP (no arch-gated
-// instructions: shfl + scalar int dots; the HIP build goes through include/maya/hip_compat).  The arithmetic
+// instructions: shfl + scalar int dots; the HIP build goes through include/saguaro/hip_compat).  The arithmetic
 // mirrors moe.hpp's CPU core operation for operation: the exact-int dots of the quantised types with the
 // activations quantised to their ggml-cpu vec_dot_type - Q8_0 per 32 for Q8_0 / MXFP4 (id = 127/amax, ties to
 // even, f16 scale), Q8_K per 256 for Q2_K / IQ3_S / IQ2_XXS / IQ2_XS / IQ2_S / IQ1_S / IQ3_XXS

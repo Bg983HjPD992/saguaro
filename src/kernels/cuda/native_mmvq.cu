@@ -23,12 +23,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include "maya/kernels/native_mmvq.hpp"
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #include <cstdint>
 #include <limits>

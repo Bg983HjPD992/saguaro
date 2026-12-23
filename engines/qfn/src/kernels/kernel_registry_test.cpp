@@ -14,10 +14,10 @@
 // Header-only + the two pure lookups (nv_defaults.cpp, arch_defaults.cpp); no CUDA, no device.
 #include "saguaro/config/kernel_registry_generated.hpp"
 
-#include "strata/core/arch_defaults.hpp"
-#include "strata/core/nv_defaults.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/mmvq_il_table.hpp"
+#include "saguaro_qfn/core/arch_defaults.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/mmvq_il_table.hpp"
 
 #include <cstdio>
 #include <string>

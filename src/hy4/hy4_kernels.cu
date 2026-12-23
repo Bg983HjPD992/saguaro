@@ -3,10 +3,10 @@
 // (src/models/hy-v4-flash.cpp of their hy4-flash patch).
 #include "hy4_kernels.cuh"
 #include "hy4_lend.hpp"
-#include "maya/kernels/fresh_load.hpp"
-#include "maya/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
-#include "maya/kernels/q8_1_finite.hpp"
-#include "maya/kernels/rdna_wmma.hpp"
+#include "saguaro/kernels/fresh_load.hpp"
+#include "saguaro/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
+#include "saguaro/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/rdna_wmma.hpp"
 
 #if !defined(MAYA_USE_HIP)
 #include <mma.h>

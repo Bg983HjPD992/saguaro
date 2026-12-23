@@ -1,18 +1,18 @@
-// src/kernels/cuda/qsa_prompt_attn.cu - see include/strata/kernels/qsa_prompt_attn.hpp.
+// src/kernels/cuda/qsa_prompt_attn.cu - see include/saguaro_qfn/kernels/qsa_prompt_attn.hpp.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_geo.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/core/image_arch.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/geometry.hpp"
-#include "strata/core/gfx12_platform_defaults.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/image_arch.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/core/gfx12_platform_defaults.hpp"
 #include <cstdlib>
 #include <cstring>
-#include "strata/kernels/qsa_prompt_attn.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/q4_win.hpp"
+#include "saguaro_qfn/kernels/qsa_prompt_attn.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/q4_win.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -2738,7 +2738,7 @@ bool qsa_prompt_attn_batch(const float* q, const QsaAttnPools& pools, const int3
         //  cudaFuncAttributes / cudaFuncGetAttributes - the wave32 build compiles this file too, so the names
         //  would be a hard error even though the block is unreachable there)
         if (g_pa_imma == 1 && !turing) {
-            // The loaded image must be built for sm_80+ (strata/core/image_arch.hpp): a build whose newest code is
+            // The loaded image must be built for sm_80+ (saguaro_qfn/core/image_arch.hpp): a build whose newest code is
             // older JIT-compiles its PTX on this card, whose copy of this kernel is a trap (imma16832 is __trap()
             // below __CUDA_ARCH__ >= 800).  The function's PTX / binary versions say which image the device runs;
             // launch_i8's code below sm_80 stages through registers instead of cp.async, so it runs there.

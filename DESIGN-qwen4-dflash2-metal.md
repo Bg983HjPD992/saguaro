@@ -35,12 +35,12 @@ the selector codebooks re-quantized, the selq4 pack).
   malloc/memcpy/events, the pinned host round trip (`cudaHostAlloc`/`cudaHostGetDevicePointer`), the
   stream-capture and graph calls (`cudaStreamBeginCapture`/`EndCapture`/`GraphInstantiate`/`GraphUpload`/
   `GraphLaunch`/`GraphDestroy`) - has a Metal mapping, and the Metal device runtime implements the graph
-  half for real (`metal/include/strata/gpu/runtime.hpp:125-132`: `begin_capture`/`end_capture`/
+  half for real (`metal/include/saguaro_qfn/gpu/runtime.hpp:125-132`: `begin_capture`/`end_capture`/
   `graph_instantiate`/`graph_launch`/`graph_destroy`; the header's own note at :11-13: capture records
   the stream's dispatches and re-encodes them per launch, implemented on metal-cpp in
   `src/gpu/runtime.cpp`). What does not exist on Metal is the other half: the
   `kernels::df2_*` layer.
-- **The kernel layer is the work.** `engines/qfn/include/strata/kernels/dflash2.hpp` declares the
+- **The kernel layer is the work.** `engines/qfn/include/saguaro_qfn/kernels/dflash2.hpp` declares the
   drafter's 20 `kernels::df2_*` entry points (§3 below; two more declarations there are bench-only
   variant setters); none has a Metal implementation. The engine's pattern for an
   unported entry point is a stub that stops the engine by name (`metal/CMakeLists.txt:110-112`,
@@ -102,7 +102,7 @@ The phase's first step is the cheap one that decides it: define the macro, compi
 
 ## 3. The kernel layer's work list
 
-The 20 `kernels::df2_*` entry points (declarations in `engines/qfn/include/strata/kernels/dflash2.hpp`,
+The 20 `kernels::df2_*` entry points (declarations in `engines/qfn/include/saguaro_qfn/kernels/dflash2.hpp`,
 the CUDA shapes in `src/kernels/cuda/dflash2.cu`; the header's two other `df2_` declarations are the
 bench-only variant setters), grouped as the block runs them:
 
@@ -131,7 +131,7 @@ PR #8854, still a draft upstream) are optional tuning, not correctness, as on HI
 2. **The decode loop**: `window.cpp`'s draft step beside `mtp_draft` (:2598): the committed window
    rows' taps (the mixed rows at the pack's tap layers) stream into the drafter's ring
    (`Dflash2Drafter::context`), then `Dflash2Drafter::draft(taps, n_new, pos0, anchor, drafts, probs)`
-   per round (`include/strata/core/dflash2.hpp:59-63`), the drafts in front of the anchor token, the
+   per round (`include/saguaro_qfn/core/dflash2.hpp:59-63`), the drafts in front of the anchor token, the
    verify window committing the accepted prefix - the same round phase 1's generate.cpp wiring runs
    (`draft_next` -> `df2.draft`), with `--draft-conf` cutting the window where the selector's
    probability product falls below P (already wired for dflash2; the Qwen4 path gets it for free).

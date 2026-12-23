@@ -3,7 +3,7 @@
 // (retention mix + per-stream update), in the shape ref.py (tools/nemochonk) transcribes from
 // llama.cpp 3ea58b12's build_trunk, in ggml-cpu's op order.
 //
-// The closest Saguaro code is QFN's hyper-connection (engines/qfn/include/strata/kernels/gr.hpp:
+// The closest Saguaro code is QFN's hyper-connection (engines/qfn/include/saguaro_qfn/kernels/gr.hpp:
 // hc = 4, data-dependent gates) and DS4's HC; NemoChonk's is the static special case - the sigmoids
 // are folded into the weights at load (conversion/nemochonk.py), the retention is a diagonal, and
 // the read is one scalar per stream.  The constants are therefore plain vectors here; folding them

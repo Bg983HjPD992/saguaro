@@ -13,7 +13,7 @@ log, out = sys.argv[1], sys.argv[2]
 clang_args = sys.argv[3:]
 root = None
 for a in clang_args:
-    if a.startswith("-I") and a.endswith("/include") and os.path.isdir(os.path.join(a[2:], "strata")):
+    if a.startswith("-I") and a.endswith("/include") and os.path.isdir(os.path.join(a[2:], "saguaro_qfn")):
         root = a[2:]
 assert root, "need -I<repo>/include among the clang args"
 
@@ -61,9 +61,9 @@ for u in undef:
 # ---- declarations from the headers
 hdrs = []
 for d in ["kernels", "kernels/cpu", "prefill", "core", "platform", "ngram", "spec"]:
-    p = os.path.join(root, "strata", d)
+    p = os.path.join(root, "saguaro_qfn", d)
     if os.path.isdir(p):
-        hdrs += sorted("strata/%s/%s" % (d, f) for f in os.listdir(p) if f.endswith(".hpp"))
+        hdrs += sorted("saguaro_qfn/%s/%s" % (d, f) for f in os.listdir(p) if f.endswith(".hpp"))
 def compiles(h):
     f = tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False)
     f.write('#include "%s"\n' % h); f.close()

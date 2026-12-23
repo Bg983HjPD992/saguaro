@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 namespace strata::metal_engine { void missing(const char* name); }
 

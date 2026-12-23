@@ -15,7 +15,7 @@
 // All arithmetic is f32 (the contract in glm_hc.hpp); the parity harness holds the kernel to
 // ref/glm.py's f64 reference at f32 tolerances, and the negative tests require the wrong readings
 // (per-stream norm, dst-major comb, mean-not-sum, no eps floor) to differ materially.
-#include "maya/kernels/glm_hc.hpp"
+#include "saguaro/kernels/glm_hc.hpp"
 
 #include <cuda_runtime.h>
 

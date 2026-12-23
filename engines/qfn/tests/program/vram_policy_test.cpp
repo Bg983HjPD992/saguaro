@@ -1,7 +1,7 @@
-// The card's own VRAM floor (include/strata/core/vram_policy.hpp, PLAN-p124x): the #2065 paging line the
+// The card's own VRAM floor (include/saguaro_qfn/core/vram_policy.hpp, PLAN-p124x): the #2065 paging line the
 // stall report prints, and the reserve the expert cache's auto sizing keeps on a Linux/ROCm discrete card
 // (the Linux sibling of #1376's Windows-only kWddmAutoReserveMib).  Header-only rule, no GPU.
-#include "strata/core/vram_policy.hpp"
+#include "saguaro_qfn/core/vram_policy.hpp"
 
 #include <cstdio>
 #include <cstdlib>

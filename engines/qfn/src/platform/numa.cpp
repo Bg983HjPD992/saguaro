@@ -1,5 +1,5 @@
-// src/platform/numa.cpp - see include/strata/platform/numa.hpp.
-#include "strata/platform/numa.hpp"
+// src/platform/numa.cpp - see include/saguaro_qfn/platform/numa.hpp.
+#include "saguaro_qfn/platform/numa.hpp"
 
 #include <algorithm>
 #include <cctype>

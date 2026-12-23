@@ -9,11 +9,11 @@
 //      (SAGUARO_BATCH_SELF_COMMIT + SAGUARO_BATCH_GDN_GROUPS: the state written inside the window after the group's
 //      one token, AND the row's output - the window's logits - matching the per-slot path's keep_rows ? one_ : nullptr).
 // Every case compares with memcmp, not a tolerance. Usage: batch_rows_parity
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

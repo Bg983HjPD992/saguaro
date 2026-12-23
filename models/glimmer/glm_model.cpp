@@ -37,7 +37,7 @@
 #include "glimmer/kernels/glm_tp_comm.hpp"
 #include "glimmer/kernels/head.hpp"
 #include "glimmer/loader/gguf_loader.hpp"
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <algorithm>
 #include <chrono>

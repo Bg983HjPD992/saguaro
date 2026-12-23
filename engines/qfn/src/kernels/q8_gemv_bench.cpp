@@ -7,9 +7,9 @@
 //
 // --gguf: the files' own Q8_0 matrices (n_out >= 64) by shape instead of random ones.  --ab: each shape and column count
 // on the default kernel and on SAGUARO_SM75_Q8G's (A B B A), with both outputs compared bit for bit.
-#include "strata/core/mem_route.hpp"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

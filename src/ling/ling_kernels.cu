@@ -1,6 +1,6 @@
 // src/ling/ling_kernels.cu - Ling-3.2-air (bailingmoe3) CUDA kernels.
 #include "ling_kernels.cuh"
-#include "maya/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
 
 #include <cuda_fp16.h>
 #if !defined(MAYA_USE_HIP)

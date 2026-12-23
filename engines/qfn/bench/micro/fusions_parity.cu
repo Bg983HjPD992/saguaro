@@ -16,16 +16,16 @@
 //      bitwise.  All four side kinds the pack's `attn_qkv` uses (Q8_K+S4+offset, Q8_K+S4+IQ4NL,
 //      Q8_0+S8+offset, S2); the S2 side pins `row_s2_q8` against `s2_gemv_q8`, which nothing else in
 //      this file exercised (`gemv_dispatch` refuses code_bits 2).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/gdn.hpp"
-#include "strata/kernels/gdn_conv_fuse.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s2_gemv_q8.hpp"
-#include "strata/kernels/s_gemv.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/gdn.hpp"
+#include "saguaro_qfn/kernels/gdn_conv_fuse.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s2_gemv_q8.hpp"
+#include "saguaro_qfn/kernels/s_gemv.hpp"
 
 #include <cuda_runtime.h>
 

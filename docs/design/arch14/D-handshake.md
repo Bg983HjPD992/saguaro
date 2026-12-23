@@ -275,7 +275,7 @@ geometry, `src/ling/ling_restore.hpp:26-27,176-180` — the most complete of the
 
 - One declared identity record, defined once as a header-only struct in the shared layer (the `aux_cpus.hpp`
   rule — engines cannot link each other): engine version, model fingerprint (QFN's sampling identity,
-  `engines/qfn/include/strata/core/conversation_file.hpp:27-37,74,86-111`, is the sound model), geometry.
+  `engines/qfn/include/saguaro_qfn/core/conversation_file.hpp:27-37,74,86-111`, is the sound model), geometry.
   Each engine keeps its own file magic (`STRSESS`, `MAYALST2`, `DS4SLOT2`/`DS4META3`, `MM3STAT1`,
   `HY4CONV2`/`HY4STAT1`, `IK2CONV1`, `LRP2` — magic-only versions are fine while frozen, B.0 rule 2) but the
   identity **payload** becomes the one record.
@@ -286,7 +286,7 @@ geometry, `src/ling/ling_restore.hpp:26-27,176-180` — the most complete of the
   engine-version-bound digest, `engines/qfn/src/core/conversation_file.cpp:960`, keeps its behaviour, declared).
 - QFN's session log v3 (`engines/qfn/src/core/session_log.cpp:398,441` — the only numeric version check on
   read in the repo's state files) and the `.session`/`.sessionlog` extension→version map
-  (`engines/qfn/include/strata/core/session_log.hpp:20`) stay; the map is declared once.
+  (`engines/qfn/include/saguaro_qfn/core/session_log.hpp:20`) stay; the map is declared once.
 - The GENI pictures file (`MMI1`, `serve/mm3_vision.py:9,179`; `src/mm3/mm3_main.cpp:120-135`;
   `src/hy4/hy4_main.cpp:517-531`) is engine *input* written by the server's vision drivers: magic-only, fine
   while frozen; add a version byte if the layout ever changes (B.0 rule 2).
@@ -298,7 +298,7 @@ geometry, `src/ling/ling_restore.hpp:26-27,176-180` — the most complete of the
 `SAGUARO_HIPBLASLT_TUNING_V1`; the reader dual-reads both old magics for one window (ondisk-formats §8.5),
 the writer emits the new one; the filename-embedded versions (`<arch>-hipblaslt-<ver>.txt`, shipped tables in
 `tools/hip/*.txt`) stay — the filename *is* the version key there. `STRATA_GEMM_AUTOTUNE_V1`
-(`engines/qfn/include/strata/prefill/gemm_autotune.hpp:13,79,252`), the rocBLAS tables
+(`engines/qfn/include/saguaro_qfn/prefill/gemm_autotune.hpp:13,79,252`), the rocBLAS tables
 (`engines/qfn/src/prefill/gemm.cu:667,714`) and the lt-picks text formats follow the same naming rule; the
 "beside the expert profile" / "beside the GGUF" locations become declared cache dirs owned by the platform
 layer (`engines/qfn/src/prefill/gemm.cu:430-445`; the existing beside-the-GGUF copy migration,

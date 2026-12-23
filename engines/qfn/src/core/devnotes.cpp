@@ -1,4 +1,4 @@
-#include "strata/core/devnotes.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
 
 #include <cuda_runtime.h>
 

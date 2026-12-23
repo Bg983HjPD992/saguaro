@@ -1,6 +1,6 @@
 // src/core/graph.cpp - P2.S5: the GraphRegistry implementation.
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/graph.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/graph.hpp"
 
 #include <immintrin.h>
 

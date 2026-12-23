@@ -1,9 +1,9 @@
-// glm_cal_test - the CPU lane's calibration file (SAGUARO_GLM_CPU_CAL), maya/core/glm_cal.hpp: the values a line
+// glm_cal_test - the CPU lane's calibration file (SAGUARO_GLM_CPU_CAL), saguaro/core/glm_cal.hpp: the values a line
 // carries (cal_vals), the parse of those values (cal_parse) and the file's replace-in-place (cal_put), with and
 // without the prompt row's " row <ms>" field (upstream #1500 / bl44).  A build before the field reads the first
 // numbers and passes over it; a kept line without it parses with row == 0, so fast_cpu_lane_setup re-times only the
 // row (its else-if) and never the whole lane.  CPU only: no engine, no GPU, no card.
-#include "maya/core/glm_cal.hpp"
+#include "saguaro/core/glm_cal.hpp"
 
 #include <cmath>
 #include <cstdio>

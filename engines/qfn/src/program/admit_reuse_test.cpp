@@ -1,12 +1,12 @@
 // @rule LIFE-I5
 // P125v: which idle batch slot an admission beside the decoding slots takes its prefix from
-// (include/strata/program/admit_reuse.hpp): the deepest state a prompt continues from, the guards that make a
+// (include/saguaro_qfn/program/admit_reuse.hpp): the deepest state a prompt continues from, the guards that make a
 // slot's state unusable, and what a checkpoint of a slot counts for.  The case it was written for (mangonel,
 // 11-28): turn 1 ended in slot 0 (66 tokens and its reply), its follow-up was sent to an empty slot 4 while
 // slot 2 decoded another conversation, and the read beside the slots took nothing from slot 0 - 210 prompt
 // tokens, 0 reused.  The views hold pointers (a slot's conversation can be 300K tokens long), so every token
 // vector here outlives the picks that read it.
-#include "strata/program/admit_reuse.hpp"
+#include "saguaro_qfn/program/admit_reuse.hpp"
 
 #include <cstdio>
 #include <cstdlib>

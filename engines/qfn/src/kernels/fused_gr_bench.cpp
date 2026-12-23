@@ -4,10 +4,10 @@
 //     build/fused_gr_bench [--qwen4] [iters] [T min] [T max] [cold sets]
 // With "cold sets" > 1 it also times the read with the weights rotating over that many copies (a layer's weights are
 // cold in the engine) and prints the per-stage split (norm / down / up) from the GPU stamps.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>
 

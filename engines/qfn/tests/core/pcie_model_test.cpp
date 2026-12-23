@@ -1,7 +1,7 @@
-// S3 (b): the CPU / PCIe split model (include/strata/core/pcie_model.hpp) - the plan it makes from measured
+// S3 (b): the CPU / PCIe split model (include/saguaro_qfn/core/pcie_model.hpp) - the plan it makes from measured
 // costs, on the two shapes the survey cares about: a compute-bound lane (the 9800X3D: d ~ 0, stream most
 // misses) and a DRAM-bound pool (the 5090 + 9950X3D box: d ~ c, few move). Header-only, CPU.
-#include "strata/core/pcie_model.hpp"
+#include "saguaro_qfn/core/pcie_model.hpp"
 
 #include <cstdio>
 #include <cstdlib>

@@ -17,7 +17,7 @@
 //     the transcription (the CPU backend's dot is the double sum in element order, the same).
 #include "glimmer/kernels/glm_tp.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <unistd.h>
 

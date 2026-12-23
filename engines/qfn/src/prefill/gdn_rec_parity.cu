@@ -18,7 +18,7 @@
 //                             fraction of a second (see native_grouped_parity); then both at 1 to 6 blocks per
 //                             SM, as on cards with more or fewer SMs (scale), and both with the engine's grids on
 //                             32 to all of this card's SMs, the others held by a sleeping kernel (fewer_sms)
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 // At global scope, before this file's anonymous namespace, on purpose: the gdn_chunk_sm75.cuh include
 // below sits INSIDE that anonymous namespace, and a header pulled in from there declares its namespaces
 // there too - the `namespace strata::prefill` of gdn_chunk_sm75.hpp would land in the anonymous
@@ -26,7 +26,7 @@
 // reference after it (cudafe: "name followed by '::' must be a class or namespace name"). kernels.cu
 // does the same for its own nested .cuh include (its line 7); the .cuh's own include of the header is
 // then a pragma-once no-op.
-#include "strata/prefill/gdn_chunk_sm75.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk_sm75.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -1046,7 +1046,7 @@ void bench(int64_t T) {
 }
 
 // gdn_rec_kh_kernel against the chunked recurrence on short chunks (the chunked one's launches, host side included:
-// the GPU is idle at each start), where kGdnChunkedMin (strata/prefill/gdn_chunk_sm75.hpp) comes from
+// the GPU is idle at each start), where kGdnChunkedMin (saguaro_qfn/prefill/gdn_chunk_sm75.hpp) comes from
 void chunked_sweep() {
     std::printf("  short chunks, gdn_rec_kh_kernel -> chunked (medians of 21 alternating runs):\n");
     for (const int64_t T : {32, 64, 96, 128, 192, 256, 512, 1024}) {

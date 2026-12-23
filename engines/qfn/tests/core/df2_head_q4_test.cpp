@@ -1,5 +1,5 @@
 // tests/core/df2_head_q4_test.cpp - SAGUARO_DF2_HEAD_Q4's re-quant, the CPU reference against ggml's, byte for
-// byte: include/strata/kernels/df2_head_q4.hpp (the very functions the DFlash2 kernel in src/kernels/cuda/dflash2.cu
+// byte: include/saguaro_qfn/kernels/df2_head_q4.hpp (the very functions the DFlash2 kernel in src/kernels/cuda/dflash2.cu
 // runs on the device, host and device from one source) vs ggml's quantize_row_q4_0_ref over random rows, and
 // dequantize_row_q8_0 / dequantize_row_q6_K + quantize_row_q4_0_ref end to end over random and structured blocks.
 // No GPU, no model.
@@ -10,7 +10,7 @@
 // (GCC 14 does, checked), and a byte comparison against it would differ at a boundary value: the test names that
 // cause instead of leaving a bare byte offset (it re-runs the mismatching block with the multiply fused).  The
 // device kernel never contracts (__fmul_rn / __fadd_rn), so what it writes is always the strict pair's bits.
-#include "strata/kernels/df2_head_q4.hpp"
+#include "saguaro_qfn/kernels/df2_head_q4.hpp"
 
 #include <cmath>
 #include <cstdint>

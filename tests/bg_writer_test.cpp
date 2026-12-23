@@ -1,11 +1,11 @@
-// The shared background save writer (include/maya/program/bg_writer.hpp, bl10): the delay drops a claimed job,
+// The shared background save writer (include/saguaro/program/bg_writer.hpp, bl10): the delay drops a claimed job,
 // claim cancels a running one, the held-bytes cap refuses a submit that would pass it, flush_until times out and
 // drop_queued gives up on the rest, drain_done reports in order, wait() blocks a queued job out, the destructor
 // flushes.  Pure C++, no CUDA, no engine: fake jobs with 1 ms sleeps, total under 2 s.
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "maya/program/bg_writer.hpp"
+#include "saguaro/program/bg_writer.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -339,7 +339,7 @@ int main() {
         assert(w.state(14) == State::yes);
     }
 
-    // 13. turn_save_delay_s (include/maya/program/bg_writer.hpp): SAGUARO_TURN_SAVE_DELAY_S - unset is 120 s (the
+    // 13. turn_save_delay_s (include/saguaro/program/bg_writer.hpp): SAGUARO_TURN_SAVE_DELAY_S - unset is 120 s (the
     //     qfn default since d2cb779c4a); 0, negative or garbage is 0 (due at once); a
     //     positive value is that many seconds (qfn's parse: atoll, the fraction cut), past a week clamped to a
     //     week (the due's nanosecond cast overflows past ~292 years - the review's L1)

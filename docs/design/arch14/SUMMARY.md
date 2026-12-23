@@ -72,7 +72,7 @@ and passes `--check` at base; this is "the same tool run one step further."
 
 | id | work item | source | rough agent-hours | order / depends |
 |---|---|---|---|---|
-| C1 | One shared namespace + include tree: `strata::`/`maya::` → shared (11,415 hits / 1,186 files); `include/strata` + `include/maya` → one tree (2,772 / 977); `git mv` + rule-driven `#include` fix, drop the qfn exception | legacy-names §2/§3 | 15–25 | after A1 |
+| C1 | One shared namespace + include tree: `strata::`/`maya::` → shared (11,415 hits / 1,186 files); `include/saguaro_qfn` + `include/saguaro` → one tree (2,772 / 977); `git mv` + rule-driven `#include` fix, drop the qfn exception | legacy-names §2/§3 | 15–25 | after A1 |
 | C2 | CMake target/project/binary names take the program's name (`saguaro-glm`, `saguaro-qfn`, …); OUTPUT_NAME mappings + "target keeps its old name" comments disappear; touches every build line, CI workflow, `saguaro.py`, docs build sections | legacy-names §6 | 10–15 | after A3 |
 | C3 | Finish the log-prefix sweep: extend `LOG_SRC_PATHS` to `engines/qfn/metal` + `engines/qfn/include` (70 prefixes left) + hand-fix usage/`--version` lines (ds4/mm3/ling/qfn) + thread names + User-Agent strings; **keep the two server-parsed prefix lines' spelling** | legacy-names §5a/§5b/§5c | 5–8 | after C2 |
 | C4 | Python module/package renames in one sweep: `strata_tokenizer` (64 refs, converge the two copies), `strata_control` (25 modules), `maya_quants` (28 refs), `maya_bench/changed/golden/import/nightly/quant` + their tests | legacy-names §7.9 | 10–15 | after A1 |

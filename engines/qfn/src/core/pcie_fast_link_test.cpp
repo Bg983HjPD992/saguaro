@@ -1,10 +1,10 @@
-// src/core/pcie_fast_link_test.cpp - the PcieAuto fast-link rule (strata/core/pcie_fast_link.hpp), the port of
+// src/core/pcie_fast_link_test.cpp - the PcieAuto fast-link rule (saguaro_qfn/core/pcie_fast_link.hpp), the port of
 // Strata PR #8859's STRATA_PCIE_FAST_LINK: with SAGUARO_PCIE_FAST_LINK=1 on a discrete card whose measured
 // link is fast (>= 20 GB/s, and at least 0.75 of the CPU pool's rate when PcieAuto refines), pcie_frac jumps
 // to 1.0 - the GPU reads every miss over the link, the CPU pool is never woken; a slow link, an integrated
 // card or an unset switch keep today's rule byte for byte.  No GPU: the card is the (link, pool rate,
 // ceiling) figures the rule is given, as image_arch_test gives it the (cc, ptx, binary) triple.
-#include "strata/core/pcie_fast_link.hpp"
+#include "saguaro_qfn/core/pcie_fast_link.hpp"
 
 #include <cmath>
 #include <cstdio>

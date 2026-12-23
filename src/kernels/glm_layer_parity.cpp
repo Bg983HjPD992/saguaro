@@ -12,12 +12,12 @@
 // accumulated in double so the comparison measures the KERNELS, not the host math.  A divergence
 // here means the KERNEL FAMILY does not compose into the layer, which no single-kernel parity can
 // catch: the layouts agree per kernel while the seams disagree between them.
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/kernels/glm_dsa.hpp"
-#include "maya/kernels/glm_ffn.hpp"
-#include "maya/kernels/glm_hc.hpp"
-#include "maya/kernels/glm_kda.hpp"
-#include "maya/kernels/router_sigmoid.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/kernels/glm_dsa.hpp"
+#include "saguaro/kernels/glm_ffn.hpp"
+#include "saguaro/kernels/glm_hc.hpp"
+#include "saguaro/kernels/glm_kda.hpp"
+#include "saguaro/kernels/router_sigmoid.hpp"
 
 #include <cuda_runtime.h>
 

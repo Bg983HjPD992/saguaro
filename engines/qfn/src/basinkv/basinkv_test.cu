@@ -6,9 +6,9 @@
 // have - the block below defines test-local dense FP16 references under the same names and signatures,
 // used identically on both sides of every comparison, so what the tests check stays the pool's layout,
 // its FP16 store path, and the effective_pos()/d_eff_pos() wiring.  The graph instantiation uses this
-// tree's mapped cudaGraphInstantiate(&exec, graph, 0) (include/maya/hip_compat) in place of upstream's
+// tree's mapped cudaGraphInstantiate(&exec, graph, 0) (include/saguaro/hip_compat) in place of upstream's
 // cudaGraphInstantiateWithFlags - the same call with flags 0.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "basinkv.hpp"
 
 #include <cuda_fp16.h>

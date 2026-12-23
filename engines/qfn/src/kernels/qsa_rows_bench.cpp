@@ -18,13 +18,13 @@
 //
 //   qsa_rows_bench [--device N] [--iters 100] [--ctx 131072] [--max-context 262144] [--rows] [--no-dense]
 //   exit 0 (77: no GPU; 1: a --rows parity failure)
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/rope_scaling.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/rope_scaling.hpp"
 
 #include <cuda_runtime.h>
 

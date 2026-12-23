@@ -13,7 +13,7 @@
 // LogitsWindow where it lives), as glimmer_linear.cu's gemv.
 #include "head.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 #include <cuda_runtime.h>
 

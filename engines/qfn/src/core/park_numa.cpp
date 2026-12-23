@@ -1,8 +1,8 @@
-// src/core/park_numa.cpp - see include/strata/core/park_numa.hpp (X3, 12-03).
-#include "strata/core/park_numa.hpp"
-#include "strata/core/conversation_buffer.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/platform/numa_cpus.hpp"
+// src/core/park_numa.cpp - see include/saguaro_qfn/core/park_numa.hpp (X3, 12-03).
+#include "saguaro_qfn/core/park_numa.hpp"
+#include "saguaro_qfn/core/conversation_buffer.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <atomic>
 #include <cstdlib>

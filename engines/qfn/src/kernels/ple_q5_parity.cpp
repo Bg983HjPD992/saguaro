@@ -3,8 +3,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/ngram.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
 #include "ggml.h"
 
 #include <algorithm>

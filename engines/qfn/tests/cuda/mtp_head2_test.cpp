@@ -6,11 +6,11 @@
 // probability checked to 0.05) and half random (x uniform: any row - the exact best in all but at most 2 of the
 // 20, the probability checked to 0.25, rows near the best that the copy scores low counting at the copy's
 // score).  Exit 77 without a CUDA device.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/mtp_head2.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/mtp_head2.hpp"
 
 #include "ggml.h"
-#include "strata/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

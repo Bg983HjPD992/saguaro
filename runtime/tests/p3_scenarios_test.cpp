@@ -6,8 +6,8 @@
 // from main()), so this file drives the P3 libraries the way the engine will call them - the claim
 // book (runtime/conv), the give-way Broker over fake evictables (runtime/mem), displacement and the
 // equal-rank break (runtime/sched), the pause bookkeeping (engines/qfn/src/program/pause_path.hpp),
-// the planner and the memory modes (runtime/mem, engines/qfn/include/strata/core), the HostArena
-// (runtime/mem) and the vision loan (engines/qfn/include/strata/program/vlen_loan.hpp) - against
+// the planner and the memory modes (runtime/mem, engines/qfn/include/saguaro_qfn/core), the HostArena
+// (runtime/mem) and the vision loan (engines/qfn/include/saguaro_qfn/program/vlen_loan.hpp) - against
 // gpu::fake as the card and the host.  No GPU, no CUDA, no engine (the host_arena_test /
 // gpu_fake_test pattern); the engine-integrated behaviour is proven by card G4/GM (P4).
 //
@@ -62,8 +62,8 @@
 #include "saguaro/sched/displace.hpp"
 #include "grow_path.hpp"
 #include "pause_path.hpp"
-#include "strata/core/memory_modes.hpp"
-#include "strata/program/vlen_loan.hpp"
+#include "saguaro_qfn/core/memory_modes.hpp"
+#include "saguaro_qfn/program/vlen_loan.hpp"
 
 #include "gpu_fake.hpp"
 

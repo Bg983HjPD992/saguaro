@@ -5,7 +5,7 @@ quantize_act_i8 / gemv_q_i8 / mmq_i8) is held against, alongside the C++ float m
 Meta's recipe.  The model's own QAT files (meta-models/Muse-Glimmer-1.5-30B-INT4's qat_quantization_spec.json
 and packed_quant_config.json, Apache-2.0) are not in this worktree, so the recipe is quoted as the tree records
 it - PLAN-glimmer's "dynamic per-token symmetric INT8" (Q4) and the tree's own int8 activation rule, engines/qfn's
-quantize_act as engines/qfn/include/strata/kernels/dp4a_mmq.hpp pins it:
+quantize_act as engines/qfn/include/saguaro_qfn/kernels/dp4a_mmq.hpp pins it:
 
   * one scale per token (row): the f32 amax / 127 over the row's fabsf in index order;
   * the codes are the row's values divided by that f32 scale IN DOUBLE (an f32 divide would shift every

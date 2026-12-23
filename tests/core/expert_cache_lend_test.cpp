@@ -1,7 +1,7 @@
 // The expert cache's lendable arena (the on-demand vision encoder): its tail is given back to the driver - the free
 // VRAM grows by what was lent - the slots before it keep their bytes, and once mapped again at the same addresses and
 // refilled every slot holds its expert.  A HIP build (one allocation) must refuse to lend.  Needs a GPU (77: none).
-#include "maya/core/expert_cache.hpp"
+#include "saguaro/core/expert_cache.hpp"
 
 #include <cuda_runtime.h>
 

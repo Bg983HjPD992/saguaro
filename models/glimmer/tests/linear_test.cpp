@@ -1,20 +1,20 @@
 // The linear layers on synthetic tensors: every accepted quant type through a synthetic tensor, the rows
 // dimension, the fused entries against the compositions they fuse, and the q8_1 activation format.
 //
-// GL0.4-shared: this runs the SHARED library (maya::kernels, include/maya/kernels/glimmer_linear.hpp +
+// GL0.4-shared: this runs the SHARED library (maya::kernels, include/saguaro/kernels/glimmer_linear.hpp +
 // src/kernels/cpu/glimmer_linear.cpp) - the five shared rows moved there from models/glimmer/kernels/ and
 // the family links them; src/kernels/glimmer_linear_parity.cpp pins the move bitwise against the frozen
 // family-local version.
 //
 // No fixtures: the weights are random blocks and the activations random floats, so this runs wherever the
 // library does.  Two references, neither of them this library's own: the decodes are held against
-// include/maya/artifact/dequant.hpp (the scalar path already validated against ggml), and the fused
+// include/saguaro/artifact/dequant.hpp (the scalar path already validated against ggml), and the fused
 // entries against the composition of the entries they fuse.
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
-#include "maya/artifact/dequant.hpp"
+#include "saguaro/artifact/dequant.hpp"
 
 #include <cmath>
 #include <cstdio>

@@ -1,4 +1,4 @@
-#include "strata/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
 #include "pool_affinity_win.hpp"
 
 #include <algorithm>

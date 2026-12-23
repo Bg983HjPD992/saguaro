@@ -1,6 +1,6 @@
 // Numerical parity for the CUDA intrinsics supplied by the HIP compatibility layer.
 #include <hip/hip_runtime.h>
-#include "maya/hip_compat/intrinsics.hpp"
+#include "saguaro/hip_compat/intrinsics.hpp"
 
 #include <cstdint>
 #include <cstdio>

@@ -29,7 +29,7 @@
 #include <sched.h>
 #endif
 
-#include "maya/kernels/cpu/pool.hpp"
+#include "saguaro/kernels/cpu/pool.hpp"
 
 namespace kc = maya::kernels::cpu;
 

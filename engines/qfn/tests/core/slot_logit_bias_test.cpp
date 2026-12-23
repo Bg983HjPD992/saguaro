@@ -1,5 +1,5 @@
 // tests/core/slot_logit_bias_test.cpp - batch-logit-bias: a batch slot's logit_bias, CPU only (header-only).
-//   * the slot's key parse (strata/core/logit_bias.hpp parse_slot_logit_bias): the vocabulary is the bound (n_vocab
+//   * the slot's key parse (saguaro_qfn/core/logit_bias.hpp parse_slot_logit_bias): the vocabulary is the bound (n_vocab
 //     entries taken, n_vocab + 1 refused with both named - never truncated), ids validated against the vocabulary,
 //     duplicates and bad values refused, -100 a ban (-inf), a ban of every id refused, a 100K-entry ban timed;
 //   * the row decision both backends' batch samplers ask (host_sampler.hpp slot_row_redraw): a greedy slot with no bias
@@ -8,8 +8,8 @@
 //     are pinned to the same mirror by sampler_parity): a ban takes the next best, +100 forces a token, the bias is
 //     added BEFORE the penalties, a sampled row never draws a banned token, and one slot's bias leaves another's
 //     row alone.
-#include "strata/core/logit_bias.hpp"
-#include "strata/kernels/host_sampler.hpp"
+#include "saguaro_qfn/core/logit_bias.hpp"
+#include "saguaro_qfn/kernels/host_sampler.hpp"
 
 #include <chrono>
 #include <cmath>

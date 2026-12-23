@@ -14,7 +14,7 @@ and every claim below cites them or a file in this tree:
   1,589 lines) with its opt-in chunked GDN MMA prefill (`gdn_mma.hpp`
   `gdn_mma_control.hpp`): the switch/capability-gate pattern to copy; the MMA kernel
   body itself is *not* in the vendored copy (the wrapper includes
-  `strata/kernels/gdn_mma.hpp`, which was not vendored).
+  `saguaro_qfn/kernels/gdn_mma.hpp`, which was not vendored).
 - `ref/llama.cpp/` - llama.cpp's dense `qwen35.cpp` graph (the spec our MTP and
   attention must match token for token) **and our two live T4 branches for this
   model as diffs**: `q27-par-launch` and `q27-mmvq-turing` (the latter contains the
@@ -131,7 +131,7 @@ a token - the dense model's largest per-token kernel count.
   header (`gdn_mma_control.hpp:1-25`: `STRATA_GDN_MMA=0` off, capability checked
   once per engine, fallback silent) and the one-shot capability log
   (`polystrata/qwen35.cpp:414-422`: "prefill through chunked GDN MMA; decode and
-  snapshots unchanged"). Its kernel body (`strata/kernels/gdn_mma.hpp`) is not in
+  snapshots unchanged"). Its kernel body (`saguaro_qfn/kernels/gdn_mma.hpp`) is not in
   the vendored copy, so it is a pattern reference, not a source to port. The
   llama.cpp branch's `gated-delta-net-mma.cu` (new file, `q27-par-launch.diff:233525`)
   gates itself at `ampere_mma_available` (`:233999`) or AMD MFMA (`:233982`) -
@@ -421,7 +421,7 @@ the CPU-encoder start, not the card budget.
    shared exclude; the n4 round committed its polystrata snapshot with `-f` and took
    the provenance nit for it - this pass reads the manager's copies instead, which
    is honest but not repo-verifiable). PolyStrata's copy lacks the GDN-MMA kernel
-   body (`gdn_mma.hpp` includes `strata/kernels/gdn_mma.hpp`, not vendored): a later
+   body (`gdn_mma.hpp` includes `saguaro_qfn/kernels/gdn_mma.hpp`, not vendored): a later
    intake needs a pinned upstream commit + license check, 1.3 reads the pattern only.
    Basalt's kernels stay Blackwell-only by its own text (`meta.hpp:15-28`).
 8. **Scope drift toward a third family rush** (first pass #8 verbatim): q36 stays as

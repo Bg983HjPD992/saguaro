@@ -12,9 +12,9 @@
 // rows (UT 12 / 14) are out of scope: the loader reads Q8_0 blocks.  For the manager's P40 / T4 run:
 // SAGUARO_HC_Q8_COALESCED's default stays 0 until a card says otherwise, and this bench picks the loader
 // with a template parameter (COAL), so it needs no switch.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/fused_gr.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
 #include "q8_warp_load.cuh"
 
 #include <cuda_fp16.h>

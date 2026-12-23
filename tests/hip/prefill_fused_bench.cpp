@@ -5,7 +5,7 @@
 //
 // Prints the median time of one layer's experts (gate/up + down, as rf::experts launches them), its int8 TOPS and an
 // FNV-1a hash of the output's bits (the same hash = the same arithmetic).
-#include "maya/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
 #include "ggml.h"
 #include <hip/hip_runtime.h>
 

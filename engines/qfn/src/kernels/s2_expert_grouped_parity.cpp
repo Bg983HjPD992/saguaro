@@ -23,9 +23,9 @@
 // the projection.  Bitwise equality with the previous kernels is the contract; on top of it a double-precision
 // host reference of every up row and every down row checks that the fixture computes an expert at all - two
 // kernels agreeing on garbage would otherwise pass.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
 
 #include <cuda_runtime.h>
 

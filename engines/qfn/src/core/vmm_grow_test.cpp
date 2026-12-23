@@ -1,4 +1,4 @@
-// P124e (round 6, manager card): the ORDER of a device-state grow (include/strata/core/vmm_grow.hpp) - the chunks
+// P124e (round 6, manager card): the ORDER of a device-state grow (include/saguaro_qfn/core/vmm_grow.hpp) - the chunks
 // are taken and HELD before the mapping is tried, the first refusal asks the card's relief (the expert cache
 // giving way) for the WHOLE remaining shortfall, and the map never starts without the room; and the WORDING
 // - the failure line names the driver's error, the bytes asked, the card's free memory and what the cache gave,
@@ -21,8 +21,8 @@
 // it maps, which is exactly what round 7's card found missing at the YaRN switch.  What the slots' own ring
 // needs arrives the same way: qsa_slots_grow only remaps chunks the budget holds, and the budget is filled by
 // the same give() that serves the relief.
-#include "strata/core/vmm_grow.hpp"
-#include "strata/core/vmm_exit.hpp"
+#include "saguaro_qfn/core/vmm_grow.hpp"
+#include "saguaro_qfn/core/vmm_exit.hpp"
 
 #include <cstdio>
 #include <cstdlib>

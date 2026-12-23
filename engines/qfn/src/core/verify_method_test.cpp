@@ -1,9 +1,9 @@
-// src/core/verify_method_test.cpp - the one temperature table (include/strata/core/verify_method.hpp) and the
+// src/core/verify_method_test.cpp - the one temperature table (include/saguaro_qfn/core/verify_method.hpp) and the
 // greedy band's token identity, no GPU.
 //
 // THE TABLE (SPEC DRAFT-1: "The engine picks the method by temperature ... there is no user switch"):
 //   * the table is the two bands DRAFT-1 names - temperature 0 (the sampler's greedy band: <= 0, NaN, subnormal,
-//     the one floor test in strata/kernels/sampler.hpp) verifies by greedy match, every usefully positive
+//     the one floor test in saguaro_qfn/kernels/sampler.hpp) verifies by greedy match, every usefully positive
 //     temperature verifies by rejection sampling;
 //   * the bands' edges: the floor itself is greedy (the test is `>`), the first float above it is rejection;
 //   * the request form honours the sampler's own greedy flag;
@@ -20,7 +20,7 @@
 // fixed-seed random tokens, and drafts that are never the argmax - over every window size and every start
 // token: the emitted sequence equals plain greedy's, token for token.  The card-side counterpart (G1, the
 // fixed prompt set on the real model) is the manager's; this pins the rule the window runs on the host.
-#include "strata/core/verify_method.hpp"
+#include "saguaro_qfn/core/verify_method.hpp"
 
 #include <cmath>
 #include <cstdio>

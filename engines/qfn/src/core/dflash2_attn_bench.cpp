@@ -1,8 +1,8 @@
 // src/core/dflash2_attn_bench.cpp - the drafter's attention (kernels/dflash2.hpp df2_attention) on random K/V: time per call and GB/s of K/V read.
 //
 //     dflash2_attn_bench [iters] [context]
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/dflash2.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
 
 #include <cuda_runtime.h>
 

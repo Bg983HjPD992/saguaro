@@ -4,13 +4,13 @@
 // FP16 splits, KL 0.0061, top-1 96.78 %), OFF by default until the manager's card test, opt-in with
 // SAGUARO_GDN_CHUNKED_SM75=1.  Its card-side proof is gdn_rec_parity (the .cuh included verbatim, held to
 // 1e-4 against gdn_rec_kh_kernel at T = 1..32768, --bench times it); what this test pins is the host side of
-// the contract, read from strata/prefill/gdn_chunk_sm75.hpp - the ONE definition the gate (gdn_chunked_sm75_ok
+// the contract, read from saguaro_qfn/prefill/gdn_chunk_sm75.hpp - the ONE definition the gate (gdn_chunked_sm75_ok
 // in the .cuh) and the dispatch (kernels.cu's two chunked branches) call, the G14 precedent
 // (gdn_chunk_arch_gate_test against gdn_chunk.hpp): a re-declared copy here would stay green while the real
 // rule moved.
 #include <cstdio>
 
-#include "strata/prefill/gdn_chunk_sm75.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk_sm75.hpp"
 
 using strata::prefill::gdn_chunked_sm75_takes_cc;
 using strata::prefill::gdn_chunked_take;

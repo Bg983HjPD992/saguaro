@@ -2,7 +2,7 @@
 // column's result against the single-column call (bit for bit), and the time of 1, 2, 4, 8, 16 columns.
 //
 //   glm_mv_bench [n_in n_out]      (default 4096 8192, the KDA projections' shape)
-#include "maya/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
 
 #include <cuda_runtime.h>
 

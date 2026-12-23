@@ -35,8 +35,8 @@
 #include "glimmer/kernels/glm_kv_fmt.hpp"
 #include "glimmer/kernels/glm_store.hpp"
 #include "glimmer/loader/gguf_loader.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <algorithm>
 #include <cstdint>

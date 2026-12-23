@@ -2,11 +2,11 @@
 // f16() and bf16() (its weights BF16, its activations the FP16 image) write FP16 into Y's own rows and widen them in
 // place; the columns past N must stay untouched and a beta = 1 call must keep the ordinary FP32 path.  The tolerance
 // is FP16's: one rounding of each output.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <hip/hip_runtime.h>
 #include <hip/hip_bfloat16.h>
 #include <hip/hip_fp16.h>
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

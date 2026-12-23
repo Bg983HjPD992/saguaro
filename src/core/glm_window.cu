@@ -13,9 +13,9 @@
 // rewritten when its position is processed again, before any query reads it (a pooled indexer key is built from the
 // cached keys when its pool's last position is processed, and queries read only completed pools).
 #include "glm_fast_state.hpp"
-#include "maya/core/glm_model.hpp"
-#include "maya/kernels/exl3.hpp"
-#include "maya/kernels/glm_fast.hpp"
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/kernels/exl3.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
 
 #include "ggml.h"
 

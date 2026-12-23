@@ -1,25 +1,25 @@
-// src/prefill/prefill.cpp - see include/strata/prefill/prefill.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/emulate.hpp"   // cc_major_of / cc_minor_of (SAGUARO_EMULATE_CC), as the fused kernels' dev_info() reads the card
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/fused_gr.hpp"
+// src/prefill/prefill.cpp - see include/saguaro_qfn/prefill/prefill.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/emulate.hpp"   // cc_major_of / cc_minor_of (SAGUARO_EMULATE_CC), as the fused kernels' dev_info() reads the card
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
 #if defined(SAGUARO_HAVE_DFLASH2)
-#include "strata/kernels/dmtp.hpp"
+#include "saguaro_qfn/kernels/dmtp.hpp"
 #endif
-#include "strata/prefill/prefill.hpp"
-#include "strata/prefill/prefill_help.hpp"   // SAGUARO_PREFILL_HELP_MULTI: the idle card past a one-chunk prompt (header-only rule)
-#include "strata/prefill/tap_split.hpp"      // PLAN-bl36: which stage of a layer split captures which tap row (header-only rule)
+#include "saguaro_qfn/prefill/prefill.hpp"
+#include "saguaro_qfn/prefill/prefill_help.hpp"   // SAGUARO_PREFILL_HELP_MULTI: the idle card past a one-chunk prompt (header-only rule)
+#include "saguaro_qfn/prefill/tap_split.hpp"      // PLAN-bl36: which stage of a layer split captures which tap row (header-only rule)
 #if defined(SAGUARO_HAVE_DFLASH2)
-#include "strata/kernels/dflash2.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
 #endif
-#include "strata/prefill/warm_policy.hpp"
-#include "strata/prefill/kv_prefix_keep.hpp"
-#include "strata/prefill/pipe_auto.hpp"
-#include "strata/prefill/read_gap.hpp"   // SAGUARO_READ_GAP_LOG: the between-chunk host gap's split (bl32, survey idea 11)
-#include "strata/core/read_backing.hpp"
-#include "strata/program/layer_pause.hpp"
-#include "strata/program/br_gate.hpp"
+#include "saguaro_qfn/prefill/warm_policy.hpp"
+#include "saguaro_qfn/prefill/kv_prefix_keep.hpp"
+#include "saguaro_qfn/prefill/pipe_auto.hpp"
+#include "saguaro_qfn/prefill/read_gap.hpp"   // SAGUARO_READ_GAP_LOG: the between-chunk host gap's split (bl32, survey idea 11)
+#include "saguaro_qfn/core/read_backing.hpp"
+#include "saguaro_qfn/program/layer_pause.hpp"
+#include "saguaro_qfn/program/br_gate.hpp"
 #include <atomic>
 #include <bit>
 #include <ctime>
@@ -28,45 +28,45 @@
 #endif
 #include "mmq_resident_sort.hpp"
 #include "wmma_gemm.h"
-#include "strata/core/mtp.hpp"
-#include "strata/core/mtp_prefill_elision.hpp"
-#include "strata/core/pinned_ring.hpp"
-#include "strata/core/progress.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/numa_place.hpp"
-#include "strata/platform/aux_cpus.hpp"
+#include "saguaro_qfn/core/mtp.hpp"
+#include "saguaro_qfn/core/mtp_prefill_elision.hpp"
+#include "saguaro_qfn/core/pinned_ring.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/numa_place.hpp"
+#include "saguaro_qfn/platform/aux_cpus.hpp"
 
-#include "strata/core/layout.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/cpu/native_expert.hpp"
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/ple.hpp"
-#include "strata/kernels/native_ple_postops.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/kv_stream.hpp"
-#include "strata/kernels/cvec.hpp"
-#include "strata/kernels/loop_adapter.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/core/layer.hpp"
-#include "strata/core/native_dense.hpp"
-#include "strata/core/native_head.hpp"
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_pattn.hpp"
-#include "strata/kernels/qsa_prompt_attn.hpp"
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/prefill/gemm.hpp"
-#include "strata/prefill/moe_fused.hpp"
-#include "strata/prefill/moe_fused_iq.hpp"
-#include "strata/prefill/moe_mmq.hpp"
-#include "strata/core/peer_experts.hpp"
-#include "strata/prefill/kernels.hpp"
+#include "saguaro_qfn/core/layout.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/ple.hpp"
+#include "saguaro_qfn/kernels/native_ple_postops.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/kv_stream.hpp"
+#include "saguaro_qfn/kernels/cvec.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/core/layer.hpp"
+#include "saguaro_qfn/core/native_dense.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_pattn.hpp"
+#include "saguaro_qfn/kernels/qsa_prompt_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/moe_fused.hpp"
+#include "saguaro_qfn/prefill/moe_fused_iq.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
+#include "saguaro_qfn/prefill/kernels.hpp"
 
 #include <cuda_runtime.h>
 
@@ -86,7 +86,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #ifndef SAGUARO_PREFILL_MMQ
 // A build without the llama.cpp sources (no SAGUARO_NATIVE_EXPERTS): no MMQ, the FP16 expert path everywhere.
@@ -139,7 +139,7 @@ void experts_native(const Batch&, const NativeGeom&, int, int64_t, const void*, 
 #endif
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 // The Metal backend reads a prompt through its decode window (metal/src/engine/window.cpp): init keeps the chunk, run
 // hands over, draft_kv declines (the MTP hook reads the window's rows itself).
 namespace strata::metal_engine {
@@ -1082,7 +1082,7 @@ struct Prefill::Impl {
     PrefillStats* stats = nullptr;
     // KV streaming: one layer's whole K/V, staged from the host copy per layer and chunk (identity layout)
     strata::kernels::KvHostPools stage;
-    // the read-prefix keep (strata/prefill/kv_prefix_keep.hpp): one staging region per QSA layer of this stage
+    // the read-prefix keep (saguaro_qfn/prefill/kv_prefix_keep.hpp): one staging region per QSA layer of this stage
     // (ordinal `keep_ord0 + i`), laid out instead of the one pool when the loan holds them all; records say what
     // each region still equals the host copy for. They reset with the pools (carve), and the serve path
     // invalidates them when the loan is refilled (Prefill::kv_keep_invalidate).
@@ -1150,7 +1150,7 @@ bool stage_reach_off() {
     static const bool v = [] { const char* e = std::getenv("SAGUARO_KV_STAGE_REACH"); return e && e[0] == '0'; }();
     return v;
 }
-// SAGUARO_KV_PREFIX_KEEP=1 (default off): the read-prefix keep (strata/prefill/kv_prefix_keep.hpp) - the loan is
+// SAGUARO_KV_PREFIX_KEEP=1 (default off): the read-prefix keep (saguaro_qfn/prefill/kv_prefix_keep.hpp) - the loan is
 // laid out as one staging region per QSA layer of the stage, a read keeps its prefix on the card across the
 // chunks (and across reads while the loan holds), and every layer pass copies only the new blocks. Off, every
 // layer of every chunk stages the whole prefix into the one shared pool, exactly as before.
@@ -1995,7 +1995,7 @@ bool Prefill::carve(size_t T, void* alloc) {
     }
     m.ple_emb = o.take<float>(T * N, ok);
     m.ple_norm = o.take<float>((size_t) strata::kernels::NG_HC_DIM, ok);
-    // The read-prefix keep (strata/prefill/kv_prefix_keep.hpp): lay the staging out as one region per QSA layer
+    // The read-prefix keep (saguaro_qfn/prefill/kv_prefix_keep.hpp): lay the staging out as one region per QSA layer
     // of this stage instead of the one shared pool, when the room the region leaves after every other buffer
     // holds all of them - then a read copies only the blocks that are new. Else carve the one shared pool, as
     // before: the keep never inflates the loan and never fails the carve. The records reset either way (the
@@ -3464,7 +3464,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
     // SAGUARO_SLOT_ADMIT_MULTI): the queue's worker runs the chunk loop below with a job, a long prompt is sliced
     // across its chunks, its pieces still flow stage to stage, and the neighbour is usually mid-chunk of the read
     // BEFORE - so there the window is a per-chunk fact, decided by neighbour_idle_to_lend
-    // (strata/prefill/prefill_help.hpp): lend only once the hand-off of the chunk before this one has RETURNED (the
+    // (saguaro_qfn/prefill/prefill_help.hpp): lend only once the hand-off of the chunk before this one has RETURNED (the
     // neighbour's run_impl ends with its card synced and its prompt buffers released, and this stage's hand-offs are
     // the only thing that ever queues work on that card) and its watermark reached k-1 (DS4 8d73f40 / f548a05, the
     // other side of the same ordering guard).  The steady-state BUSY-card share (DS4's full -11.7 %) still needs a
@@ -3744,7 +3744,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
         // faster than its owner, which only ever over-satisfies the one-ahead rule it is used for.
         const int64_t k = chunk_seq_++;
         // SAGUARO_PREFILL_HELP_MULTI: lend the neighbour's idle card a share of THIS chunk, the one-chunk help's
-        // mechanism per chunk.  The window (neighbour_idle_to_lend, strata/prefill/prefill_help.hpp): the neighbour has
+        // mechanism per chunk.  The window (neighbour_idle_to_lend, saguaro_qfn/prefill/prefill_help.hpp): the neighbour has
         // finished everything handed to it so far - this stage's previous hand-off RETURNED (its run_impl ends with the
         // neighbour's stream synced and its prompt buffers released, and no one but this hand-off ever queues work on
         // that card: a decode turn waits until every stage cleared its chunk, and this chunk holds this stage's from

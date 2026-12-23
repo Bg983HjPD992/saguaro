@@ -13,8 +13,8 @@
 // softmax bits, are the same function in both.
 //
 // Run: route_resident_parity   (ctest: route_resident_parity; GPU, synthetic, no model)
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/native_router.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
 
 #include <cuda_runtime.h>
 

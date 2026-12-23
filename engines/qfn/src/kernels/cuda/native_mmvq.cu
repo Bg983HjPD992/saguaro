@@ -23,23 +23,23 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/grid_pad.hpp"
-#include "strata/kernels/dp4a.hpp"
-#include "strata/kernels/q8il.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/mmvq_il_table.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/grid_pad.hpp"
+#include "saguaro_qfn/kernels/dp4a.hpp"
+#include "saguaro_qfn/kernels/q8il.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/mmvq_il_table.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
 #include "s26_tsum.cuh"
 #if !defined(__HIPCC__)
 #include "q8_1_il.cuh"
 #endif
-#include "strata/kernels/pdl.hpp"
+#include "saguaro_qfn/kernels/pdl.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -3441,7 +3441,7 @@ void native_q8_1_interleave(const void* x_q8_1, void* x_il, int n_in, int ncols,
 }
 
 // The rows a warp for a card of compute capability `cc` (major * 10 + minor); 0: native_mmvq's kernels.  The tables,
-// the lookup and the per-card switches live in strata/kernels/mmvq_il_table.hpp now - pure, so
+// the lookup and the per-card switches live in saguaro_qfn/kernels/mmvq_il_table.hpp now - pure, so
 // src/kernels/arch_kernel_map_test.cpp prints every architecture's map without that card - and the tables are
 // retuned with mmvq_il_parity --bench --emit-table (docs/MMVQ_IL_TABLE.md).
 int native_mmvq_il_rows_for(int cc, int type, int ncols, int n_out) {

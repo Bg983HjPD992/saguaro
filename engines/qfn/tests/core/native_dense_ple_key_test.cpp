@@ -8,11 +8,11 @@
 //      stays skipped and is served natively.
 //   3. index_code_bits on a missing row and a missing index.
 // Synthetic files at small dimensions; needs a CUDA device for the arena (exits 77 without one).
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "gguf_fixture.hpp"
 
-#include "strata/core/native_dense.hpp"
-#include "strata/core/weights.hpp"
+#include "saguaro_qfn/core/native_dense.hpp"
+#include "saguaro_qfn/core/weights.hpp"
 
 #include <cuda_runtime.h>
 

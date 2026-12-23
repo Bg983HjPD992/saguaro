@@ -8,8 +8,8 @@
 //      (the engine's pool splits rows between workers, a verify window changes the width);
 //   3. the legacy path is untouched when the switch is off (this test only runs with the switch on: ctest sets it).
 // Synthetic data, CPU only; skipped (pass) on a CPU without AVX.
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

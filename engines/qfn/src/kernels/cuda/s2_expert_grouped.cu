@@ -14,20 +14,20 @@
 // The two agree to float rounding and not to the bit, which is the same contract `s_gemv_parity` carries for
 // the same reason.  `bench/micro/moe_hit_parity.cu` is the check.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/core/geometry.hpp"
-#include "strata/kernels/dp4a.hpp"
-#include "strata/kernels/f16_bits.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/kernels/dp4a.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
 
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/fuse_decode.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/fuse_decode.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include "strata/kernels/packed_byte.hpp"   // after the runtime header: the int2/uint2 overloads name its vector types
+#include "saguaro_qfn/kernels/packed_byte.hpp"   // after the runtime header: the int2/uint2 overloads name its vector types
 
 #include <atomic>
 #include <cstdint>
@@ -40,7 +40,7 @@ namespace SAGUARO_KGEO_NS {
 using KG = ::strata::geo::Shape<SAGUARO_KGEO_QWEN4>;   // this copy's shape (core/kernel_geo.hpp)
 namespace {
 
-// THE BLOB'S OWN GEOMETRY, from `include/strata/kernels/cpu/expert.hpp`.  Restated as literals because that
+// THE BLOB'S OWN GEOMETRY, from `include/saguaro_qfn/kernels/cpu/expert.hpp`.  Restated as literals because that
 // header is the CPU path's and this file must not silently follow it if the two ever disagree: the sizes below
 // are what the CPU kernel's indexing computes, and `moe_hit_parity` compares the two end to end.
 // (Qwen4's copy: its MTP drafter's Q2_0 blobs, tools/mtp_from_gguf.py - 2048 / 512; row lengths 64 and 16 chunks, even)
@@ -168,7 +168,7 @@ __global__ void gu_kernel(const uint8_t* __restrict__ blob_base, const int32_t* 
     gate_up[base + (size_t) r] = s;
 }
 
-// `silu(gate) * up` lives in `strata/kernels/swiglu.cuh` (the fused kernels call it in their epilogues);
+// `silu(gate) * up` lives in `saguaro_qfn/kernels/swiglu.cuh` (the fused kernels call it in their epilogues);
 // the standalone pass it replaced is gone.  The scratch layout is unchanged: `[0, n_pairs)` ends up holding
 // the products, `[n_pairs, 2*n_pairs)` the raw up rows.
 /// `silu(gate) * up`, in place, over a GATE-MAJOR buffer: `[0, n_pairs)` is every hit's gate and
@@ -642,7 +642,7 @@ void moe_hit_grouped_s2(const uint8_t* blob_base, const int32_t* slot_index, con
     // 2+3. silu(gate) * up, then the intermediate's own contract - ONE kernel where two ran.  The products
     //    land in the gate half exactly as `swiglu_kernel` left them (the parity test compares that scratch),
     //    and the q8_0 blocks are the same bytes `quantize_q8_0` produced.  `swilu_kind` 1 is this file's
-    //    `swiglu_kernel` expression (see `strata/kernels/swiglu.cuh`).
+    //    `swiglu_kernel` expression (see `saguaro_qfn/kernels/swiglu.cuh`).
     //    The down weight is Q2_0, whose `vec_dot_type` is Q8_0 - `ggml_mul_mat`'s rule, not a choice.  With
     //    `x_scales` the intermediate takes the CPU's contract (`quantize_q8_0_scaled`), R4.2h.
     {

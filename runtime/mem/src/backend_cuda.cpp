@@ -5,7 +5,7 @@
 // saguaro::mem::Backend. One source for three builds (ARCH 14: "CUDA and HIP from one source, one
 // hip_compat"):
 //   - CUDA: <cuda_runtime.h> as it is;
-//   - HIP:  the same source through include/maya/hip_compat (the AMD build forces those headers in,
+//   - HIP:  the same source through include/saguaro/hip_compat (the AMD build forces those headers in,
 //           cmake/hip_backend.cmake), so every cudaX name below is a hipX;
 //   - Metal: the same source through engines/qfn/metal/include/metal_compat, first on the include path
 //           (ARCH 17.1: "mem:: gets a Metal backend under that shim"), where cudaMalloc and friends

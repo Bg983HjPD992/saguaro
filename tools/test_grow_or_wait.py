@@ -5,7 +5,7 @@ engines/qfn/src/program/generate.cpp as the source states it: no GPU, no build.
 The 1.3.10 behaviour the hotfix replaces: slot_grow_or_end ended a decoding slot whose K/V could not grow with
 slot_end(b, "ram" | "vram"), and serve/qfn_engine.py's raise_bad_finish turned that into a 503 AFTER the answer
 was already streaming.  The fix (the plan's steps 1-3, ref/P3-BREAKDOWN.md Q13): the decision is the pure
-header strata/program/grow_wait.hpp (its logic is pinned by engines/qfn/src/program/grow_wait_test.cpp on the
+header saguaro_qfn/program/grow_wait.hpp (its logic is pinned by engines/qfn/src/program/grow_wait_test.cpp on the
 CPU); generate.cpp's wiring is pinned here - the ram/vram short is a WAIT (the slot stays, the give-way runs,
 the window retries, the wait is named in a log line), `length` (the slot budget) keeps its end, and the one case
 a wait can never answer (RAM give-way exhausted, nothing else holding memory, nothing produced yet) is the
@@ -28,7 +28,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GEN = ROOT / "engines" / "qfn" / "src" / "program" / "generate.cpp"
-HDR = ROOT / "engines" / "qfn" / "include" / "strata" / "program" / "grow_wait.hpp"
+HDR = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "program" / "grow_wait.hpp"
 
 
 def _body(text: str, start: str, end: str) -> str:

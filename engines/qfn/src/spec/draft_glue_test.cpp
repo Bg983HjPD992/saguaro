@@ -1,10 +1,10 @@
 // src/spec/draft_glue_test.cpp - P4 item 1's first unit: the drafting glue moved out of generate.cpp
-// (include/strata/spec/draft_glue.hpp - the map's R04 df2_vram_note and R11's chain_tail / extra_sources_*).
+// (include/saguaro_qfn/spec/draft_glue.hpp - the map's R04 df2_vram_note and R11's chain_tail / extra_sources_*).
 // CPU only: no model, no GPU, no device.  The bodies moved verbatim, so the test pins the moved behaviour.
-#include "strata/spec/draft_glue.hpp"
+#include "saguaro_qfn/spec/draft_glue.hpp"
 
-#include "strata/core/compiled_geo.hpp"   // geo::kQwen4, the load-time shape flag df2_vram_note reads
-#include "strata/spec/draft_source.hpp"   // extra_draft_sources()'s registry
+#include "saguaro_qfn/core/compiled_geo.hpp"   // geo::kQwen4, the load-time shape flag df2_vram_note reads
+#include "saguaro_qfn/spec/draft_source.hpp"   // extra_draft_sources()'s registry
 
 #include <cstdio>
 #include <cstring>

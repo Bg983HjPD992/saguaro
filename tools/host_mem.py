@@ -2,7 +2,7 @@
 (port-cgroup-free-mem, the idea of Basalt PR 1670 / 8a16349bb + f61c39009, our reading).  Every RAM reading the
 setup and the dashboard size a machine from takes min(the host figure, the room under the cgroup limits), so a
 1.3.5-style start OOM cannot come back as "the box has 128 GB free, the container has an 8 GB limit".  The C++ twin
-the engines go through is include/maya/platform/host_ram.hpp; the engines/qfn tree's strata::core::host_available_memory
+the engines go through is include/saguaro/platform/host_ram.hpp; the engines/qfn tree's strata::core::host_available_memory
 is the reference.
 
 The room is the smallest saturating (limit - usage) over this process's cgroup and each of its ancestors visible

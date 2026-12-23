@@ -1,7 +1,7 @@
-// The lazy pinned host arena (include/maya/core/granule_arena.hpp): what a byte range costs in pinned granules,
+// The lazy pinned host arena (include/saguaro/core/granule_arena.hpp): what a byte range costs in pinned granules,
 // giving it all back and taking it again, and what a driver refusal leaves behind.  The registration is a recording
 // fake - the test is host code, no GPU: the pinning the GLM engine passes is cudaHostRegister (hipHostRegister).
-#include "maya/core/granule_arena.hpp"
+#include "saguaro/core/granule_arena.hpp"
 
 #include <atomic>
 #include <cstdio>

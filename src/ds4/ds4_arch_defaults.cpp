@@ -1,6 +1,6 @@
 // src/ds4/ds4_arch_defaults.cpp - see ds4_arch_defaults.hpp.  The shape is QFN's: the tables and the
 // user-wins apply from engines/qfn/src/core/nv_defaults.cpp (nv_default_env / apply_nv_defaults), the
-// gcnArchName matching from arch_defaults.cpp and strata/kernels/gfx_arch.hpp's gfx_arch_is.
+// gcnArchName matching from arch_defaults.cpp and saguaro_qfn/kernels/gfx_arch.hpp's gfx_arch_is.
 #include "ds4_arch_defaults.hpp"
 
 #include "saguaro/config/arch_rows_generated.hpp"
@@ -12,7 +12,7 @@
 namespace maya::ds4 {
 
 namespace {
-// gfx_arch_is's semantics (engines/qfn/include/strata/kernels/gfx_arch.hpp): `gcn` is
+// gfx_arch_is's semantics (engines/qfn/include/saguaro_qfn/kernels/gfx_arch.hpp): `gcn` is
 // hipDeviceProp_t::gcnArchName ("gfx1201", or "gfx1201:sramecc-:xnack-" with the feature suffix): true when
 // it is exactly `name`, the suffix out ("gfx12010" is not a match).  Pure string matching (no HIP headers),
 // usable from host code of any build.

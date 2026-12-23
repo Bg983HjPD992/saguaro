@@ -3,7 +3,7 @@
 //
 // QFN's design, ported (engines/qfn/src/core/layer.cpp:1656-1680 set_host_relief/host_relief; the relief callback
 // the serve loop registers, saguaro/q1-int-135d's engines/qfn/src/program/generate.cpp:7512; GLM's twin
-// include/maya/core/kv_relief.hpp): a host K/V grow that cannot pin for lack of RAM asks HERE first, and the
+// include/saguaro/core/kv_relief.hpp): a host K/V grow that cannot pin for lack of RAM asks HERE first, and the
 // answer walks the EVICTABLE consumers in order of cheapest to refetch - never by refusing while a cache could
 // still give way.  MM3's seam is the elastic host K/V's registration (src/mm3/mm3_model.cu's kvh_ensure, where
 // QFN's host_make_room - engines/qfn/src/core/layer.cpp:1135 - sits before its grow pins).

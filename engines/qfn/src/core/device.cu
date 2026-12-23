@@ -1,6 +1,6 @@
 // src/core/device.cu - P2.S1: the CUDA side of the runtime core.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/device.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/device.hpp"
 
 #include <cuda_runtime.h>
 
@@ -182,7 +182,7 @@ bool device_summary(int ordinal, std::string& name, std::string& detail) {
 }  // namespace strata::core
 
 #if defined(SAGUARO_USE_HIP) && defined(_WIN32)
-// The free VRAM figure on Windows HIP (include/strata/hip_compat/cuda_runtime.h maps cudaMemGetInfo here).
+// The free VRAM figure on Windows HIP (include/saguaro_qfn/hip_compat/cuda_runtime.h maps cudaMemGetInfo here).
 //
 // hipMemGetInfo (ROCclr's PAL backend, Device::globalFreeMemory) is the card's size minus this process's own
 // allocations: it asks Windows for this process's usage only, never for what the desktop and other programs hold.

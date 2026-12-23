@@ -1,7 +1,7 @@
 // ctx_check.h - metal-ctx-check-1311 (PLAN-metal-ctx-check-1311, SPEC CTX-3): the load-time context check on
 // Metal - the configured context's K/V for every session against what the memory guard says macOS can give -
 // as plain arithmetic so it can be tested without a Mac (metal/tests/ctx_check_test.cpp, the arena_budget.h
-// pattern).  The CUDA/HIP builds' guarantee (strata/core/kv_ctx_guarantee.hpp, 1.3.10's paul-kv-180k item 3)
+// pattern).  The CUDA/HIP builds' guarantee (saguaro_qfn/core/kv_ctx_guarantee.hpp, 1.3.10's paul-kv-180k item 3)
 // keys on the KV-streaming pinned HOST copies' reserve - a mechanism a Mac does not have: the window's K/V is
 // unified memory that grows with the conversations (window.cpp's kv_resize, lazily backed), so that check has
 // nothing to judge here and 1.3.10's Mac load printed no line.  What the box must hold on Metal is the K/V at

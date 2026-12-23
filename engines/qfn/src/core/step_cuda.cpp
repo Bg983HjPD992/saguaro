@@ -1,4 +1,4 @@
-// engines/qfn/src/core/step_cuda.cpp - MU-6a: CudaStep's method bodies (strata/core/step_cuda.hpp).
+// engines/qfn/src/core/step_cuda.cpp - MU-6a: CudaStep's method bodies (saguaro_qfn/core/step_cuda.hpp).
 //
 // Every method here is a SEAT: the CUDA/HIP path it stands for is the shared host's own layer-graph code (the
 // Verifier, the Prefill, the MTP drafter, the conversation_snapshot / session free functions), reached inline
@@ -10,7 +10,7 @@
 // The seats are safe to call: none touches a device, and the ones that can report a failure set `err` and return
 // false rather than fake a success.  This translation unit deliberately includes nothing but its own header and
 // step.hpp, so it adds no build dependency to the CUDA/HIP targets.
-#include "strata/core/step_cuda.hpp"
+#include "saguaro_qfn/core/step_cuda.hpp"
 
 namespace strata::core {
 namespace {

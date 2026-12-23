@@ -1,6 +1,6 @@
 // admit_first.hpp: PLAN resume-first-1212's queue rule - a returning turn's small read goes on its own
 // (synthetic: no model, no GPU).
-#include "strata/program/admit_first.hpp"
+#include "saguaro_qfn/program/admit_first.hpp"
 
 #include <cstdio>
 

@@ -1,37 +1,37 @@
 // src/core/expert_source.cpp - the adapter.  See the header for the three clauses of the contract.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "platform/mac/mac_memory.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/expert_source.hpp"
-#include "strata/core/multi_rows.hpp"   // S3 (d): counting the 2+-token CPU jobs (multi_groups / multi_rows)
-#include "strata/core/host_gate.hpp"
-#include "strata/core/host_ring.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"
+#include "saguaro_qfn/core/multi_rows.hpp"   // S3 (d): counting the 2+-token CPU jobs (multi_groups / multi_rows)
+#include "saguaro_qfn/core/host_gate.hpp"
+#include "saguaro_qfn/core/host_ring.hpp"
 
 namespace {   // P125z2: the complement registered prefix as gate + ring event (host_gate.hpp)
 void host_ring_record_arena(int op, int dev, uint64_t base, uint64_t size, const char* what) {
     strata::core::host_ring::record(op, dev, -1, 0, base, size, 0, what);
 }
 }  // namespace
-#include "strata/core/foresight_swap.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/platform/aux_cpus.hpp"
-#include "strata/core/remote_experts.hpp"
-#include "strata/core/peer_experts.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/core/foresight_swap.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/platform/aux_cpus.hpp"
+#include "saguaro_qfn/core/remote_experts.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
 
-#include "strata/core/pinned.hpp"
-#include "strata/platform/memory.hpp"
-#include "strata/platform/numa_cpus.hpp"
-#include "strata/core/conversation_memory.hpp"   // PLAN-repin-off-batch: the take-back worker's free-RAM figure
-#include "strata/core/ram_giveback_policy.hpp"   // PLAN-repin-off-batch: giveback::take_back_round
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/kernels/cpu/kq_avx1.hpp"
-#include "strata/kernels/cpu/kq_avx2.hpp"
-#include "strata/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/core/pinned.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
+#include "saguaro_qfn/core/conversation_memory.hpp"   // PLAN-repin-off-batch: the take-back worker's free-RAM figure
+#include "saguaro_qfn/core/ram_giveback_policy.hpp"   // PLAN-repin-off-batch: giveback::take_back_round
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/cpu/kq_avx1.hpp"
+#include "saguaro_qfn/kernels/cpu/kq_avx2.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
 
 #include <cuda_runtime.h>
 
@@ -73,7 +73,7 @@ void host_ring_record_arena(int op, int dev, uint64_t base, uint64_t size, const
 #include <sched.h>
 #include <sys/syscall.h>
 #endif
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 // a 64-bit seek (as in pinned.cu): the 32-bit `fseek` wraps past 4 GiB, and the spelling differs per platform
 #ifndef STRATA_FSEEK64
@@ -7185,7 +7185,7 @@ const uint8_t* ArenaExpertSource::blob_at(int64_t layer, int64_t expert) const {
 
 }  // namespace strata::core
 
-// ---- Foresight swap space (see include/strata/core/foresight_swap.hpp) ------------------------------------------
+// ---- Foresight swap space (see include/saguaro_qfn/core/foresight_swap.hpp) ------------------------------------------
 namespace strata::core {
 
 bool ForesightSwap::init(int slots_per_layer, int64_t layers, int64_t experts, const std::vector<int>& card_of_layer,

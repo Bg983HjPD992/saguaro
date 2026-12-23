@@ -1,9 +1,9 @@
-// The host-RAM plan (include/strata/core/host_ram_plan.hpp, bl30 - the k5 survey's idea 2): every consumer of
+// The host-RAM plan (include/saguaro_qfn/core/host_ram_plan.hpp, bl30 - the k5 survey's idea 2): every consumer of
 // a QFN load sized from the machine in the fixed priority order - the expert tier first (never reduced below
 // what the setup asked unless it cannot fit), then the PLE row cache, the conversation cache, the pinned
 // extras - and the cut from the BOTTOM of the order up when the wants' sum is over MemAvailable less the 4 GiB
 // the plan keeps.  Pure rule, header-only, no GPU.
-#include "strata/core/host_ram_plan.hpp"
+#include "saguaro_qfn/core/host_ram_plan.hpp"
 
 #include <cstdio>
 #include <cstdlib>

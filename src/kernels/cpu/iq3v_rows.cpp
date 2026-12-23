@@ -25,7 +25,7 @@
 // choice is time only.  No Q8_K activation holds -128 (ggml's quantizer: -127 .. 127), so negating by vpsignb or a
 // masked subtract never wraps differently from ggml's.
 
-#include "maya/kernels/cpu/iq3v_rows.hpp"
+#include "saguaro/kernels/cpu/iq3v_rows.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define GGML_COMMON_DECL_CPP

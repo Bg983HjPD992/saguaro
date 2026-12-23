@@ -34,7 +34,7 @@ inline constexpr size_t kQfnChunk = 2048;    // the layer split's chunk: engines
                                              // ("a split keeps ... 2048-token chunks, priced into the split search");
                                              // the 2048 default chunk: generate.cpp:4175 (own_chunk = ... ? 2048 : ...)
 inline constexpr size_t kQfnN = 2048;        // kN, the Qwen4 shape: compiled_geo.hpp's select() (kN = 2048)
-inline constexpr size_t kQfnHc = 4;          // kHC: engines/qfn/include/strata/core/compiled_geo.hpp:35
+inline constexpr size_t kQfnHc = 4;          // kHC: engines/qfn/include/saguaro_qfn/core/compiled_geo.hpp:35
 inline constexpr size_t kQfnRowFloats = kQfnN * kQfnHc;   // D = kN * kHC: prefill.cpp:161
 inline constexpr size_t kQfnRowBytes = kQfnRowFloats * 4; // the hand-off rows are F32: prefill.cpp:1709 (* 4)
 
@@ -43,7 +43,7 @@ inline std::vector<SizeEntry> default_sizes(size_t ds4_dim = kDs4DimDefault) {
     return {
         {"qfn-handoff", kQfnChunk * kQfnRowBytes,
          "engines/qfn/src/prefill/prefill.cpp:1709 (the hand-off buffer is chunk * D * 4); D = kN * kHC "
-         "(prefill.cpp:161), kHC = 4 (engines/qfn/include/strata/core/compiled_geo.hpp:35), kN = 2048 (the "
+         "(prefill.cpp:161), kHC = 4 (engines/qfn/include/saguaro_qfn/core/compiled_geo.hpp:35), kN = 2048 (the "
          "Qwen4 shape, compiled_geo.hpp's select); chunk = 2048 tokens (program/generate.cpp:4161, the 2048 "
          "default chunk at generate.cpp:4175)",
          "the layer split's hand-off chunk (F32 rows of D floats).  SAGUARO_HANDOFF_PIPE (prefill.cpp:427) "

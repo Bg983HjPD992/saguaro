@@ -1,6 +1,6 @@
-// S3 (d): counting the GLM lane's merged window rows (include/maya/core/glm_win_merge.hpp) - the blob reads
+// S3 (d): counting the GLM lane's merged window rows (include/saguaro/core/glm_win_merge.hpp) - the blob reads
 // the 2+-token steps save.  Header-only, CPU only.
-#include "maya/core/glm_win_merge.hpp"
+#include "saguaro/core/glm_win_merge.hpp"
 
 #include <cstdio>
 #include <cstdlib>

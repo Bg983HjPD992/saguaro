@@ -9,7 +9,7 @@
 
 #include "file_map.hpp"
 
-#include "strata/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
 
 #include <cstring>
 #include <map>

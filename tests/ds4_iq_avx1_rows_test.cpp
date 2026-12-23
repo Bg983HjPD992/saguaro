@@ -1,5 +1,5 @@
 // tests/ds4_iq_avx1_rows_test.cpp - the CPU lane's own rows for a CPU with AVX but not AVX2 (Sandy / Ivy Bridge;
-// include/maya/kernels/cpu/iq_avx1_kern.inc: IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, Q2_K) against ggml-cpu's
+// include/saguaro/kernels/cpu/iq_avx1_kern.inc: IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, Q2_K) against ggml-cpu's
 // own dot, bit for bit, through the lane's calls as the engine makes them (iq_cpu_rows, iq_cpu_gate_up): random blocks
 // at the experts' widths and others, 1 to 16 tokens a call, whole matrices and row ranges that start mid-way (the
 // rows outside untouched), block scales at their edges (zero, -0, subnormal, the largest F16) and activations scaled

@@ -1,5 +1,5 @@
 // src/program/vmm_window.hpp - the thin adapter conv_chunks.hpp names: a row's fixed VA window IS a
-// VmmRange (include/strata/core/vmm.hpp), and the conversation-owned registry binds a conversation's chunks
+// VmmRange (include/saguaro_qfn/core/vmm.hpp), and the conversation-owned registry binds a conversation's chunks
 // into it through this.  PLAN-p3-conv-owned-kv items 1-2; ref/ARCH-saguaro.md 5.5 (a row owns a fixed VA
 // window per state part because captured graphs keep their pointers - batch_graph_layouts).
 //
@@ -16,7 +16,7 @@
 
 #include "conv_chunks.hpp"
 
-#include "strata/core/vmm.hpp"   // VmmChunk (the handle type) and the range's declarations
+#include "saguaro_qfn/core/vmm.hpp"   // VmmChunk (the handle type) and the range's declarations
 
 #include <cstdint>
 #include <functional>

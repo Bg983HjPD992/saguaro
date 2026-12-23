@@ -7,8 +7,8 @@
 
 #include <cuda_runtime.h>
 
-#include "strata/prefill/moe_fused.hpp"
-#include "strata/prefill/moe_fused_iq.hpp"
+#include "saguaro_qfn/prefill/moe_fused.hpp"
+#include "saguaro_qfn/prefill/moe_fused_iq.hpp"
 
 namespace strata::prefill::fused::f16kq {
 

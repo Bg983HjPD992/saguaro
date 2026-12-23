@@ -1,6 +1,6 @@
 // stall_watch.hpp: PLAN-no-hard-stalls step 2 - the batch stall detector's policy (the bar's parsing, the
 // one-line-per-stall decision, and the idle-gap anchor rule of PLAN gate-read-stall (a)).  Header-only, CPU.
-#include "strata/program/stall_watch.hpp"
+#include "saguaro_qfn/program/stall_watch.hpp"
 
 #include <cstdio>
 

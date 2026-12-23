@@ -1,6 +1,6 @@
-// pipe_auto_test: `--prefill-pipe auto`'s estimator (include/strata/prefill/pipe_auto.hpp) on synthetic stage-chunk
+// pipe_auto_test: `--prefill-pipe auto`'s estimator (include/saguaro_qfn/prefill/pipe_auto.hpp) on synthetic stage-chunk
 // timings shaped like real PCs, and the b/a chunk rule it feeds.  Pure, no GPU.
-#include "strata/prefill/pipe_auto.hpp"
+#include "saguaro_qfn/prefill/pipe_auto.hpp"
 
 #include <cmath>
 #include <cstdio>

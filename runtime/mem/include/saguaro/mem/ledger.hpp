@@ -9,7 +9,7 @@
 // Ledger knows capacity, named fixed overheads, reserved and backed bytes, per owner and per conversation,
 // current and peak (MEM-2).
 //
-// P2 is observe-only: the engine records through the route (engines/qfn's include/strata/core/mem_route.hpp,
+// P2 is observe-only: the engine records through the route (engines/qfn's include/saguaro_qfn/core/mem_route.hpp,
 // the raw calls and the tags live there) but does not allocate THROUGH the Ledger yet - no admission reads
 // it (PLAN-migration P2 item 4). The backend is injected, so the CPU unit test runs the whole ledger
 // against a fake backend (no GPU).
@@ -218,7 +218,7 @@ public:
     // ---- observe-only accounting (p2-route-allocs, PLAN-migration P2 item 4) --------------------------
 
     // Record an allocation the caller already made. The routed wrappers in engines/qfn
-    // (include/strata/core/mem_route.hpp) perform the raw runtime calls themselves - flags, device and
+    // (include/saguaro_qfn/core/mem_route.hpp) perform the raw runtime calls themselves - flags, device and
     // error codes untouched, P2 is observe-only - and record each result here, so the Ledger is the one
     // component that knows every allocation (MEM-1) without the Ledger's backend being in the engine
     // build yet. No reservation and no chunk: the bytes are charged to the owner and the conversation row

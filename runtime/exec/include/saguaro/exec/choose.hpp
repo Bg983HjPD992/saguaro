@@ -37,7 +37,7 @@ namespace saguaro::exec {
 inline constexpr double kPeerHotShare = 0.45;
 
 /// The host bounce's stand-in bandwidth when the probe measured none: the tree's measured PCIe 3.0 x16
-/// figure (strata/core/pcie_fast_link.hpp:11, "~15.75 GB/s") - the slowest link a production host's cards
+/// figure (saguaro_qfn/core/pcie_fast_link.hpp:11, "~15.75 GB/s") - the slowest link a production host's cards
 /// hang off, so the estimate stays honest on every box until the probe fills LinkFacts::host_gbs.
 inline constexpr double kHostBounceDefaultGbs = 15.75;
 

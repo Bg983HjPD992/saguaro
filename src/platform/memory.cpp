@@ -1,5 +1,5 @@
-// src/platform/memory.cpp - see include/maya/platform/memory.hpp.
-#include "maya/platform/memory.hpp"
+// src/platform/memory.cpp - see include/saguaro/platform/memory.hpp.
+#include "saguaro/platform/memory.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN

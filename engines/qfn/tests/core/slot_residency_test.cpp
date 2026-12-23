@@ -15,7 +15,7 @@
 // grows and trims (chunk-rounded, as slot_units / slot_chunks round them), replaying the soak's sequence of
 // conversations.  It pins the invariant (every slot a resolve touches is mapped) with and without the fix.
 // CPU, no device, no threads.
-#include "strata/core/slot_sizing.hpp"
+#include "saguaro_qfn/core/slot_sizing.hpp"
 
 #include <algorithm>
 #include <cstdint>

@@ -9,7 +9,7 @@
 // what the goldens' logits_head / logits_scaled / result_output seams are held to at 1e-5.
 #include "head.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 #include <stdexcept>
 #include <string>

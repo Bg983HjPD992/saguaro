@@ -1,6 +1,6 @@
-// Why --batch is off (include/strata/program/batch_gate.hpp): the same gate on every build, and on the Mac build at
+// Why --batch is off (include/saguaro_qfn/program/batch_gate.hpp): the same gate on every build, and on the Mac build at
 // most kMetalMaxSlots slots (its decode window's slots beside the main conversation).  Header-only rule, no GPU.
-#include "strata/program/batch_gate.hpp"
+#include "saguaro_qfn/program/batch_gate.hpp"
 
 #include <cstdio>
 #include <cstdlib>

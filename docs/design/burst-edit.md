@@ -19,17 +19,17 @@ design does not re-litigate it. All four switches default **off**, and with them
 
 - **burst-a** (`SAGUARO_BURST_EDIT`, merged): the *trigger* and the *forward cursor*. `DraftPolicy` counts a
   streak of back-to-back full lookup windows (`kBurstStreak = 2`,
-  `engines/qfn/include/strata/spec/draft_policy.hpp:96-108`); while the streak is up the suffix drafter's
-  re-lock bonus lifts candidates the cursor can re-onto (`engines/qfn/include/strata/spec/suffix_drafter.hpp:45-64`,
+  `engines/qfn/include/saguaro_qfn/spec/draft_policy.hpp:96-108`); while the streak is up the suffix drafter's
+  re-lock bonus lifts candidates the cursor can re-onto (`engines/qfn/include/saguaro_qfn/spec/suffix_drafter.hpp:45-64`,
   the body at `engines/qfn/src/spec/suffix_drafter.cpp:87-104`). The header states the provenance: "DankAttn's
   BurstEdit idea as the plan's design A gives it; no DankAttn code is ported".
 - **burst-b / burst-b1** (`SAGUARO_BURST_WIDE`, merged): the *width*. The solo serial path's verify window may
-  reach `kVerifyWideMaxT` (64, `engines/qfn/include/strata/kernels/verify_kernels.hpp:29`) instead of
+  reach `kVerifyWideMaxT` (64, `engines/qfn/include/saguaro_qfn/kernels/verify_kernels.hpp:29`) instead of
   `kVerifyMaxT` (8, `:22`); the cap rule is `wide_window_cap()` (`engines/qfn/src/program/generate.cpp:3108-3123`:
   on, and not `--batch`, not `--pipeline-windows`, and `--spec >= 2`). The design and its measurements are
   `docs/design/burst-b.md` (the per-row K/V read study §1-2, the VRAM table §4, the exactness invariant §5).
 - **burst-b2** (`SAGUARO_BURST_BET`, merged): the *AIMD bet* over the window's width during a burst
-  (`engines/qfn/include/strata/spec/draft_policy.hpp:110-124`, the record in `docs/design/burst-b2.md` §2),
+  (`engines/qfn/include/saguaro_qfn/spec/draft_policy.hpp:110-124`, the record in `docs/design/burst-b2.md` §2),
   armed with burst-a's streak in the solo loops only (`engines/qfn/src/program/generate.cpp:15662-15673` and the
   second loop's copy at `:29769-29776`). Its §4 records why the multi-query exact attention kernel (burst-b.md
   §3.7) was **not** written: the parity contract is bitwise against `qsa_decode_attn_batch`, whose partials are
@@ -45,7 +45,7 @@ its steps 2-3. Those are this document's subject.
 ### 1.1 How QFN's prompt lookup finds runs
 
 The lookup is the **suffix drafter** (`engines/qfn/src/spec/suffix_drafter.cpp`, the contract at
-`engines/qfn/include/strata/spec/suffix_drafter.hpp`): a trigram index over the request's whole history. Every
+`engines/qfn/include/saguaro_qfn/spec/suffix_drafter.hpp`): a trigram index over the request's whole history. Every
 trigram of the history maps to its `WAYS = 4` most recent end positions in a fixed-size open-addressing table
 (`suffix_drafter.hpp:7-10`); a proposal hashes the current suffix, checks those candidates, extends each match
 backwards up to `max_match` (the engine constructs it with 64: `generate.cpp:15659`), and takes the longest,
@@ -62,7 +62,7 @@ usually exact", `suffix_drafter.hpp:3-5`).
 
 `--lookup-chain` continues a lookup behind the MTP drafts (`propose_after`, `suffix_drafter.cpp:112-120`; the
 policy's `chain()`, `draft_policy.hpp:44-50`), and other sources can register beside the request's own text
-(`extra_draft_sources()`, `engines/qfn/include/strata/spec/draft_source.hpp:54-60` — the retrieval-store hook a
+(`extra_draft_sources()`, `engines/qfn/include/saguaro_qfn/spec/draft_source.hpp:54-60` — the retrieval-store hook a
 codebase or earlier-conversation source would use; none registers today).
 
 The policy decides per round whether the lookup window beats the MTP window: expected committed tokens per ms
@@ -92,7 +92,7 @@ layer at 100K context (burst-b.md §2's table), which is why the bet keeps wide 
 
 ### 1.3 The prefill path
 
-`Prefill::run(tokens, n, pos0, err)` (`engines/qfn/include/strata/prefill/prefill.hpp:275-277`) reads positions
+`Prefill::run(tokens, n, pos0, err)` (`engines/qfn/include/saguaro_qfn/prefill/prefill.hpp:275-277`) reads positions
 [pos0, pos0+n) in chunks of `chunk` tokens through all layers, "leaving the session state (GDN recurrence and
 conv state, QSA KV pools and indexer, PLE history) where the token path would have left it" (`prefill.hpp:3-5`).
 Per layer the projections are tensor-core GEMMs and "the recurrences walk the chunk inside one kernel"

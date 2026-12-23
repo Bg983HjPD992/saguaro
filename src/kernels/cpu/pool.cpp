@@ -1,12 +1,12 @@
 // src/kernels/cpu/pool.cpp - P2.S3: the CPU expert pool.  Read pool.hpp first; it explains the protocol.
-#include "maya/kernels/cpu/pool.hpp"
-#include "maya/core/progress.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/cpu/pool.hpp"
+#include "saguaro/core/progress.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <chrono>
-#include "maya/platform/cpu_relax.hpp"
+#include "saguaro/platform/cpu_relax.hpp"
 
 #include <cstdio>
 #include <cstdlib>

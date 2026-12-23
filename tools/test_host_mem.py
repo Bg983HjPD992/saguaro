@@ -1,5 +1,5 @@
 """tools/test_host_mem.py - the cgroup room over MemAvailable, on fixture files: the same rules as
-include/maya/platform/host_ram.hpp (the C++ twin; tests/host_ram_test.cpp) and saguaro.py's mem_gb wired through
+include/saguaro/platform/host_ram.hpp (the C++ twin; tests/host_ram_test.cpp) and saguaro.py's mem_gb wired through
 them.  No GPU, no container: fixture directories stand in for /proc/meminfo, /proc/self/cgroup and
 /sys/fs/cgroup.
 

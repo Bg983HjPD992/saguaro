@@ -18,7 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include "maya/kernels/native_flash_attn.hpp"
+#include "saguaro/kernels/native_flash_attn.hpp"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cfloat>

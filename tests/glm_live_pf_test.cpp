@@ -1,7 +1,7 @@
-// tests/glm_live_pf_test.cpp - the SAGUARO_GLM_IDLE_PREFETCH pass's two rules (include/maya/core/glm_live_pf.hpp):
+// tests/glm_live_pf_test.cpp - the SAGUARO_GLM_IDLE_PREFETCH pass's two rules (include/saguaro/core/glm_live_pf.hpp):
 // the link's credit bucket and the idle pass's free-slot hands, each against the cases it was written for.
 // CPU only, no model, no CUDA.
-#include "maya/core/glm_live_pf.hpp"
+#include "saguaro/core/glm_live_pf.hpp"
 
 #include <cstdio>
 

@@ -14,8 +14,8 @@
 // bit-identical to ggml-cpu's dot (native_expert.cpp checks this against ggml before it uses the rows). On a Ryzen 7
 // 9700X (Zen 5), Maya-S24's IQ2_XXS gate/up rows: ~1.4x ggml's dot at 8 threads (a whole expert with its IQ2_S down
 // rows: ~1.26x).
-#include "maya/kernels/cpu/iq_avx512_one.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/cpu/iq_avx512_one.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP

@@ -8,7 +8,7 @@ properties, CPU-only - no engine, no GPU:
   * a valid block - and a config WITHOUT the block (every 1.3.10 config passes) - gives the engine argv
     --settings-file <absolute path of the model config>: the path, never the values (the settings are
     config-file only, CFG-1, and a path on argv is not the value); the engine reads only the "settings" block
-    itself (engines/qfn/include/strata/core/settings_file.hpp, its CPU test tests/core/settings_file_test.cpp);
+    itself (engines/qfn/include/saguaro_qfn/core/settings_file.hpp, its CPU test tests/core/settings_file_test.cpp);
   * a WITHDRAWN key is ignored, not refused (p3-force UPDATE 1, Ken 12-17, D-041): force_config is gone - a
     config still naming it does not stop the load (the engine's reader warns about it once at load);
   * the drift pin: the engine's known-key set (kSettingsKeys) is config/settings.toml's top-level entries -
@@ -30,7 +30,7 @@ from serve.server import ConfigInvalid, qfn_settings_args  # noqa: E402
 from tools import settings_schema  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-SETTINGS_HPP = ROOT / "engines/qfn/include/strata/core/settings_file.hpp"
+SETTINGS_HPP = ROOT / "engines/qfn/include/saguaro_qfn/core/settings_file.hpp"
 
 
 def engine_known_keys() -> list:

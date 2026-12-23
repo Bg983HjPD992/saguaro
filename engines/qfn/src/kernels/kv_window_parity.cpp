@@ -13,12 +13,12 @@
 //   5. nothing faulted (a stray store or load of the append / copy / attention kernels ends the run in a CUDA error).
 // Every window runs twice per format: as plain launches and replayed from a graph captured per window size. Issue #2403
 // (q4_0 KV + KV streaming + MTP) is the case this was written for.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/kv_stream.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/kv_stream.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
 
 #include <cuda_runtime.h>
 

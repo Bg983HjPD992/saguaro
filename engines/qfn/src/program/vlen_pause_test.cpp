@@ -9,7 +9,7 @@
 //      reaches the pause with this state machine, but would never have reached it through the old gate-only placement;
 //   6. 1.3.0 (AMD, one card, 1M context): with the give path on through the VRAM-follow state alone (no elastic slots),
 //      an idle engine's loop still reaches the VLEND step - the old elastic-slot gates never did (no VLENT, ever).
-#include "strata/program/vlen_pause.hpp"
+#include "saguaro_qfn/program/vlen_pause.hpp"
 
 #include <cstdio>
 #include <initializer_list>

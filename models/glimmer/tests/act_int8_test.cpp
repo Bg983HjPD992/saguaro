@@ -4,11 +4,11 @@
 // double), the dequant path against the same float model bit for bit, and the fused entries against
 // the compositions they fuse.  No fixtures: random activations and structured random blocks, so this
 // runs wherever the library does.
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
-#include "maya/artifact/dequant.hpp"
+#include "saguaro/artifact/dequant.hpp"
 
 #include <cmath>
 #include <cstdio>

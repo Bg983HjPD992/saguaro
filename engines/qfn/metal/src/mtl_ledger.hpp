@@ -6,7 +6,7 @@
 // see any of them (DESIGN 1: "The Ledger cannot see the window's K/V, arena, dense weights or prompt
 // buffers").  MEM-1 wants the opposite: the Ledger is the one component that knows every allocation, each
 // with its owner.  So Context::alloc / alloc_lazy / wrap / rewrap / free / free_lazy record each result
-// here - the observe-only half of the route, exactly as strata/core/mem_route.hpp does for the cudaX names
+// here - the observe-only half of the route, exactly as saguaro_qfn/core/mem_route.hpp does for the cudaX names
 // (P2 records; nothing allocates THROUGH the Ledger yet).
 //
 // The bytes land in the process Ledger (the one strata::mem_route::ledger() returns) under Where::unified,
@@ -60,7 +60,7 @@ using saguaro::mem::Where;
 inline constexpr int kDev = 0;
 
 // A backend that refuses everything.  The route never calls the Ledger's backend - note_alloc / note_free
-// only count bytes (the ObserverBackend pattern in strata/core/mem_route.hpp, whose header needs the CUDA
+// only count bytes (the ObserverBackend pattern in saguaro_qfn/core/mem_route.hpp, whose header needs the CUDA
 // runtime names this file must not pull in) - so the fallback Ledger's backend is only ever a formality.
 class NullBackend final : public Backend {
 public:

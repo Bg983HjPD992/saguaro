@@ -4,7 +4,7 @@ waits while a request that will need host room right after is queued for the con
 The production stop (mangonel 12-19 21:10:43-21:11:45, v1.3.12): slot 2's idle 258K conversation gave way
 under SAGUARO_ELASTIC_IDLE (15.1 s of host K/V release), and the conversation's own request came back seconds
 later and was re-pinned from zero (11 steps at ~69 MiB/s, 41.9 s) - the give-back then the re-pin was pure
-waste.  The rule lives in engines/qfn/include/strata/program/host_give_wait.hpp (host_give_pick: a queued
+waste.  The rule lives in engines/qfn/include/saguaro_qfn/program/host_give_wait.hpp (host_give_pick: a queued
 conversation is never the victim; -1 means wait) and is pinned here, from the source:
 
   * ram_reclaim's victim pick goes through host_give_pick, with `queued` the slot's admission state;
@@ -18,7 +18,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GEN = ROOT / "engines" / "qfn" / "src" / "program" / "generate.cpp"
-HEADER = ROOT / "engines" / "qfn" / "include" / "strata" / "program" / "host_give_wait.hpp"
+HEADER = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "program" / "host_give_wait.hpp"
 
 
 def _body(text: str, start: str, end: str) -> str:
@@ -75,7 +75,7 @@ class EidleTickReChecksBeforeGivingBack(unittest.TestCase):
         self.assertLess(self.loop.index("adm_queued[(size_t) b]"), self.loop.index("persist_slot(b,"))
 
     def test_the_include_is_there(self):
-        self.assertIn('#include "strata/program/host_give_wait.hpp"', self.gen)
+        self.assertIn('#include "saguaro_qfn/program/host_give_wait.hpp"', self.gen)
 
 
 if __name__ == "__main__":

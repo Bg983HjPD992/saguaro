@@ -173,7 +173,7 @@ struct HostUseFigures {
 };
 
 // The bars (the plan's "drops below a floor"; the numbers are bl31's - kPsiBar / kAvailableFloorBytes
-// in strata/core/host_pressure.hpp, the machine's measured storm line - and the floor is the caller's
+// in saguaro_qfn/core/host_pressure.hpp, the machine's measured storm line - and the floor is the caller's
 // to set: PressureMonitor::Config::host_floor defaults to it).
 inline constexpr double kHostPsiBar = 10.0;
 inline constexpr uint64_t kHostFloorBytes = 2ull << 30;

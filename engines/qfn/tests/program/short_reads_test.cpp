@@ -1,5 +1,5 @@
 // short_reads.hpp: SAGUARO_SHORT_READS's rules (synthetic: no model, no GPU).
-#include "strata/program/short_reads.hpp"
+#include "saguaro_qfn/program/short_reads.hpp"
 
 #include <cstdio>
 #include <cstring>

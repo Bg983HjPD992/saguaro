@@ -34,7 +34,7 @@ if(MAYA_ENABLE_HIP)
   target_link_libraries(glimmer_kernels PRIVATE maya_hip_runtime)
 endif()
 
-# GL0.4-shared: the dense linear layers and norms live in the shared lane - include/maya/kernels/
+# GL0.4-shared: the dense linear layers and norms live in the shared lane - include/saguaro/kernels/
 # glimmer_linear.hpp + glimmer_linear_body.inc, src/kernels/cpu/glimmer_linear.cpp,
 # src/kernels/cuda/glimmer_linear.cu (Q15: "what both need goes in the shared registry, not the family";
 # DESIGN-glimmer-shared's registry mechanics: "models/glimmer links it through its own target, never the

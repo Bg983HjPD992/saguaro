@@ -1,6 +1,6 @@
 // tests/core/mtp_reserve_test.cpp - the reserve of a start with the MTP drafter and the ladder that lowers slots, chunk
-// and the drafter (include/strata/core/mtp_reserve.hpp).  No GPU.
-#include "strata/core/mtp_reserve.hpp"
+// and the drafter (include/saguaro_qfn/core/mtp_reserve.hpp).  No GPU.
+#include "saguaro_qfn/core/mtp_reserve.hpp"
 
 #include <cmath>
 #include <cstdio>

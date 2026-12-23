@@ -6,7 +6,7 @@
 // starts.  CPU only (header-only): a forked child takes the exit path with a beat fn in flight; with the fix stop()
 // waits for it (the fn's second tick lands and FN-COMPLETED is printed), without it the process died first and the
 // fn never reported.
-#include "strata/program/vram_live.hpp"
+#include "saguaro_qfn/program/vram_live.hpp"
 
 #include <atomic>
 #include <chrono>

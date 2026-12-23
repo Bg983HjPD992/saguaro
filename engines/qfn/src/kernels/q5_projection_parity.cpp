@@ -2,9 +2,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "strata/core/mem_route.hpp"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
 #include "ggml.h"
 
 #include <cuda_runtime.h>

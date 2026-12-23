@@ -5,8 +5,8 @@
 // the router's (softmax over the 512 unbiased logits), renormalised over the 10 picked like the native router.  Fewer
 // missed experts to copy over PCIe or compute on the CPU.  Unlike SAGUARO_ROUTE_RESIDENT (a missed tail expert swapped
 // for the best resident one within a logit margin), every rank can move, by an amount the logits decide.
-#include "strata/kernels/route_prior.hpp"
-#include "strata/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/route_prior.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 
 #include <cuda_runtime.h>
 

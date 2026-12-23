@@ -7,10 +7,10 @@
 // Random bytes are valid trellis codes (any 15-bit state indexes the codebook); only the fp16 block scales are set,
 // small enough that the grouped path's SwiGLU output keeps a finite fp16 q8_1 scale.  No model, needs the GPU.
 // The checksum lines ("SUM ...") are what two builds are compared by: same lines, same bits.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

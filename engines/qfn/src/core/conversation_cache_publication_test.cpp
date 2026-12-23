@@ -6,7 +6,7 @@
 // put (this tree's entries_ is a deque of 16-byte shared_ptrs - 32 per libstdc++ block - and serials_/stamps_ are
 // 64 uint64_t/double per block): a block allocation inside a put is exactly what left the deques out of step (and
 // the image moved) before the fix.  Header-only, CPU.
-#include "strata/core/conversation_cache.hpp"
+#include "saguaro_qfn/core/conversation_cache.hpp"
 
 #include <atomic>
 #include <cstdio>

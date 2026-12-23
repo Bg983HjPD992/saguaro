@@ -1,9 +1,9 @@
 // src/core/pinned.cu - P2.S1: the pinned host arena and the parallel expert load.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/pinned.hpp"
-#include "strata/platform/memory.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/core/pin_budget.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/pinned.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
 
 #include <cuda_runtime.h>
 

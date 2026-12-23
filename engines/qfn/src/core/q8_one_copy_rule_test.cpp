@@ -1,8 +1,8 @@
-// src/core/q8_one_copy_rule_test.cpp - the one copy's selection rules (strata/kernels/q8_one_copy_rule.hpp): the model
+// src/core/q8_one_copy_rule_test.cpp - the one copy's selection rules (saguaro_qfn/kernels/q8_one_copy_rule.hpp): the model
 // gate (Qwen4 by default, Flash-Next not - pk1b: its output changed on a P40 - SAGUARO_Q8_ONE_COPY=1 on any model),
 // the gfx12 prompt-MMQ guard (SAGUARO_DENSE_MMQ reads the GGUF layout with no planes reader, HIP-only), and the
 // per-matrix decision native_dense.cpp uploads with.  No GPU.
-#include "strata/kernels/q8_one_copy_rule.hpp"
+#include "saguaro_qfn/kernels/q8_one_copy_rule.hpp"
 
 #include <cstdio>
 

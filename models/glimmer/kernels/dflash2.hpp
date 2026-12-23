@@ -71,7 +71,7 @@
 
 #include "head.hpp"
 
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <cstdint>
 #include <string>

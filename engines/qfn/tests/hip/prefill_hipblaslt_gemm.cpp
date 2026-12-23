@@ -4,15 +4,15 @@
 // two rows. It does NOT check the other rows, and it does not check that hipBLASLt ran the table's solution: an id
 // the library rejects falls back to hipBLASEx and the test still passes. Set SAGUARO_HIPBLASLT_VERBOSE=1 to read the
 // "hipBLASLt summary launches=... fallbacks=..." line.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cuda_runtime.h>
 #include <hip/hip_bfloat16.h>
 #include <hip/hip_fp16.h>
 #include <hipblas/hipblas.h>
 #include <hipblaslt/hipblaslt.h>
 
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 #include "hipblaslt_tuning.hpp"
 
 #include <algorithm>

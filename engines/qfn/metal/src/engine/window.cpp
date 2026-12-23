@@ -26,16 +26,16 @@
 #include "saguaro/mem/mem_worker.hpp"   // (the mem thread: MemWorker)
 #include "../../tests/coop_probe.h"
 
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/layer.hpp"
-#include "strata/core/conversation_cache.hpp"
-#include "strata/core/mem_route.hpp"   // MU-1: the process Ledger the mtl_rt route records into
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/layer.hpp"
+#include "saguaro_qfn/core/conversation_cache.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"   // MU-1: the process Ledger the mtl_rt route records into
 #include "saguaro/mem/reconcile.hpp"   // MU-1 (the P3 exit): the footprint reconcile the engine reports
-#include "strata/core/session.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/core/session.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 #include "platform/mac/mac_memory.hpp"   // MU-5: the macOS samplers' one copy (the window's copies deleted)
 
 #include <algorithm>
@@ -54,7 +54,7 @@
 #include <string>
 #include <sys/mman.h>
 #include <mach/mach.h>
-#include "strata/platform/protocol_out.hpp"
+#include "saguaro_qfn/platform/protocol_out.hpp"
 #include <thread>
 #include <vector>
 #include <mutex>

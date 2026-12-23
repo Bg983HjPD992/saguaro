@@ -25,8 +25,8 @@
 // SAGUARO_MMQ_KQ=1 SAGUARO_MMQ_DIRECT=1); every type is checked only if CMake's SAGUARO_TAB_TEST_TYPES lists it, and a
 // listed type without a table, or an unlisted one with a table, fails.
 // Exit 77 without a CUDA device of sm_75 or newer or without the pointer-table build.
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

@@ -1,7 +1,7 @@
 // vram_park_pick.hpp: q1-rc3-fixes - which idle conversation's VRAM gives way before a VRAM refusal, the
 // admission's own slot included (Paul's 1.3.10-rc3 shape: one conversation, slot 0 keeps turn N, turn N+1 is
 // admitted back into slot 0 and the solo fit needs the room slot 0 holds).
-#include "strata/program/vram_park_pick.hpp"
+#include "saguaro_qfn/program/vram_park_pick.hpp"
 
 #include <cstdio>
 #include <vector>

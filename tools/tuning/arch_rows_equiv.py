@@ -49,10 +49,10 @@ OLD_SOURCES = {
 # The old sources compile against these; if any of them changed since BASE the proof's premise is
 # broken (the old code would not be the old code's code) and the script stops.
 UNCHANGED_HEADERS = (
-    "engines/qfn/include/strata/core/nv_defaults.hpp",
-    "engines/qfn/include/strata/core/arch_defaults.hpp",
-    "engines/qfn/include/strata/core/emulate.hpp",
-    "engines/qfn/include/strata/kernels/gfx_arch.hpp",
+    "engines/qfn/include/saguaro_qfn/core/nv_defaults.hpp",
+    "engines/qfn/include/saguaro_qfn/core/arch_defaults.hpp",
+    "engines/qfn/include/saguaro_qfn/core/emulate.hpp",
+    "engines/qfn/include/saguaro_qfn/kernels/gfx_arch.hpp",
     "src/ds4/ds4_arch_defaults.hpp",
 )
 DRIVER = Path("tools/tuning/arch_rows_equiv_driver.cpp")

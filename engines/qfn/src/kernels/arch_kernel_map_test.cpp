@@ -2,16 +2,16 @@
 // path), printed for the cards the arch-nv-gating plan names - 6.0, 6.1, 7.0, 7.5, 8.6, 8.9, 12.0 (and 12.0's
 // 80+-SM refinement, 1201) - and pinned: a wrong gate shows up here without a card.
 //
-// The answers are the engine's own: strata/kernels/mmvq_il_table.hpp's tables and lookup (native_mmvq.cu launches
-// with them, il_arch_ok asks its arch_allowed) and strata/core/nv_defaults.cpp's exact-switch tables.  The mma /
+// The answers are the engine's own: saguaro_qfn/kernels/mmvq_il_table.hpp's tables and lookup (native_mmvq.cu launches
+// with them, il_arch_ok asks its arch_allowed) and saguaro_qfn/core/nv_defaults.cpp's exact-switch tables.  The mma /
 // BF16 gates of docs/ARCH-NV-GATING.md sections 1-3 are __CUDA_ARCH__ conditions inside the kernels, not table
 // lookups, so they are inventoried there, not printed here.
 //
 // Each scenario re-runs this binary with its own environment (the table switches are read-once statics, as in the
 // engine - sm75_series_test's pattern).
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/nv_defaults.hpp"
-#include "strata/kernels/mmvq_il_table.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
+#include "saguaro_qfn/kernels/mmvq_il_table.hpp"
 
 #include <cstdio>
 #include <cstdlib>

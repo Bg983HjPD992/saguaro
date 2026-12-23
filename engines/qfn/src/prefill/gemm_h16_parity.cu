@@ -7,8 +7,8 @@
 //     build/gemm_h16_parity [--bench]          # on a P100; anywhere else SAGUARO_HGEMM_SM60=force is implied
 //
 // Exit 0: every shape within the gate.  On a P40 / GTX 10 (FP16 at 1/64 rate) it checks correctness only.
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

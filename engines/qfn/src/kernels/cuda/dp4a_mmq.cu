@@ -1,5 +1,5 @@
 // src/kernels/cuda/dp4a_mmq.cu - the Pascal int8 dp4a tiles for the prompt path's routed experts
-// (SAGUARO_MMQ_DP4A=1, include/strata/kernels/dp4a_mmq.hpp).
+// (SAGUARO_MMQ_DP4A=1, include/saguaro_qfn/kernels/dp4a_mmq.hpp).
 //
 // One launch per expert group, the same shapes and tables mmq::Context::run uses (the gathered GGUF blocks or the
 // SAGUARO_MMQ_DIRECT pointer table, the per-expert bounds and the ids scatter): a block owns TILE_ROWS weight rows
@@ -9,7 +9,7 @@
 // chains in int32, FP32 per-sub-block scales - so the numbers are the header's, which the CPU test
 // (src/kernels/dp4a_tile_parity.cpp) pins.  Weights are read once per 32 tokens; that is the whole point against
 // the per-row FP16 dequant path this replaces on a P40.
-#include "strata/kernels/dp4a_mmq.hpp"
+#include "saguaro_qfn/kernels/dp4a_mmq.hpp"
 
 #include "ggml.h"
 

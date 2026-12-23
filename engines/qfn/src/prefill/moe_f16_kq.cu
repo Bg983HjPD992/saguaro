@@ -28,7 +28,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_geo.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 #include "moe_f16_kq.hpp"
 
 #include "moe_f16_common.cuh"

@@ -37,7 +37,7 @@
 #pragma once
 
 #include "saguaro/config/tuning_table_generated.hpp"
-#include "strata/program/vram_park_pick.hpp"
+#include "saguaro_qfn/program/vram_park_pick.hpp"
 
 #include <cstdint>
 #include <string>

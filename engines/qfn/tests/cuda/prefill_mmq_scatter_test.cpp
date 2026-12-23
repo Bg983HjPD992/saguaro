@@ -5,8 +5,8 @@
 // token and token counts that are not multiples of anything.  --bench: both at 2K, 8K and 32K tokens.
 // Also SAGUARO_MMQ_SWIGLU_Q8's fused kernel (mmq::swiglu_quantize) against swiglu / swiglu_scaled + quantize: the same
 // q8_1 bytes for the down product's activations (n_ff 640, split / interleaved / scaled gate-up rows), every layout.
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

@@ -1,7 +1,7 @@
 // Real asynchronous CPU/GPU handoff and graph replay, including changing payloads.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <hip/hip_runtime.h>
-#include "strata/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdio>

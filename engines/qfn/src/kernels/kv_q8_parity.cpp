@@ -9,10 +9,10 @@
 //   4. extreme groups (a value past fp16's range, a lone NaN, an all-NaN group) store finite scales and gather
 //      finite values, a page stored with an inf scale reads as zero codes' lost group, and the FP16 pool's append
 //      holds past-range values to the finite half range (basalt PR 1999's finite hold).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/qsa.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
 
 #include <cuda_runtime.h>
 

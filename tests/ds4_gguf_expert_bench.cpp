@@ -10,7 +10,7 @@
 // experts (default 64).
 #include "../src/ds4/ds4_gguf_cpu.hpp"
 #include "../src/ds4/ds4_pool.hpp"
-#include "maya/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
 
 #include "ggml.h"
 #include "gguf.h"

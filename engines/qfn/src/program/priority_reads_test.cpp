@@ -2,7 +2,7 @@
 // high request decodes or reads, a lower read runs in the gaps (a smaller chunk, a decode share that protects the
 // high rows) and is paused keeping what it read when a high arrives; with no high, or for a high read itself, as
 // today.  Pure - no device, no clock, no environment.
-#include "strata/program/priority_reads.hpp"
+#include "saguaro_qfn/program/priority_reads.hpp"
 
 #include <cstdio>
 

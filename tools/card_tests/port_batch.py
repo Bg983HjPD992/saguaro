@@ -142,7 +142,7 @@ FAMILY_PREFIXES = {
     "ling": ("src/ling/",),
     "minimax": ("src/mm3/",),
     "ik2": ("src/ik2/",),
-    "glm": ("src/core/glm", "src/kernels/cuda/glm", "include/maya/core/glm", "include/maya/spec/",
+    "glm": ("src/core/glm", "src/kernels/cuda/glm", "include/saguaro/core/glm", "include/saguaro/spec/",
             "src/spec/"),
     "metal": ("src/metal/",),
 }

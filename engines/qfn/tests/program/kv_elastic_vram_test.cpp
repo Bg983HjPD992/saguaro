@@ -1,7 +1,7 @@
 // PLAN-kv-elastic-vram: the resident K/V as the lowest-priority borrower of the elastic pool
-// (include/strata/core/kv_elastic_vram.hpp) - the grow / shrink bounds, the longest-active-first order and
+// (include/saguaro_qfn/core/kv_elastic_vram.hpp) - the grow / shrink bounds, the longest-active-first order and
 // its greedy split, and the rate-limit gate.  Header-only rule, no GPU.
-#include "strata/core/kv_elastic_vram.hpp"
+#include "saguaro_qfn/core/kv_elastic_vram.hpp"
 
 #include <chrono>
 #include <cstdio>

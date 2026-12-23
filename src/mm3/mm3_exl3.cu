@@ -27,7 +27,7 @@
 #include <cublas_v2.h>
 #include <mma.h>   // (sm_70 / sm_75: nvcuda::wmma - V100, T4 and RTX 20's tensor cores)
 #endif
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #include <algorithm>
 #include <atomic>

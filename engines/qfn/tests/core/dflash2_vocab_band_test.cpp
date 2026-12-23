@@ -2,7 +2,7 @@
 // vocab band and the per-stream mid-vocab fallback state machine (Strata's 2824b77, PR #9326).
 // Adapted from GPTware TensorFold (Copyright 2026 GPTware / TensorFold contributors, Apache-2.0).
 
-#include "strata/spec/dflash2_vocab_band.hpp"
+#include "saguaro_qfn/spec/dflash2_vocab_band.hpp"
 
 #include <cstdio>
 #include <cstdint>

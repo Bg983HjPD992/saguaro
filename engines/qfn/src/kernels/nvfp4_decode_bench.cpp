@@ -7,8 +7,8 @@
 // Defaults: 40 40 (NVFP4), 64 groups (distinct ~2.7 MB blobs: far past L2), 2 tokens each, 50 iterations.  UD-IQ4_XS's
 // experts: 21 20 (IQ3_S gate/up, IQ4_NL down).  Random bytes: the values are meaningless, the timing is not (the
 // kernels have no data-dependent branches but the NVFP4 scale decode), and the hash is stable for a given build.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
 
 #include <cuda_runtime.h>
 

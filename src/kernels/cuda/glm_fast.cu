@@ -1,17 +1,17 @@
-// src/kernels/cuda/glm_fast.cu - see include/maya/kernels/glm_fast.hpp.
+// src/kernels/cuda/glm_fast.cu - see include/saguaro/kernels/glm_fast.hpp.
 //
 // The dot products are llama.cpp's vecdotq (ggml/src/ggml-cuda/vecdotq.cuh, MIT, third_party/ggml/LICENSE),
 // the same expressions iq_kernels.cu and native_mmvq.cu transcribe; the block structs and codebooks come
 // from ggml-common.h.  Every reduction below is parallel, so the summation ORDER differs from the
 // serial reference kernels - the values agree to float rounding, which the fast-vs-reference check in
 // glm_pack_test pins on the real model.
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_batch.hpp"   // mla_decode_v70 (Volta)
-#include "maya/kernels/exl3.hpp"
-#include "maya/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_batch.hpp"   // mla_decode_v70 (Volta)
+#include "saguaro/kernels/exl3.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
 #include <cstring>   // (the graphs' launch hook below: std::memcpy of a kernel pointer, CUDA and HIP alike)
 #if defined(MAYA_USE_HIP)
-#include "maya/kernels/glm_expert_bench.hpp"
+#include "saguaro/kernels/glm_expert_bench.hpp"
 #endif
 
 #if !defined(MAYA_USE_HIP)
@@ -19,7 +19,7 @@
 #endif
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA

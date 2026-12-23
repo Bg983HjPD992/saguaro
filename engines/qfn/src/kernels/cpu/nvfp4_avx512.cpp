@@ -1,4 +1,4 @@
-// src/kernels/cpu/nvfp4_avx512.cpp - see include/strata/kernels/cpu/nvfp4_avx512.hpp.
+// src/kernels/cpu/nvfp4_avx512.cpp - see include/saguaro_qfn/kernels/cpu/nvfp4_avx512.hpp.
 //
 // Per 64-value block, once: the 64 E2M1 codes in element order, their magnitudes from |kvalues_fp4| (0..12, the
 // doubled E2M1 values), a sign mask (code bit 3), and the four sub-block scales. Per token: the sign moves onto the
@@ -7,7 +7,7 @@
 // CPU one (ggml-impl.h ggml_ue4m3_to_fp32): halved for the doubled table, 0x7F read as 0.
 //
 // Needs AVX512F/BW/VL and VNNI - what cpu_avx512_ok() checks before anything here is called.
-#include "strata/kernels/cpu/nvfp4_avx512.hpp"
+#include "saguaro_qfn/kernels/cpu/nvfp4_avx512.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP

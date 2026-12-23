@@ -4,7 +4,7 @@
 //
 //   glm_mv_nt_test           the parity checks (ctest; with SAGUARO_GLM_MV_GENERIC=1 too: the generic kernel only)
 //   glm_mv_nt_test --bench   the time of one Q6_K 4096 x 12288 GEMV (the dense FFN's gate) for 1..8 activations
-#include "maya/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
 
 #include "ggml.h"
 

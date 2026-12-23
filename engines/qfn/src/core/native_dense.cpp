@@ -1,17 +1,17 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: hc_p40 / qkv_packed (was SAGUARO_HC_P40 / SAGUARO_QKV_PACKED)
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/native_dense.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: hc_p40 / qkv_packed (was SAGUARO_HC_P40 / SAGUARO_QKV_PACKED)
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/native_dense.hpp"
 #include <cstdlib>
-#include "strata/core/weights.hpp"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/dequant_bf16.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/q8_one_copy_rule.hpp"
-#include "strata/platform/memory.hpp"
+#include "saguaro_qfn/core/weights.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/q8_one_copy_rule.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
 
 #include <cuda_runtime.h>
 #include <algorithm>

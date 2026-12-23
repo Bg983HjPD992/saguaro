@@ -15,9 +15,9 @@
 // native_q8_0_planes_register as the matrix's pointer - native_mmvq_il must decline that key (the interleaved kernel
 // would walk the planes as GGUF Q80Blocks) and give native_mmvq's bits, with the kernel's counter untouched, while a
 // two-copy GGUF key beside it keeps taking the kernel (run_one_copy; the rule's pure half is q8il_one_copy_select_test).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

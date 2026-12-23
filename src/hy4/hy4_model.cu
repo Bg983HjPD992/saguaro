@@ -28,8 +28,8 @@
 #include "ds4/ds4_lt.hpp"
 #include "../ds4/ds4_pcie.hpp"
 #include "../core/vram_late.hpp"   // (#1026: the reserve held for the whole run)
-#include "maya/program/prompt_chunks.hpp"   // (PF1: a forward's equal chunks)
-#include "maya/core/granule_arena.hpp"   // (G3: the streamed host rows' granule arena, the GLM P125g pattern)
+#include "saguaro/program/prompt_chunks.hpp"   // (PF1: a forward's equal chunks)
+#include "saguaro/core/granule_arena.hpp"   // (G3: the streamed host rows' granule arena, the GLM P125g pattern)
 #include "hy4_elastic.hpp"               // (G3: the elastic K/V's byte spans and backing regions)
 #include "hy4_conv.hpp"                  // (H5: the saved conversations' file arithmetic, no GPU)
 
@@ -4604,7 +4604,7 @@ struct Model::Impl {
     // released.  The forms this card has never refused: a grant that starts at the reservation's own base (the
     // first grow of every reservation, every sweep since G12) and - per QFN's gfx1201 runs, whose commit_run
     // grants one hipMemSetAccess over a run of freshly mapped chunks, one separate allocation each
-    // (engines/qfn/include/strata/core/vmm.hpp:95-118, engines/qfn/src/core/vmm.cpp:397-415) - a range
+    // (engines/qfn/include/saguaro_qfn/core/vmm.hpp:95-118, engines/qfn/src/core/vmm.cpp:397-415) - a range
     // covering several whole allocations.  The prefix
     // grant is both: it covers every mapping of the reservation whole, starts at the first mapping's start, and
     // re-grants the older mappings (documented as allowed on CUDA and HIP).  For the first grow (off 0) it is
@@ -11555,7 +11555,7 @@ struct Model::Impl {
     }
     // (HY4_PP) Model::forward's chunks of n tokens, as its loop makes them: the last the last min(n, E) tokens, the
     // ones before it E each - the one before the last maybe short (n = 4097: 1 then 4096).  E: PF1's equal chunk of at
-    // most Tc (maya/program/prompt_chunks.hpp; a short one under 1024 tokens kept, else every chunk equal)
+    // most Tc (saguaro/program/prompt_chunks.hpp; a short one under 1024 tokens kept, else every chunk equal)
     static int fwd_chunk(int n, int Tc) { return (int) std::max<int64_t>(1, maya::program::even_chunk(n, Tc)); }
     static void pp_chunks(int n, int Tc, std::vector<int>& cT) {
         cT.clear();

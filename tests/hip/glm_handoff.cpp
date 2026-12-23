@@ -1,8 +1,8 @@
 // Exercise Maya's actual fused routing request/response without loading weights.
 // CPU polling must see the signal and payload without a driver query or sync.
 #include <hip/hip_runtime.h>
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_batch.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
 
 #include <algorithm>
 #include <chrono>

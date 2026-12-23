@@ -8,8 +8,8 @@
 // fixtures, no GPU, no model: the family's INT4-g32 decode and the golden-parity tests live in
 // models/glimmer/tests/.  The device backend's reductions are per backend (gdp.hpp's note); this test
 // pins the CPU twin, which is the side the goldens hold.
-#include "maya/kernels/glimmer_attn.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <cstdint>

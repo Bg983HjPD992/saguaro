@@ -1,11 +1,11 @@
 // @rule PERS-3
 // @rule LIFE-12
 // tests/session_cap_test.cpp - the saved-conversation folder's cap, one policy for every engine
-// (include/maya/program/session_cap.hpp).  The pure rules (cap_of, plan_room, cap_setting), then one folder per
+// (include/saguaro/program/session_cap.hpp).  The pure rules (cap_of, plan_room, cap_setting), then one folder per
 // engine's file naming run through the same cases on real files in $TMPDIR, measured through the stat seam (file
 // sizes as written: on ZFS st_blocks lags the write and lz4 compresses it away) and the disk seam (a disk of a set
 // size).  Run it with TMPDIR on tmpfs and on ZFS.
-#include "maya/program/session_cap.hpp"
+#include "saguaro/program/session_cap.hpp"
 
 #include <chrono>
 #include <cstdio>

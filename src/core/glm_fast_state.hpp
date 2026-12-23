@@ -3,12 +3,12 @@
 // Not a public header: glm_model.cu also uses it to reset request-local routing errors.
 #pragma once
 
-#include "maya/core/glm_model.hpp"
-#include "maya/core/granule_arena.hpp"
-#include "maya/core/remote_experts.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_kv_stream.hpp"
-#include "maya/kernels/cpu/native_expert.hpp"
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/core/granule_arena.hpp"
+#include "saguaro/core/remote_experts.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_kv_stream.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
 #include "glm_memory.hpp"
 #include "glm_layer_graphs.hpp"
 

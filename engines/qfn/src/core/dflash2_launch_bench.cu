@@ -1,7 +1,7 @@
 // src/core/dflash2_launch_bench.cpp - what a dependent kernel costs inside a captured graph on this GPU: N tiny kernels in a chain, and N kernels of 256 blocks.
 //
 //     dflash2_launch_bench [n=100]
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cuda_runtime.h>
 
 #include <chrono>

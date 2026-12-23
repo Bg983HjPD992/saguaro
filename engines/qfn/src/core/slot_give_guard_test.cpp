@@ -1,4 +1,4 @@
-// P124e (round 10, manager card): the SAGUARO_DEBUG_SLOT_GUARD crossing check (include/strata/core/
+// P124e (round 10, manager card): the SAGUARO_DEBUG_SLOT_GUARD crossing check (include/saguaro_qfn/core/
 // slot_give_guard.hpp) - a give of an expert-cache slot or chunk against (a) the ACTIVE prompt loan
 // [p.first_now, slots) of every part on that cache and (b) the region the OTHER give-way already handed out.
 // The card's two scenarios, run against the pure check: the loan re-sized after setup (a give that reaches
@@ -6,7 +6,7 @@
 // region).  The line must name the path, the slots/chunks and who owns them - the card run reads the culprit
 // off one line of the core's log.  No GPU, no abort in-process: the crossing itself is tested through the
 // report (which prints and returns true); the abort is the caller's std::abort of that same line.
-#include "strata/core/slot_give_guard.hpp"
+#include "saguaro_qfn/core/slot_give_guard.hpp"
 
 #include <algorithm>
 #include <cstdio>

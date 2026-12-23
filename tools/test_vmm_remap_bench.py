@@ -3,7 +3,7 @@ toolkit, no GPU, nothing run.  The tool (tools/bench/vmm_remap_bench.cu) is buil
 (tools/bench/README.md); what this pins here is what a worktree run CAN verify:
 
   * the HIP build's name contract - every cuda* name the file compiles under MAYA_USE_HIP has a mapping in
-    include/maya/hip_compat (check_hip_compat.py's own scans, pointed at the file: its folder is outside the
+    include/saguaro/hip_compat (check_hip_compat.py's own scans, pointed at the file: its folder is outside the
     repo-wide scan's src/include/tests), no void* arithmetic (G12), no inline PTX, no CUDA-only header, no
     clock64() outside a CUDA branch (ROCm has none - the spin is wall_clock64()*10 under MAYA_USE_HIP);
   * the bars are section 20's, untuned, and the defaults are the plan's: the five granule counts, the four
@@ -43,10 +43,10 @@ def stripped() -> str:
 
 
 class HipCompat(unittest.TestCase):
-    """check_hip_compat's scans over the tool: the AMD build compiles it through include/maya/hip_compat."""
+    """check_hip_compat's scans over the tool: the AMD build compiles it through include/saguaro/hip_compat."""
 
     def test_every_cuda_name_the_hip_build_compiles_is_mapped(self):
-        have = C.mapped_names(REPO / "include" / "maya" / "hip_compat")
+        have = C.mapped_names(REPO / "include" / "saguaro" / "hip_compat")
         bad = []
         for no, line in C.hip_lines(stripped()):
             for name in C.NAME.findall(line):
@@ -185,7 +185,7 @@ class Readme(unittest.TestCase):
     def test_mortar_builds_through_the_compat_header(self):
         self.assertIn("--offload-arch=gfx1201", self.readme)
         self.assertIn("-DMAYA_USE_HIP=1", self.readme)
-        self.assertIn("-Iinclude/maya", self.readme)
+        self.assertIn("-Iinclude/saguaro", self.readme)
         self.assertIn("--device 0 --csv scratch/vmm_remap_mortar.csv", self.readme)
 
     def test_the_builds_carry_the_shared_core(self):
@@ -196,7 +196,7 @@ class Readme(unittest.TestCase):
         self.assertIn("-Iengines/qfn/include", self.readme)
         self.assertIn("-Iruntime/mem/include", self.readme)
         self.assertIn("-DSAGUARO_USE_HIP=1", self.readme)
-        self.assertIn("-Iinclude/maya/hip_compat", self.readme)
+        self.assertIn("-Iinclude/saguaro/hip_compat", self.readme)
 
     def test_windows_is_later_by_rule(self):
         self.assertIn("pointer tables by rule", self.readme)
@@ -212,7 +212,7 @@ class Readme(unittest.TestCase):
         self.assertIn("-arch=sm_75", s)
         self.assertIn("--offload-arch=gfx1201", s)
         self.assertIn("-DMAYA_USE_HIP=1", s)
-        self.assertIn("-Iinclude/maya", s)
+        self.assertIn("-Iinclude/saguaro", s)
         self.assertIn("engines/qfn/src/core/vmm.cpp", s)   # the adoption's build carries the engine's VMM layer
 
 

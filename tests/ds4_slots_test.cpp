@@ -1,5 +1,5 @@
 // tests/ds4_slots_test.cpp - bl11: maya-ds4 --serve's conversation slot table and its state rules
-// (src/ds4/ds4_slots.hpp) against a real BgWriter (include/maya/program/bg_writer.hpp): ram -> writing -> disk,
+// (src/ds4/ds4_slots.hpp) against a real BgWriter (include/saguaro/program/bg_writer.hpp): ram -> writing -> disk,
 // take while writing (claim stops the write, the RAM copy stays), drop while writing, claim after the write
 // finished (the file is complete, the slot commits), a failed write's slot drops, and the cap loop's pick
 // (lru_ram) skips a writing slot so it is never resubmitted.  Pure C++, no CUDA, no model: fake write fns and
@@ -7,7 +7,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "maya/program/bg_writer.hpp"
+#include "saguaro/program/bg_writer.hpp"
 
 #include "../src/ds4/ds4_slots.hpp"
 

@@ -14,7 +14,7 @@
 #include "glimmer/kernels/glm_tp.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <unistd.h>
 

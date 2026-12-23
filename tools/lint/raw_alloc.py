@@ -19,8 +19,8 @@ the other engines at their P7 ports.  runtime/mem is the ledger's own home ("out
 
 Exempt by design - the ledger's boundary, not allowlist entries (engines/qfn left the allowlist in
 P2, so an entry here would contradict MEM-1's "only shrinks"):
-  engines/qfn/include/strata/core/mem_route.hpp    the route: the one place qfn calls the raw names
-  engines/qfn/include/strata/platform/hip_compat/  the name mapping itself (ARCH 14 / 17.1)
+  engines/qfn/include/saguaro_qfn/core/mem_route.hpp    the route: the one place qfn calls the raw names
+  engines/qfn/include/saguaro_qfn/platform/hip_compat/  the name mapping itself (ARCH 14 / 17.1)
   engines/qfn/metal/                               the Metal project: its own backend (ARCH 17.1)
   engines/qfn/third_party/                         vendored code
 
@@ -42,12 +42,12 @@ TOKENS = (
 )
 
 EXEMPT_DIRS = (
-    "engines/qfn/include/strata/platform/hip_compat/",
+    "engines/qfn/include/saguaro_qfn/platform/hip_compat/",
     "engines/qfn/metal/",
     "engines/qfn/third_party/",
 )
 EXEMPT_FILES = (
-    "engines/qfn/include/strata/core/mem_route.hpp",
+    "engines/qfn/include/saguaro_qfn/core/mem_route.hpp",
 )
 EXTS = (".c", ".cc", ".cpp", ".cu", ".cuh", ".h", ".hh", ".hpp", ".mm", ".m")
 SCAN_DIR = "engines"
@@ -198,7 +198,7 @@ def main(argv=None):
               f"(engines/qfn routes through strata::mem_route, runtime/mem is its home)")
     if violations:
         print(f"raw_alloc: {len(violations)} raw allocation call(s) under engines/ - route them "
-              f"(see engines/qfn/include/strata/core/mem_route.hpp) or allowlist them "
+              f"(see engines/qfn/include/saguaro_qfn/core/mem_route.hpp) or allowlist them "
               f"(tools/lint/raw_alloc_allow.txt: path<TAB>phase<TAB>reason)")
         return 1
     return 0

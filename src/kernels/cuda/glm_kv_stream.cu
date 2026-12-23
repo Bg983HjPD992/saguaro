@@ -1,5 +1,5 @@
-// src/kernels/cuda/glm_kv_stream.cu - see include/maya/kernels/glm_kv_stream.hpp.
-#include "maya/kernels/glm_kv_stream.hpp"
+// src/kernels/cuda/glm_kv_stream.cu - see include/saguaro/kernels/glm_kv_stream.hpp.
+#include "saguaro/kernels/glm_kv_stream.hpp"
 
 #include <cuda_runtime.h>
 

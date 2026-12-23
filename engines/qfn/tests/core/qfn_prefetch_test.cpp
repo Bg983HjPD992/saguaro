@@ -5,7 +5,7 @@
 // solo gate (more than one conversation decoding: the ask hands nothing) plus the lane-plan list (the CPU
 // lane's own recents, no heat).  The copy and the hit path are ForesightSwap's (its rules are its own); what the
 // test pins is what the guess decides.
-#include "strata/core/qfn_prefetch.hpp"
+#include "saguaro_qfn/core/qfn_prefetch.hpp"
 
 #include <cstdio>
 #include <vector>

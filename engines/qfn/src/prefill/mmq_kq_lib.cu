@@ -5,11 +5,11 @@
 // P100).  Here they load only when moe_mmq.cu opens this library - for a model with these experts, before the expert
 // cache is sized - and never otherwise.  The library has its own copy of ggml_cuda_host.cu's symbols and of the static
 // CUDA runtime; it works in the engine's context on the stream it is given.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "common.cuh"
 #include "mmq.cuh"
 
-#include "strata/prefill/mmq_kq_abi.hpp"
+#include "saguaro_qfn/prefill/mmq_kq_abi.hpp"
 
 #include <mutex>
 

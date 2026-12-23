@@ -1,7 +1,7 @@
 // src/ds4/ds4_gguf_cpu.cpp - a GGUF's MXFP4 experts on the CPU lane (see ds4_gguf_cpu.hpp).
 #include "ds4_gguf_cpu.hpp"
 
-#include "maya/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
 
 #include <algorithm>
 #include <chrono>

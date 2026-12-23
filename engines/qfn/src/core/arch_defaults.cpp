@@ -1,7 +1,7 @@
-// src/core/arch_defaults.cpp - see include/strata/core/arch_defaults.hpp.
-#include "strata/core/arch_defaults.hpp"
+// src/core/arch_defaults.cpp - see include/saguaro_qfn/core/arch_defaults.hpp.
+#include "saguaro_qfn/core/arch_defaults.hpp"
 
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 #include "saguaro/config/arch_rows_generated.hpp"
 
 #include <cstdio>

@@ -1,7 +1,7 @@
-// The batch window's row layout (include/strata/core/batch_rows.hpp): plain one-row slots, a slot's contiguous group of
+// The batch window's row layout (include/saguaro_qfn/core/batch_rows.hpp): plain one-row slots, a slot's contiguous group of
 // proposed rows (--batch-mtp), the hand-off capacity of a layer split's stages, and (P124w) the bound of a window's rows
 // against each elastic slot session's backed cells.  Header-only, CPU.
-#include "strata/core/batch_rows.hpp"
+#include "saguaro_qfn/core/batch_rows.hpp"
 
 #include <cstdio>
 #include <cstdlib>

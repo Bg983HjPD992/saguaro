@@ -1,4 +1,4 @@
-#include "strata/program/slot_grid.hpp"
+#include "saguaro_qfn/program/slot_grid.hpp"
 
 #include <cstdio>
 #include <vector>

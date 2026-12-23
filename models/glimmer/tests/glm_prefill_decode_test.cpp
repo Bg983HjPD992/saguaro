@@ -10,7 +10,7 @@
 // reference) and glm_prefill_ref_test's (the tiny goldens).  gqa 2, head 64, a prompt that exercises the
 // causal edge at both ends.
 #include "glimmer/kernels/glm_attn.hpp"
-#include "maya/kernels/glimmer_prefill.hpp"
+#include "saguaro/kernels/glimmer_prefill.hpp"
 
 #include <cmath>
 #include <cstdint>

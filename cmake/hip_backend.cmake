@@ -118,7 +118,7 @@ endif()
 # HIP's link step produces a PIE; make Strata and ggml objects PIC for the ROCm linker.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(MAYA_HIP_COMPAT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include/maya/hip_compat")
+set(MAYA_HIP_COMPAT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include/saguaro/hip_compat")
 add_library(maya_hip_runtime INTERFACE)
 target_include_directories(maya_hip_runtime BEFORE INTERFACE
   "${MAYA_HIP_COMPAT_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")

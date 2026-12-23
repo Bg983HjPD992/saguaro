@@ -1,7 +1,7 @@
-// src/prefill/gemm.cu - see include/maya/prefill/gemm.hpp.
-#include "maya/prefill/gemm.hpp"
-#include "maya/kernels/dequant_bf16.hpp"
-#include "maya/prefill/failure.hpp"
+// src/prefill/gemm.cu - see include/saguaro/prefill/gemm.hpp.
+#include "saguaro/prefill/gemm.hpp"
+#include "saguaro/kernels/dequant_bf16.hpp"
+#include "saguaro/prefill/failure.hpp"
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
@@ -37,7 +37,7 @@ namespace maya::prefill {
 namespace {
 
 // A failed cuBLAS call (an allocation, most of the time) ends this request, not the process: the reason is thrown
-// and the caller turns it into an error for the request (include/maya/prefill/failure.hpp).
+// and the caller turns it into an error for the request (include/saguaro/prefill/failure.hpp).
 void ck(cublasStatus_t s, const char* what) {
     if (s != CUBLAS_STATUS_SUCCESS) {
         std::fprintf(stderr, "prefill gemm: %s: cuBLAS status %d\n", what, (int) s);

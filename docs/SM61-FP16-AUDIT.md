@@ -20,7 +20,7 @@ The two Pascal parts run packed `half2` FMA at opposite ends of the range:
 So on a P40 every FP16 product is ~64x more expensive than the same FP32 FMA, while `dp4a` and FP32 are full rate. An
 sm_61 build targets compute 6.1 (`CMakeLists.txt:319`, "a native build on a Tesla P40, as saguaro.py's arch_setting()
 asks for below sm_75"; `CMakeLists.txt:1057`, "6.0 has no DP4A and stays refused"), so the quantized kernels take the
-native `__dp4a` path (`engines/qfn/include/strata/kernels/dp4a.hpp:27-43`: the VMAD fallback is `__CUDA_ARCH__ < 610`,
+native `__dp4a` path (`engines/qfn/include/saguaro_qfn/kernels/dp4a.hpp:27-43`: the VMAD fallback is `__CUDA_ARCH__ < 610`,
 sm_60 only). The design rule the tree already follows: **FP16 arithmetic is for the P100; the P40 runs FP32 / dp4a.**
 This audit confirms the rule holds everywhere.
 

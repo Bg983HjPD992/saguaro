@@ -1,5 +1,5 @@
 // src/kernels/cpu/iq_avx1.cpp - GLM's native expert rows on AVX-only CPUs: the shared AVX1 kernels (iq_avx1_kern.inc).
-#include "maya/kernels/cpu/iq_avx1.hpp"
+#include "saguaro/kernels/cpu/iq_avx1.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
@@ -22,7 +22,7 @@ bool iq128_supported(int) noexcept { return false; }
 void iq128_rows(int, const uint8_t*, size_t, int, const void* const*, int, float* const*, int, int) {}
 #else
 namespace {
-#include "maya/kernels/cpu/iq_avx1_kern.inc"
+#include "saguaro/kernels/cpu/iq_avx1_kern.inc"
 }  // namespace
 
 bool cpu_avx1_only() noexcept {

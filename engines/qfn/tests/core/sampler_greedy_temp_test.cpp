@@ -1,11 +1,11 @@
 // Strata #9485's greedy normalization, host side: the one test every temperature decision in the engine reads
-// (include/strata/kernels/sampler.hpp's sampler_greedy_request, over kSampleTempFloor) - the routing in
+// (include/saguaro_qfn/kernels/sampler.hpp's sampler_greedy_request, over kSampleTempFloor) - the routing in
 // src/kernels/cuda/sampler.cu, the serve path's per-request flag in src/program/generate.cpp, the verifier's
 // sampled decision in src/core/verify.cpp and the drafter's coupled gate in src/core/mtp.cpp all call it, so
 // pinning it pins all of them.  The plan's cases: temperature 0, NaN and the subnormal 1e-40 are greedy (the
 // kernel's argmax for them is sampler_parity's fixture 19); above the floor the decision is exactly what it
 // was before the fix, so no sampled request changes.  Header-only, CPU, no device.
-#include "strata/kernels/sampler.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
 
 #include <cfloat>
 #include <cmath>

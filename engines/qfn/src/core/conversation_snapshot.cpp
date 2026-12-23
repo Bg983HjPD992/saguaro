@@ -1,6 +1,6 @@
-#include "strata/core/conversation_snapshot.hpp"
-#include "strata/core/host_copy.hpp"
-#include "strata/kernels/kv_q4.hpp"
+#include "saguaro_qfn/core/conversation_snapshot.hpp"
+#include "saguaro_qfn/core/host_copy.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
 #include "conversation_checked.hpp"
 #include "conversation_copy.hpp"
 #include <cuda_runtime.h>
@@ -18,10 +18,10 @@
 #include <condition_variable>
 #include <mutex>
 #include <cstdio>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 namespace strata::metal_engine {
 // The Metal decode window (metal/src/engine/window.cpp) holds the QSA layers' K/V itself; the session's own K/V
 // buffers are given back at load.  This hands out the window's CPU-visible buffers for one of the session's QSA
@@ -207,7 +207,7 @@ bool host_end_is_cpu(const QsaState& st) {
 #endif
     return st.host_elastic < 0 || !qsa_host_elastic_prefix();
 }
-using conversation_detail::CopyJob;   // (and the worker itself: strata/core/host_copy.hpp, X3)
+using conversation_detail::CopyJob;   // (and the worker itself: saguaro_qfn/core/host_copy.hpp, X3)
 using conversation_detail::park_fast;
 // jobs whose both ends are host memory, together 64 MiB or more, on N threads (default 8; 0 / 1: off).  The parked
 // image's buffers are 16 MiB segments, so a K/V part arrives as many jobs (one memcpy runs at one core's DDR3 speed).

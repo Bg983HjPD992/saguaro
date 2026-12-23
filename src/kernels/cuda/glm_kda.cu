@@ -19,7 +19,7 @@
 //              RMS, then the normed-and-gated write.
 //
 // All arithmetic f32; the parity harness holds the kernels to ref/glm.py's f64 loop at f32 tolerance.
-#include "maya/kernels/glm_kda.hpp"
+#include "saguaro/kernels/glm_kda.hpp"
 
 #include <cuda_runtime.h>
 

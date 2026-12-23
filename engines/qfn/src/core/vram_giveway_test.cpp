@@ -1,10 +1,10 @@
 // @rule MEM-9
-// The VRAM give-way when another process takes the card (include/strata/core/vram_giveway.hpp, PLAN-qe4-vram-giveway,
+// The VRAM give-way when another process takes the card (include/saguaro_qfn/core/vram_giveway.hpp, PLAN-qe4-vram-giveway,
 // idea 5 of the k5 survey): free VRAM under the trigger -> the expert cache gives chunks to the driver in steps;
 // free VRAM back above the band top -> the cache maps them back and refills; a give-way whose bytes never show up
 // stops being asked after two rounds.  Pure policy, like giveback_policy_test: the serve settle (generate.cpp,
 // elastic_idle -> giveway_step) does the sampling and the calls.
-#include "strata/core/vram_giveway.hpp"
+#include "saguaro_qfn/core/vram_giveway.hpp"
 
 #include <cstdio>
 #include <cstdlib>
