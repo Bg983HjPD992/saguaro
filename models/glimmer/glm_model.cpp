@@ -222,15 +222,18 @@ struct Work {
     }
 };
 
-// SAGUARO_GLM_TP_FUSE: the fused TP collective's one switch (read here, the model's build_comms;
-// models/ is outside serve/env_switches.py's scan).  =1 runs every TP group's sum as the
-// fused reduce-scatter + all-gather (glm_tp_comm.hpp's reduce_chunk / complete_chunk - DS4's ar_rs shape,
-// PLAN-gl-speed-collectives); unset or any other value keeps today's all-reduce (push_reduce /
-// complete_reduce), byte for byte.  The two paths land the same bits (the sum is glm_tp_sum's one body in
-// member order either way), so greedy output is identical - the switch is the card A/B's compare arm.
+// GLM_TP_FUSE: the fused TP collective's one switch - the family's own prefix, the way the model families
+// name theirs (NEMOCHONK_* in nemochonk): the SAGUARO_* registration (check_env_ban's allowlist,
+// serve/env_switches.py's scan) covers src/ and engines/ only, so a models/ read carries none of it - and
+// must not wear the prefix (rc2-windows-nc-gl step 4, F5: this switch wore it, registered nowhere).  =1 runs
+// every TP group's sum as the fused reduce-scatter + all-gather (glm_tp_comm.hpp's reduce_chunk /
+// complete_chunk - DS4's ar_rs shape, PLAN-gl-speed-collectives); unset or any other value keeps today's
+// all-reduce (push_reduce / complete_reduce), byte for byte.  The two paths land the same bits (the sum is
+// glm_tp_sum's one body in member order either way), so greedy output is identical - the switch is the card
+// A/B's compare arm.
 bool fused_tp_switch() {
     static const bool on = [] {
-        const char* v = std::getenv("SAGUARO_GLM_TP_FUSE");
+        const char* v = std::getenv("GLM_TP_FUSE");
         return v != nullptr && v[0] == '1';
     }();
     return on;
@@ -950,7 +953,7 @@ struct GlimmerModel::Impl {
 
     // The stage's all-reduce of buffer b (m slots x E) in member order: every member pushes, then every
     // member completes (the concurrency the per-card streams give; one host thread drives the group).
-    // Under SAGUARO_GLM_TP_FUSE the sum runs as the fused reduce-scatter + all-gather (PLAN-gl-speed-
+    // Under GLM_TP_FUSE the sum runs as the fused reduce-scatter + all-gather (PLAN-gl-speed-
     // collectives, DS4's ar_rs shape): the same push phase, then a reduce_chunk phase (every member sums
     // its own chunk in member order and pushes that chunk-sum to every peer) and a complete_chunk phase
     // (every member gathers the peers' chunk-sums) - three push-then-complete rounds, so no member ever

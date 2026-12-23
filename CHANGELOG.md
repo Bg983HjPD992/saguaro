@@ -164,6 +164,26 @@ on every host, not release candidates.
   stale lines); the gate's steps clean up the session saves they write and refuse a full disk before the card
   protocol (a full disk no longer fails a later step with a misleading "auto session cap 0 MiB"); and the
   long-context check runs with thinking off.
+- **NemoChonk's decode GEMVs take per-card interleaved-decode tables (`NEMOCHONK_MMVQ_IL`, on).** The tables
+  (the port of QFN's, [docs/MMVQ_IL_TABLE.md](docs/MMVQ_IL_TABLE.md)) give every quant type its measured
+  rows-a-warp shape - on the T4 the grouped experts' GEMV runs 76 -> 131 and 91 -> 148 GB/s - and every cell
+  is bitwise the old fixed-geometry dispatch's output: the table is speed alone. The P40's and the RX 9070 XT's
+  tables are design defaults until the on-card sweep reads them. `NEMOCHONK_MMVQ_IL=0` forces the old kernels
+  everywhere (the tables, the per-type row overrides and the tune hook all decline).
+- **Glimmer's decode GEMVs take the MMVQ route (`SAGUARO_GLM_MMVQ`, on).** The bandwidth-bound decode path:
+  the route's decision is a pure function the CPU test pins
+  (models/glimmer/tests/glm_mmvq_route_test.cpp), in QFN's verify's call shape; the head and the f32-activation
+  gemv entry keep their own kernels. `SAGUARO_GLM_MMVQ=0` keeps the per-row kernel for every decode GEMV (the
+  card A/B's old-kernel arm).
+- **NemoChonk's decode chain is fused (`NEMOCHONK_GDP_FUSED`, on).** The decode step's conv / silu / split /
+  l2 / beta / decay chain and the per-position step loop run in one prep + one step launch, the state in
+  registers and the window's snapshots from inside (R2's fused section, kernels/gdp.hpp). The plain chain is
+  bitwise the same output (tests/gdp_fused_test.cpp); `NEMOCHONK_GDP_FUSED=0` forces it.
+- **NemoChonk's verify rollback rewinds the state by replay (`NEMOCHONK_GDP_ROLLBACK`, on).** The rollback
+  rewinds the model's GDP state by replaying the scan over the window's staged scan inputs, not by per-position
+  D2D state snapshots (N2, ExLlamaV3's gated_delta_net shape); the two are bitwise the same (gdp_replay_test),
+  and a geometry too narrow to stage the inputs keeps the snapshot path on its own.
+  `NEMOCHONK_GDP_ROLLBACK=snapshot` forces the old snapshot path everywhere (the A/B's arm).
 
 **1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
