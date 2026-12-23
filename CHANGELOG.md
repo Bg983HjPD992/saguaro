@@ -73,10 +73,9 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
   every push now finds such names. One log text changed: `ik2::k::pascal::` is now `ik2::k::pascal60::`.
 - **Tesla P40: about 5 % faster again in the Qwen engine than beta.2 and later** (#30; measured on two P40s, reading and
   writing alike). A compiler flag meant for the other engines had reached it.
-- **Tesla P40: Qwen4's grouped expert kernel gives the same answers as with the kernel switched off.** Before, it added
-  the same terms in another order. The faster
-  kernels for Q5_K and Q6_K experts (`p40_expert`) are on by default: without them a P40 loses 14-22 % of its answer
-  speed (#34). They can pick another word on a near-tie; `"p40_expert": false` in the `"settings"` block turns them off.
+- **Tesla P40: the faster expert kernels are on by default** (`p40_expert`; Qwen4's Q5_K and Q6_K experts). Without them a
+  P40 loses 14-22 % of its answer speed (#34). They add the same terms in another order, so a near-tie can pick another
+  word. `"p40_expert": false` in the `"settings"` block turns them off; then the answers match the plain kernel's.
 
 - **No expert is left out unless you ask for it.** A config with one conversation at a time could skip rarely used
   experts that were not in VRAM, on NVIDIA cards and the RX 9070 series (also in 1.3.x). On a Tesla P40 that changed a
