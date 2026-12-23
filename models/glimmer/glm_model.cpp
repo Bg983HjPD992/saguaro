@@ -246,6 +246,31 @@ struct Work {
 //     rows x width, and the walk runs the placement's members over the step's slots, so the drafted
 //     rows verify on any layout (the TP2 x 2 rows are glm_layout_test's: its proposals equal the one
 //     card's, two rows x width 2 included).
+// The block and the taps are upstream's, ported (PLAN-gl-dflash2-e2e's citation list):
+//   * block 16 = anchor + 15 masks: llama.cpp's draft-dflash / draft-dflash2 spec types
+//     (common/speculative.cpp:78,80 - MIT) lay the block as [dp.id_last, mask x n_draft] at positions
+//     n..n + n_draft (:1352-1356) with dp.id_last the target's freshest sample - the corrected token
+//     after verify, or the first after prefill (:809-812) - matching EAGLE3's (token[P+1], g_embd[P]);
+//     propose() here places r.anchor at pos 0 through d->block(nullptr, 0, r.row.pos, r.anchor, fn),
+//     max_drafts() = block - 1 = 15.
+//   * target-feature taps: llama.cpp's muse-glimmer.cpp:81 registers t_layer_inp[il] = inpL - the
+//     residual stream ENTERING the tap layer, before its norm (src/models/muse-glimmer.cpp - MIT), and
+//     speculative.cpp:605 marks the target's tap layers with llama_set_embeddings_layer_inp; :1011,1153
+//     are the device-buffer variant (inject the target's features from the target's device buffer
+//     instead of host copies, LLAMA_DFLASH_DEV). The walk's tap copy below is that injection onto our
+//     own scratch (the d2d of the entering residual into the drafter member's B_TAPS), fed to the
+//     drafter's ring by feed_drafter's df2->context(); the library's kernels are dflash2.cpp's
+//     (src/models/dflash2.cpp - MIT). The same features ride the spec elsewhere: vLLM's dflash2
+//     speculator hands the target's hidden_states to the candidate generator and the selector
+//     (vllm/v1/worker/gpu/spec_decode/dflash2/speculator.py:266-281 - Apache-2.0), SGLang's dflash op
+//     strides them per tap (sglang/python/sglang/kernels/ops/speculative/dflash.py:640-677 -
+//     Apache-2.0), ExLlamaV3 taps the layer output on its export basis - hidden_states[id + 1] =
+//     output of layer id, tap_shift 0, "raw taps accept 3.00 tok/round"
+//     (exllamav3/architecture/dflash2.py:25-26,42-43 + muse_glimmer_assistant.py:14-17 - MIT) - and
+//     mistral.rs's dflash module states the no-rollback rule this comment relies on
+//     (mistralrs-core/src/speculative/dflash/mod.rs:5-7 - MIT). Our basis is llama.cpp's: the family's
+//     golden is generated through the same API (tools/glimmer/llama_ref.cpp:227-228,262 registers the
+//     target's t_layer_inp taps), so the two agree by construction.
 // The acceptance per position is the loop's to log (llama.cpp's n_acc_tokens_per_pos's shape,
 // speculative.cpp:195): HostLoop keeps it per row and on the engine's done line.
 
