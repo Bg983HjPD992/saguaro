@@ -132,9 +132,9 @@ bool mat_supported(uint32_t type) {
 
 #if NEMOCHONK_MMQ
 // QFN's prompt products (engines/qfn/src/prefill/moe_mmq.cu, the DS4 dense use in src/ds4/ds4_iq.cu mmq_up): a
-// Q8_0 matrix times rows past the GEMV's through llama.cpp's MMQ - q8_1 activations, int8 tensor cores, f32 out
+// Q8_0 or K-quant (Q4_K / Q5_K / Q6_K) matrix times rows past the GEMV's through llama.cpp's MMQ - q8_1
+// activations laid out (DS) for the weight type, int8 tensor cores, f32 out
 namespace {
-constexpr int kGgmlQ8_0 = 8;
 constexpr int64_t kMmqMinRows = 9;
 struct MmqDev {
     maya::prefill::mmq::Context* ctx = nullptr;
@@ -154,8 +154,10 @@ bool mmq_on() {
     }();
     return !off;
 }
-// x (rows, cols) quantized once for every product of a group; false: not taken (the caller's kernels run)
-MmqDev* mmq_prepare(const float* x, int64_t rows, int64_t cols) {
+// x (rows, cols) quantized once for every product of a group; false: not taken (the caller's kernels run).
+// `type` is the weight's ggml type: the q8_1 activations are laid out (DS) for it, so it must be the type
+// mmq_run puts in Product.type - the DS4 dense pattern (src/ds4/ds4_iq.cu's quantize / p.type pair)
+MmqDev* mmq_prepare(const float* x, int64_t rows, int64_t cols, int type) {
     if (!mmq_on() || rows < kMmqMinRows || cols % 256) return nullptr;
     const int d = dev::current_device();
     if (d < 0 || d >= 16) return nullptr;
@@ -169,13 +171,13 @@ MmqDev* mmq_prepare(const float* x, int64_t rows, int64_t cols) {
     }
     if (!M.ctx) M.ctx = new maya::prefill::mmq::Context();
     mmq_setup_kernel<<<blocks_for(rows + pad, 256), 256>>>(M.b.as<int32_t>(), M.ids.as<int32_t>(), rows, rows + pad);
-    maya::prefill::mmq::quantize(x, nullptr, M.xq.get(), kGgmlQ8_0, cols, cols, rows, nullptr);
+    maya::prefill::mmq::quantize(x, nullptr, M.xq.get(), type, cols, cols, rows, nullptr);
     return &M;
 }
 void mmq_run(MmqDev& M, const Mat& m, float* y, int64_t ldy, int64_t rows) {
     maya::prefill::mmq::Product p{};
     p.w = m.w;
-    p.type = kGgmlQ8_0;
+    p.type = (int) m.type;
     p.w_rows = m.out;
     p.w_cols = m.in;
     p.expert_bytes = 0;
@@ -205,8 +207,8 @@ void mmq_release() {}
 void matmul(const Mat& m, const float* x, float* y, int64_t rows) {
     if (rows <= 0) return;
 #if NEMOCHONK_MMQ
-    if (m.type == moe::kTypeQ8_0)
-        if (MmqDev* M = mmq_prepare(x, rows, m.in)) {
+    if (maya::prefill::mmq::supported((int) m.type))   // Q8_0 and the K-quants the MMQ library carries
+        if (MmqDev* M = mmq_prepare(x, rows, m.in, (int) m.type)) {
             mmq_run(*M, m, y, m.out, rows);
             ck("matmul mmq");
             return;
@@ -238,7 +240,7 @@ void matmul_multi(const MatOut* outs, int n, const float* x, int64_t rows) {
     for (int i = 0; i < n && same; ++i) same = outs[i].m->type == moe::kTypeQ8_0 && outs[i].m->in == outs[0].m->in;
 #if NEMOCHONK_MMQ
     if (same && n > 0)
-        if (MmqDev* M = mmq_prepare(x, rows, outs[0].m->in)) {   // the activations quantized once for the group
+        if (MmqDev* M = mmq_prepare(x, rows, outs[0].m->in, (int) outs[0].m->type)) {   // the activations quantized once for the group
             for (int i = 0; i < n; ++i)
                 mmq_run(*M, *outs[i].m, outs[i].y, outs[i].ldy ? outs[i].ldy : outs[i].m->out, rows);
             ck("matmul_multi mmq");
