@@ -7,9 +7,10 @@ Back to the [README](../README.md).
   what fills each GPU's memory), a context size and port you can change in Settings, and **Models**: every model
   set up on this machine, switching to another (Saguaro starts again with it) and each one's engine settings
   (context, GPUs, drafting, images, memory), saved into its `saguaro-<model>.json`.
-- **Saved:** the sidebar's Saved line adds up what the model's own API (Qwen's, Thinking Machines', DeepSeek's,
-  Z.ai's, MiniMax's, Tencent's, Inclusion AI's or Baidu's) would have charged for the same tokens - the prompt
-  Saguaro reuses from its cache at the API's cached price, DeepSeek's peak hours at its peak price - kept per model
+- **Saved:** the sidebar's Saved line adds up what the model's own API (Qwen's, Qwen Cloud's, Thinking Machines',
+  DeepSeek's, Z.ai's, MiniMax's, Tencent's, Inclusion AI's, Mistral's or Baidu's) would have charged for the same
+  tokens - the prompt Saguaro reuses from its cache at the API's cached price, DeepSeek's peak hours at its peak
+  price - kept per model
   in the install's one savings file, `var/state/token-savings.json` (every config of the install counts into it; the
   ledgers of the older locations are folded into it at the start). The
   prices ride with Saguaro (no network at default), and **Settings › Savings** can refresh them once a day from
@@ -37,7 +38,8 @@ Back to the [README](../README.md).
   schema-validated output, background tasks with cancellation/replay, and optional shared in-memory history
   (`store:true`, `previous_response_id`). Responses are not stored by default. Options and limits:
   [RESPONSES.md](RESPONSES.md).
-- **Thinking:** Off, Low, High or Max in Settings or per request; each model starts at its card's default.
+- **Thinking:** a level you set in Settings or per request; the levels are the model's own (Off, Low, High or Max
+  on GLM and DeepSeek, the others differ), and each model starts at its default.
 - **Pictures:** attach one in the chat, or send image parts through either API. The image encoder runs on the
   model's first card by default; `--vision-gpu N` at the setup (the config's `"vision"` entry's `"gpu": N`) runs it
   on a card of your choice instead - [SETTINGS.md](SETTINGS.md).
@@ -235,7 +237,7 @@ curl -s localhost:8080/v1/responses -H "Authorization: Bearer $KEY" \
 | POST | `/api/tokens` | the context meter: a chat request's prompt size, nothing run |
 | GET | `/v1/strata/stream` | the web app's answer it reconnects to: `?id=`, `?from=` (chunk index) |
 | POST | `/v1/strata/cancel` | **own page** stops such a running answer: `{"id": ...}` |
-| POST | `/v1/cache/clear` | empties this server's conversation cache while the engine runs (Basalt #2576's shape; off without `SAGUARO_CACHE_CLEAR_API=1`, a 501 naming it): the Conversations rows and the sessions' records go, a row with a turn running stays and is counted; the answer carries what was cleared, what stayed in flight and what the engine still held |
+| POST | `/v1/cache/clear` | empties this server's conversation cache while the engine runs (off without `SAGUARO_CACHE_CLEAR_API=1`, a 501 naming it): the Conversations rows and the sessions' records go, a row with a turn running stays and is counted; the answer carries what was cleared, what stayed in flight and what the engine still held |
 
 ### Per-turn records
 
@@ -326,8 +328,8 @@ These change what every client gets - the web app drives them; a foreign page ge
 JSON a 415. A GET reads the current state, a POST changes it; the settings ones answer 202 when a reload or
 restart starts (`POST /api/port` answers 202 whenever it takes a valid port, whether or not the move restarts
 anything). Under a supervisor (llama-swap) the POSTs that would restart, move or rewrite - `/api/context`,
-`/api/port`, `/api/network`, `/api/turbo`, `/api/update`, `/api/models/settings|switch|delete|leftovers`,
-`/api/savings/live` (and the model API's `/api/pull` and `/api/delete` above) - answer 409 and say to change
+`/api/port`, `/api/network`, `/api/turbo`, `/api/update`, `/api/models/settings|switch|delete|leftovers`
+(and the model API's `/api/pull` and `/api/delete` above) - answer 409 and say to change
 models there; every other row answers normally.
 
 | Method | Path | What it is |
