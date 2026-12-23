@@ -63,7 +63,8 @@ class TestFamiliesAndNames(unittest.TestCase):
     def test_family_list_and_order(self):
         # (the model question's rows, in their order - the setup's golden transcripts read it)
         self.assertEqual(families.FAMILIES,
-                         ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie"))
+                         ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie",
+                          "nemochonk", "glimmer"))
         self.assertEqual(maya.FAMILIES, families.FAMILIES)
 
     def test_shown_names(self):
@@ -71,7 +72,8 @@ class TestFamiliesAndNames(unittest.TestCase):
                          {"glm": "GLM-5.3-Flash", "deepseek": "DeepSeek-V4.1-Flash-1017",
                           "minimax": "MiniMax-M3.1-Flash", "qfn": "Qwen3.8-Flash-Next (saguaro-qfn)",
                           "qwen4": "Qwen4 (saguaro-qfn)", "hy4": "Hy4-Flash", "ling": "Ling-3.2-air",
-                          "ik2": "Inkling 2 Mini", "ernie": "ERNIE-5.5-Flash"})
+                          "ik2": "Inkling 2 Mini", "ernie": "ERNIE-5.5-Flash", "nemochonk": "NemoChonk",
+                          "glimmer": "Muse Glimmer 1.5 30B"})
         # (the shared name table agrees: maya_quants.MODEL / SHOWN / ERNIE are the same names)
         self.assertEqual(families.describe("qfn").NAME, Q.QFN_SHOWN)
         self.assertEqual(families.describe("ernie").NAME, Q.ERNIE)
@@ -84,7 +86,9 @@ class TestFamiliesAndNames(unittest.TestCase):
                          {"DeepSeek-V4.1-Flash-1017": "deepseek", "DeepSeek-V4.1-Flash-1214": "deepseek",
                           "MiniMax-M3.1-Flash": "minimax", "Qwen3.8-Flash-Next": "qfn", "Qwen4": "qwen4",
                           "Hy4-Flash": "hy4", "Ling-3.2-air": "ling", "Inkling-2-Mini": "ik2",
-                          "ERNIE-5.5-Flash": "ernie"})
+                          "ERNIE-5.5-Flash": "ernie", "NemoChonk": "nemochonk",
+                          "NemoChonk-Nano-95B-A7B": "nemochonk", "NemoChonk-Flash-422B-A24B": "nemochonk",
+                          "Muse-Glimmer-1.5-30B": "glimmer"})
         # (choose_family reads it: a name the map does not carry is GLM's, the model question's default)
         self.assertEqual(families.ids_map().get(maya.QWEN4, "glm"), "qwen4")
 
@@ -101,6 +105,8 @@ class TestEngineAndBackends(unittest.TestCase):
         self.assertEqual(maya.family_target("ling"), maya.LING_TARGET)
         self.assertEqual(maya.family_target("ernie"), "maya-ds4")   # (DeepSeek's engine; its configs read
         #  "deepseek" - family_target("ernie") was the .get's "maya" default, a path nothing takes)
+        self.assertEqual(maya.family_target("nemochonk"), "saguaro-model")   # (the model host serves the family)
+        self.assertEqual(maya.family_target("glimmer"), "saguaro-model")
         self.assertEqual(maya.family_target("no-such-family"), "maya")   # (as the old .get's own default)
 
     def test_engine_binary_stems(self):
@@ -113,13 +119,18 @@ class TestEngineAndBackends(unittest.TestCase):
         self.assertEqual(families.engine_exe("ik2"), "saguaro-ik2")
         self.assertEqual(families.engine_exe("ling"), "saguaro-ling")
         self.assertEqual(families.engine_exe("ernie"), "saguaro-ds4")
+        self.assertEqual(families.engine_exe("nemochonk"), "saguaro-model")
+        self.assertEqual(families.engine_exe("glimmer"), "saguaro-model")
 
     def test_the_planners(self):
         # (p3-plan-at-load: saguaro-qfn answers --plan --json; the setup's fit check and --update's CTX-8
-        #  read it.  The rest answer with their descriptor's rules until their engine's planner lands, P7.)
-        self.assertEqual(families.planner_families(), ("qfn", "qwen4"))
+        #  read it.  The model host answers it for NemoChonk and Muse Glimmer (the families it serves).
+        #  The rest answer with their descriptor's rules until their engine's planner lands, P7.)
+        self.assertEqual(families.planner_families(), ("qfn", "qwen4", "nemochonk", "glimmer"))
         self.assertTrue(families.planner("qfn"))
         self.assertTrue(families.planner("qwen4"))
+        self.assertTrue(families.planner("nemochonk"))
+        self.assertTrue(families.planner("glimmer"))
         for family in ("glm", "deepseek", "minimax", "hy4", "ling", "ik2", "ernie"):
             self.assertFalse(families.planner(family))
 
@@ -130,7 +141,7 @@ class TestEngineAndBackends(unittest.TestCase):
             self.assertTrue(families.supports_backend(family, "hip"))
         # (the Metal engines are exactly the four the NO_ENGINE line names)
         self.assertEqual(sorted(maya.NO_ENGINE["metal"]),
-                         ["deepseek", "ernie", "hy4", "ling", "minimax"])
+                         ["deepseek", "ernie", "glimmer", "hy4", "ling", "minimax", "nemochonk"])
         self.assertEqual(maya.NO_ENGINE["metal"]["ernie"],
                          "Saguaro's Mac (Metal) engines run GLM-5.3-Flash, Qwen3.8-Flash-Next, Qwen4 and "
                          "Inkling 2 Mini only")
@@ -151,6 +162,9 @@ class TestEngineAndBackends(unittest.TestCase):
         self.assertEqual(families.min_cc("hy4"), 70)
         self.assertEqual(families.min_cc("ernie"), maya.DS4_MIN_CC)
         self.assertIsNone(families.min_cc("minimax"))   # (gates dynamically: mm3_min_cc, SAGUARO_MM3_MIN_CC)
+        # (the model host's two families: Pascal 6.1 - the Tesla P40 on the engine's FP32 / DP4A kernels)
+        self.assertEqual(families.min_cc("nemochonk"), 61)
+        self.assertEqual(families.min_cc("glimmer"), 61)
 
 
 class TestContextsAndParallel(unittest.TestCase):
@@ -174,7 +188,7 @@ class TestContextsAndParallel(unittest.TestCase):
 
     def test_parallel_rules(self):
         self.assertEqual(sorted(maya.PARALLEL_FAMILIES),
-                         ["deepseek", "glm", "ling", "minimax", "qfn", "qwen4"])
+                         ["deepseek", "glimmer", "glm", "ling", "minimax", "nemochonk", "qfn", "qwen4"])
         self.assertEqual(set(maya.PARALLEL_FAMILIES), set(families.parallel_families()))
         self.assertEqual(maya.PARALLEL_ENGINE_MAX,
                          {"glm": (8, "GLM-5.3-Flash's engine takes --parallel 1..8 and its state arenas stop at 8"),

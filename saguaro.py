@@ -489,8 +489,21 @@ LING_LOCAL = LINGF.DEFAULT_QUANT                     # a GGUF of the user's own 
 QWEN4 = Q.QWEN4
 QWEN4_SHOWN = f"{QWEN4} ({Q.QFN_ENGINE})"
 QWEN4_TEMPLATE = ROOT / "tools" / "qwen4" / "chat_template.jinja"
-# (the setup's model question; "qfn" is a family of its own: maya_quants.family_of reads its configs by it)
-FAMILIES = ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie")
+# NemoChonk (Mistral 5's MoE family: Nano - 95.2B total / 6.7B active - and Flash - 422B total / 24B active: one
+# family, both geometries offered, the user picks) on Saguaro's model host, saguaro-model: the published GGUFs as
+# offered, each pinned by Hugging Face revision and sha256 (tools/nemochonk/models.json, gated by
+# tools/nemochonk/setup.py), never re-quantized; an extra model - no PC's default moves to it
+NEMOCHONK = "NemoChonk"
+NEMOCHONK_SHOWN = families.describe("nemochonk").SHOWN
+# Muse Glimmer 1.5 30B (Meta's dense 27.8B text model with a 1.8B vision tower) on the same model host: the Q5
+# default pack (Meta's INT4 Q4_K + its DFlash-2 drafter + the mmproj) on every host (tools/glimmer/models.json);
+# an extra model - never a default (Q17)
+GLIMMER = "Muse-Glimmer-1.5-30B"
+GLIMMER_SHOWN = families.describe("glimmer").SHOWN
+# (the setup's model question; "qfn" is a family of its own: maya_quants.family_of reads its configs by it.
+#  nemochonk and glimmer: the model host's two families - NemoChonk (the two geometries, one row, the user
+#  picks) and Muse Glimmer 1.5 30B - both extra models: no PC's default moves to them)
+FAMILIES = ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie", "nemochonk", "glimmer")
 # the model menu on a Mac of 64 GB or less (where the RAM question is asked): how each runs beside other apps, measured
 # on an M2 Max 32 GB beside an 8-12 GB app (GLM Maya-S v2 at its pool's floor, Flash-Next IQ3_S at 12 GB, Qwen4 UD-IQ3_XXS)
 MAC_SHARED_NOTE = {"qwen4": "runs well beside your apps: about 38 tokens/s in 12 GB",
@@ -2858,7 +2871,10 @@ def choose_family(a, prev: dict) -> str:
               "that do not fit read from RAM and the SSD; NVIDIA from Pascal 6.1 on (Tesla P40 / GTX 10 second "
               "class: the engine's FP32 / DP4A kernels) and AMD, Linux; its own think blocks "
              "and tool calls, up to a 1M context on the elastic caches, and an opt-in AMD side card reading experts "
-             "beside the NVIDIA one.")]
+             "beside the NVIDIA one."),
+            (NEMOCHONK_SHOWN, "new", nemochonk_about()),
+            (GLIMMER_SHOWN, "new", glimmer_about()),
+        ]
     for i, f in enumerate(FAMILIES):   # (a model this PC's GPUs have no engine for: listed, with the reason)
         why = family_unavailable(f, backend)
         if why:
@@ -14261,6 +14277,26 @@ def ik2_about() -> str:
             "in RAM), two write about 51 tok/s with every expert in VRAM (a 131K context); tool calls, its thinking "
             "levels, pictures (its vision tower, 0.6 GB), one conversation at a time on two cards (several at once "
             "where one GPU holds every expert). Apache 2.0.")
+
+
+def nemochonk_about() -> str:
+    """The setup's model row for NemoChonk (the family's line: both geometries, the user picks at setup)."""
+    from tools.nemochonk import setup as NC
+    nano, flash = NC.model("nano"), NC.model("flash")
+    nano_gb = min(NC.download_gb("nano", p) for p in NC.packs("nano"))
+    return (f"Mistral's NemoChonk - one family, two geometries, you pick at setup: Nano ({nano['name']}: 95.2B "
+            f"total / 6.7B active a token, from {nano_gb:.0f} GB up) and Flash ({flash['name']}: 422B total / 24B "
+            "active - only the big servers hold it whole, the rest read from the SSD) - on Saguaro's model host, "
+            "saguaro-model: the published GGUFs as offered (ggml-org's MXFP4 primary, the small Q2_K file, "
+            "unsloth's UD-Q4_K_XL and, for the Tesla P40, UD-IQ2_XXS), each pinned by revision and sha256, never "
+            "re-quantized; tool calls, the model's own MTP drafting, pictures, up to a 1M context. An extra model: "
+            "no PC's default moves to it. " + NC.catalog()["license"] + " (LICENSE.mistral5 next to the model).")
+
+
+def glimmer_about() -> str:
+    """The setup's model row for Muse Glimmer 1.5 30B (the setup module's own line, tools/glimmer/setup.py)."""
+    from tools.glimmer import setup as GL
+    return GL.about()
 
 
 def link_published(dst: Path, size: int, sha: str, places: list) -> Path | None:
