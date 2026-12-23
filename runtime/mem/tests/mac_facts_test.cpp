@@ -38,6 +38,22 @@ int main() {
     check(std::fabs(arena_budget(o) - (17.8 - 12.0 - 0.5) * kGB) < 1e6, "SAGUARO_METAL_KEEP_FREE_GB=12", arena_budget(o));
     o.arena_gb = 10.0;
     check(std::fabs(arena_budget(o) - 10.0 * kGB) < 1e6, "SAGUARO_METAL_ARENA_GB=10 wins", arena_budget(o));
+    {   // the GPU's room: the M2 Max 32 GB that ran two answers at once 12x slower in half its starts
+        ArenaMem g;
+        g.phys = 34.36 * kGB, g.working_set = 26.8 * kGB, g.available = 19.6 * kGB;
+        g.allocated = 5.9 * kGB, g.proc_footprint = 9.3 * kGB, g.arena_gb = 14.4;
+        check(std::fabs(arena_budget(g) - 14.4 * kGB) < 1e6, "the device's count unknown: as set", arena_budget(g));
+        g.gpu_allocated = 9.1 * kGB;
+        check(arena_budget(g) <= 12.9 * kGB && arena_budget(g) > 12.5 * kGB, "14.4 set, 9.1 allocated: 12.8 (14.4 and 13.65 ran slow, 12.9 did not)", arena_budget(g));
+        g.arena_gb = 10.0;
+        check(std::fabs(arena_budget(g) - 10.0 * kGB) < 1e6, "a set size with room is kept", arena_budget(g));
+        g.arena_gb = 14.4, g.gpu_allocated = 26.0 * kGB;
+        check(std::fabs(arena_budget(g) - 1.0 * kGB) < 1e6, "no room at all: 1 GB, never negative", arena_budget(g));
+        ArenaMem big = m5;
+        const double before = arena_budget(big);
+        big.gpu_allocated = 7.5 * kGB;
+        check(std::fabs(arena_budget(big) - before) < 1e6, "M5 Max 128 GB: the footprint cap binds first, nothing changes", arena_budget(big));
+    }
     check(std::fabs(arena_shrink(o, 10.0 * kGB, 1.0 * kGB) - 10.0 * kGB) < 1e6, "an explicit arena is not shrunk", 10.0 * kGB);
     // never below 1 GB; the GPU working set bounds it too
     ArenaMem tiny{16 * kGB, 10 * kGB, 9.5 * kGB, 8 * kGB};

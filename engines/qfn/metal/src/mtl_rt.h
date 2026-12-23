@@ -89,6 +89,7 @@ public:
     bool has_family_apple(int n) const;          // MTLGPUFamilyApple<n>
     bool supports_metal4() const;
     uint64_t recommended_working_set() const;
+    uint64_t device_allocated() const;   // the device's own count (currentAllocatedSize): every Metal buffer of the process
     uint64_t max_buffer_length() const;
     uint64_t allocated() const { return allocated_.load(); }   // bytes of alloc() + wrap() buffers so far
 
