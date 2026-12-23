@@ -164,9 +164,11 @@ high, xhigh or max`, DeepSeek also takes its 1-100 budget as a number -, the sam
 with `top_logprobs` 0-20 (an engine that reports them: the ones `/health`'s capabilities count), `ignore_eos`
 (runs to `max_tokens`, [SETTINGS.md](SETTINGS.md#writing-to-max_tokens-ignore_eos)), `priority` (and the
 `X-Saguaro-Priority` header, which a body field beats), `max_wait_s` (and the `X-Saguaro-Max-Wait` header, which
-a body field beats, on every route: the seconds this request may wait - the queue, the engine, the card another
-program holds - and when they run out the answer is a 503 whose code is `wait_expired`, one the client may retry;
-without one a waiting request has no deadline, and its stream carries heartbeats saying what it waits for),
+a body field beats; the Ollama routes `/api/chat` and `/api/generate` read the header only: the seconds this request
+may wait for its turn - when they run out the answer is a 503 whose code is `wait_expired`, one the client may retry;
+without one a waiting request has no deadline, and its stream carries heartbeats saying what it waits for. It is not
+a wait for a card another program holds: an unloaded model's load starts at once, and when it fails the answer is a
+503 with the reason),
 `loop_guard`, the lossy `turbo` extra-body field ([SETTINGS.md](SETTINGS.md)), and `strata_tune`: engine settings for
 this request only, for A/B tests without a restart - on a layer split's QFN / Qwen4 engine `{"prefill_pipe": R}`
 plans this prompt's chunks by R ([SETTINGS.md](SETTINGS.md), `--prefill-pipe`). A non-streaming answer that has
