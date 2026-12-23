@@ -1130,6 +1130,13 @@ class Qwen4Gpus(unittest.TestCase):
         with mock.patch.object(maya, "mem_gb", return_value=(200.0, 190.0)):
             got = [g["index"] for g in maya.choose_gpus(a, self.P40, maya.QF.MIN_CC, "qwen4")]
         self.assertEqual(got, [1])                           # (the install's card, not the picker's [0, 1])
+        # "gpu" edited by hand: read as the server reads it (a plain number used to end the setup in a TypeError)
+        for given, want in ((1, (1, None)), ("1", (1, None)), (0, (0, None)), ("0,2", (None, "0,2")), ("12", (12, None)),
+                            (None, (None, None)), ("", (None, None)), ([], (None, None)), (["x"], (None, None))):
+            a = args(yes=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                maya.keep_config_gpus(a, {"gpu": given})
+            self.assertEqual((a.gpu, a.gpus), want, repr(given))
         # the multi-card install: kept as a.gpus (as before)
         a = args(yes=True)
         maya.keep_config_gpus(a, {"gpu": [0, 1]})

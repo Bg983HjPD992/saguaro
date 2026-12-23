@@ -1988,6 +1988,18 @@ def win_exit_note(rc, lib_dirs: list | None = None) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------------ 1. the PC
+def config_gpus(cfg: dict) -> list:
+    """A config's "gpu" as card numbers, read as the server reads it (serve/server.py's gpu_list): [1], 1, "1" or "0,2".
+    [] when it names none, or something that is no card number: the setup then picks the cards as for a new config."""
+    g = cfg.get("gpu")
+    items = g if isinstance(g, (list, tuple)) else str(g if g is not None else "").split(",")
+    try:
+        return [int(str(x).strip()) for x in items if str(x).strip() != ""]
+    except ValueError:
+        warn(f'the config\'s "gpu" ({g!r}) names no card number: the cards are chosen again')
+        return []
+
+
 def keep_config_gpus(a, prev) -> None:
     """A setup again (--yes, no --gpu/--gpus named): the cards this install's config ran on, kept unless told
     otherwise - any size, the single-card install included.  The 1.3.6-rc1 gate's Paul box (plan
@@ -1997,11 +2009,12 @@ def keep_config_gpus(a, prev) -> None:
     its --gpus branch is the split's, and "0" there failed "one GPU or two or more" with len(want) < 2 (the
     1.3.11 hotfix, mortar's 9070 XT + iGPU box).  "--gpu 0" counts as given: the check is 'is None', not
     truthiness - 0 is a card."""
-    if getattr(a, "gpu", None) is None and getattr(a, "gpus", None) is None and (prev.get("gpu") or []):
-        if len(prev["gpu"]) == 1:
-            a.gpu = int(prev["gpu"][0])
-        else:
-            a.gpus = ",".join(str(i) for i in prev["gpu"])
+    if getattr(a, "gpu", None) is None and getattr(a, "gpus", None) is None:
+        cards = config_gpus(prev)
+        if len(cards) == 1:
+            a.gpu = cards[0]
+        elif cards:
+            a.gpus = ",".join(str(i) for i in cards)
 
 
 def choose_gpus(a, found, min_cc: int = MIN_CC, family: str = "") -> list:
@@ -3866,7 +3879,7 @@ def refresh_engine(cfg: dict) -> str | None:
                  "is not started",
                  f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
         pc = {"rocm": str(root), "archs": meta["archs"],
-              "gpus": [{"index": i} for i in cfg.get("gpu", [0])]}
+              "gpus": [{"index": i} for i in config_gpus(cfg) or [0]]}
         if WIN and meta.get("lib_dirs"):
             pc["rocm_bin"] = meta["lib_dirs"][0]
         compile_engine_hip(pc, llama, src, soft=True, target=target)
@@ -3878,7 +3891,7 @@ def refresh_engine(cfg: dict) -> str | None:
             fail("Saguaro's Intel engine changed with this update, but oneAPI's compiler or llama.cpp's source "
                  f"({llama}) it was compiled with is gone: the engine from before does not match this version, so it "
                  "is not started", f"{ME} --setup --rebuild finds the compiler and compiles the engine again")
-        compile_engine_intel({"oneapi": one, "gpus": [{"index": i} for i in cfg.get("gpu", [0])]}, llama, src,
+        compile_engine_intel({"oneapi": one, "gpus": [{"index": i} for i in config_gpus(cfg) or [0]]}, llama, src,
                              soft=True, target=target)
         return
     if cfg.get("backend") == "metal":
@@ -7160,7 +7173,7 @@ def tp_keepable(old: dict, pc: dict) -> bool:
     chosen now (its "gpu" list), and it still fits them.  Else a setup works --tp out again from the GPUs (#436)."""
     try:
         now = [int(g["index"]) for g in pc.get("gpus") or []]
-        before = [int(i) for i in old.get("gpu") or []]
+        before = config_gpus(old)
         tp = int(flag_value(old.get("args") or [], "--tp") or 1)
     except (TypeError, ValueError, KeyError):
         return False
@@ -7265,7 +7278,7 @@ def hardware_key(cfg: dict) -> str:
     """What a calibration is valid for: these GPUs, this CPU and RAM, the model (its quant), the context, text or
     images (the context's KV cache and the image encoder take VRAM from the expert pool)."""
     found = {g["index"]: g for g in S.gpus() or []}
-    sel = [found.get(i) or {} for i in cfg.get("gpu") or []]
+    sel = [found.get(i) or {} for i in config_gpus(cfg)]
     a = cfg.get("args") or []
     ctx = a[a.index("--max-context") + 1] if "--max-context" in a[:-1] else "?"
     inst = cfg.get("installer") or {}
@@ -7345,7 +7358,7 @@ def gpu_env(cfg: dict) -> dict:
     if cfg.get("backend") == "hip":
         return {}
     found = {g["index"]: g for g in S.gpus() or []}
-    sel = [found[i] for i in cfg.get("gpu") or [] if i in found]
+    sel = [found[i] for i in config_gpus(cfg) if i in found]
     if not sel:
         return {}
     out = {"driver": sel[0].get("driver") or "?", "pci": ",".join(g.get("pci") or "?" for g in sel)}
@@ -7416,7 +7429,7 @@ def busy_gpus(cfg: dict) -> list:
             used[int(i)] = int(float(m))
         except ValueError:
             pass
-    return [(i, used[i]) for i in cfg.get("gpu") or [] if used.get(i, 0) > 1024]
+    return [(i, used[i]) for i in config_gpus(cfg) if used.get(i, 0) > 1024]
 
 
 def calibrate_config(cfg_path: Path) -> bool:
@@ -7504,7 +7517,7 @@ def calibrate_ds4_config(cfg_path: Path) -> bool:
              " (a model server still running?) - stop it, then run ./saguaro.sh --calibrate")
         return False
     found = {g["index"]: g for g in S.gpus() or []}
-    vram = [found[i]["vram_gb"] for i in cfg.get("gpu") or [] if i in found]
+    vram = [found[i]["vram_gb"] for i in config_gpus(cfg) if i in found]
     # (ERNIE-5.5: the engine's preflight forces --tp 1 - one GPU a layer - so measure() sweeps the config's own
     #  --tp alone; the announced count and the estimate below follow what is tried)
     n_tp = 1 if Q.ernie_key(cfg) else len(CAL4.tp_candidates(vram)) or 1
@@ -7641,7 +7654,7 @@ def speed_calibration(cfg_path: Path, why: str = "") -> bool:
     if parallel_of(cfg) > 1:
         warn("with --parallel above 1 the engine decodes without the DFlash2 drafter: no speed calibration")
         return False
-    one = len(cfg.get("gpu") or [0]) < 2
+    one = len(config_gpus(cfg)) < 2
     other = "no drafting" if one else "the MTP block"
     busy = busy_gpus(cfg)
     if busy:
@@ -7968,7 +7981,7 @@ def keep_drafting(cfg_path: Path, on: bool) -> None:
     elif ds4:
         ok("speed calibration skipped: Saguaro decodes without drafting, as chosen")
     else:
-        one = len(cfg.get("gpu") or [0]) < 2
+        one = len(config_gpus(cfg)) < 2
         ok("speed calibration skipped: Saguaro " + ("decodes without drafting" if one else "drafts with the MTP block") +
            ", as chosen")
     say(f"       ({ME} --speed-calibration measures which is faster on this PC any time)")
@@ -14953,7 +14966,7 @@ def write_config_hy4(a, pc: dict, meta: dict, pack: Path, ctx: int, models: Path
     cfg_path = CN.locate(ROOT, Q.config_stem('hy4', quant))
     old = read_json(cfg_path) if cfg_path.exists() else {}
     args = ["--pack", str(pack), "--max-context", str(ctx)] + list(lay["args"])
-    same = [int(i) for i in old.get("gpu") or []] == [int(g["index"]) for g in pc["gpus"]]
+    same = config_gpus(old) == [int(g["index"]) for g in pc["gpus"]]
     kept = keep_args(old.get("args") or [], args,
                      ("--cpu-threads", "--kv", "--kv-streaming", "--main-gpu") +
                      (("--tp", "--chunk", "--reserve-gb", "--vram-experts") if same else ()))
@@ -15478,7 +15491,7 @@ def ik2_config_path(gguf: Path, cards: list | None = None) -> Path:
     if own.is_file():
         return own
     old = read_json(base)
-    if old and [int(i) for i in old.get("gpu") or []] == [int(i) for i in cards]:
+    if old and config_gpus(old) == [int(i) for i in cards]:
         return base
     return own
 
@@ -15570,7 +15583,7 @@ def write_config_ik2(a, pc: dict, meta: dict, gguf: Path, tok: Path, ctx: int, m
     args = ["--model", str(gguf), "--max-context", str(ctx)] + list(lay["args"]) + \
         (["--draft", str(drafter)] if drafter and how != "off" else []) + ["--drafting", how]
     setup_args = list(lay["args"]) + ["--drafting", how]
-    same = [int(i) for i in old.get("gpu") or []] == [int(g["index"]) for g in pc["gpus"]] and \
+    same = config_gpus(old) == [int(g["index"]) for g in pc["gpus"]] and \
         flag_value(old.get("args") or [], "--model") == str(gguf)
     user = tuple(f for f in ik2_user_flags(old) if f != "--drafting" or getattr(a, "drafting", None) not in ("on", "off")) \
         if same else ()
@@ -15688,7 +15701,7 @@ def set_up_ik2(a, prev: dict) -> Path | None:
         warn(f"{IK2_SHOWN} on AMD: checked on an RX 9070 XT (gfx1201) only, no other AMD card yet - tell us how it goes")
     ok(f"layout: {lay['said']}" + (f" - {IK2F.speeds(lay)}" if IK2F.speeds(lay) else
                                    " (this layout is not measured on this kind of card here: tell us your speed)"))
-    ctx = choose_context(a, prev_ctx if prev.get("gpu") and len(prev["gpu"]) == len(pc["gpus"]) else None,
+    ctx = choose_context(a, prev_ctx if len(config_gpus(prev)) == len(pc["gpus"]) else None,
                          IK2F.CONTEXTS, lay["context"])
     ok(f"context: {ctx} tokens" + (" (recommended for these cards)" if ctx == lay["context"] else ""))
     kv = str(lay["env"].get("SAGUARO_IK2_KV") or (prev.get("env") or {}).get("SAGUARO_IK2_KV") or IK2F.DEFAULT_KV)
