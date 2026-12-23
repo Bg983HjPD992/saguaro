@@ -119,6 +119,13 @@ private:
         int32_t pending = 0;        // the last sampled token, not yet in the state
         int64_t produced = 0;
         int64_t accepted = 0, offered = 0;
+        // The draft measurement (nc-gl-draft-measure), the per-request line finish() prints: the decode steps
+        // the row took part in, the drafter's and the verify step's wall time in microseconds - booked only on
+        // the steps the row ran ALONE on (a step's time is shared by every row of it and is never split;
+        // solo_steps says how many steps were booked) - and the drafts' acceptance by position (position 0 is
+        // the first draft; tested when a draft at that position was offered, ok when it was accepted).
+        int64_t steps = 0, solo_steps = 0, draft_us = 0, decode_us = 0;
+        std::vector<int64_t> pos_ok, pos_tested;
         bool cancel = false;
         Clock::time_point t_submit, t_admit, t_first;
     };

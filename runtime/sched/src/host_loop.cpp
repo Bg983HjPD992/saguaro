@@ -23,6 +23,10 @@ HostLoop::HostLoop(model::Model& m, const model::ModelSpec& spec, conv::Store& s
     else cfg_.max_draft = 0;
     max_width_ = 1 + cfg_.max_draft;
     rows_.resize((size_t) cfg_.rows);
+    for (Row& r : rows_) {   // the per-position draft counters (nc-gl-draft-measure), one slot per draft width
+        r.pos_ok.assign((size_t) cfg_.max_draft, 0);
+        r.pos_tested.assign((size_t) cfg_.max_draft, 0);
+    }
     // the logits window: rows x (1 + max draft) x vocab, on the head's device (ARCH 3.1's planned owner "logits")
     window_floats_ = (size_t) cfg_.rows * (size_t) max_width_ * (size_t) std::max(1, vocab_);
     window_ = static_cast<float*>(mem_.alloc(cfg_.head_dev, window_floats_ * sizeof(float)));
@@ -192,6 +196,8 @@ void HostLoop::admit() {
         queue_.erase(best);
         Row& r = *free_row;
         r = Row{};
+        r.pos_ok.assign((size_t) cfg_.max_draft, 0);   // the row is fresh: its per-position draft counters
+        r.pos_tested.assign((size_t) cfg_.max_draft, 0);   // (nc-gl-draft-measure) start empty with it
         r.req = std::move(p.req);
         r.t_submit = p.t;
         r.t_admit = now;
@@ -408,7 +414,12 @@ bool HostLoop::decode_all() {
             std::vector<float> q(reqs.size() * (size_t) stride, 1.0f);
             std::vector<int> n(reqs.size(), 0);
             model::spec::DraftOut out{t, q, n, stride, nullptr};
+            // The draft step's time (nc-gl-draft-measure): booked to the row when it ran alone on this step -
+            // a step shared with other rows is not split, so those rows see 0 and say so through solo_steps.
+            const auto td = Clock::now();
             const model::Status st = drafter_->propose(reqs, out);
+            const double draft_ms = ms_between(td, Clock::now());
+            if (live.size() == 1) live[0]->draft_us += (int64_t) (draft_ms * 1000.0);
             if (st.ok) {
                 for (size_t k = 0; k < reqs.size(); ++k) {
                     const int i = idx[k];
@@ -451,8 +462,17 @@ bool HostLoop::decode_all() {
     so.logits.width = W;
     so.logits.vocab = vocab_;
     so.logits.where = mem_.device_backed() ? sample::Where::kDevice : sample::Where::kHost;
+    // The verify step's time (nc-gl-draft-measure): the decode call over the R rows x W cells, booked to the
+    // row when it ran alone on this step (the drafter's time above, the same rule).
+    const auto tm = Clock::now();
     const model::Status st = m_.decode(s, so);
+    const double decode_ms = ms_between(tm, Clock::now());
     ++stats_.steps;
+    for (Row* r : live) ++r->steps;
+    if (live.size() == 1) {
+        live[0]->decode_us += (int64_t) (decode_ms * 1000.0);
+        ++live[0]->solo_steps;
+    }
     stats_.step_rows += (uint64_t) R;
     stats_.max_rows_seen = std::max(stats_.max_rows_seen, R);
     if (!st.ok) {
@@ -485,6 +505,10 @@ bool HostLoop::decode_all() {
                                       h > 0 ? hist_.data() : nullptr, h, out.data());
         r.offered += n;
         r.accepted += a;
+        for (int d = 0; d < n; ++d) {   // the acceptance by draft position (nc-gl-draft-measure): position d is
+            ++r.pos_tested[(size_t) d];   // tested when a draft at it was offered, ok when it was accepted
+            r.pos_ok[(size_t) d] += (d < a) ? 1 : 0;
+        }
         stats_.drafts_offered += (uint64_t) n;
         stats_.drafts_accepted += (uint64_t) a;
         // cells 0..t are in the state once out[t] is emitted; the reply may end at any of them
@@ -551,6 +575,27 @@ void HostLoop::finish(Row& r, const char* why) {
     r.used = false;
     ++stats_.finished;
     if (std::string(why) == "cancel") ++stats_.cancelled;
+    // The per-request draft line (nc-gl-draft-measure), always on and cheap - one line per finished request,
+    // the engine's own figures for the card measurement tool (tools/card_tests/draft_measure.py reads them
+    // out of this log): the request's tokens and decode wall time, its verify steps, the drafts offered and
+    // accepted with the acceptance by draft position, and the drafter's / verify step's time per step - the
+    // latter two only over the steps this row ran alone on (solo_steps; a shared step's time is never split).
+    std::string pos;
+    for (size_t d = 0; d < r.pos_tested.size(); ++d) {
+        if (!r.pos_tested[d]) continue;
+        if (!pos.empty()) pos += " ";
+        pos += std::to_string(d + 1) + ":" + std::to_string(r.pos_ok[d]) + "/" + std::to_string(r.pos_tested[d]);
+    }
+    if (pos.empty()) pos = "none";
+    std::fprintf(stderr,
+                 "[host] slot %d done (%s): %lld tokens in %.1f ms, %lld steps; drafts %lld of %lld accepted "
+                 "(%.2f per step); accepted by position %s; %lld solo steps: verify %.2f ms/step, draft %.2f ms/step\n",
+                 r.req.slot, why, (long long) r.produced, ms, (long long) r.steps,
+                 (long long) r.accepted, (long long) r.offered,
+                 r.steps > 0 ? (double) r.accepted / (double) r.steps : 0.0, pos.c_str(),
+                 (long long) r.solo_steps,
+                 r.solo_steps > 0 ? r.decode_us / 1000.0 / (double) r.solo_steps : 0.0,
+                 r.solo_steps > 0 ? r.draft_us / 1000.0 / (double) r.solo_steps : 0.0);
     ev_.done(r.req.slot, r.produced, why, ms, r.accepted, r.offered);
     store_.settle();
 }
