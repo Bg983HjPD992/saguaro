@@ -17,7 +17,9 @@ engine without setting a model up.
                                                                 CUDA 13 is refused up front with the reason
                                                                 (saguaro.cuda_arch_refusal, as the setup's --nvcc)
     python tools/build.py scratch/build-amd --backend hip       ROCm's clang for gfx1201 (--arch gfx1201,gfx1100)
-    python tools/build.py scratch/build-mac --backend metal     engines/qfn/metal (the setup's Metal path)
+    python tools/build.py scratch/build-mac --backend metal     engines/qfn with -DSAGUARO_BACKEND=metal
+                                                                (MU-8: metal/'s own project went with it;
+                                                                the setup's Metal path)
     --vision                                                     the picture reader too (<dir>-vision/bin/vision-qfn),
                                                                 as the setup's step 7 (CUDA and HIP)
     --print                                                      the configure and build lines each part gets,
