@@ -5529,9 +5529,9 @@ def import_catalog(models: Path) -> list:
                 entry(base, base, {"files": {n: v[0] for n, v in f["files"].items()},
                                    "sha256": {n: v[1] for n, v in f["files"].items()}})
     from tools.nemochonk import setup as NC           # (NemoChonk on the model host: every published file of
-    from tools.glimmer import setup as GL             #  both geometries - the packs' and the community's - and
-    for geo in NC.models():                           #  Glimmer's Q5 default pack and the ggml-org / unsloth
-        folder = NC.model(geo)["name"]                #  files: --import-model matches them by size and sha256)
+    from tools.glimmer import setup as GL             #  the offered geometries - the packs' and the community's -
+    for geo in NC.models():                           #  and Glimmer's menu packs and the ggml-org / unsloth files:
+        folder = NC.model(geo)["name"]                #  --import-model matches them by size and sha256)
         seen = set()
         for e in NC.importable(geo):
             key = (folder, e["name"])

@@ -1,7 +1,6 @@
 # NemoChonk - Mistral 5 Nano and Flash
 
-**NemoChonk** is Mistral 5's mixture-of-experts family in two sizes, one family on one engine, and you pick either at
-setup:
+**NemoChonk** is Mistral 5's mixture-of-experts family in two sizes, one family on one engine:
 
 - **Nano** - **[NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview):**
   95.2 B parameters, 6.7 B active a token. A big server holds it whole; one strong card runs it with the experts the
@@ -10,10 +9,11 @@ setup:
   422 B parameters, 24 B active a token. Only a big server holds it (its experts alone are 215.6 GB); smaller PCs run
   it from the SSD, with a warning.
 
-The setup offers them now - one family, both geometries, "so folks can go either way at their discretion": pick
-NemoChonk in the model list, or `./saguaro.sh --setup --model nemochonk` (the geometry is asked next;
-`--model nemochonk-nano` / `nemochonk-flash` picks it directly).  Speed tuning continues through the 1.4.x releases.
-Both read pictures and have a 1 M context.
+The setup offers **Nano** now - pick NemoChonk in the model list, or
+`./saguaro.sh --setup --model nemochonk` (the menu asks the pack; `--model nemochonk-nano` picks the geometry
+directly).  **Flash is not offered in this release:** no measured run of it on Saguaro's engine yet - its files stay
+pinned in the catalog, and `--model nemochonk-flash` says so and stops.  Speed tuning continues through the 1.4.x
+releases.  Nano is text only in this release - the model host serves no pictures - and has a 1 M context.
 
 Back to [the models](../MODELS.md) and the [README](../README.md).
 
@@ -50,35 +50,34 @@ infringe third-party rights".
 ## The files
 
 Saguaro makes no quants: the setup offers only published GGUFs, read as published (each pinned by its Hugging Face
-revision and sha256 at download, nothing re-quantized), and imports community GGUFs as they are. The per-host default
-is the fastest published file that fits and passes the accuracy bar, picked by measurement on the engine; the small
-card's default is decided - unsloth's UD-IQ2_XXS.
+revision and sha256 at download, nothing re-quantized), and imports community GGUFs as they are.  The menu is the
+same on every PC - nothing hidden by a host class; each entry shows its size and whether it fits this PC (too big =
+a warning and a confirm, never refused), and the per-host defaults stay TODO markers until the G3 rows exist.
 
-**Nano**, from ggml-org's and unsloth's GGUF repos and the community's:
+**Nano**, the menu's five published files (ggml-org's and unsloth's GGUF repos), each pack the model file(s) + the
+shared MTP head:
 
-| File | From | Size | What it is |
+| Pack | From | Size | What it is |
 | --- | --- | ---: | --- |
-| Q2_K | ggml-org | 44.2 GB | the small file: Q2_K experts beside MXFP4 ones. (ggml-org no longer publishes an IQ2_M; this is its small file now.) |
-| UD-Q4_K_XL | unsloth | 53.38 GB | two shards; despite the name, as published it has the MXFP4 file's composition (MXFP4 experts, Q8_0 dense, no Q4_K tensor) |
-| UD-IQ2_XXS | unsloth | 26.76 GB | the smallest file - the Tesla P40's default at 256K |
-| IQ3_S+Q8 | community | 45.9 GB | IQ3_S experts, Q8_0 dense (its release notes: KL 0.0197) - a candidate default on the big hosts until measurement picks |
-| mmproj | ggml-org | 1.83 GB | the Pixtral picture tower (1.67 B parameters, Q8_0), a separate GGUF |
+| Q2_K | ggml-org | 44.2 GB | the first screen's small file: Q2_K experts beside MXFP4 ones |
+| MXFP4 | ggml-org | 53.4 GB | the first screen's primary: MXFP4 experts, Q8_0 dense |
+| UD-Q2_K_XL | unsloth | 38.3 GB | the smallest file offered - under "more published files" |
+| UD-Q3_K_XL | unsloth | 49.9 GB | a larger file than UD-Q2_K_XL, closer to the original |
+| UD-Q8_K_XL | unsloth | 58.0 GB | the largest file offered - two shards; MXFP4 experts, BF16 dense |
 | MTP | ggml-org | 3.53 GB | the MTP drafter (its own head and embedding), shipped with every pack |
 
-**Flash**, landing with Nano:
+The first screen is Q2_K and MXFP4; UD-Q2_K_XL, UD-Q3_K_XL and UD-Q8_K_XL sit under "more published files".  No
+mmproj is downloaded: text only in this release (the model host serves no pictures).  UD-IQ2_XXS (two IQ4_XS tensors)
+and UD-IQ3_XXS (six Q3_K expert tensors) are held: neither tensor type is in the engine's `type_supported()` until
+nc-gl-quant-types merges - their pins stay on record, and they return as published then.  UD-Q4_K_XL left the menu
+(its composition is the MXFP4 file's); it stays importable as published.
 
-| File | From | Size |
-| --- | --- | ---: |
-| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF) | 233 GB |
-| Q2_K | ggml-org | 192 GB |
-| MTP (the drafter) | ggml-org | 9.4 GB |
-| mmproj | ggml-org | 1.9 GB |
-| IQ1_S (92) .. IQ3_XXS (175) .. Q3_K_XL (197) | [Xylolabs](https://huggingface.co/Xylolabs/NemoChonk-Flash-422B-A24B-Preview-GGUF) | 92-197 GB |
-| IQ2_XXS | [magnitudedev](https://huggingface.co/magnitudedev/NemoChonk-Flash-422B-A24B-Preview-GGUF) | 125 GB |
+**Flash is not offered in this release** (above).  Its catalog entries - ggml-org's MXFP4 (233 GB) and Q2_K (192 GB)
+with their MTP heads, and the community's Xylolabs / magnitudedev files - stay pinned, so Flash returns as published
+when a measured run on Saguaro's engine shows.
 
-The Xylolabs files carry no MTP drafter and no mmproj; magnitudedev's embed the MTP (beside a 6.5 GB MTP file and a
-3.4 GB mmproj). A community quant that changes or disappears is not a dead end: the setup records the file's sha256
-and repo revision, the accuracy check runs per file, and ggml-org's files stay the primary.
+A community quant that changes or disappears is not a dead end: the setup records the file's sha256 and repo
+revision, the accuracy check runs per file, and ggml-org's files stay the primary.
 
 ## Context
 
@@ -95,10 +94,11 @@ A conversation at 1 M holds 6.23 GB (5.80 GiB) of K/V and keys. On a Tesla P40 t
 1M loads with an over-allocation warning - loud on the context bar - and is never refused; the bigger files load
 there with a loud warning too, never refused.
 
-## Pictures
+## Text only in this release
 
-The Pixtral tower (30 layers, patch 14, merge 2, up to 1540 px) reads pictures through the published mmproj GGUF, in
-the same external vision process as the other models. Pictures only - video is not in this family's support.
+The model host serves no pictures in this release: no mmproj is downloaded and the setup's menu is text only.  The
+Pixtral tower is part of the model's design (above); when picture serving returns to this family, it returns with
+the tower's published mmproj GGUF - nothing of it ships now.
 
 ## Thinking, sampling, tool calls
 
@@ -114,15 +114,20 @@ the same external vision process as the other models. Pictures only - video is n
 ## What fits where
 
 It runs on NVIDIA from Pascal (compute capability 6.1) on, and on AMD (ROCm); the Mac's Metal kernels are planned
-inside metal-unify. The plans' figures below are before any measurement; the engine's own `--plan` answers for your
-cards once it ships:
+inside metal-unify.  The plans' figures below are before any measurement; the engine's own `--plan` answers for your
+cards once it ships.  The menu is the same on every PC: every offered pack is there with its size and a fit line -
+too big for this PC is a warning and a confirm, never refused (the experts a card does not hold are computed from
+RAM, the rest read from the SSD):
 
-| PC | Nano | Flash |
-| --- | --- | --- |
-| Four 16 GB cards (a Tesla T4 box) | every published layout fits with all experts resident; no expert leaves VRAM at one to two conversations | fits only as RAM-tier + card-cache - its experts alone are 215.6 GB in MXFP4 |
-| One 16 GB card (an RX 9070 XT) | the community IQ3_S+Q8 or a larger file, ~75-90% of the experts on the CPU's AVX-512 lane, the rest on the card; a game wins the PC back | streams from the SSD, with a warning |
-| A Tesla P40 (24 GB) | unsloth UD-IQ2_XXS at 256K; the bigger files load with a loud warning, never refused | streams from the SSD, with a warning |
-| A Mac (32 GB) | the small file, supported with a warning and never the Mac default; the Metal kernels are planned inside metal-unify | streams (IQ1_S the least), with a warning, never the default |
+| PC | Nano |
+| --- | --- |
+| Four 16 GB cards (a Tesla T4 box) | every offered pack fits with all experts resident; no expert leaves VRAM at one to two conversations |
+| One 16 GB card (an RX 9070 XT) | Q2_K or a larger file; the experts that do not fit are computed on the CPU's lane, the rest on the card; a game wins the PC back |
+| A Tesla P40 (24 GB) | the menu's files run with the experts in RAM; the larger ones load with a loud warning, never refused |
+| A Mac (32 GB) | not offered here yet - the Metal kernels are planned inside metal-unify |
+
+Flash is not offered in this release (above); when it returns, only the big servers hold it whole - its experts alone
+are 215.6 GB in MXFP4 - and the rest streams from the SSD, with a warning.
 
 ## Speed
 

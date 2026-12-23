@@ -1,10 +1,12 @@
 # Muse Glimmer 1.5 30B
 
 **[Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B)** (Meta; 27.8 B text parameters,
-dense - no experts - beside a 1.8 B vision tower, 29.6 B in all) is a small general model with a **1 M context** that
-reads pictures and video, on Saguaro's model host, `saguaro-model`.  The setup offers it now: pick Muse Glimmer in the
-model list, or `./saguaro.sh --setup --model glimmer`.  Speed tuning continues through the 1.4.x releases.  It stays an
-extra model: no PC's default moves to it.
+dense - no experts - beside a 1.8 B vision tower, 29.6 B in all) is a small general model with a **1 M context**, on
+Saguaro's model host, `saguaro-model`.  The setup offers it now: pick Muse Glimmer in the model list, or
+`./saguaro.sh --setup --model glimmer` - the menu asks the pack (the first screen's Meta INT4 Q4_K, the default,
+unsloth's UD-Q5_K_M and ggml-org's Q8_0, and beside them Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL under "more published
+files").  Speed tuning continues through the 1.4.x releases.  It is text only in this release - the model host serves
+no pictures - and it stays an extra model: no PC's default moves to it.
 
 Back to [the models](../MODELS.md) and the [README](../README.md).
 
@@ -38,31 +40,35 @@ At download the setup shows two lines and installs the repo's `LICENSE` and `USA
 ## The files
 
 Every file the setup offers is a published one, pinned by its Hugging Face revision and sha256; the download checks
-each file's sha256. Saguaro makes no quant of its own and nothing is re-quantized.
+each file's sha256. Saguaro makes no quant of its own and nothing is re-quantized.  The menu is the same on every PC -
+nothing hidden by a host class; each entry shows its size and whether it fits this PC (too big = a warning and a
+confirm, never refused).  Every pack is the model file + its DFlash-2 drafter, and no mmproj is downloaded: text only
+in this release (the model host serves no pictures).
 
-The default pack, on every host, is Meta's INT4 Q4_K - the model's own trained recipe (weights INT4, activations and
-K/V quantisation-aware-trained) - about 19 GB in all, from
-[meta-models/Muse-Glimmer-1.5-30B-GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF):
+The menu's six packs, the first screen's three first - the default is Meta's INT4 Q4_K, the model's own trained
+recipe (weights INT4, activations and K/V quantisation-aware-trained):
 
-| File | Size | What it is |
-| --- | ---: | --- |
-| `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 15.69 GB | the model, INT4 Q4_K |
-| `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 1.88 GB | the DFlash-2 drafter, Q4_K |
-| `mmproj-Muse-Glimmer-1.5-30B-INT4.gguf` | 1.66 GB | the picture and video tower (Q4_1 / Q8_0 weights, BF16 projector) |
+| Pack | From | Model | Drafter | What it is |
+| --- | --- | ---: | ---: | --- |
+| INT4 Q4_K | meta-models | 15.69 GB | 1.88 GB | the default - Meta's trained recipe; best for every PC, one card or fewer |
+| UD-Q5_K_M | unsloth | 19.19 GB | 2.96 GB | a larger file than the default, closer to the original; best for a 24 GB card |
+| Q8_0 | ggml-org | 29.61 GB | 2.96 GB | the largest file offered, closest to the original; best for a big card or a multi-card server |
+| Q4_K_M | ggml-org | 19.25 GB | 2.96 GB | a larger file than the default, closer to the original - under "more published files" |
+| UD-Q5_K_XL | unsloth | 21.78 GB | 2.96 GB | a larger file than UD-Q5_K_M, closer to the original |
+| UD-Q6_K_XL | unsloth | 26.25 GB | 2.96 GB | the largest unsloth file offered - larger, closer to the original |
 
-Beside the default pack, per host class:
+From [meta-models/Muse-Glimmer-1.5-30B-GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF),
+[ggml-org/Muse-Glimmer-1.5-30B-GGUF](https://huggingface.co/ggml-org/Muse-Glimmer-1.5-30B-GGUF) and
+[unsloth/Muse-Glimmer-1.5-30B-GGUF](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF), each at its pinned
+revision.
 
-| PC | Offered beside the default pack |
-| --- | --- |
-| A multi-card server (four 16 GB cards, a Tesla T4 box) | ggml-org's Q8_0 pack - the model (29.6 GB), its drafter and its mmproj - the high-accuracy option |
-| One 16 GB card (an RX 9070 XT) | - |
-| A Tesla P40 (24 GB) | - |
-| A Mac (32 GB) | - |
-
-Importable as published - matched by size and sha256, `./saguaro.sh --import-model FOLDER`: ggml-org's Q4_K_M (19.3
-GB) and BF16 (55.7 GB) files with their drafters and mmprojs, and unsloth's ladder from UD-IQ2_XXS (10.7 GB) to
-UD-Q6_K_XL (26.3 GB), its Q8_0 and BF16. unsloth's NVFP4 files target Blackwell FP4 tensor cores: not for the cards
-Saguaro supports - a copy on hand is recognised, never offered.
+Importable as published - matched by size and sha256, `./saguaro.sh --import-model FOLDER` - only the files the
+engine can read in this release: the menu's six packs' files, ggml-org's Q4_0 drafter (1.57 GB), and unsloth's
+UD-Q4_K_XL (15.69 GB), UD-Q5_K_L (19.77 GB) and Q4_K_M drafter (1.88 GB).  The rest are held, not importable: the
+IQ2..IQ3 / Q2_K_XL / Q3_K_XL / UD-IQ4_XS and BF16 files (their tensor types are not in the engine's `supported()`
+until nc-gl-quant-types merges), every mmproj (text only in this release) and unsloth's NVFP4 files (Blackwell-only -
+not for the cards Saguaro supports).  A held file is not offered and not importable until it returns; its pin stays
+on record.
 
 ## Context
 
@@ -79,14 +85,11 @@ The 39 local layers are a fixed 82 MB ring a conversation (window 2048 + 16); th
 global K/V lives in VRAM, then in host RAM as a conversation grows. FP16 K/V is not offered - it is the accuracy
 checks' base.
 
-## Pictures and video
+## Text only in this release
 
-The tower's weights are streamed from RAM per encode on every host - nothing of the tower is held between pictures -
-and where the activations of an encode do not fit beside the configured contexts, the picture encodes on the CPU
-instead (slower; the engine uses the GPU whenever the free VRAM at that moment covers it). The tower's own limits:
-up to 4,096 tokens a picture; video at 2 frames a second, up to 600 frames, 256 tokens a frame (compression 4) - a
-full 600-frame video is up to ~150K tokens (600 x 256, before compression), a long prompt read, limited by the
-context, not by the tower.
+The model host serves no pictures in this release: no mmproj is downloaded and the setup's menu is text only.  The
+vision tower is part of the model's design (above); when picture serving returns to this family, it returns with the
+tower's published mmproj GGUF - nothing of it ships now.
 
 ## Thinking, sampling, tool calls
 
@@ -102,11 +105,9 @@ context, not by the tower.
 
 ## What fits where
 
-It runs on NVIDIA from Pascal (compute capability 6.1) on - the Tesla P40 on its FP32 / DP4A kernels - and on AMD and
-on the Mac. The plans' figures below are VRAM and RAM arithmetic, before any measurement; the engine's own
-`--plan` answers for your cards once it ships. Conversations are what the card holds with no picture in flight; a
-picture counts its activations (~1.8 GiB on one card) against the guarantee while it encodes, and where they do not
-fit, that picture encodes on the CPU:
+It runs on NVIDIA from Pascal (compute capability 6.1) on - the Tesla P40 on its FP32 / DP4A kernels - and on AMD
+(ROCm); the Mac's Metal kernels are planned inside metal-unify. The plans' figures below are VRAM and RAM arithmetic, before any measurement; the engine's own
+`--plan` answers for your cards once it ships. Conversations are what the card holds beside the model:
 
 | PC | Layout | Weights a card | Conversations at 1M / 256K / 128K |
 | --- | --- | ---: | --- |

@@ -18,7 +18,7 @@
   One gaming GPU or a multi-card server: what doesn't fit on the cards runs from RAM and SSD. Your AI, fully local.
 </p>
 
-<p align="center"><sub>In the setup now: <a href="docs/models/glimmer.md">Muse Glimmer 1.5 30B</a> - Meta's dense 30B, pictures and video - and <a href="docs/models/nemochonk.md">NemoChonk</a> - Mistral 5 Nano and Flash. Pick them in the model list (<code>./saguaro.sh --setup</code>); their speed tuning continues through a 1.4.x release. What each is and what it needs: their pages.</sub></p>
+<p align="center"><sub>In the setup now: <a href="docs/models/glimmer.md">Muse Glimmer 1.5 30B</a> - Meta's dense 30B - and <a href="docs/models/nemochonk.md">NemoChonk Nano</a> - Mistral 5's 95B mixture-of-experts; text only in this release. Pick them in the model list (<code>./saguaro.sh --setup</code>); their speed tuning continues through a 1.4.x release. What each is and what it needs: their pages.</sub></p>
 
 <br>
 

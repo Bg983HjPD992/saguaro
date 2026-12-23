@@ -61,9 +61,13 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
   `/metrics` carries a per-priority tally (`totals.by_priority`) and the log's `done:` line a `prio=` tag while
   the flag is on. The three queue levels and the per-key map were already there (1.2.5); 1.4 adds the model-id
   path and the scheduling it feeds.
-- **NemoChonk (Nano and Flash) on the model host.** The first family on the new model host, and the setup offers it:
-  pick NemoChonk in the model list (`--model nemochonk`, the geometry then asked, or `nemochonk-nano` /
-  `nemochonk-flash`), and it offers the published GGUFs (pinned by revision and sha256, never re-quantized). The
+- **NemoChonk (Nano) on the model host.** The first family on the new model host, and the setup offers Nano: pick
+  NemoChonk in the model list (`--model nemochonk` / `nemochonk-nano`), and it offers the published GGUFs (pinned by
+  revision and sha256, never re-quantized) as a menu the same on every PC - the first screen's Q2_K and MXFP4, and
+  beside them unsloth's UD-Q2_K_XL, UD-Q3_K_XL and UD-Q8_K_XL under "more published files", each entry showing its
+  size and whether it fits this PC (too big a warning and a confirm, never refused); text only in this release - the
+  model host serves no pictures. Flash (422B) is not offered in this release: no measured run of it on Saguaro's
+  engine yet; its files stay pinned in the catalog. The
   server runs it with the family's chat template and tokenizer, and it places itself over the cards it finds - on
   4 x T4 the layers split over the two socket pairs, each stage's projections cut between the two cards of its P2P
   pair and the experts shared between them, every expert in VRAM. Up to 1M context (the sparse-attention K/V past the
@@ -71,9 +75,12 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
   512-token prompt reads at 143 tokens/s; logits match llama.cpp's at KL 0.0037, top-1 97.9 % over 2K positions.
   Speed tuning continues through a 1.4.x release.
 - **Muse Glimmer 1.5 30B on the model host.** Meta's dense 27.8B text model with a 1.8B vision tower, and the setup
-  offers it: pick Muse Glimmer in the model list (`--model glimmer`). Its default pack, on every host, is Meta's
-  trained INT4 Q4_K recipe with the DFlash-2 drafter and the picture tower - about 19 GB of published files, pinned by
-  revision and sha256, never re-quantized; the four-card host is also offered ggml-org's Q8_0. The server runs it with
+  offers it: pick Muse Glimmer in the model list (`--model glimmer`). Its menu is the same on every PC - six packs,
+  each the model + its DFlash-2 drafter: the first screen's Meta trained INT4 Q4_K recipe (the default), unsloth's
+  UD-Q5_K_M and ggml-org's Q8_0, and beside them Q4_K_M, UD-Q5_K_XL and UD-Q6_K_XL under "more published files" -
+  about 18-33 GB of published files, pinned by revision and sha256, never re-quantized; each entry shows its size
+  and whether it fits this PC (too big a warning and a confirm, never refused). Text only in this release - the model
+  host serves no pictures. The server runs it with
   the model's own chat template and tokenizer. It stays an extra model - no PC's default moves to it. Speed tuning
   continues through a 1.4.x release.
 - **The engine and the server in units.** The server is split into modules (HTTP, queues, the engine driver,
