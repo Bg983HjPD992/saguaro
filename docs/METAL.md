@@ -177,6 +177,9 @@ What is Saguaro's own is the memory plan. A Mac has one pool of unified memory, 
 On a Mac with less unified memory than the model, decode speed depends on how many experts a token needs that are
 not resident, and so on the SSD.
 
+- Cancelling a request while its prompt is still being read does not stop the read on a Mac (measured with Qwen4): it goes
+  on to the end of the prompt, and other chats wait until then.
+
 ## Speed
 
 Qwen3.8-Flash-Next GSQ-RCO IQ3_S on an Apple M2 Max (32 GB): see [Speeds](SPEEDS.md). Your `./saguaro.sh --bench` numbers on
