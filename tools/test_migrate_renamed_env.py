@@ -18,6 +18,11 @@ What the module pins, CPU only:
     choice string's 1.3 forms), the range and the choices checked (an out-of-range or unparseable value
     STAYS in env - the schema's load would refuse an invalid one), the settings block already setting the
     key winning, and a non-table settings block keeping the key;
+  * the two shapes the plan's config never carries (REVIEW-RESULT.md's F1/F2): a deleted name listed BEFORE
+    a renamed one on a config with no settings block (the drop used to make the rewrite without the block
+    the move then crashed on - KeyError 'settings'), and a move after an already / a drop on a config WITH
+    a settings block (used to write through a shallow copy into the INPUT config's block) - both now
+    migrate, and the input config is untouched on every order;
   * the CLI: the dry run prints and writes nothing, --write rewrites keeping the .bak and verifying,
     idempotent; an unreadable config is reported.
 
@@ -154,6 +159,47 @@ class ThePlanConfig(unittest.TestCase):
         new, _ = MR.migrate(self.cfg)
         self.assertEqual(new["settings"], {"spec_pipe_rows": 6, "spec_pipe": True,
                                            "p40_expert": True, "sm61_dense_mmq": True})
+
+
+class TheDeletedFirstAndTheAliasedSettings(unittest.TestCase):
+    """(REVIEW-RESULT.md's F1/F2 - the two shapes the plan's config never carries.  F1: a deleted name
+    listed BEFORE a renamed one on a config with no settings block - the drop makes the rewrite first,
+    without the block the move then wrote into, and migrate() used to die with KeyError 'settings' (both
+    the module and the CLI --write, and so --update on exactly the legacy configs #34 is about).  F2: a
+    move after an already / a drop on a config WITH a settings block - the rewrite was a shallow copy, so
+    the move wrote through the alias into the INPUT config's block.  Both now migrate, on every order, and
+    the input config is untouched on every one.)"""
+
+    def test_a_deleted_name_before_a_renamed_one_on_a_config_with_no_settings_block(self):
+        cfg = {"exe": "build/saguaro-qwen4",
+               "env": {"SAGUARO_ALLOWED_HOSTS": "10.0.0.0/8", "SAGUARO_SPEC_PIPE": "1"}}
+        original = copy.deepcopy(cfg)
+        new, changes = MR.migrate(cfg)
+        self.assertEqual([(c.action, c.key) for c in changes],
+                         [("drop", "SAGUARO_ALLOWED_HOSTS"), ("move", "SAGUARO_SPEC_PIPE")])
+        self.assertEqual(new["settings"], {"spec_pipe": True})    # (the move lands: the block the drop
+        self.assertEqual(new["env"], {})                          #  made the rewrite without)
+        self.assertEqual(cfg, original)                           # (the input untouched)
+        again, changes2 = MR.migrate(new)
+        self.assertEqual(again, new)
+        self.assertFalse(MR.changed(changes2))                    # (and idempotent)
+
+    def test_a_move_after_an_already_or_a_drop_never_touches_the_inputs_settings(self):
+        for lead, settings, expect in (
+                ({"SAGUARO_SPEC_PIPE": "1"}, {"spec_pipe": False},                # (already first)
+                 {"spec_pipe": False, "p40_expert": True}),
+                ({"SAGUARO_ALLOWED_HOSTS": "10.0.0.0/8"}, {"spec_pipe_rows": 4},  # (drop first)
+                 {"spec_pipe_rows": 4, "p40_expert": True})):
+            with self.subTest(lead=sorted(lead)):
+                cfg = {"exe": "x", "settings": dict(settings),
+                       "env": {**lead, "SAGUARO_P40_EXPERT": "1"}}
+                original = copy.deepcopy(cfg)
+                new, changes = MR.migrate(cfg)
+                self.assertEqual([c.action for c in changes],
+                                 ["already", "move"] if "SAGUARO_SPEC_PIPE" in lead else ["drop", "move"])
+                self.assertEqual(new["settings"], expect)
+                self.assertEqual(cfg, original)                       # (the INPUT's block: not one key gained)
+                self.assertIsNot(new["settings"], cfg["settings"])    # (the rewrite carries its own copy)
 
 
 class TheConversion(unittest.TestCase):
