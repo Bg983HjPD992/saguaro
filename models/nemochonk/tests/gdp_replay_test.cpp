@@ -333,7 +333,8 @@ static void model_identity() {
     const std::vector<int32_t> tok = g.tokens();
     sm::ModelConfig cfg;
     cfg.pack = fixture("tiny-f32.blk.gguf");
-    NcOptions opt_replay;   // the default: the replay arm on
+    NcOptions opt_replay;
+    opt_replay.gdp_replay = true;   // the replay arm on (rc2: off by default - the rc1 snapshot path)
     opt_replay.kv_f32_ref = true;
     NcOptions opt_snapshot;
     opt_snapshot.kv_f32_ref = true;
@@ -344,7 +345,8 @@ static void model_identity() {
     st = ms.bind({});
     CHECK(st.ok, "bind snapshot: %s", st.message.c_str());
     if (!st.ok) return;
-    CHECK(mr.gdp_replay_active(), "the replay arm did not engage (NEMOCHONK_GDP_ROLLBACK=snapshot in the env?)");
+    CHECK(mr.gdp_replay_active(),
+          "the replay arm did not engage (NEMOCHONK_GDP_ROLLBACK=snapshot in the env?)");
     CHECK(!ms.gdp_replay_active(), "the snapshot model runs the replay arm");
     CHECK(mr.layout().gdp_elems == ms.layout().gdp_elems && mr.layout().parts.size() == ms.layout().parts.size(),
           "the two arms' layouts differ");
@@ -457,6 +459,7 @@ static void mode_refusal() {
     sm::ModelConfig cfg;
     cfg.pack = fixture("tiny-f32.blk.gguf");
     NcOptions opt_replay;
+    opt_replay.gdp_replay = true;   // the replay arm on (rc2: off by default - the rc1 snapshot path)
     opt_replay.kv_f32_ref = true;
     NcOptions opt_snapshot;
     opt_snapshot.kv_f32_ref = true;

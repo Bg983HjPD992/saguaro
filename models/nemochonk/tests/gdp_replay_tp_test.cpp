@@ -181,7 +181,8 @@ int main() {
                   p.n() == 2 && p.stages[0].n_members() == 2,
               "tp-stages: the placement books two TP2 pair stages");
 
-        NcOptions opt_replay;   // the default: the replay arm on
+        NcOptions opt_replay;
+        opt_replay.gdp_replay = true;   // the replay arm on (rc2: off by default - the rc1 snapshot path)
         opt_replay.kv_f32_ref = true;
         NcOptions opt_snapshot;
         opt_snapshot.kv_f32_ref = true;
