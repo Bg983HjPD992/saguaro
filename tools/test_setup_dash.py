@@ -454,7 +454,13 @@ class IdleScreen(unittest.IsolatedAsyncioTestCase):
                         self.assertLess(time.time() - t0, 20, "the stand-in server did not get ready")
                         await pilot.pause(0.05)
                     self.assertFalse(app.animating())
-                    await pilot.pause(1.6)
+                    # (the timers slow themselves only once they have been quiet a while - twenty drains without
+                    # work: a second of them at the quick rate.  Wait for that, not for a fixed pause: on a loaded
+                    # box every timer runs late, and a sleep that races it fails the check it means to prove)
+                    t0 = time.time()
+                    while app.tick_every != T.IDLE_TICK_S or app.drain_every != T.IDLE_DRAIN_S:
+                        self.assertLess(time.time() - t0, 10, "the idle timers never slowed down")
+                        await pilot.pause(0.05)
                     self.assertEqual(app.tick_every, T.IDLE_TICK_S)             # the clock: once a second
                     self.assertEqual(app.drain_every, T.IDLE_DRAIN_S)           # nothing comes in: four looks a second
                     # a model loading again moves the spinner: the timer is quick at once
@@ -545,6 +551,15 @@ class Loading(unittest.TestCase):
 class Start(unittest.IsolatedAsyncioTestCase):
     """./saguaro.sh on an installed Saguaro: the real engine (server.py with its --config) on the screen - the dashboard and
     log, without the setup's steps or its log; --plain (or no terminal): in the terminal as before."""
+
+    def setUp(self):
+        # (a box that serves other work holds its cards: the start's card-hold check must not read the box's own
+        # folder - an empty SAGUARO_HOLD_DIR, the way test_card_hold.py isolates it, keeps notes and refusals out)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        patcher = patch.dict(os.environ, {"SAGUARO_HOLD_DIR": d.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     async def test_a_start_runs_the_engine_on_the_screen(self):
         got, served = {}, []

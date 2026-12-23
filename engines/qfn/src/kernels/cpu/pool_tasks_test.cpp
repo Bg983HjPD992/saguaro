@@ -12,7 +12,10 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -44,6 +47,38 @@ static void unset_env(const char* k) {
 #else
     unsetenv(k);
 #endif
+}
+
+// One cell of the configuration matrices below.
+struct PoolCfg {
+    bool host = false;
+    int workers = 1;
+    int tasks = 0;
+};
+
+// The configuration matrices run `wave` pools at a time, each on its own thread over its own slot
+// (an output buffer and a jobs copy): the pool writes the jobs' out pointers, so concurrent
+// configs must not share them.  Every comparison, message and counter is the one-at-a-time
+// version's; only the schedule changes - the pool's partitioning is per-pool state, independent
+// of the schedule (the stage-pool section below proves two pools side by side give the same
+// bytes), so this checks exactly what the sequential version checked, on the cores the machine
+// has instead of the 1-5 threads it used to give itself.  A body returns false on a mismatch
+// (its own message); the wave finishes, then run_matrix returns false and the test fails.
+static bool run_matrix(const std::vector<PoolCfg>& cfgs, int wave, const std::function<bool(int, const PoolCfg&)>& body) {
+    for (size_t i = 0; i < cfgs.size(); i += (size_t) wave) {
+        const size_t j = (std::min)(i + (size_t) wave, cfgs.size());
+        std::vector<std::thread> threads;
+        std::atomic<bool> bad{false};
+        for (size_t c = i, s = 0; c < j; ++c, ++s) {
+            const PoolCfg cf = cfgs[c];
+            threads.emplace_back([&, s, cf] {
+                if (!body((int) s, cf)) bad.store(true);
+            });
+        }
+        for (auto& t : threads) t.join();
+        if (bad.load()) return false;
+    }
+    return true;
 }
 
 int main(int argc, char** argv) {
@@ -83,7 +118,15 @@ int main(int argc, char** argv) {
         cpu::native_quant_act(f, x.data(), act[t].data());
         cpu::act_quant_any(x.data(), cpu::H, qact[t]);
     }
-    int checks = 0, split_checks = 0, mixed_checks = 0;
+    std::atomic<int> checks{0}, split_checks{0};
+    int mixed_checks = 0;
+    // The two matrices, in the order the sequential version ran them: the partition parity grid
+    // and the NUMA-split grid.
+    std::vector<PoolCfg> grid_cfgs, numa_cfgs;
+    for (bool host : {false, true}) for (int workers : {1, 3})
+        for (int tasks : {0, 1, 41, 128, 192, 256, cpu::ExpertPool::kMaxTasks}) grid_cfgs.push_back({host, workers, tasks});
+    for (bool host : {false, true}) for (int workers : {1, 2, 3, 5})
+        for (int tasks : {0, 1, 41, cpu::ExpertPool::kMaxTasks}) numa_cfgs.push_back({host, workers, tasks});
     for (int n : {1, 7, cpu::ExpertPool::kMaxSplitMulti + 1}) {
         std::vector<cpu::ExpertJobMulti> jobs(n);
         std::vector<float> out((size_t) n * cpu::MAXT * cpu::H);
@@ -102,49 +145,81 @@ int main(int argc, char** argv) {
         }
         const auto ref = out;
         for (float v : ref) if (!std::isfinite(v)) return 1;
-        for (bool host : {false, true}) for (int workers : {1, 3})
-            for (int tasks : {0, 1, 41, 128, 192, 256, cpu::ExpertPool::kMaxTasks}) {
-                cpu::ExpertPool pool(workers, false, host, cpu::PoolAffinity::All, tasks);
-                for (int repeat = 0; repeat < 2; ++repeat) {
-                    std::fill(out.begin(), out.end(), 0.0f);
-                    for (const auto& job : jobs) for (int t = 0; t < job.nt; ++t)
-                        std::fill(job.out[t], job.out[t] + cpu::H, std::numeric_limits<float>::quiet_NaN());
-                    pool.run_split_multi_native(f, jobs.data(), n);
-                    if (std::memcmp(ref.data(), out.data(), out.size() * sizeof(float)) != 0) {
-                        std::fprintf(stderr, "mismatch n=%d workers=%d host=%d tasks=%d repeat=%d\n",
-                                     n, workers, host, tasks, repeat);
-                        return 1;
-                    }
-                    ++checks;
+        // One output buffer and jobs copy per concurrent slot, for this n.  The wave spans the whole
+        // matrix (28 / 32 configs): the runs are the machine's to schedule, and a sequential test
+        // gives 40 cores 1-5 threads.
+        const int kWave = 32;
+        std::vector<std::vector<float>> slots(kWave);
+        std::vector<std::vector<cpu::ExpertJobMulti>> slot_jobs(kWave);
+        for (int s = 0; s < kWave; ++s) {
+            slots[s].assign((size_t) n * cpu::MAXT * cpu::H, 0.0f);
+            slot_jobs[s] = jobs;
+            for (int e = 0; e < n; ++e) for (int t = 0; t < jobs[e].nt; ++t)
+                slot_jobs[s][e].out[t] = slots[s].data() + ((size_t) e * cpu::MAXT + t) * cpu::H;
+        }
+        auto grid_body = [&](int s, const PoolCfg& cf) {
+            cpu::ExpertPool pool(cf.workers, false, cf.host, cpu::PoolAffinity::All, cf.tasks);
+            std::vector<float>& myout = slots[s];
+            std::vector<cpu::ExpertJobMulti>& mjobs = slot_jobs[s];
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                std::fill(myout.begin(), myout.end(), 0.0f);
+                for (const auto& job : mjobs) for (int t = 0; t < job.nt; ++t)
+                    std::fill(job.out[t], job.out[t] + cpu::H, std::numeric_limits<float>::quiet_NaN());
+                pool.run_split_multi_native(f, mjobs.data(), n);
+                if (std::memcmp(ref.data(), myout.data(), myout.size() * sizeof(float)) != 0) {
+                    std::fprintf(stderr, "mismatch n=%d workers=%d host=%d tasks=%d repeat=%d\n",
+                                 n, cf.workers, (int) cf.host, cf.tasks, repeat);
+                    return false;
                 }
+                ++checks;
             }
+            return true;
+        };
+        if (!run_matrix(grid_cfgs, kWave, grid_body)) return 1;
         // SAGUARO_NUMA_SPLIT=test: two slices without a real second node (thread j -> slice j % 2), every worker
         // sleeping between batches (spin 0) so the late-wake path of issue #29 runs constantly
         put_env("SAGUARO_NUMA_SPLIT", "test");
         put_env("SAGUARO_POOL_SPIN_US", "0");
-        for (bool host : {false, true}) for (int workers : {1, 2, 3, 5})
-            for (int tasks : {0, 1, 41, cpu::ExpertPool::kMaxTasks}) {
-                cpu::ExpertPool pool(workers, false, host, cpu::PoolAffinity::All, tasks);
-                const int slices = workers + (host ? 1 : 0) >= 2 ? 2 : 0;
-                if (pool.numa_slices() != slices || cpu::active_numa_split().on != (slices == 2) ||
+        // g_numa_plan / g_numa_owner are process globals (pool.cpp): the construct+assert and the
+        // diag+destroy critical sections are serialized under this mutex; the runs themselves are not.
+        std::mutex cfg_mtx;
+        auto numa_body = [&](int s, const PoolCfg& cf) {
+            std::vector<float>& myout = slots[s];
+            std::vector<cpu::ExpertJobMulti>& mjobs = slot_jobs[s];
+            std::unique_ptr<cpu::ExpertPool> pool;
+            {
+                std::lock_guard<std::mutex> g(cfg_mtx);
+                pool = std::make_unique<cpu::ExpertPool>(cf.workers, false, cf.host, cpu::PoolAffinity::All, cf.tasks);
+                const int slices = cf.workers + (cf.host ? 1 : 0) >= 2 ? 2 : 0;
+                if (pool->numa_slices() != slices || cpu::active_numa_split().on != (slices == 2) ||
                     (slices == 2 && !cpu::active_numa_split().test)) {
                     std::fprintf(stderr, "numa-split slices %d, expected %d (workers=%d host=%d)\n",
-                                 pool.numa_slices(), slices, workers, host);
-                    return 1;
+                                 pool->numa_slices(), slices, cf.workers, (int) cf.host);
+                    pool.reset();   // the destructor writes the globals: under the mutex
+                    return false;
                 }
-                for (int repeat = 0; repeat < 2; ++repeat) {
-                    for (const auto& job : jobs) for (int t = 0; t < job.nt; ++t)
-                        std::fill(job.out[t], job.out[t] + cpu::H, std::numeric_limits<float>::quiet_NaN());
-                    pool.run_split_multi_native(f, jobs.data(), n);
-                    if (std::memcmp(ref.data(), out.data(), out.size() * sizeof(float)) != 0) {
-                        std::fprintf(stderr, "numa-split mismatch n=%d workers=%d host=%d tasks=%d repeat=%d\n",
-                                     n, workers, host, tasks, repeat);
-                        return 1;
-                    }
+            }
+            bool ok = true;
+            for (int repeat = 0; repeat < 2 && ok; ++repeat) {
+                for (const auto& job : mjobs) for (int t = 0; t < job.nt; ++t)
+                    std::fill(job.out[t], job.out[t] + cpu::H, std::numeric_limits<float>::quiet_NaN());
+                pool->run_split_multi_native(f, mjobs.data(), n);
+                if (std::memcmp(ref.data(), myout.data(), myout.size() * sizeof(float)) != 0) {
+                    std::fprintf(stderr, "numa-split mismatch n=%d workers=%d host=%d tasks=%d repeat=%d\n",
+                                 n, cf.workers, (int) cf.host, cf.tasks, repeat);
+                    ok = false;
+                } else {
                     ++split_checks;
                 }
-                pool.diag(stderr);
             }
+            {
+                std::lock_guard<std::mutex> g(cfg_mtx);
+                pool->diag(stderr);
+                pool.reset();
+            }
+            return ok;
+        };
+        if (!run_matrix(numa_cfgs, kWave, numa_body)) return 1;
         // The split with modes 0-4 between the native batches, on one pool: a mode-0..4 batch lives on `head_`, a
         // native one on the slice heads, so this alternates the two families of heads (a stale claim must fail on
         // the other family) and runs the per-slice `parked` through the non-native modes.  The Strata-form kernels
@@ -418,6 +493,7 @@ int main(int argc, char** argv) {
         checks += 400;
     }
     std::printf("pool tasks: %d bitwise comparisons passed, %d of them in NUMA-split mode (%d with modes 0-4 "
-                "interleaved)\n", checks + split_checks + mixed_checks, split_checks + mixed_checks, mixed_checks);
+                "interleaved)\n", checks.load() + split_checks.load() + mixed_checks,
+                split_checks.load() + mixed_checks, mixed_checks);
     return 0;
 }
