@@ -20,11 +20,12 @@ measured** (card, count, CPU); a number measured on one machine is a starting po
      `SAGUARO_GLM_READ_CHUNKS` when part of the model is on the SSD).
    - **DeepSeek-V4.1-Flash**: the GPU grouping (`--tp`) and `--cpu-threads`, one engine start each.
    - **MiniMax-M3.1-Flash**: the prompt chunk (`--chunk`) and the matrix products' library (`--prefill-gemm`).
-   A setting is kept only when it beats the engine's own by over 3%; the result goes into the config, and a setup
-   again keeps it.
-2. `./saguaro.sh --bench` before and after **each** change (three greedy 256-token answers, the median, plus an
-   8K-token prompt; it writes `saguaro-bench.txt`). Runs drift a few percent: repeat a comparison three times, and
-   change one thing at a time.
+   A setting is kept only when it beats the engine's own by a margin the calibration sets (3% for the Qwen and GLM
+   settings, 5% for DeepSeek's GPU grouping, a prompt-speed margin for MiniMax's chunk); the result goes into the
+   config, and a setup again keeps it.
+2. `./saguaro.sh --bench` before and after **each** change (three greedy 256-token answers, the median, plus 2K-
+   and 8K-token prompts; it writes `saguaro-bench.txt`). Runs drift a few percent: repeat a comparison three times,
+   and change one thing at a time.
 3. `./saguaro.sh --report` to share what you see - a [GitHub issue](https://github.com/ksanislo/saguaro/issues)
    with it is how this guide learns real numbers for machines we do not own.
 
@@ -147,11 +148,11 @@ limit sits on a single card:
 
 ### Per architecture: what is automatic, what to leave alone
 
-- **Turing (T4 / RTX 20, sm_75) and Volta (V100, sm_70): the exact kernel series are ON by default** since K1 -
+- **Turing (T4 / RTX 20, sm_75) and Volta (V100, sm_70): the exact kernel series are ON by default** -
   `SAGUARO_SM75_PERF`, `SAGUARO_SM75_STACK`, `SAGUARO_KQL`, `SAGUARO_SM75_Q8G`, `SAGUARO_GDN_KEYHEAD`,
   `SAGUARO_ARGMAX_ROWS_SM70` on a 7.5 card, `SAGUARO_SM70_TABLE` on a 7.0 card. They give bitwise the same
   tokens; leave them alone (`0` only for an A/B).
-- **Pascal (P40 / P100, sm_60/61): the packed Q8 kernels are ON by default** since PA9 - `SAGUARO_Q8_SM60` /
+- **Pascal (P40 / P100, sm_60/61): the packed Q8 kernels are ON by default** - `SAGUARO_Q8_SM60` /
   `SAGUARO_MTP_Q8_SM60` (not bitwise the exact kernels': float rounding only, `0` opts out) and `SAGUARO_PATTN_SM60`
   (1.3.2, bit for bit; the one measured member of `SAGUARO_SM61_DEFAULTS`' table - the issue #4 2x P40's Qwen4 Q8_0 -
   `SAGUARO_SM61_DEFAULTS=0` turns the table off). The setup also writes the two Q8 keys for all-sm_6x PCs, so a P40 config's `"env"` still
