@@ -17,7 +17,13 @@
 #include "gpu_fake.hpp"
 
 #include <map>
-#include <unistd.h>
+#if defined(_WIN32)
+#include <process.h>   // _getpid: the unique temp paths (the CRT's own)
+#define TEST_GETPID() _getpid()
+#else
+#include <unistd.h>   // the unique temp paths' getpid
+#define TEST_GETPID() ::getpid()
+#endif
 #include <filesystem>
 #include <cstdio>
 #include <set>
@@ -243,7 +249,7 @@ void glimmer_cases() {
         // GGUF is: a pack alone in its folder declares no drafter; with the drafter named it does; a named file that
         // is not there is the empty spec (bind names the error)
         const std::filesystem::path d = std::filesystem::temp_directory_path() /
-                                        ("glm-mtp-" + std::to_string((long) ::getpid()));
+                                        ("glm-mtp-" + std::to_string((long) TEST_GETPID()));
         std::filesystem::create_directories(d);
         std::filesystem::copy_file(pack, d / "tiny-glimmer.gguf", std::filesystem::copy_options::overwrite_existing);
         sm::ModelConfig c = config((d / "tiny-glimmer.gguf").string(), {0}, *m);
@@ -494,7 +500,8 @@ void park_keeps_the_host_tier() {
     s.info.family = "window-test";
     s.state = {sm::StatePart{"kv", sm::Tier::both, 8, 0, {}, {}, 0, 2}, sm::StatePart{"keys", sm::Tier::vram, 4, 0, {}, {}, 0, 1},
                sm::StatePart{"fixed", sm::Tier::vram, 0, 64, {}, {}, 0, 1}};
-    const std::string dir = "/tmp/host_place_test_park_" + std::to_string(getpid());
+    const std::string dir =
+        (std::filesystem::temp_directory_path() / ("host_place_test_park_" + std::to_string(TEST_GETPID()))).string();
     CountingMemory cm;
     conv::StoreConfig sc;
     sc.initial_cells = 16;
