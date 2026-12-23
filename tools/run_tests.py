@@ -242,6 +242,10 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     shared = [m for m in units if m not in alone_set]
     rank = {m: i for i, m in enumerate(SLOW_FIRST)}
     shared.sort(key=lambda m: (rank.get(m, len(rank)), m not in rank))
+    # (scratch/ is git-ignored and untracked: on a fresh clone it does not exist yet, and the parallel path's
+    #  one documented command would crash in the parent before any test runs - the old serial path used the
+    #  system temp and never needed it)
+    (ROOT / "scratch").mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="saguaro-tests-par-", dir=str(ROOT / "scratch")))
     verdicts: dict = {}
     totals = [0, 0, 0, 0]              # (summed over the modules: unittest's own testsRun, failures, errors, skipped)
