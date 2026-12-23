@@ -1638,6 +1638,7 @@ bool Window::stream_arena(std::string& err) {
     am.phys = (double) phys;
     am.working_set = (double) cx_->recommended_working_set();
     am.allocated = used;
+    am.gpu_allocated = (double) cx_->device_allocated();
     {   // MU-1 (the P3 exit): the ledger against the footprint before the arena exists - a line for the reconcile's reader
         (void) mtl::ledger_route::settle();
         auto& L = strata::mem_route::ledger();
@@ -1663,6 +1664,12 @@ bool Window::stream_arena(std::string& err) {
     const double keep = saguaro::mem::arena_keep(am);
     const double avail = am.available;
     double budget = saguaro::mem::arena_budget(am);
+    if (am.arena_gb * gb > budget + 1e6)
+        std::fprintf(stderr, "strata metal stream: the expert arena is %.2f GB, not the %.2f GB SAGUARO_METAL_ARENA_GB asks for: the GPU "
+                             "working set is %.1f GB, %.1f GB is allocated before the arena and %.1f GB after it, and macOS needs "
+                             "%.1f GB of room to keep it all wired (closer to it, answers can run many times slower)\n",
+                     budget / gb, am.arena_gb, am.working_set / gb, am.gpu_allocated / gb, saguaro::mem::kGpuAfterArena / gb,
+                     saguaro::mem::kGpuRoom / gb);
     if (budget < 2 * gb) {
         std::fprintf(stderr, "strata metal stream: only %.1f GB left for the expert arena (the GPU working set %.1f GB, RAM %.1f GB, "
                              "%.1f GB allocated): expect a low hit rate\n", budget / gb, cx_->recommended_working_set() / gb,

@@ -71,6 +71,7 @@ bool Context::supports_metal4() const {
     return false;
 }
 uint64_t Context::recommended_working_set() const { return [impl_->dev recommendedMaxWorkingSetSize]; }
+uint64_t Context::device_allocated() const { return [impl_->dev currentAllocatedSize]; }
 uint64_t Context::max_buffer_length() const { return [impl_->dev maxBufferLength]; }
 
 int Context::compile(const std::vector<std::string>& files, const std::string& prelude, bool fast_math) {

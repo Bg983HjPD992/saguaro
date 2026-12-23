@@ -50,6 +50,7 @@ struct ArenaMem {
     double keep_gb = -1;      // SAGUARO_METAL_KEEP_FREE_GB (< 0: unset)
     double arena_gb = -1;     // SAGUARO_METAL_ARENA_GB (< 0: unset)
     double leave_share = -1;  // SAGUARO_METAL_LEAVE_SHARE: the share of the RAM a big Mac leaves to macOS (< 0: kLeaveShare)
+    double gpu_allocated = 0;   // the Metal device's own count before the arena (currentAllocatedSize: every buffer of the process); 0: unknown
 };
 
 constexpr double kGB = 1e9;
@@ -114,13 +115,27 @@ inline double arena_avail(double free_b, double purgeable_b, double inactive_b, 
 
 inline double arena_ple_reserve(const ArenaMem& m) { return m.ple_mapped > 0 ? m.ple_mapped : 0.5 * kGB; }
 
-/// The arena's bytes (at least 1 GB: a smaller arena still runs, at a low hit rate).
+/// What stays free of the GPU working set once the arena is filled.  Too close to it, macOS does not keep all of the engine's
+/// memory wired for the GPU, on some starts and not on others, and every command buffer pays for it.  Measured on the M2 Max
+/// 32 GB (working set 26.8 GB, Qwen4-35B-A3B, two answers at once, fresh starts, 1.4.0-beta.16): 25.3 GB allocated: ~840 ms a
+/// window instead of ~70 in half the starts, 20.4-21.3 GB wired instead of 22.7+; 24.6 GB: slow too; 23.8 GB: 0 slow of 15.
+/// kGpuRoom is that 3 GB; kGpuAfterArena is what the engine still allocates after the arena (the prompt chain's buffers, the
+/// drafter: 1.8 GB there).
+constexpr double kGpuRoom = 3.0 * kGB;
+constexpr double kGpuAfterArena = 1.9 * kGB;
+inline double arena_gpu_max(const ArenaMem& m) {
+    if (m.gpu_allocated <= 0) return m.working_set;
+    return std::max(1.0 * kGB, m.working_set - m.gpu_allocated - kGpuAfterArena - kGpuRoom);
+}
+
+/// The arena's bytes (at least 1 GB: a smaller arena still runs, at a low hit rate).  SAGUARO_METAL_ARENA_GB sets it, up to
+/// what the GPU can keep wired (arena_gpu_max): installed configs carry sizes from before that was known.
 inline double arena_budget(const ArenaMem& m) {
-    if (m.arena_gb >= 0) return m.arena_gb * kGB;
+    if (m.arena_gb >= 0) return m.gpu_allocated > 0 ? std::min(m.arena_gb * kGB, arena_gpu_max(m)) : m.arena_gb * kGB;
     const double gpu = m.working_set - footprint_base(m) - 1.0 * kGB;
     const double ram = m.available - arena_keep(m) - arena_ple_reserve(m);
     const double foot = footprint_cap(m) - footprint_base(m) - arena_ple_reserve(m);   // the whole footprint under the cap
-    return std::max(1.0 * kGB, std::min(std::min(gpu, ram), foot));
+    return std::max(1.0 * kGB, std::min({gpu, ram, foot, arena_gpu_max(m)}));
 }
 
 /// The plan as numbers, for the log line and the tests: what the engine will hold with `arena` bytes of arena.

@@ -205,7 +205,7 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
 The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answers. Test releases for the gates
 on every host, not release candidates.
 
-**Fixed since beta.16**
+**1.4.0-rc2 - fixed since rc1**
 - A prompt read or an answer pausing about half a second to a second, once a minute, with one card sitting idle:
   something on the host reading PSS or `/proc/<pid>/smaps` of the engine's process (Proxmox's ksmtuned runs
   `ps -C kvm -o pss` every ~61 s, and some monitoring agents do the same) blocks the engine's launching thread.
@@ -213,6 +213,8 @@ on every host, not release candidates.
   `/etc/ksmtuned.conf`), or stop the tool (GitHub #33).
 - Release gate tools: the clock check reads the driver's lock first (a locked card sags below the pin under load),
   and p3_exit, the G4 residency pin and the host-alias fix landed with them.
+
+**1.4.0-rc1** - the first release candidate: the same code as beta.16 (gated on 4 x T4, RX 9070 XT and P40; no change since beta.16).
 
 **Fixed since beta.15**
 - Saved conversations are a cache again: a save another model, config or build wrote is removed at the next start
