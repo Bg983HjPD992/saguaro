@@ -116,6 +116,8 @@ The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answ
 on every host, not release candidates.
 
 **1.4.0-rc2 - fixed since rc1**
+- A conversation resumed while its last save was still being written waits for that save instead of reading the whole prompt again.
+- Mac: when the server is killed or crashes, the engine now ends too. It used to keep running and hold its memory.
 - Tools: the engine runs of `tools/qfn/kl.py`, `tools/qfn/speed.py`, the calibration and `--bench` now use the config's
   `"settings"` block, as the server does (#33). Before, every key in the block was off in those runs, so a comparison
   of such a key measured nothing.
