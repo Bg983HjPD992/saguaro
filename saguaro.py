@@ -5257,20 +5257,17 @@ def do_update(a) -> int:
                 ok(f"{p.name}: Turbo is available for this model at {turbo_registry.label(turbo_registry.level_of(cfg))} "
                    "(the config's settings.turbo says so now; the sidecar beside it is kept)")
             if ren:
-                for ch in ren_changes:                 # (the config's own env order; keeps are reported too -
-                    if ch.action == "move":            #  a value that is not the schema's type stays in env
+                for ch in ren_changes:                 # (the config's own env order; the keeps are reported
+                    if ch.action == "move":            #  below, whether or not the config was rewritten)
                         ok(f"{p.name}: {ch.key}={ch.value} -> settings.{ch.target} = {ch.detail}")
                     elif ch.action == "already":
                         say(f"{p.name}: {ch.key}={ch.value}: settings.{ch.target} is already set "
                             f"(= {ch.detail}) - the settings value wins; the env entry is dropped")
                     elif ch.action == "drop":
                         warn(f"{p.name}: {ch.key}={ch.value} dropped (no 1.4 setting)")
-                    elif ch.action == "keep":
-                        warn(f"{p.name}: {ch.key}={ch.value} kept in env: {ch.detail}")
             if live:
                 dropped = [c for c in live_changes if c.action == "drop"]
                 moved = [c for c in live_changes if c.action == "move"]
-                kept = [c for c in live_changes if c.action == "keep"]
                 parts = []
                 if dropped:
                     parts.append("the tuning table already gives " +
@@ -5281,9 +5278,17 @@ def do_update(a) -> int:
                 ok(f"{p.name}: {'; '.join(parts)} - out of the config's env (the engines set the same values "
                    "themselves; a switch you set is kept whatever it is, so nothing here changes an answer; "
                    "the config's old copy is kept beside it)")
-                if kept:
-                    say(f"{p.name}: {len(kept)} env key(s) kept, reported: " +
-                        "; ".join(f"{c.key}={c.value} ({c.short_reason()})" for c in kept))
+        # (the kept keys are reported whether or not the config was rewritten: a config carrying only keys the
+        #  migrations keep - an unknown switch, a tail skip the engines still read, a value that is not the
+        #  settings key's type - used to go through --update in silence, against both migrations' "kept AND
+        #  reported" rule (tools/migrate_renamed_env.py, tools/migrate_live_config.py).)
+        for ch in ren_changes:
+            if ch.action == "keep":
+                warn(f"{p.name}: {ch.key}={ch.value} kept in env: {ch.detail}")
+        kept = [c for c in live_changes if c.action == "keep"]
+        if kept:
+            say(f"{p.name}: {len(kept)} env key(s) kept, reported: " +
+                "; ".join(f"{c.key}={c.value} ({c.short_reason()})" for c in kept))
         select_build_backend(cfg.get("backend", "cuda"))              # (H1: on a HIP / Metal / Intel install the
                                                                         #  stamp and the engines live in that
                                                                         #  backend's build folder: every snapshot,

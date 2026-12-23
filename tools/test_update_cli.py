@@ -468,6 +468,43 @@ class UpdateOnAFakeInstall(unittest.TestCase):
         self.assertEqual((rc, inst.configs["glm"].read_text()), (0, before))
         self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
 
+    def test_a_config_whose_only_env_keys_are_kept_is_still_reported(self):
+        """(The rc2-upgrade-rehearsal's unknown-key and tail-skip cases: a config carrying only keys both
+        migrations keep - an unknown switch and a tail skip the engines still read - used to go through --update
+        in silence (the report lived inside the "the config was rewritten" branch), against both migrations'
+        "kept AND reported" rule.  The keeps are reported whatever the config's fate: the line names every kept
+        key and why it stays, the config is untouched (no rewrite, no .bak), and a second update reports the
+        same and changes nothing.)"""
+        inst = FakeInstall(self.tmp / "prod-keeps", models=("glm",))
+        cfg = {"exe": str(inst.exe["glm"]), "gpu": [0], "model_name": "glm",
+               "env": {"SAGUARO_NO_SUCH_SWITCH": "7", "SAGUARO_ROUTE_TAIL_SKIP": "1"}}
+        inst.configs["glm"].write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        original = inst.configs["glm"].read_text()
+        import contextlib
+        says = []
+
+        def run():
+            with contextlib.ExitStack() as stack:
+                for p in inst.patches([]):
+                    stack.enter_context(p)
+                stack.enter_context(
+                    patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(map(str, a)))))
+                stack.enter_context(patch.object(SG, "ok"))
+                stack.enter_context(patch.object(SG, "warn"))
+                return SG.do_update(inst.args())
+
+        rc = run()
+        self.assertEqual(rc, 0)
+        self.assertEqual(inst.configs["glm"].read_text(), original)             # (kept: the config is untouched)
+        self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*")), [])  # (nothing rewritten: no .bak)
+        line = ("2 env key(s) kept, reported: SAGUARO_NO_SUCH_SWITCH=7 (no home yet); "
+                "SAGUARO_ROUTE_TAIL_SKIP=1 (no home yet)")
+        self.assertTrue(any(line in x for x in says), says)
+        says.clear()
+        self.assertEqual(run(), 0)                                              # (and again: the same report)
+        self.assertEqual(inst.configs["glm"].read_text(), original)
+        self.assertTrue(any(line in x for x in says), says)
+
     def test_a_renamed_env_switch_moves_into_the_settings_block_and_reports(self):
         """(D-063 / GitHub #34's do_update wiring: a 1.3.13 P40 config carrying the plan's env block -
         SAGUARO_SPEC_PIPE=1, SAGUARO_P40_EXPERT=1, SAGUARO_SM61_DENSE_MMQ=1 and one dead name - has every
