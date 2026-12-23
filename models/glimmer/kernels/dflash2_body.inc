@@ -22,6 +22,7 @@
 // Qwen4 packs' drafter, generalised to this geometry); the graph itself is llama.cpp's dflash.cpp
 // (MIT, the pinned 3cf03257), which the parity test runs against.
 
+#include "maya/kernels/msvc_builtins.hpp"
 #include "maya/kernels/glimmer_linear_body.inc"
 
 // gl0-4-shared moved the linear body to the shared lane (maya::kernels::detail, GLM_LINEAR_DEVICE); the
