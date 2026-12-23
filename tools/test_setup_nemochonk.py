@@ -389,19 +389,20 @@ class TestShaPinning(PinnedCatalogCase):
                                     "/UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf")
 
     def test_the_entry_url_carries_the_folder(self):
-        # (the download URL offer_download builds: the entry through saguaro.py file_url - the UD-Q4_K_XL pack's
+        # (the download URL offer_download builds: the entry through saguaro.py file_url - the UD-Q8_K_XL pack's
         #  shards live under a subfolder, so the entry's source_folders must carry it or the URL 404s; the pack's
-        #  companions from the primary repo and the flat packs' files stay at the top)
-        m = NC.entry("nano", "ud_q4_k_xl")
+        #  MTP head from the primary repo and the flat packs' files stay at the top.  (The menu's foldered pack -
+        #  PLAN-nc-gl-quant-menu.md; the UD-Q4_K_XL this test was written on left the packs for "others".))
+        m = NC.entry("nano", "ud_q8_k_xl")
         unsloth = f"https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF" \
                   f"/resolve/{REVS['unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF']}"
-        for n in ("NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
-                  "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf"):
-            self.assertEqual(maya.file_url(m, n), f"{unsloth}/UD-Q4_K_XL/{n}")
-        mmproj = "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
-        self.assertEqual(maya.file_url(m, mmproj),
+        for n in ("NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf",
+                  "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf"):
+            self.assertEqual(maya.file_url(m, n), f"{unsloth}/UD-Q8_K_XL/{n}")
+        mtp = "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
+        self.assertEqual(maya.file_url(m, mtp),
                          "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"
-                         f"/resolve/{REVS['ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF']}/{mmproj}")
+                         f"/resolve/{REVS['ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF']}/{mtp}")
         flat = NC.entry("nano", "mxfp4")
         model = "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
         self.assertEqual(maya.file_url(flat, model),

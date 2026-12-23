@@ -17,6 +17,7 @@ CPU only; no download, no engine, no card.
 from __future__ import annotations
 
 import copy
+import json
 import sys
 import tempfile
 import unittest
@@ -311,6 +312,25 @@ class TestShaPinning(PinnedCatalogCase):
             self.assertEqual(len(GL.downloadable(pname)), len(GL.packs()[pname]["files"]),
                              f"{pname}: the gate holds a pinned pack")
 
+    def test_the_entry_url_carries_the_folder(self):
+        # (the download URL offer_download builds: the entry through saguaro.py file_url - the menu packs that draw
+        #  their DFlash-2 drafter from unsloth's dflash/ subfolder, so the entry's source_folders must carry it or
+        #  the URL 404s (the same fix NC.entry() took, setup-nc-gl-offer review finding 1); the top-level packs'
+        #  files stay at the top)
+        m = maya.glimmer_entry("ud_q5_k_m")
+        unsloth = ("https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF"
+                   f"/resolve/{GL.pack('ud_q5_k_m')['files'][1]['revision']}")
+        self.assertEqual(m["source_folders"]["dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"], "dflash")
+        self.assertEqual(maya.file_url(m, "Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf"),
+                         unsloth + "/Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf")
+        self.assertEqual(maya.file_url(m, "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"),
+                         unsloth + "/dflash/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf")
+        flat = maya.glimmer_entry("int4_q4_k")
+        self.assertEqual(flat["source_folders"]["dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"], "")
+        self.assertEqual(maya.file_url(flat, "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"),
+                         "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
+                         f"/resolve/{GL.catalog()['revision']}/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+
     def test_the_url_is_the_pinned_revision(self):
         e = GL.default_pack()[0]
         self.assertEqual(GL.url(e), "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
@@ -417,9 +437,10 @@ def gl_args(**kw):
 
 
 class TestSetupWiring(unittest.TestCase):
-    """saguaro.py's side of Muse Glimmer (setup-nc-gl-offer part 3): the model question's entry, the catalog's gate
-    through glimmer_entry, the config write_config_glimmer writes (GL.host_config() with the setup's envelope around
-    it), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
+    """saguaro.py's side of Muse Glimmer (setup-nc-gl-offer part 3, adapted to the 12-22 menu,
+    PLAN-nc-gl-quant-menu.md): the model question's entry, the catalog's gate through glimmer_entry(pack), the config
+    write_config_glimmer writes (GL.host_config() with the setup's envelope around it, the pack in the installer
+    record), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -443,7 +464,7 @@ class TestSetupWiring(unittest.TestCase):
             self.assertEqual(a.model, maya.GLIMMER)
 
     def test_the_entry_is_the_default_pack(self):
-        m = maya.glimmer_entry()
+        m = maya.glimmer_entry(GL.default_pack_name())
         self.assertEqual(sorted(m["files"]), sorted(e["name"] for e in GL.default_pack()))
         self.assertAlmostEqual(m["download_gb"], sum(e["size"] for e in GL.default_pack()) / 1e9, places=3)
         self.assertEqual(m["format"], "glimmer-gguf")
@@ -452,16 +473,16 @@ class TestSetupWiring(unittest.TestCase):
         cat = unfilled()                                  # (the real catalog with the default pack's pins nulled)
         with patch.object(GL, "catalog", lambda: copy.deepcopy(cat)):
             with self.assertRaises(SystemExit):            # (fail(): the refusal names what to fill)
-                maya.glimmer_entry()
+                maya.glimmer_entry(GL.default_pack_name())
 
     def test_write_config_is_the_host_config_with_the_envelope(self):
         d = self.root / "models" / maya.GLIMMER
-        files = {"model": d / "m.gguf", "drafter": d / "d.gguf", "mmproj": d / "mm.gguf"}
+        files = {"model": d / "m.gguf", "drafter": d / "d.gguf"}   # (no mmproj: text only in this release)
         pc = {"backend": "cuda", "gpus": [{"index": 0, "vram_gb": 16.0}]}
         with patch.object(maya, "ROOT", self.root), \
                 patch.object(maya, "write_run_script", lambda p, port: p.with_name("run-" + p.stem + ".sh")):
-            path = maya.write_config_glimmer(gl_args(), pc, {"lib_dirs": []}, d, files, 262144, 2,
-                                             self.root / "models", {})
+            path = maya.write_config_glimmer(gl_args(), pc, {"lib_dirs": []}, d, GL.default_pack_name(), files,
+                                             262144, 2, self.root / "models", {})
         cfg = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(path.name, "saguaro-muse-glimmer-1.5-30b.json")
         self.assertEqual(cfg["engine"], "model-host")
@@ -469,6 +490,7 @@ class TestSetupWiring(unittest.TestCase):
         self.assertEqual(cfg["family"], "glimmer")
         self.assertEqual(cfg["model_name"], "Muse-Glimmer-1.5-30B")
         self.assertEqual(cfg["installer"]["family"], "glimmer")
+        self.assertEqual(cfg["installer"]["quant"], GL.default_pack_name())   # (the menu's pack, kept on a setup again)
         self.assertEqual(cfg["tokenizer"], "gguf")
         self.assertEqual(cfg["max_context"], 262144)
         self.assertEqual(cfg["parallel"], 2)

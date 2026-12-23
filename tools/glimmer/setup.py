@@ -309,9 +309,11 @@ def about() -> str:
 
 def entry(pack_name: str) -> dict:
     """The download entry the setup's offer_download reads for `pack_name` (the shape saguaro.py's hy4_entry
-    builds): repo, revision, the files with their sizes and sha256, each file's source, download_gb, about.
-    Raises ValueError while the pack's pins are unfilled - the gate holds the pack until then (the message names
-    what to fill, from where)."""
+    builds): repo, revision, the files with their sizes and sha256, each file's source and source folder
+    ("source_folders": the file's folder in its repo - the menu packs that draw their DFlash-2 drafter from
+    unsloth's dflash/ subfolder, and file_url builds the download URL from it), download_gb, about.  Raises
+    ValueError while the pack's pins are unfilled - the gate holds the pack until then (the message names what to
+    fill, from where)."""
     files = pack_files(pack_name)
     held_files = [e for e in files if not pinned(e)]
     if held_files:
@@ -323,12 +325,13 @@ def entry(pack_name: str) -> dict:
                          f"(Q5: a published file, pinned, never re-quantized)")
     first = next(e for e in files if e["role"] == "model")
     m = {"about": about(), "format": "glimmer-gguf", "repo": first["repo"], "revision": first["revision"],
-         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
+         "folder": "", "files": {}, "sha256": {}, "sources": {}, "source_folders": {}, "download_gb": 0.0,
          "license": catalog()["license"], "license_files": license_files(), "notice": notice()}
     for e in files:
         m["files"][e["name"]] = e["size"]
         m["sha256"][e["name"]] = e["sha256"]
         m["sources"][e["name"]] = (e["repo"], e["revision"])
+        m["source_folders"][e["name"]] = (e.get("folder") or "").strip("/")
     m["download_gb"] = sum(m["files"].values()) / 1e9
     return m
 
