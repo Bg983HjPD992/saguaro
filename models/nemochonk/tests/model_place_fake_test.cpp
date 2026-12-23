@@ -597,6 +597,50 @@ int main() {
             std::fprintf(stderr, "  tp-stages: greedy-identical %s, worst logit drift %.3g\n", g ? "yes" : "NO",
                          worst);
             CHECK(g, "tp-stages: greedy-identical to the single card's (drafted tokens included)");
+            // EP within a group (PLAN-nc-speed-ep's headline's MoE half): under the residency the group's
+            // members hold their halves of each MoE layer's routed experts by nc_ep.hpp's pool pick - the
+            // group's rank 1 the far card, rank 0 the owner - and both compute their picks at once with
+            // one in-pair combine (ops::ep_merge's order-independent merge), so the MoE blocks light both
+            // cards of the pair.  The combine adds no drift of its own (the far card computes the same
+            // expert rows the owner would have), so the run answers greedy-identical like the arm above
+            {
+                NcOptions eo;
+                eo.residency = true;
+                NcModel me(cfg, eo, &p);
+                CHECK(me.bind({}).ok, "tp-stages EP: bind");
+                NcExperts& X = *me.experts();
+                int n_ep = 0;
+                for (size_t li = 0; li < X.n_layers(); ++li) {
+                    const NcExperts::Layer& EL = X.layer((int) li);
+                    const int sb = me.placement().stage_of_block(EL.block);
+                    CHECK(sb >= 0 && me.placement().stages[(size_t) sb].n_members() == 2,
+                          "tp-stages EP: layer %zu (block %d) on a pair stage", li, EL.block);
+                    CHECK(X.ep((int) li), "tp-stages EP: layer %zu (block %d) runs EP within its group", li,
+                          EL.block);
+                    CHECK(EL.dev == me.placement().stages[(size_t) sb].member_dev(0) &&
+                              EL.far_dev == me.placement().stages[(size_t) sb].member_dev(1),
+                          "tp-stages EP: layer %zu owned by rank 0's card %d, the far is rank 1's %d", li,
+                          EL.dev, EL.far_dev);
+                    int nfar = 0;
+                    for (size_t e = 0; e < EL.n; ++e) nfar += X.dev_of((int) li, (int) e) == EL.far_dev;
+                    // the pool pick's share (NEMOCHONK_EP_SHARE's default 0.5, nc_ep.hpp): no profile,
+                    // the heats equal, the greedy takes the first half of the layer's experts
+                    CHECK(nfar == (int) (EL.n / 2) && nfar > 0,
+                          "tp-stages EP: layer %zu splits its %zu experts (%d on the far card)", li, EL.n,
+                          nfar);
+                    ++n_ep;
+                }
+                CHECK(n_ep > 0, "tp-stages EP: the group's MoE layers run EP");
+                for (int d = 0; d < 4; ++d)
+                    CHECK(X.resident(d) > 0, "tp-stages EP: card %d holds routed experts (the MoE blocks light it)",
+                          d);
+                const Out o3 = script(me, tok, "tp-stages EP");
+                double worst2 = 0;
+                const bool g2 = greedy(o3, ref, (int) me.geo().V, &worst2);
+                std::fprintf(stderr, "  tp-stages EP: greedy-identical %s, worst logit drift %.3g\n",
+                             g2 ? "yes" : "NO", worst2);
+                CHECK(g2, "tp-stages EP: greedy-identical to the single card's (drafted tokens included)");
+            }
         }
 
         // ---- a step past the planned scratch is refused, never grown

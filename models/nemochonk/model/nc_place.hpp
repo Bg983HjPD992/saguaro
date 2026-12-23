@@ -910,15 +910,21 @@ inline uint64_t stage_split_pool_bytes(const NcPlacement& p, const NcCosts& c, i
 
 // Expert parallel's work buffers (nc_ops_gpu.cu ep_far, reserved at bind for every pair EP was planned on): on the
 // far card the picks' work list, the latent, the expert hidden rows and the slots; on the owner the slots back.
+// The far card: under a TP group the group's own rank 1 (the within-a-group split - PLAN-nc-speed-ep; the
+// stage's report describes rank 0's card, so only the owner role is booked here, the far's buffers sitting
+// on the group's other member as its cut weights do), under the layer split the pair partner's stage.  A
+// group wider than 2 keeps the experts whole on rank 0 (the combine is the pair's).
 inline uint64_t stage_ep_bytes(const NcPlacement& p, const NcCosts& c, const loader::Geometry& g, int s, size_t max_T) {
-    const int fs = c.ep ? pair_partner(p, s) : -1;
-    if (fs < 0) return 0;
+    const NcStage& st = p.stages[(size_t) s];
+    const bool group_pair = c.ep && st.n_members() == 2;
+    const int fs = c.ep && !group_pair ? pair_partner(p, s) : -1;
+    if (fs < 0 && !group_pair) return 0;
     bool own = false, far_side = false;
     for (const NcBlockCost& b : c.blocks) {
         if (b.mtp || b.n_experts <= 0) continue;
         const int sb = p.stage_of_block(b.block);
         own |= sb == s;
-        far_side |= sb == fs;
+        if (fs >= 0) far_side |= sb == fs;
     }
     const moe::ActSizes A = moe::act_sizes((size_t) g.dim, (size_t) g.n_experts, (size_t) g.topk, (size_t) g.latent,
                                            (size_t) g.expert_hidden, max_T);

@@ -245,11 +245,17 @@ inline sm::ModelSpec describe(const sm::ModelConfig& cfg) {
         NcPlacement pl;
         const std::string why = place_config(cfg, costs, L.geo, &pl, serving_balance(cfg, L.geo));
         if (why.empty()) {
-            // a TP placement (PLAN-nc-speed-ep): the pair split and the expert parallel are the layer
-            // split's pair mechanisms - not wired inside a TP group yet (the walk's MoE blocks run on the
-            // group's rank 0) - so the booking prices them off (stage_need's members book the whole experts)
+            // a TP placement (PLAN-nc-speed-ep): the pair split is the layer split's pair mechanism - a
+            // group's members run the block together, not across stages - so the booking prices it off.
+            // The expert parallel is wired within the group's pair (bind's MoE build: the group's rank 1
+            // is the far card of each MoE layer's pool pick, both members compute their picks at once),
+            // so it stays priced on for a pair group; a wider group keeps the experts whole on rank 0
+            // (priced off - the member booking's whole-experts line)
             for (const NcStage& st : pl.stages)
-                if (st.n_members() > 1) costs.pair_split = costs.ep = false;
+                if (st.n_members() > 1) {
+                    costs.pair_split = false;
+                    if (st.n_members() != 2) costs.ep = false;
+                }
         }
         sm::ModelSpec s = describe_loaded(L, cfg.drafter, cfg.drafter || cfg.lookup, why.empty() ? &pl : nullptr);
         if (!cfg.drafter) s.caps.drafts.clear();   // the drafter off: its parts left the layout above

@@ -265,9 +265,12 @@ sm::Status NcModel::bind(const BindInput& in) {
                 if (st.dev < 0 || st.dev >= dev::device_count())
                     return sm::Status::fail("nemochonk bind: the placement names card " + std::to_string(st.dev) + " of " +
                                             std::to_string(dev::device_count()));
-        // PLAN-nc-speed-ep's TP walk: the placement's groups are one width (tp / tp-stages book alike), and
-        // the layer split's pair mechanisms (the NcSplit pair split, the expert parallel across stages) are
-        // the layer split's - not wired inside a TP group, so the booking prices them off
+        // PLAN-nc-speed-ep's TP walk: the placement's groups are one width (tp / tp-stages book alike).
+        // The layer split's NcSplit pair split is the layer split's - a TP group's members run the block
+        // together, not across stages - so the booking prices it off.  The expert parallel IS wired within
+        // the group's pair (the MoE build's far assignment below: the group's rank 1 holds the pool pick's
+        // share of each MoE layer's routed experts, both compute their picks at once, one in-pair combine),
+        // so it stays priced on.
         tp_w_ = 1;
         for (const NcStage& st : place_.stages)
             if (st.n_members() > 1) {
@@ -276,7 +279,7 @@ sm::Status NcModel::bind(const BindInput& in) {
                                             std::to_string(tp_w_) + " and " + std::to_string(st.tp) + ")");
                 tp_w_ = st.tp;
             }
-        if (tp_w_ > 1) costs_.pair_split = costs_.ep = false;
+        if (tp_w_ > 1) costs_.pair_split = false;
         if (g.n_kv_heads != 1) return sm::Status::fail("nemochonk: the sparse attention is MQA (one K/V head)");
         geo_.E = g.dim;
         geo_.S = g.n_stream;
@@ -867,6 +870,11 @@ sm::Status NcModel::bind(const BindInput& in) {
                 stages_[(size_t) up_rt].ks.merge(mk);
                 const int fsm = far_stage(sb);   // EP: the partner computes picks of this layer too
                 if (fsm >= 0) stages_[(size_t) stage_first_[(size_t) fsm]].ks.merge(mk);
+                else if (costs_.ep && tpw == 2 && !b.mtp)
+                    // (the group's rank 1: under EP within a group its card runs the far experts, so its
+                    // kernels' scratch carries the layer's moe shapes too - reserved at bind, not grown
+                    // on the step's path)
+                    stages_[(size_t) stage_first_[(size_t) sb] + 1].ks.merge(mk);
             }
             stages_[(size_t) up_rt].weights += ops::moe_device_bytes(*B.moe);
             if (res) {
@@ -886,8 +894,22 @@ sm::Status NcModel::bind(const BindInput& in) {
                 el.map_down = Lm.down;
                 el.cache = card_ok;
                 {
-                    const int fsm = costs_.ep ? pair_partner(place_, sb) : -1;
-                    if (fsm >= 0) el.far_dev = place_.stages[(size_t) fsm].dev;
+                    // EP's far card: under a TP group the group's rank 1 - the within-a-group split
+                    // (PLAN-nc-speed-ep: "half the routed experts on each card of the pair, both compute
+                    // their picks at once", the pool pick nc_ep.hpp's; a wider group keeps the experts
+                    // whole on rank 0 - the combine is the pair's).  Under the layer split the pair
+                    // partner's stage (H1's pairing).  The MTP block keeps its experts whole on the last
+                    // stage's rank 0 - it runs whole there.
+                    int far = -1;
+                    if (costs_.ep && !b.mtp) {
+                        if (tpw > 1) {
+                            if (tpw == 2) far = ps.member_dev(1);
+                        } else {
+                            const int fsm = pair_partner(place_, sb);
+                            if (fsm >= 0) far = place_.stages[(size_t) fsm].dev;
+                        }
+                    }
+                    if (far >= 0) el.far_dev = far;
                 }
                 B.expert_li = experts_->add_layer(el);
             }
@@ -1857,8 +1879,10 @@ void NcModel::pass(std::vector<Row>& rows, const int32_t* tokens, int T, bool wi
         }
         if (B.ffn == 'm') {
             // the MoE block: the router / latent / shared expert are replicated - the block's MoE runs on
-            // the group's rank 0 (the expert-parallel split within a group is a later row; the booking
-            // prices the whole experts off), its output goes to the group's other members
+            // the group's rank 0 (under the residency its routed experts are split across the group's pair
+            // by nc_ep.hpp's pool pick - the far card is the group's rank 1, both compute their picks at
+            // once and the one in-pair combine lands the owner's slots), its output goes to the group's
+            // other members
             to_member(m0);
             k::hc_read_norm(mid[0], B.mem[0].ffn_read, B.mem[0].ffn_norm, fin[0], T, S, E, eps, k::MmAct::None,
                             nullptr);
