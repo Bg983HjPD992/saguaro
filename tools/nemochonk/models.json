@@ -2,8 +2,8 @@
  "_": "NemoChonk in the stock setup (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7, sections 2/3/6/9; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12 revised). One family, two geometries - Nano (95.2B-A7B) and Flash (422B-A24B) - both offered, the user picks (Q10 revised: \"so folks can go either way at their discretion\"). Every file offered or importable is a published one, pinned by Hugging Face revision and sha256 read from the HF API on 2026-12-20 (the tree entries at each repo's main; the lfs oid is the file's sha256) - Saguaro makes no quant of its own (Q2/Q11), nothing here is re-quantized. The footprint figures are the GGUF headers' own (ref/gguf-headers-nemochonk.md, read by range request - metadata only); the engine's --plan --json (N1.1) is the fit authority once it ships. Per-host defaults are TODO markers until the G3 rows exist (the manager fills them). The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to the model and the download notice carries condition 2's MaaS / >$1B clause (section 2). The community files (Xylolabs', magnitudedev's, unsloth's other quants) sit in \"others\" as importable as published (--import-model matches them by size and sha256).",
  "family": "nemochonk",
  "engine": {
-  "target": "saguaro-nemochonk",
-  "exe": "saguaro-nemochonk",
+  "target": "saguaro-model",
+  "exe": "saguaro-model",
   "planner": true
  },
  "license": "Mistral 5 Ecosystem Open-Weight License (a modified MIT; LICENSE.mistral5 next to the model)",

@@ -79,7 +79,7 @@ class TestCatalogEntries(unittest.TestCase):
     def test_the_catalog_pins_the_family_and_the_trees_revisions(self):
         cat = NC.catalog()
         self.assertEqual(cat["family"], "nemochonk")
-        self.assertEqual(cat["engine"], {"target": "saguaro-nemochonk", "exe": "saguaro-nemochonk",
+        self.assertEqual(cat["engine"], {"target": "saguaro-model", "exe": "saguaro-model",
                                          "planner": True})
         self.assertEqual(sorted(NC.models()), ["flash", "nano"])
         self.assertEqual(NC.models()["nano"]["name"], "NemoChonk-Nano-95B-A7B")
@@ -374,7 +374,9 @@ class TestFit(unittest.TestCase):
         self.assertEqual(NC.fit("mortar", "nano")["state"]["kv_bytes_per_token"], 4752)
 
     def test_the_engine_is_named_and_is_the_planner(self):
-        self.assertEqual(NC.engine(), {"target": "saguaro-nemochonk", "exe": "saguaro-nemochonk", "planner": True})
+        # (the model host serves the family - saguaro-model links the family's Model, models/nemochonk; there is
+        #  no saguaro-nemochonk target of its own)
+        self.assertEqual(NC.engine(), {"target": "saguaro-model", "exe": "saguaro-model", "planner": True})
         self.assertEqual(NC.FAMILY, "nemochonk")
         self.assertEqual(NC.LICENSE_FILE, "LICENSE.mistral5")
 
@@ -384,7 +386,7 @@ class TestAbout(unittest.TestCase):
         for name, frag in (("nano", "NemoChonk Nano"), ("flash", "NemoChonk Flash")):
             a = NC.about(name)
             self.assertIn(frag, a)
-            self.assertIn("saguaro-nemochonk", a)
+            self.assertIn("saguaro-model", a)   # (the model host serves the family)
             self.assertIn("Mistral 5 Ecosystem Open-Weight License", a)
             self.assertIn("LICENSE.mistral5", a)
             self.assertNotIn("tok/s", a)              # (no speed claim: G3 has not measured - Ken Q1)
