@@ -209,10 +209,11 @@ public:
 
     // Back every granule [off, off + len) that is not backed yet, charging each one to the Ledger
     // under the claim's tag.  Already-backed granules cost a compare.  A refusal (the card is out)
-    // asks the Broker for the whole remaining shortfall and retries - at most kReliefRounds times, and
-    // never past a relief that answers 0 (vmm_grow.hpp:44,50-52) - and then returns false with the
-    // numbers in `err`.  WHAT LANDED STAYS LANDED (vmm.hpp:67): a granule whose map or access failed is
-    // dropped again, so no granule counts as backed without access (vmm.cpp:239-243).
+    // asks the Broker for the whole remaining shortfall and retries - at most the relief's round cap
+    // (QFN's kVmmReliefRounds = 24, vmm_grow.hpp:44) and never past a relief that answers 0
+    // (vmm_grow.hpp:50-52) - and then returns false with the numbers in `err`.  WHAT LANDED STAYS
+    // LANDED (vmm.hpp:67): a granule whose map or access failed is dropped again, so no granule counts
+    // as backed without access (vmm.cpp:239-243).
     //
     // This never throws and never refuses a request: the caller's growth waits (MEM-9) or posts again
     // at the next step, exactly as the HostArena's ensure_ahead does for its registration.
