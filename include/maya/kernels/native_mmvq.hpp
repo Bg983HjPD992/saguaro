@@ -109,4 +109,34 @@ std::size_t native_mmvq_weight_bytes(int ggml_type, int n_in, int n_out);
 void native_mmvq(int ggml_type, const void* weights, const void* x_q8_1, float* y,
                  int n_in, int n_out, int ncols, void* stream);
 
+// ---- the interleaved (IL) decode kernels (PORTED from QFN's family: engines/qfn/src/kernels/cuda/
+// native_mmvq.cu's IL section and its tables, engines/qfn/include/strata/kernels/mmvq_il_table.hpp;
+// the Glimmer route's table is include/maya/kernels/glm_mmvq.hpp).  CUDA only - the HIP paths keep
+// native_mmvq's kernels (QFN's own rule, its native_mmvq.cu's "the HIP paths keep native_mmvq's
+// kernels" and its HIP stubs): on a HIP build native_mmvq_il_supported() is false and native_mmvq_il()
+// runs native_mmvq().  Every cell's output is bitwise native_mmvq's (the IL kernels take each format's
+// own *_q8_dot_impl expression on the same values), so a table is only speed.
+//
+// The interleaved copy of 2..4 q8_1 activation columns (native_q8_1_interleave writes it from the plain
+// blocks): one 16-byte load reads a position of every column.  CP = 2 (2 columns) or 4 (3-4 columns),
+// zero-padded; nb = n_in / 32 blocks; int32 bm[nb][8][CP] (block-major), int32 pm[8][nb][CP]
+// (position-major), float d[nb][CP] (each block's scale as the dots read it, __low2float of ds).
+constexpr int native_q8_1_il_cp(int ncols) { return ncols <= 2 ? 2 : ncols <= 4 ? 4 : 8; }
+std::size_t native_q8_1_il_bytes(int n_in, int ncols);
+// Writes the interleaved copy of 2..4 columns of plain q8_1 blocks (native_quantize_q8_1's, or the
+// library's quantize_q8_1's - the same 36-byte blocks) to x_il (native_q8_1_il_bytes): the same values
+// in the same bytes.
+void native_q8_1_interleave(const void* x_q8_1, void* x_il, int n_in, int ncols, void* stream);
+// True when native_mmvq_il runs its own kernel for this call (IQ4_XS, Q4_K, Q5_K, Q6_K, Q3_K; 1-4
+// columns; the exact layout; a rows-a-warp table cell non-zero for this card).
+bool native_mmvq_il_supported(int ggml_type, int ncols, int n_out);
+// native_mmvq for 1..4 columns whose copy native_q8_1_interleave wrote (ncols 1 reads the plain blocks
+// and passes them here as x_il too), bitwise native_mmvq's output: kernels in which a warp takes 1, 2
+// or 4 rows and reads the columns from the interleaved copy; native_mmvq (x_q8_1) when not supported.
+void native_mmvq_il(int ggml_type, const void* weights, const void* x_q8_1, const void* x_il, float* y,
+                    int n_in, int n_out, int ncols, void* stream);
+// The rows a warp (0, 1, 2, 4; 0 = native_mmvq's kernels) for a card of compute capability `cc`
+// (major * 10 + minor; 0 off CUDA) - glm_mmvq.hpp's tables.  Pure.
+int native_mmvq_il_rows_for(int cc, int ggml_type, int ncols, int n_out);
+
 } // namespace maya::kernels
