@@ -388,6 +388,13 @@ class TestFit(unittest.TestCase):
             self.assertIn("said", x)
             self.assertNotIn("extra", x, f"{h}: per-host extras are gone (12-22 menu)")
 
+    def test_the_engine_is_named_and_is_the_planner(self):
+        # (the tip's direct-constants test, restored as REVIEW-RESULT nit 3 asked: the menu's rewrite asserted the
+        #  same subjects through the config and fit()'s planner flag, but the constants themselves were untested)
+        self.assertEqual(GL.ENGINE, {"target": "saguaro-model", "exe": "saguaro-model", "planner": True})
+        self.assertEqual(GL.FAMILY, "glimmer")
+        self.assertEqual(GL.NAME, "Muse-Glimmer-1.5-30B")
+
 
 class TestHostConfig(unittest.TestCase):
     def test_the_model_host_serves_it(self):
