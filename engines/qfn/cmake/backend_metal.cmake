@@ -25,6 +25,12 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OBJCXX_STANDARD 20)
+# The old metal/ project's default (the MU-8 review's N4): a hand `cmake -DSAGUARO_BACKEND=metal` with no
+# -DCMAKE_BUILD_TYPE still gets Release, where metal/ alone used to default to it.  Every documented path
+# (saguaro.py's Metal set-up, the qfn-metal CI job, metal/tests/gyro_parity.sh) passes Release explicitly.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
 # The Metal build's Release is -O2 as metal/'s own project's was (the tree's default Release flags stay untouched
 # for the CUDA / HIP builds - nothing else configures on this path).
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
