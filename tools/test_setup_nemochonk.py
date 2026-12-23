@@ -3,15 +3,17 @@
     python -m unittest tools.test_setup_nemochonk
 
 PLAN-nc-n1-7-setup.md (ref/PLAN-nemochonk.md row N1.7; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12
-revised): the catalog's entries (the published files of both geometries, the HF-API revision + sha256 pins, the
-importable-as-published sets, no Saguaro-made quant), the per-host offer (mangonel / mortar / Paul P40 / Mac
-with the plan's section-6 profiles; the per-host defaults TODO markers until the G3 rows exist), the download
-notice and the licence install (section 2: LICENSE.mistral5 next to the model, condition 2's MaaS / >$1B
-clause), the sha pinning (Q2/Q11: a published file, pinned by revision and sha256, never re-quantized - the
-gate holds every file the tree has not pinned, and a pinned pack downloads and entries build), the footprint
-(the GGUF header numbers of ref/gguf-headers-nemochonk.md) and the price-table tie (data/api-prices.json
-prices both geometries).  The fit figures are the published files' own; the engine's --plan --json (N1.1) is
-the fit authority once it ships.
+revised) and the 12-22 quant menu (PLAN-nc-gl-quant-menu.md): the catalog's entries (the published files, the
+HF-API revision + sha256 pins, the importable-as-published sets, no Saguaro-made quant), the menu (Nano's first
+screen + \"more published files\"; Flash not offered until a REPORT shows it ran on our engine; UD-IQ2_XXS /
+UD-IQ3_XXS held until nc-gl-quant-types lands their IQ4_XS / Q3_K tensors; no mmproj downloads - text only in
+this release), the per-host offer (mangonel / mortar / Paul P40 / Mac with the plan's section-6 profiles; the
+per-host defaults TODO markers until the G3 rows exist), the download notice and the licence install (section 2:
+LICENSE.mistral5 next to the model, condition 2's MaaS / >$1B clause), the sha pinning (Q2/Q11: a published
+file, pinned by revision and sha256, never re-quantized - the gate holds every file the tree has not pinned, and
+a pinned pack downloads and entries build), the footprint (the GGUF header numbers of
+ref/gguf-headers-nemochonk.md) and the price-table tie (data/api-prices.json prices both geometries).  The fit
+figures are the published files' own; the engine's --plan --json (N1.1) is the fit authority once it ships.
 
 CPU only; no download, no engine, no card.
 """
@@ -95,21 +97,26 @@ class TestCatalogEntries(unittest.TestCase):
                     self.assertRegex(e["revision"], r"^[0-9a-f]{40}$")
 
     def test_the_packs_are_the_published_files(self):
-        # (PLAN-nc-n1-7-setup.md: Nano = ggml-org MXFP4 + the small file + unsloth UD-Q4_K_XL / UD-IQ2_XXS
-        #  (Paul) + mmproj; Flash's published files beside Nano, both offered, the user picks - Q10 revised)
-        self.assertEqual(sorted(NC.packs("nano")), ["mxfp4", "q2_k", "ud_iq2_xxs", "ud_q4_k_xl"])
+        # (PLAN-nc-gl-quant-menu.md 12-22's menu: Nano = ggml-org MXFP4 + the small Q2_K file (the first screen)
+        #  + unsloth UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL under "more published files"; every pack the model +
+        #  the shared MTP head, no mmproj - the model host serves no pictures in this release.  Flash's packs
+        #  stay on record, unoffered)
+        self.assertEqual(sorted(NC.packs("nano")),
+                         ["mxfp4", "q2_k", "ud_q2_k_xl", "ud_q3_k_xl", "ud_q8_k_xl"])
         self.assertEqual(sorted(NC.packs("flash")), ["mxfp4", "q2_k"])
+        self.assertEqual(NC.first_screen("nano"), ["q2_k", "mxfp4"])
+        self.assertEqual(NC.more_packs("nano"), ["ud_q2_k_xl", "ud_q3_k_xl", "ud_q8_k_xl"])
         nano = {p: [e["name"] for e in NC.pack_files("nano", p)] for p in NC.packs("nano")}
         self.assertEqual(nano["mxfp4"], ["NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
-                                         "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
                                          "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"])
         self.assertEqual(nano["q2_k"][0], "NemoChonk-Nano-95B-A7B-Preview-Q2_K.gguf")   # (the IQ2_M slot)
-        self.assertEqual(nano["ud_q4_k_xl"][:2],
-                         ["NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
-                          "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf"])
-        self.assertEqual(nano["ud_iq2_xxs"][0], "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf")
-        for p in NC.packs("nano").values():                       # (every pack carries the mmproj + the mtp)
-            self.assertEqual([e["role"] for e in p["files"] if e["role"] != "model"], ["mmproj", "mtp"])
+        self.assertEqual(nano["ud_q2_k_xl"][0], "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf")
+        self.assertEqual(nano["ud_q3_k_xl"][0], "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf")
+        self.assertEqual(nano["ud_q8_k_xl"][:2],
+                         ["NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf",
+                          "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf"])
+        for p in NC.packs("nano").values():                       # (every pack: the model file(s) + the mtp)
+            self.assertEqual([e["role"] for e in p["files"] if e["role"] != "model"], ["mtp"])
         flash = NC.pack_files("flash", "mxfp4")
         self.assertEqual([e["role"] for e in flash], ["model", "model", "model", "mmproj", "mtp"])
         self.assertEqual([e["name"] for e in flash[:3]],
@@ -123,6 +130,32 @@ class TestCatalogEntries(unittest.TestCase):
         for p in list(NC.packs("nano").values()) + list(NC.packs("flash").values()):
             for e in p["files"]:
                 self.assertTrue(NC.pinned(e), f"{e['name']} is not pinned")
+
+    def test_the_menu_offers_nano_only_and_holds_the_iq_files(self):
+        # (PLAN-nc-gl-quant-menu.md 12-22: Flash stays out until a REPORT shows it ran on our engine; UD-IQ2_XXS
+        #  (two IQ4_XS tensors) and UD-IQ3_XXS (six Q3_K expert tensors) wait for nc-gl-quant-types - neither
+        #  type is in the engine's moe_types.hpp type_supported(); their pins stay on record in "held_types")
+        self.assertEqual(list(NC.offered_models()), ["nano"])
+        self.assertIs(NC.models()["flash"]["offered"], False)
+        held = NC.held("nano")
+        self.assertEqual(held["repo"], "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF")
+        self.assertRegex(held["revision"], r"^[0-9a-f]{40}$")
+        self.assertEqual(sorted(held["files"]),
+                         ["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
+                          "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf"])
+        for path, pin in held["files"].items():
+            self.assertIsInstance(pin, list)
+            self.assertIsInstance(pin[0], int)
+            self.assertRegex(pin[1], r"^[0-9a-f]{64}$")
+        imp = {(e["repo"], e["name"]) for e in NC.importable("nano")}
+        for path in held["files"]:
+            self.assertNotIn((held["repo"], path), imp, f"{path} is held, not importable")
+        # (the menu's sizes: the main file's, the MTP head beside it)
+        self.assertAlmostEqual(NC.main_gb("nano", "mxfp4"), 53.38, places=2)
+        self.assertAlmostEqual(NC.drafter_gb("nano", "mxfp4"), 3.53, places=2)
+        self.assertAlmostEqual(NC.main_gb("nano", "ud_q8_k_xl"), 58.02, places=2)
+        self.assertAlmostEqual(NC.main_gb("nano", "ud_q2_k_xl"), 38.33, places=2)
+        self.assertAlmostEqual(NC.main_gb("nano", "ud_q3_k_xl"), 49.91, places=2)
 
     def test_no_saguaro_made_quant_q2_q11(self):
         # (Q2/Q11: importable as published, never re-quantized - the catalog carries no quant recipe of its
@@ -155,8 +188,11 @@ class TestCatalogEntries(unittest.TestCase):
 
     def test_the_importable_files_are_the_published_ones_q2_q11(self):
         # (Q2/Q11: importable as published - --import-model matches a local copy by size and sha256 against
-        #  every published GGUF: the packs' files and the \"others\" files, each pinned)
-        for name, n_packs, n_others in (("nano", 13, 9), ("flash", 10, 38)):
+        #  every published GGUF: the packs' files and the \"others\" files, each pinned.  The 12-22 menu's held
+        #  files (UD-IQ2_XXS / UD-IQ3_XXS) are not importable until nc-gl-quant-types merges)
+        for name in ("nano", "flash"):
+            n_packs = sum(len(p["files"]) for p in NC.packs(name).values())
+            n_others = sum(len(o.get("files") or {}) for o in NC.others(name).values())
             imp = NC.importable(name)
             self.assertEqual(len(imp), n_packs + n_others, name)
             for e in imp:
@@ -169,7 +205,9 @@ class TestCatalogEntries(unittest.TestCase):
         self.assertIn(("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
                        "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"), named)
         self.assertIn(("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-                       "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf"), named)
+                       "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"), named)
+        self.assertIn(("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+                       "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf"), named)
 
     def test_the_license_file_and_the_notice_section_2(self):
         self.assertEqual(NC.license_files(), ["LICENSE.mistral5"])
@@ -196,19 +234,24 @@ class TestCatalogEntries(unittest.TestCase):
 
     def test_the_footprint_figures_are_the_headers(self):
         # (ref/gguf-headers-nemochonk.md: the GGUF headers' own bytes - the primary's experts 47,915,728,896
-        #  of 53,363,369,260; the Q2_K file's 38,755,368,960 of 44,203,009,324; Flash's MXFP4 215,620,780,032
-        #  of 233,325,390,548 - the plan's \"215.6 GB\" and \"17 GB at Q8_0\" to the byte)
+        #  of 53,363,369,260; the Q2_K file's 38,755,368,960 of 44,203,009,324; UD-Q8_K_XL's 58,005,482,044 of
+        #  which the experts 47,915,728,896; Flash's MXFP4 215,620,780,032 of 233,325,390,548 - the plan's
+        #  \"215.6 GB\" and \"17 GB at Q8_0\" to the byte.  The menu's UD-Q2_K_XL / UD-Q3_K_XL carry no header
+        #  figures in the worktree: None, never invented)
         fp = NC.footprint("nano")
         self.assertEqual(fp["mxfp4"]["weights_bytes"], 53363369260)
         self.assertEqual(fp["mxfp4"]["experts_bytes"], 47915728896)
         self.assertEqual(fp["q2_k"]["weights_bytes"], 44203009324)
         self.assertEqual(fp["q2_k"]["experts_bytes"], 38755368960)
-        self.assertEqual(fp["ud_iq2_xxs"]["weights_bytes"], 26740742716)
+        self.assertEqual(fp["ud_q8_k_xl"]["weights_bytes"], 58005482044)
+        self.assertEqual(fp["ud_q8_k_xl"]["experts_bytes"], 47915728896)
+        self.assertIsNone(fp["ud_q2_k_xl"]["weights_bytes"])
+        self.assertIsNone(fp["ud_q3_k_xl"]["experts_bytes"])
         ffp = NC.footprint("flash")
         self.assertEqual(ffp["mxfp4"]["weights_bytes"], 233325390548)
         self.assertEqual(ffp["mxfp4"]["experts_bytes"], 215620780032)
         self.assertEqual(ffp["q2_k"]["weights_bytes"], 192103770836)
-        for fig in ("53,363,369,260", "47,915,728,896", "215,620,780,032", "233,325,390,548"):
+        for fig in ("53,363,369,260", "47,915,728,896", "58,005,482,044", "215,620,780,032", "233,325,390,548"):
             self.assertIn(fig, HEADERS_REF, f"{fig} is not on record in ref/gguf-headers-nemochonk.md")
 
 
@@ -235,14 +278,17 @@ class TestPerHostOffer(unittest.TestCase):
     def test_the_per_host_defaults_are_todo_markers(self):
         # (PLAN-nc-n1-7-setup.md: \"Per-host defaults stay TODO markers until the G3 rows exist (the manager
         #  fills them)\" - no host's default is set yet, on either geometry; Paul's nano host carries Q12
-        #  revised's ud_iq2_xxs naming as \"named\", which is a decision on record, not the default's fill)
+        #  revised's ud_iq2_xxs naming as \"named\", which is a decision on record, not the default's fill -
+        #  the 12-22 menu holds that file until nc-gl-quant-types, and the record says so)
         for name in ("nano", "flash"):
             for host in NC.hosts(name):
                 d = NC.default_for(host, name)
                 self.assertIsNone(d.get("pack"), f"{name}/{host}: a default is set before G3")
                 self.assertIn("TODO (G3)", d["_"])
                 self.assertFalse(NC.is_default_filled(host, name))
-        self.assertEqual(NC.hosts("nano")["paul"].get("named"), "ud_iq2_xxs (Q12 revised, 2026-12-19)")
+        named = NC.hosts("nano")["paul"].get("named")
+        self.assertIn("ud_iq2_xxs (Q12 revised, 2026-12-19", named)
+        self.assertIn("held 12-22", named)
 
     def test_an_unknown_host_is_refused(self):
         with self.assertRaises(KeyError):
@@ -263,7 +309,7 @@ class TestShaPinning(PinnedCatalogCase):
         got = NC.downloadable("nano", "mxfp4")
         self.assertEqual(got, [])
         self.assertEqual(NC.download_gb("nano", "mxfp4"), 0.0)
-        self.assertEqual(NC.unpinned(NC.pack_files("nano", "mxfp4")), ["model", "mmproj", "mtp"])
+        self.assertEqual(NC.unpinned(NC.pack_files("nano", "mxfp4")), ["model", "mtp"])
 
     def test_entry_refuses_while_the_pack_is_unpinned(self):
         self.use(unpinned("nano", "mxfp4"))
@@ -291,35 +337,38 @@ class TestShaPinning(PinnedCatalogCase):
         got = [(e["role"], e["name"]) for e in NC.downloadable("nano", "mxfp4")]
         self.assertEqual(got, [("model", "m.gguf")])
         self.assertAlmostEqual(NC.download_gb("nano", "mxfp4"), 53.38, places=2)
-        self.assertEqual(NC.unpinned(NC.pack_files("nano", "mxfp4")), ["mmproj", "mtp"])
+        self.assertEqual(NC.unpinned(NC.pack_files("nano", "mxfp4")), ["mtp"])
 
     def test_the_real_packs_are_pinned_and_the_entries_build(self):
         # (the real catalog: every pack is pinned - the HF API's pins of 2026-12-20 - so it downloads, and the
-        #  entry the setup's offer_download reads builds from it; the unsloth packs carry their companions from
-        #  the primary repo, the source recorded per file)
+        #  entry the setup's offer_download reads builds from it; the menu's unsloth packs carry their model from
+        #  unsloth's tree and the shared MTP head from the primary's, the source recorded per file)
         m = NC.entry("nano", "mxfp4")
         self.assertEqual(m["repo"], "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF")
         self.assertEqual(m["revision"], REVS["ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"])
         self.assertEqual(set(m["files"]), {"NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
-                                           "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
                                            "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"})
         self.assertEqual(m["sha256"]["NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"],
-                         "ddd9c24d20d8d7b0d7c0a0f20a57f547eb09296ad45817645e0c3a2baa1d6347")
+                          "ddd9c24d20d8d7b0d7c0a0f20a57f547eb09296ad45817645e0c3a2baa1d6347")
         self.assertEqual(m["sources"]["NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"],
-                         ("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-                          REVS["ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
-        self.assertAlmostEqual(m["download_gb"], 58.74, places=2)
+                          ("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+                           REVS["ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
+        self.assertAlmostEqual(m["download_gb"], 56.91, places=2)
         self.assertEqual(m["license_files"], ["LICENSE.mistral5"])
         self.assertEqual(m["notice"], NC.notice())
-        # (Paul's pack: the model from unsloth's tree, the companions from the primary's)
-        p = NC.entry("nano", "ud_iq2_xxs")
-        self.assertEqual(p["sources"]["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"],
-                         ("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-                          REVS["unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
-        self.assertEqual(p["sources"]["mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"],
-                         ("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-                          REVS["ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
-        # (Flash's primary: three model shards + the companions)
+        # (the menu's unsloth packs: the model from unsloth's tree, the MTP head from the primary's)
+        for pack, first in (("ud_q2_k_xl", "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf"),
+                            ("ud_q3_k_xl", "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf"),
+                            ("ud_q8_k_xl", "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf")):
+            p = NC.entry("nano", pack)
+            self.assertEqual(p["sources"][first],
+                             ("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+                              REVS["unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
+            self.assertEqual(p["sources"]["mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"],
+                             ("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+                              REVS["ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"]))
+        self.assertAlmostEqual(NC.entry("nano", "ud_q8_k_xl")["download_gb"], 61.56, places=2)
+        # (Flash's primary: three model shards + the companions - on record, unoffered)
         fm = NC.entry("flash", "mxfp4")
         self.assertEqual(len([n for n in fm["files"] if n.endswith(".gguf") and "0000" in n]), 3)
         self.assertAlmostEqual(fm["download_gb"], 244.64, places=2)
@@ -329,10 +378,10 @@ class TestShaPinning(PinnedCatalogCase):
         self.assertEqual(NC.url(e), "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"
                                     f"/resolve/{REVS['ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF']}"
                                     "/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf")
-        s = NC.pack_files("nano", "ud_q4_k_xl")[0]          # (the folder'd shard)
+        s = NC.pack_files("nano", "ud_q8_k_xl")[0]          # (the folder'd shard)
         self.assertEqual(NC.url(s), "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"
                                     f"/resolve/{REVS['unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF']}"
-                                    "/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf")
+                                    "/UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf")
 
 
 class TestNoticeAndLicenses(unittest.TestCase):
@@ -370,7 +419,7 @@ class TestFit(unittest.TestCase):
                 self.assertIsNone(f["default"].get("pack"))
         f = NC.fit("paul", "nano")
         self.assertEqual(f["arch"], "sm_61")
-        self.assertEqual(f["packs"]["ud_iq2_xxs"]["weights_gib"], round(26740742716 / 2**30, 2))
+        self.assertEqual(f["packs"]["ud_q8_k_xl"]["weights_gib"], round(58005482044 / 2**30, 2))
         self.assertEqual(NC.fit("mortar", "nano")["state"]["kv_bytes_per_token"], 4752)
 
     def test_the_engine_is_named_and_is_the_planner(self):
@@ -390,6 +439,17 @@ class TestAbout(unittest.TestCase):
             self.assertIn("Mistral 5 Ecosystem Open-Weight License", a)
             self.assertIn("LICENSE.mistral5", a)
             self.assertNotIn("tok/s", a)              # (no speed claim: G3 has not measured - Ken Q1)
+            self.assertNotIn("Pixtral", a)            # (no pictures promised: the model host serves none
+            self.assertNotIn("video", a)              #  in this release - text only, PLAN-nc-gl-quant-menu)
+
+    def test_the_menu_row_says_what_is_offered_and_what_is_not(self):
+        # (PLAN-nc-gl-quant-menu.md 12-22: Nano's row names the menu's packs; Flash's says it is not offered)
+        nano = NC.about("nano")
+        for frag in ("Q2_K", "MXFP4", "UD-Q2_K_XL", "UD-Q3_K_XL", "UD-Q8_K_XL", "more published files",
+                     "text only in this release"):
+            self.assertIn(frag, nano, f"nano's row does not say {frag!r}")
+        flash = NC.about("flash")
+        self.assertIn("not offered in this release", flash)
 
 
 class TestPriceTable(unittest.TestCase):

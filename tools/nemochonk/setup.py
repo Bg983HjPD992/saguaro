@@ -1,14 +1,22 @@
-"""tools/nemochonk/setup.py - NemoChonk's setup side (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7).
+"""tools/nemochonk/setup.py - NemoChonk's setup side (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7;
+the 12-22 quant menu, PLAN-nc-gl-quant-menu.md).
 
 The family in the stock setup, written so it only needs the family's registered name (the gl1-6 pattern): the
 catalog (tools/nemochonk/models.json) names the published files, the per-host offer, the fit figures and the
 download notice; this module reads them and gates them.  The family is one, the geometries two - Nano
-(NemoChonk-Nano-95B-A7B) and Flash (NemoChonk-Flash-422B-A24B), both offered, the user picks (Q10 revised) -
-so every function takes the model.  The engine is Saguaro's model host (saguaro-model, the family's Model -
-models/nemochonk - registered in it, app/model_host/main.cpp); the fit is the host's `--plan --json` (ENGINE
-below), the figures here are the published files' own, read from the GGUF headers (ref/gguf-headers-nemochonk.md).
-The family is registered (families/nemochonk.py, the model question): the setup offers it (saguaro.py
-set_up_nemochonk, the config host_config() below writes).
+(NemoChonk-Nano-95B-A7B) and Flash (NemoChonk-Flash-422B-A24B) - so every function takes the model.  The 12-22
+menu (PLAN-nc-gl-quant-menu.md): Nano carries the offer - the first screen's packs (the catalog's
+"first_screen") plus "more published files" for the rest (first_screen() / more_packs() below) - and Flash is
+not offered yet (its catalog section carries "offered": false until a REPORT shows Flash ran on our engine;
+offered_models() filters it).  Files whose tensor types the engine does not support yet (UD-IQ2_XXS's two
+IQ4_XS tensors, UD-IQ3_XXS's six Q3_K expert tensors - neither type is in models/nemochonk/moe/moe_types.hpp's
+type_supported() until nc-gl-quant-types merges) sit in the catalog's "held_types": held() below reads them,
+and neither packs() nor importable() offers them - the pins wait on record.  No mmproj downloads: the model
+host serves no pictures in this release, text only.  The engine is Saguaro's model host (saguaro-model, the
+family's Model - models/nemochonk - registered in it, app/model_host/main.cpp); the fit is the host's
+`--plan --json` (ENGINE below), the figures here are the published files' own, read from the GGUF headers
+(ref/gguf-headers-nemochonk.md).  The family is registered (families/nemochonk.py, the model question): the
+setup offers it (saguaro.py set_up_nemochonk, the config host_config() below writes).
 
 The gate (Q2/Q11): every file offered for download is a published one, pinned by Hugging Face revision and
 sha256 read from the HF API (the catalog's pins) - Saguaro makes no quant of its own, nothing here is
@@ -48,8 +56,24 @@ def catalog() -> dict:
 
 
 def models() -> dict:
-    """{model: section} - the two geometries (nano / flash), both offered, the user picks (Q10 revised)."""
+    """{model: section} - the two geometries (nano / flash)."""
     return {k: v for k, v in catalog()["models"].items() if not k.startswith("_")}
+
+
+def offered_models() -> dict:
+    """The geometries the setup offers (the catalog's "offered" flag, true unless said false).  The 12-22 menu
+    (PLAN-nc-gl-quant-menu.md): Flash is not offered until a REPORT shows Flash ran on our engine - its data
+    stays pinned in the catalog so it returns as published."""
+    return {k: v for k, v in models().items() if v.get("offered", True)}
+
+
+def held(name: str) -> dict:
+    """The model's "held_types" - published files whose tensor types the engine does not support yet (Nano's
+    UD-IQ2_XXS / UD-IQ3_XXS: IQ4_XS / Q3_K, until nc-gl-quant-types merges; PLAN-nc-gl-quant-menu.md 12-22):
+    {repo, revision, files: {path: [size, sha256]}}.  Neither offered nor importable until then - the engine
+    would refuse the files at load; the pins stay on record for their return."""
+    h = model(name).get("held_types") or {}
+    return {k: v for k, v in h.items() if not k.startswith("_")}
 
 
 def model(name: str) -> dict:
@@ -61,8 +85,23 @@ def model(name: str) -> dict:
 
 
 def packs(name: str) -> dict:
-    """The model's downloadable packs (each: the model file(s) + the mmproj + the mtp), every file pinned."""
+    """The model's downloadable packs (each: the model file(s) + the MTP head - no mmproj: the model host serves
+    no pictures in this release, text only), every file pinned."""
     return {k: v for k, v in model(name)["packs"].items() if not k.startswith("_")}
+
+
+def first_screen(name: str) -> list:
+    """The packs the menu's first screen offers for `name`, in the menu's order (the catalog's "first_screen";
+    PLAN-nc-gl-quant-menu.md's first screen).  Every other loadable pack stays reachable - the menu's last
+    entry, "more published files" (more_packs())."""
+    fs = model(name).get("first_screen")
+    return [p for p in (fs or []) if p in packs(name)] or list(packs(name))[:3]
+
+
+def more_packs(name: str) -> list:
+    """The packs beside the first screen - "more published files": every other loadable pack of the menu."""
+    fs = set(first_screen(name))
+    return [p for p in packs(name) if p not in fs]
 
 
 def pack(name: str, pack_name: str) -> dict:
@@ -76,7 +115,8 @@ def default_for(host: str, name: str) -> dict:
     """The host's default pack for `name` - a TODO marker until the G3 rows exist (the manager fills the
     catalog; PLAN-nc-n1-7-setup.md: \"Per-host defaults stay TODO markers until the G3 rows exist\").  The
     marker carries \"pack\": None; is_default_filled() says when a pack is set.  A host a decision already
-    names (Paul's ud_iq2_xxs, Q12 revised) carries it in \"named\", which is not the default's fill."""
+    names (Paul's ud_iq2_xxs, Q12 revised - held 12-22 by PLAN-nc-gl-quant-menu.md until nc-gl-quant-types
+    lands the IQ4_XS part) carries it in \"named\", which is not the default's fill."""
     h = hosts(name).get(host)
     if h is None:
         raise KeyError(f"no host {host!r} for {name} in {CATALOG.name} (known: " + ", ".join(hosts(name)) + ")")
@@ -150,6 +190,20 @@ def download_gb(name: str, pack_name: str) -> float:
     return sum(e["size"] for e in downloadable(name, pack_name) if e.get("size")) / 1e9
 
 
+def main_gb(name: str, pack_name: str) -> float:
+    """The pack's main file's size in GB (1e9) - the model file(s), the MTP head and the licence out: what the
+    menu shows as the pack's size (PLAN-nc-gl-quant-menu.md 12-22: \"Sizes = main file\")."""
+    return sum(e["size"] for e in pack_files(name, pack_name)
+               if e["role"] == "model" and e.get("size")) / 1e9
+
+
+def drafter_gb(name: str, pack_name: str) -> float:
+    """The pack's drafter's size in GB (1e9) - the MTP head (role \"mtp\"): the menu shows it beside the main
+    size (\"show the drafter's size beside it\", PLAN-nc-gl-quant-menu.md 12-22).  0.0 when the pack has none."""
+    return sum(e["size"] for e in pack_files(name, pack_name)
+               if e["role"] == "mtp" and e.get("size")) / 1e9
+
+
 def importable(name: str) -> list:
     """Every published GGUF file --import-model can match a local copy against (Q2/Q11: importable as
     published, never re-quantized): the model's every pack file and every \"others\" file, each
@@ -200,12 +254,15 @@ def install_licenses(model_dir, src=None) -> list:
 def footprint(name: str, pack_name: str | None = None) -> dict:
     """A pack's (or the model's every pack's) footprint from the GGUF header numbers (ref/gguf-headers-nemochonk.md):
     the weights bytes a decode step's file carries, the experts' share, and the download size.  The engine's
-    --plan --json (N1.1) is the fit authority once it ships; these are the published files' own."""
+    --plan --json (N1.1) is the fit authority once it ships; these are the published files' own.  A pack whose
+    header figures are not on record in the worktree (the menu's UD-Q2_K_XL / UD-Q3_K_XL - the plan's 12-22
+    read named their types, not their bytes) carries None for them rather than invented numbers."""
     if pack_name is not None:
         p = pack(name, pack_name)
-        return {pack_name: {"weights_bytes": p["weights_bytes"], "experts_bytes": p["experts_bytes"],
-                            "weights_gib": round(p["weights_bytes"] / 2**30, 2),
-                            "download_gb": round(sum(e["size"] for e in p["files"]) / 1e9, 2)}}
+        w, e = p.get("weights_bytes"), p.get("experts_bytes")
+        return {pack_name: {"weights_bytes": w, "experts_bytes": e,
+                            "weights_gib": round(w / 2**30, 2) if w else None,
+                            "download_gb": round(sum(x["size"] for x in p["files"]) / 1e9, 2)}}
     return {k: v for pname in packs(name) for k, v in footprint(name, pname).items()}
 
 
@@ -232,19 +289,22 @@ def engine() -> dict:
 
 def about(name: str) -> str:
     """The setup's model row for `name` (the family's row when the family is registered; saguaro.py's menu row
-    covers both geometries).  No speed claim: the G3 rows have not measured the family (Ken Q1)."""
+    covers the offered geometries).  No speed claim: the G3 rows have not measured the family (Ken Q1)."""
     m = model(name)
     if name == "nano":
         what = ("Mistral's NemoChonk Nano (a 95.2B-total / 6.7B-active MoE: 32 gated-delta mixers, 8 sparse "
-                "attention layers, 28 latent MoE layers of 512 experts, a 1-layer MTP head and Pixtral vision, "
-                "up to a 1M context)")
+                "attention layers, 28 latent MoE layers of 512 experts and a 1-layer MTP head, up to a 1M "
+                "context; text only in this release - the model host serves no pictures)")
+        offer = ("the published GGUFs as offered - the first screen's small Q2_K file and ggml-org's MXFP4 "
+                 "primary, and beside them unsloth's UD-Q2_K_XL, UD-Q3_K_XL and UD-Q8_K_XL under \"more "
+                 "published files\" - each pinned by revision and sha256, never re-quantized (Q2/Q11)")
     else:
         what = ("Mistral's NemoChonk Flash (a 422B-total / 24B-active MoE of the same family - 40 gated-delta "
-                "mixers, 12 sparse attention layers, 36 latent MoE layers, Pixtral vision, up to a 1M context; "
-                "only the four-card hosts can hold it, the rest only by SSD streaming)")
-    return (f"{what} on Saguaro's model host, saguaro-model: the published GGUFs as offered (ggml-org's MXFP4 "
-            "primary; the small Q2_K file; unsloth's UD-Q4_K_XL and, for Paul, UD-IQ2_XXS - Q12 revised), each "
-            "pinned by revision and sha256, never re-quantized (Q2/Q11).  " + catalog()["license"] + " (" +
+                "mixers, 12 sparse attention layers, 36 latent MoE layers, up to a 1M context; only the "
+                "four-card hosts can hold it, the rest only by SSD streaming)")
+        offer = ("not offered in this release (PLAN-nc-gl-quant-menu.md: no REPORT shows Flash ran on our "
+                 "engine yet; the published files stay pinned and return as published)")
+    return (f"{what} on Saguaro's model host, saguaro-model: {offer}.  " + catalog()["license"] + " (" +
             LICENSE_FILE + " next to the model).")
 
 

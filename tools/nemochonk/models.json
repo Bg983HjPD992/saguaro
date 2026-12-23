@@ -1,5 +1,5 @@
 {
- "_": "NemoChonk in the stock setup (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7, sections 2/3/6/9; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12 revised). One family, two geometries - Nano (95.2B-A7B) and Flash (422B-A24B) - both offered, the user picks (Q10 revised: \"so folks can go either way at their discretion\"). Every file offered or importable is a published one, pinned by Hugging Face revision and sha256 read from the HF API on 2026-12-20 (the tree entries at each repo's main; the lfs oid is the file's sha256) - Saguaro makes no quant of its own (Q2/Q11), nothing here is re-quantized. The footprint figures are the GGUF headers' own (ref/gguf-headers-nemochonk.md, read by range request - metadata only); the engine's --plan --json (N1.1) is the fit authority once it ships. Per-host defaults are TODO markers until the G3 rows exist (the manager fills them). The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to the model and the download notice carries condition 2's MaaS / >$1B clause (section 2). The community files (Xylolabs', magnitudedev's, unsloth's other quants) sit in \"others\" as importable as published (--import-model matches them by size and sha256).",
+  "_": "NemoChonk in the stock setup (PLAN-nc-n1-7-setup.md; ref/PLAN-nemochonk.md row N1.7, sections 2/3/6/9; ref/DECISIONS-ken-nemochonk.md Q2/Q10 revised/Q11/Q12 revised; the 12-22 quant menu, PLAN-nc-gl-quant-menu.md). One family, two geometries - Nano (95.2B-A7B) and Flash (422B-A24B). The 12-22 menu: Nano carries the offer - first screen Q2_K + MXFP4 (ggml-org), \"more published files\" unsloth's UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL - and Flash is not offered yet (no REPORT shows Flash ran on our engine; the data stays pinned so it returns as published). UD-IQ2_XXS (two IQ4_XS tensors) and UD-IQ3_XXS (six Q3_K expert tensors) sit in \"held_types\" until nc-gl-quant-types lands those types - neither type is in the engine's moe_types.hpp type_supported(); UD-Q4_K_XL left the packs on 12-22 (the same composition as the MXFP4 file) into \"others\". No mmproj downloads - the model host serves no pictures in this release, text only. Every file offered or importable is a published one, pinned by Hugging Face revision and sha256 read from the HF API on 2026-12-20 (the tree entries at each repo's main; the lfs oid is the file's sha256) - Saguaro makes no quant of its own (Q2/Q11), nothing here is re-quantized. The footprint figures are the GGUF headers' own (ref/gguf-headers-nemochonk.md, read by range request - metadata only); the engine's --plan --json (N1.1) is the fit authority once it ships. Per-host defaults are TODO markers until the G3 rows exist (the manager fills them). The licence: the Mistral 5 Ecosystem Open-Weight License (a modified MIT) - LICENSE.mistral5 installs next to the model and the download notice carries condition 2's MaaS / >$1B clause (section 2). The community files (Xylolabs', magnitudedev's, unsloth's other quants) sit in \"others\" as importable as published (--import-model matches them by size and sha256).",
  "family": "nemochonk",
  "engine": {
   "target": "saguaro-model",
@@ -21,7 +21,9 @@
    "context_max": 1048576,
    "packs": {
     "mxfp4": {
-     "_": "the primary (N1.7: \"ggml-org MXFP4\"): ggml-org's file as published - 53.38 GB, MXFP4 experts (up + down, 47,915,728,896 B) + Q8_0 dense (5,260,836,864 B) + F32/BF16 small parts; the plan's \"(+BF16 parts)\" label matches no published file (ref/gguf-headers-nemochonk.md); the BF16-dense layout is unsloth's UD-Q8_K_XL, carried importable below and offered as the manager directs",
+     "_": "the primary (N1.7: \"ggml-org MXFP4\"): ggml-org's file as published - 53.38 GB, MXFP4 experts (up + down, 47,915,728,896 B) + Q8_0 dense (5,260,836,864 B) + F32/BF16 small parts. The plan's \"(+BF16 parts)\" label matches no published file (ref/gguf-headers-nemochonk.md); the BF16-dense layout is unsloth's UD-Q8_K_XL, a pack of its own below. The download is the model + the shared MTP head: no mmproj - the model host serves no pictures in this release, text only (PLAN-nc-gl-quant-menu 12-22)",
+     "shown": "MXFP4",
+     "blurb": "the primary ggml-org file - MXFP4 experts, Q8_0 dense; best for a big server that holds it whole",
      "files": [
       {
        "role": "model",
@@ -32,17 +34,6 @@
        "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
        "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
        "folder": ""
-      },
-      {
-       "role": "mmproj",
-       "name": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
-       "gb": 1.83,
-       "size": 1827190752,
-       "sha256": "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
-       "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
-       "folder": "",
-       "note": "the Pixtral tower (1.7B clip, Q8_0); shared by every Nano pack (the qfn pattern: one mmproj beside all quants)"
       },
       {
        "role": "mtp",
@@ -60,7 +51,9 @@
      "experts_bytes": 47915728896
     },
     "q2_k": {
-     "_": "the small file (the IQ2_M slot: IQ2_M is unpublished - Q12 revised + the nc-n0-7 amendment 64dab8bca): 44.22 GB, per layer the up projections stay MXFP4 and the down projections are Q2_K (\"mixed per layer\"); the dense part identical to the mxfp4 pack's",
+     "_": "the small file (the IQ2_M slot: IQ2_M is unpublished - Q12 revised + the nc-n0-7 amendment 64dab8bca): 44.22 GB, per layer the up projections stay MXFP4 and the down projections are Q2_K (\"mixed per layer\"); the dense part identical to the mxfp4 pack's. The download is the model + the shared MTP head: no mmproj - text only in this release",
+     "shown": "Q2_K",
+     "blurb": "the small file - Q2_K experts beside MXFP4 ones; best for one 16 GB card, the experts that do not fit stay in RAM",
      "files": [
       {
        "role": "model",
@@ -71,17 +64,6 @@
        "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
        "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
        "folder": ""
-      },
-      {
-       "role": "mmproj",
-       "name": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
-       "gb": 1.83,
-       "size": 1827190752,
-       "sha256": "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
-       "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
-       "folder": "",
-       "note": "the Pixtral tower (1.7B clip, Q8_0); shared by every Nano pack (the qfn pattern: one mmproj beside all quants)"
       },
       {
        "role": "mtp",
@@ -98,78 +80,86 @@
      "weights_bytes": 44203009324,
      "experts_bytes": 38755368960
     },
-    "ud_q4_k_xl": {
-     "_": "unsloth's UD-Q4_K_XL (named in PLAN-nc-n1-7-setup.md): 53.38 GB over two shards - the same composition as ggml-org's MXFP4 file (MXFP4 experts 47,915,728,896 + Q8_0 dense 5,260,836,864; no Q4_K tensor in either shard, despite the name)",
+    "ud_q2_k_xl": {
+     "_": "unsloth's UD-Q2_K_XL (PLAN-nc-gl-quant-menu 12-22's menu): 38.33 GB - the smallest file the menu offers (the 26.76 GB UD-IQ2_XXS is held below: its two IQ4_XS tensors need nc-gl-quant-types). Offered on the plan's 12-22 ggufhdr.py read of its types against the engine's type_supported(); the header's weight bytes are not on record in the worktree, so the pack carries no weights_bytes / experts_bytes rather than invented ones",
+     "shown": "UD-Q2_K_XL",
+     "blurb": "the smallest file offered; best for a small card or a laptop-class PC",
      "files": [
       {
        "role": "model",
-       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
-       "gb": 49.52,
-       "size": 49524185280,
-       "sha256": "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d",
-       "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
-       "folder": "UD-Q4_K_XL"
-      },
-      {
-       "role": "model",
-       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf",
-       "gb": 3.86,
-       "size": 3858659584,
-       "sha256": "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4",
-       "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
-       "folder": "UD-Q4_K_XL"
-      },
-      {
-       "role": "mmproj",
-       "name": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
-       "gb": 1.83,
-       "size": 1827190752,
-       "sha256": "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
-       "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
-       "folder": "",
-       "note": "the Pixtral tower (1.7B clip, Q8_0); shared by every Nano pack (the qfn pattern: one mmproj beside all quants)"
-      },
-      {
-       "role": "mtp",
-       "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
-       "gb": 3.53,
-       "size": 3530462432,
-       "sha256": "36ce093d088dd22895b633231b15a126de621ebe18b4b9d68d5d222734b51b19",
-       "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
-       "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
-       "folder": "",
-       "note": "the MTP layer, self-contained (its own head + embedding); shared by every Nano pack"
-      }
-     ],
-     "weights_bytes": 53363567164,
-     "experts_bytes": 47915728896
-    },
-    "ud_iq2_xxs": {
-     "_": "Paul's file (Q12 revised, 2026-12-19): unsloth UD-IQ2_XXS, 26.76 GB - the routed experts in the IQ2 family (IQ2_XXS/IQ2_S/IQ2_XS/IQ1_S, unsloth-dynamic), the dense in Q4_K/Q5_K/Q6_K; fits 256K within Paul's ~18 GiB share (ref/PLAN-nemochonk.md section 6, revised)",
-     "files": [
-      {
-       "role": "model",
-       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
-       "gb": 26.76,
-       "size": 26760020512,
-       "sha256": "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839",
+       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf",
+       "gb": 38.33,
+       "size": 38325811744,
+       "sha256": "fd09188dc98e3e33729367362be9d7287440c0c5a727de7b8f621d54efbad329",
        "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
        "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
        "folder": ""
       },
       {
-       "role": "mmproj",
-       "name": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
-       "gb": 1.83,
-       "size": 1827190752,
-       "sha256": "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
+       "role": "mtp",
+       "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+       "gb": 3.53,
+       "size": 3530462432,
+       "sha256": "36ce093d088dd22895b633231b15a126de621ebe18b4b9d68d5d222734b51b19",
        "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
        "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
        "folder": "",
-       "note": "the Pixtral tower (1.7B clip, Q8_0); shared by every Nano pack (the qfn pattern: one mmproj beside all quants)"
+       "note": "the MTP layer, self-contained (its own head + embedding); shared by every Nano pack"
+      }
+     ]
+    },
+    "ud_q3_k_xl": {
+     "_": "unsloth's UD-Q3_K_XL (PLAN-nc-gl-quant-menu 12-22's menu): 49.91 GB - a larger file than UD-Q2_K_XL, closer to the original. Offered on the plan's 12-22 header read against type_supported(); the header's weight bytes are not on record in the worktree, so the pack carries no weights_bytes / experts_bytes rather than invented ones",
+     "shown": "UD-Q3_K_XL",
+     "blurb": "a larger file than UD-Q2_K_XL, closer to the original; best for a 24 GB card",
+     "files": [
+      {
+       "role": "model",
+       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf",
+       "gb": 49.91,
+       "size": 49906151968,
+       "sha256": "47fc2bff47fa9bfa7298aac15229bb436e843fd4d1340b29928a1d7f48687821",
+       "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+       "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+       "folder": ""
+      },
+      {
+       "role": "mtp",
+       "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+       "gb": 3.53,
+       "size": 3530462432,
+       "sha256": "36ce093d088dd22895b633231b15a126de621ebe18b4b9d68d5d222734b51b19",
+       "repo": "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+       "revision": "f3fb9c7ea5b4f026692ac12c81666e7692a6ed2b",
+       "folder": "",
+       "note": "the MTP layer, self-contained (its own head + embedding); shared by every Nano pack"
+      }
+     ]
+    },
+    "ud_q8_k_xl": {
+     "_": "unsloth's UD-Q8_K_XL - the \"MXFP4 experts, BF16 everything else\" layout (ref/gguf-headers-nemochonk.md): 58.02 GB over two shards - MXFP4 experts 47,915,728,896 + BF16 dense 9,902,751,744 + F32 187,001,404. The largest file offered; the dense part at the original precision. The download is the two shards + the shared MTP head: no mmproj - text only in this release",
+     "shown": "UD-Q8_K_XL",
+     "blurb": "the largest file offered - MXFP4 experts, BF16 dense, the dense part at the original precision; best for a big server",
+     "files": [
+      {
+       "role": "model",
+       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf",
+       "gb": 49.96,
+       "size": 49963182176,
+       "sha256": "6ec65a7884ab65aa334d30bdfd8f918a779ee9d35745221f1950abf883701392",
+       "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+       "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+       "folder": "UD-Q8_K_XL"
+      },
+      {
+       "role": "model",
+       "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf",
+       "gb": 8.06,
+       "size": 8061577568,
+       "sha256": "9186494fce5b6b12c1dd8a3dfc8ce05d28cc10bd8b6d5e82c95be21d1b286c26",
+       "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+       "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+       "folder": "UD-Q8_K_XL"
       },
       {
        "role": "mtp",
@@ -183,8 +173,27 @@
        "note": "the MTP layer, self-contained (its own head + embedding); shared by every Nano pack"
       }
      ],
-     "weights_bytes": 26740742716,
-     "experts_bytes": 23303553024
+     "weights_bytes": 58005482044,
+     "experts_bytes": 47915728896
+    }
+   },
+   "first_screen": [
+    "q2_k",
+    "mxfp4"
+   ],
+   "held_types": {
+    "_": "PLAN-nc-gl-quant-menu (12-22): files whose tensor types are not in the engine's moe_types.hpp type_supported() yet - UD-IQ2_XXS carries two IQ4_XS tensors, UD-IQ3_XXS six Q3_K expert tensors, and neither type is in the list (verified at models/nemochonk/moe/moe_types.hpp). Held until nc-gl-quant-types' IQ4_XS / Q3_K part merges: then offered and importable again (the pins stay on record here); until then neither offered nor importable - the engine would refuse the files at load. UD-IQ2_XXS was Paul's named file (Q12 revised); the 12-22 plan supersedes that for the menu - the host's \"named\" record beside it notes the hold",
+    "repo": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+    "files": {
+     "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf": [
+      26760020512,
+      "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839"
+     ],
+     "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf": [
+      41400149536,
+      "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29"
+     ]
     }
    },
    "others": {
@@ -193,25 +202,13 @@
      "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
      "license": "Mistral 5 Ecosystem Open-Weight License (LICENSE.mistral5)",
      "files": {
-      "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf": [
-       41400149536,
-       "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29"
+      "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf": [
+       49524185280,
+       "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d"
       ],
-      "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf": [
-       38325811744,
-       "fd09188dc98e3e33729367362be9d7287440c0c5a727de7b8f621d54efbad329"
-      ],
-      "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf": [
-       49906151968,
-       "47fc2bff47fa9bfa7298aac15229bb436e843fd4d1340b29928a1d7f48687821"
-      ],
-      "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf": [
-       49963182176,
-       "6ec65a7884ab65aa334d30bdfd8f918a779ee9d35745221f1950abf883701392"
-      ],
-      "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf": [
-       8061577568,
-       "9186494fce5b6b12c1dd8a3dfc8ce05d28cc10bd8b6d5e82c95be21d1b286c26"
+      "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf": [
+       3858659584,
+       "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4"
       ],
       "mmproj-BF16.gguf": [
        3375479264,
@@ -229,7 +226,8 @@
        5113063712,
        "fd94a3c4b2356cc464654dba3e5be4dce522ee69fc35f9d073be4e8e92fc0869"
       ]
-     }
+     },
+     "_": "unsloth's other Nano quants, importable as published. UD-Q4_K_XL left the packs on 12-22 (PLAN-nc-gl-quant-menu: the same composition as ggml-org's MXFP4 file - MXFP4 experts, Q8_0 dense, no Q4_K tensor - so it is not offered twice); a copy on hand is still matched by --import-model. UD-Q2_K_XL / UD-Q3_K_XL / UD-Q8_K_XL are packs of the menu now, so they are not listed twice here. The mmproj files stay pinned for the same reason: the model host serves no pictures in this release, so nothing of the tower is downloaded"
     }
    },
    "hosts": {
@@ -275,7 +273,7 @@
       "_": "TODO (G3): the fastest published file that fits and passes the KL bar, picked from the G3 runs on our engine (Ken Q2; PLAN-nc-n1-7-setup.md: the manager fills them)",
       "pack": null
      },
-     "named": "ud_iq2_xxs (Q12 revised, 2026-12-19)"
+     "named": "ud_iq2_xxs (Q12 revised, 2026-12-19; held 12-22 by PLAN-nc-gl-quant-menu.md until nc-gl-quant-types lands the IQ4_XS part)"
     },
     "mac": {
      "cards": [
@@ -299,6 +297,8 @@
    }
   },
   "flash": {
+   "offered": false,
+   "_not_offered": "PLAN-nc-gl-quant-menu (12-22): Flash stays out of the setup's menu until a REPORT shows Flash ran on our engine (the card round is the manager's); the packs, the community files and the pins stay on record so it returns as published. Nano carries the menu meanwhile; --model nemochonk-flash says so and stops",
    "name": "NemoChonk-Flash-422B-A24B",
    "shown": "NemoChonk Flash 422B-A24B",
    "context_max": 1048576,

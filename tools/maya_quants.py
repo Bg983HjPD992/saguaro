@@ -202,8 +202,12 @@ OTHERS = {("deepseek", "gguf-q8"): "UD-Q8_K_XL", ("deepseek", "gguf-q4"): "UD-Q4
           ("ik2", "iq2_xxs-mix"): "IQ2_XXS-mix",     # (Inkling-2-Small's GGUF, peasantsmith/Inkling-2-Small-GGUF)
           ("ik2", "iq1_s-mix"): "IQ1_S-mix",         # (its smaller GGUF, the same repo: 129.7 GB)
           # (NemoChonk's packs: the catalog's own keys, tools/nemochonk/models.json - the geometry is the config's
-          #  installer "nemochonk_geometry", beside them; NemoChonk's configs read as "mistral5", family_of's)
+          #  installer "nemochonk_geometry", beside them; NemoChonk's configs read as "mistral5", family_of's.
+          #  The 12-22 menu's packs (PLAN-nc-gl-quant-menu.md); ud_q4_k_xl / ud_iq2_xxs stay for configs written
+          #  before the menu - ud_q4_k_xl left the packs, ud_iq2_xxs is held until nc-gl-quant-types)
           ("mistral5", "mxfp4"): "MXFP4", ("mistral5", "q2_k"): "Q2_K",
+          ("mistral5", "ud_q2_k_xl"): "UD-Q2_K_XL", ("mistral5", "ud_q3_k_xl"): "UD-Q3_K_XL",
+          ("mistral5", "ud_q8_k_xl"): "UD-Q8_K_XL",
           ("mistral5", "ud_q4_k_xl"): "UD-Q4_K_XL", ("mistral5", "ud_iq2_xxs"): "UD-IQ2_XXS"}
 # installer keys the setup's quant list never names, whose files have a label of their own: DeepSeek's one old
 # "abliterated" alias (saguaro.py's DS4_ABL_ALIAS - newer installs record abliterated-128g/-256g, OTHERS' two).
