@@ -468,6 +468,97 @@ class UpdateOnAFakeInstall(unittest.TestCase):
         self.assertEqual((rc, inst.configs["glm"].read_text()), (0, before))
         self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
 
+    def test_a_renamed_env_switch_moves_into_the_settings_block_and_reports(self):
+        """(D-063 / GitHub #34's do_update wiring: a 1.3.13 P40 config carrying the plan's env block -
+        SAGUARO_SPEC_PIPE=1, SAGUARO_P40_EXPERT=1, SAGUARO_SM61_DENSE_MMQ=1 and one dead name - has every
+        renamed switch moved into the config's settings block at its schema type, the dead name dropped,
+        the config's old copy kept beside it, one line per key, and a second update has nothing to do.
+        The migration's own rules are pinned in tools/test_migrate_renamed_env.py.)"""
+        inst = FakeInstall(self.tmp / "prod-renamed", models=("glm",))
+        cfg = {"exe": str(inst.exe["glm"]), "gpu": [0, 1], "model_name": "glm",
+               "env": {"SAGUARO_SPEC_PIPE": "1", "SAGUARO_P40_EXPERT": "1",
+                       "SAGUARO_SM61_DENSE_MMQ": "1", "SAGUARO_ALLOWED_HOSTS": "10.0.0.0/8"}}
+        inst.configs["glm"].write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        original = inst.configs["glm"].read_text()
+        import contextlib
+        oks, says, warns = [], [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(map(str, a)))))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns.append))
+            rc = SG.do_update(inst.args())
+        self.assertEqual(rc, 0)
+        new = json.loads(inst.configs["glm"].read_text())
+        self.assertEqual(new["settings"], {"spec_pipe": True, "p40_expert": True, "sm61_dense_mmq": True})
+        self.assertEqual(new["env"], {})
+        baks = sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config"))
+        self.assertEqual(len(baks), 1, baks)
+        self.assertEqual(baks[0].read_text(), original)                  # (the old copy, verbatim)
+        for line in ("saguaro-glm.json: SAGUARO_SPEC_PIPE=1 -> settings.spec_pipe = true",
+                     "saguaro-glm.json: SAGUARO_P40_EXPERT=1 -> settings.p40_expert = true",
+                     "saguaro-glm.json: SAGUARO_SM61_DENSE_MMQ=1 -> settings.sm61_dense_mmq = true"):
+            self.assertTrue(any(line in x for x in oks), (line, oks))
+        self.assertTrue(any("SAGUARO_ALLOWED_HOSTS=10.0.0.0/8 dropped (no 1.4 setting)" in x for x in warns), warns)
+        before = inst.configs["glm"].read_text()                         # (and again: idempotent)
+        oks2, says2, warns2 = [], [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say", side_effect=lambda *a: says2.append(" ".join(map(str, a)))))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks2.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns2.append))
+            rc = SG.do_update(inst.args())
+        self.assertEqual((rc, inst.configs["glm"].read_text()), (0, before))
+        self.assertFalse(any("-> settings." in x for x in oks2), oks2)     # (no move reported again)
+        self.assertFalse(any("dropped (no 1.4 setting)" in x for x in warns2), warns2)
+        self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
+
+    def test_a_renamed_env_switch_moves_when_a_deleted_name_comes_first(self):
+        """(D-063 / GitHub #34's do_update wiring on REVIEW-RESULT.md's F1 shape: a no-settings 1.3.x config
+        whose env lists the dead name BEFORE the renamed switch - the reverse of the plan config's order,
+        which used to abort --update with KeyError 'settings' (do_update calls the migration unguarded).
+        The move still lands, the dead name still drops, the old copy is kept, one line per key, and a
+        second update has nothing to do.)"""
+        inst = FakeInstall(self.tmp / "prod-renamed-first", models=("glm",))
+        cfg = {"exe": str(inst.exe["glm"]), "gpu": [0], "model_name": "glm",
+               "env": {"SAGUARO_ALLOWED_HOSTS": "10.0.0.0/8", "SAGUARO_SPEC_PIPE": "1"}}
+        inst.configs["glm"].write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        original = inst.configs["glm"].read_text()
+        import contextlib
+        oks, warns = [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say"))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns.append))
+            rc = SG.do_update(inst.args())
+        self.assertEqual(rc, 0)
+        new = json.loads(inst.configs["glm"].read_text())
+        self.assertEqual(new["settings"], {"spec_pipe": True})
+        self.assertEqual(new["env"], {})
+        baks = sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config"))
+        self.assertEqual(len(baks), 1, baks)
+        self.assertEqual(baks[0].read_text(), original)                  # (the old copy, verbatim)
+        self.assertTrue(any("saguaro-glm.json: SAGUARO_SPEC_PIPE=1 -> settings.spec_pipe = true" in x
+                            for x in oks), oks)
+        self.assertTrue(any("SAGUARO_ALLOWED_HOSTS=10.0.0.0/8 dropped (no 1.4 setting)" in x for x in warns), warns)
+        before = inst.configs["glm"].read_text()                         # (and again: idempotent)
+        oks2, warns2 = [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say"))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks2.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns2.append))
+            rc = SG.do_update(inst.args())
+        self.assertEqual((rc, inst.configs["glm"].read_text()), (0, before))
+        self.assertFalse(any("-> settings." in x for x in oks2), oks2)
+        self.assertFalse(any("dropped (no 1.4 setting)" in x for x in warns2), warns2)
+        self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
+
     @staticmethod
     def update_said(inst):
         import contextlib
