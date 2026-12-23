@@ -134,10 +134,13 @@ int main() {
         const nemochonk::ref::Golden g(nemochonk::ref::fixture("tiny-mx.ncg"));
         const std::vector<int32_t> tok = g.tokens();
 
-        // ---- the fault, pinned (PLAN-nc-tp-col-cut step 1): the stock tiny's geometry with Q6_K on the
-        // column-cut tensors whose rows are whole 256-blocks.  The planner picks the TP2 pair without
-        // looking at the types, and bind refuses at the first column cut: cut_cols knows no host gather
-        // for ggml type 14 (Q6_K).  The pack itself loads and runs on one card.
+        // ---- the stock tiny's geometry with Q6_K on the column-cut tensors whose rows are whole
+        // 256-blocks.  A TP2 plan's member ranges (64 / 128 columns) are not whole blocks, so bind
+        // refuses at the first column cut.  The pack itself loads and runs on one card.
+        // (Step 1 pinned the fault as it stood: the planner picked the pair without asking and cut_cols
+        // threw 'no host gather for ggml type 14' - the type.  Step 2 gave cut_cols the shared type
+        // table's gather, so the refusal is the alignment's now; step 3 moves the refusal to the planner,
+        // which must not choose a pair it cannot cut.)
         {
             sm::ModelConfig cfg;
             cfg.pack = nemochonk::ref::fixture("tiny-mx-kq.blk.gguf");
@@ -154,9 +157,9 @@ int main() {
                   "the fault: the planner picks the pair without asking the types: %s", why.c_str());
             NcModel m(cfg, NcOptions{}, &p);
             const sm::Status st = m.bind({});
-            CHECK(!st.ok && st.message.find("no host gather") != std::string::npos &&
-                      st.message.find("ggml type 14") != std::string::npos,
-                  "the fault: bind refuses at the column cut: %s", st.message.c_str());
+            CHECK(!st.ok && st.message.find("not block-aligned") != std::string::npos &&
+                      st.message.find("ffn_down") != std::string::npos,
+                  "bind refuses at the column cut's alignment: %s", st.message.c_str());
             NcModel m1(cfg);
             CHECK(m1.bind({}).ok, "the K-quant pack loads on one card");
             const Out o = script(m1, tok, "kq single");

@@ -470,36 +470,27 @@ sm::Status NcModel::bind(const BindInput& in) {
                                          " has no dense matmul on this backend");
             const int64_t in = (int64_t) t.shape.at(0);
             const int64_t out = numel(t) / in;
-            size_t qk = 1, bb = 0, es = 0;
-            switch (t.type) {
-            case moe::kTypeF32: es = 4; bb = 4; break;
-            case moe::kTypeF16:
-            case moe::kTypeBF16: es = 2; bb = 2; break;
-            case moe::kTypeQ8_0: qk = moe::kQK_Q8_0; bb = moe::kBytesPerBlockQ8_0; break;
-            case moe::kTypeMXFP4: qk = moe::kQK_MXFP4; bb = moe::kBytesPerBlockMXFP4; break;
-            default:
+            // the block size and the bytes from the shared type table (moe::row_bytes / the k-quant block
+            // constants), not a literal per type (PLAN-nc-tp-col-cut): qk values a block carries (1 for the
+            // element-wise types), bb bytes a block takes (row_bytes at one block - an element-wise type's
+            // element), src_row bytes a source row takes.  Every type the dense path reads gathers whole
+            // blocks; the K-quants' blocks are 256 wide
+            const size_t qk = moe::block_width(t.type);
+            if (qk == 0)
                 throw std::runtime_error(n + ": the TP column cut has no host gather for ggml type " +
                                          std::to_string(t.type));
-            }
             if (col0 % (int64_t) qk != 0 || ncols % (int64_t) qk != 0)
                 throw std::runtime_error(n + ": the TP column cut [" + std::to_string(col0) + ", +" +
                                          std::to_string(ncols) + ") is not block-aligned");
+            const size_t bb = moe::row_bytes(t.type, qk);
             const size_t src_row = moe::row_bytes(t.type, (size_t) in);
-            std::vector<uint8_t> h;
+            const int64_t b0 = col0 / (int64_t) qk, nb = ncols / (int64_t) qk;
+            const size_t rowb = (size_t) nb * bb;
+            std::vector<uint8_t> h(rowb * (size_t) out);
             const uint8_t* const src = tdata(n);
-            if (qk == 1) {
-                const size_t rowb = (size_t) ncols * es;
-                h.resize(rowb * (size_t) out);
-                for (int64_t r = 0; r < out; ++r)
-                    std::memcpy(h.data() + (size_t) r * rowb,
-                                src + (size_t) r * src_row + (size_t) col0 * es, rowb);
-            } else {
-                const int64_t b0 = col0 / (int64_t) qk, nb = ncols / (int64_t) qk;
-                const size_t rowb = (size_t) nb * bb;
-                h.resize(rowb * (size_t) out);
-                for (int64_t r = 0; r < out; ++r)
-                    std::memcpy(h.data() + (size_t) r * rowb, src + (size_t) r * src_row + (size_t) b0 * bb, rowb);
-            }
+            for (int64_t r = 0; r < out; ++r)
+                std::memcpy(h.data() + (size_t) r * rowb,
+                            src + (size_t) r * src_row + (size_t) b0 * bb, rowb);
             ops::Mat m;
             m.type = t.type;
             m.in = ncols;

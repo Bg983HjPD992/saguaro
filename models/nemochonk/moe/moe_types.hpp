@@ -56,6 +56,32 @@ inline bool type_supported(uint32_t t) {
            t == kTypeQ5_K || t == kTypeQ6_K;
 }
 
+// the column cut's block width: the values one block of the ggml type carries - 1 for the element-wise
+// types (F32 / F16 / BF16), the format's block for the quantised ones (Q8_0 / MXFP4's 32, the K-quants'
+// and IQ's 256).  Exactly the types row_bytes carries rows for (type_supported); 0 for any other.
+inline size_t block_width(uint32_t type) {
+    switch (type) {
+    case kTypeF32:
+    case kTypeF16:
+    case kTypeBF16: return 1;
+    case kTypeQ8_0: return kQK_Q8_0;
+    case kTypeMXFP4: return kQK_MXFP4;
+    case kTypeIQ3_S: return kQK_IQ3_S;
+    case kTypeQ2_K: return kQK_Q2_K;
+    case kTypeIQ2_XXS: return kQK_IQ2_XXS;
+    case kTypeIQ2_XS: return kQK_IQ2_XS;
+    case kTypeIQ3_XXS: return kQK_IQ3_XXS;
+    case kTypeIQ1_S: return kQK_IQ1_S;
+    case kTypeIQ2_S: return kQK_IQ2_S;
+    case kTypeQ3_K: return kQK_Q3_K;
+    case kTypeIQ4_XS: return kQK_IQ4_XS;
+    case kTypeQ4_K: return kQK_K;
+    case kTypeQ5_K: return kQK_K;
+    case kTypeQ6_K: return kQK_K;
+    default: return 0;
+    }
+}
+
 // bytes a row of n values takes (n a multiple of the format's block; 0 = unsupported or n 0)
 inline size_t row_bytes(uint32_t type, size_t n) {
     switch (type) {
