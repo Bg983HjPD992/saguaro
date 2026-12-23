@@ -670,6 +670,7 @@ class PascalBuild(unittest.TestCase):
         self.assertIn("if(SAGUARO_QFN_ISA_FLOOR)", top)
         self.assertIn("set(_qfn_isa -DSAGUARO_ISA_FLOOR=${SAGUARO_QFN_ISA_FLOOR})", top)
 
+    @unittest.skipIf(sys.platform == "darwin", "the AVX floor is an x86 build's")
     def test_the_older_cpu_floor_is_named_for_qfn(self):
         """issue #1 item 1: qfn_isa_floor says 'avx' on an AVX1-only CPU (the P40 box's E5-2697 v2), 'none' below
         AVX, and nothing when the CPU has AVX2 - and only when EVERY card is below sm_75 (the top CMakeLists'
@@ -688,6 +689,7 @@ class PascalBuild(unittest.TestCase):
             self.assertIsNone(maya.qfn_isa_floor([75]))            # (the T4 branch names its floor already)
             self.assertIsNone(maya.qfn_isa_floor([]))
 
+    @unittest.skipIf(sys.platform == "darwin", "the AVX floor is an x86 build's")
     def test_the_avx1_floor_reaches_the_cmake_line(self):
         """The P40 box of the issue end to end (the probe parts mocked as in test_the_p40_qfn_cmake_line): archs
         [61, 61] on an AVX1-only CPU add -DSAGUARO_QFN_ISA_FLOOR=avx to the configure line."""
@@ -761,6 +763,7 @@ class PascalBuild(unittest.TestCase):
         self.assertNotIn("-DSAGUARO_QFN_ISA_FLOOR=none", got[0])          # (the probe alone: AVX2, no floor)
         self.assertIn("-DSAGUARO_QFN_ISA_FLOOR=none", got[1])             # (--isa-floor none: said anyway)
 
+    @unittest.skipIf(sys.platform == "darwin", "the AVX floor is an x86 build's")
     def test_build_step_names_the_probe_not_auto(self):
         """(the review's blocker) build_step passes the --isa-floor argparse DEFAULT through - "auto" is no floor
         name: it must take the probe, never reach the line.  engines/qfn's CMakeLists FATAL_ERRORs anything but
@@ -2430,6 +2433,7 @@ class QfnGpus(unittest.TestCase):
             got = maya.choose_gpus(args(backend="cuda"), p40, maya.QF.MIN_CC, "qfn")
         self.assertEqual([g["index"] for g in got], [0])
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_cards_below_the_minimum_are_refused_in_one_line(self):
         """v1.2.1-B: only a card that cannot hold the model at all, or RAM under the minimum, stops check_pc -
         in one plain line carrying the numbers, before anything else is asked."""
@@ -2453,6 +2457,7 @@ class QfnGpus(unittest.TestCase):
         self.assertIn("cannot run with 12 GB of RAM", out)
         self.assertIn("at least about 16 GB", out)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_a_display_card_beside_a_good_one_is_not_a_refusal(self):
         """Review finding 1: a 4090 plus a 1 GB GT 710 (cc 3.5 - below MIN_CC 60, a card choose_gpus can never
         take) is a PC the code before this branch set up fine: the pre-guard prices the layout the PICKER would
@@ -2483,6 +2488,7 @@ class QfnGpus(unittest.TestCase):
         self.assertNotIn("cannot run", out.getvalue())
         self.assertIn("too old", out.getvalue())                        # (the GT 710: listed, never chosen)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_a_tiny_equal_pair_beside_a_comfortable_card_is_not_a_refusal(self):
         """Review finding 1: an equal pair of tiny cards beside a card that runs the model alone - the pre-guard
         priced best_gpus, which ranked by count and took the pair's split, and it did not apply the cc filter
@@ -2608,6 +2614,7 @@ class PascalForQfn(unittest.TestCase):
         self.assertEqual(maya.pick_nvcc([("/c13", (13, 2))], [61]), ("/c13", (13, 2)))   # (only 13: reported)
         self.assertIn("Pascal need CUDA 12.x", maya.toolkit_hint([61]))
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_only_cuda_13_installed_says_pascal_needs_12(self):
         out, pc = self.run_check_pc(("/usr/local/cuda-13.2/bin/nvcc", (13, 2)))
         self.assertIsNone(pc)                                          # (the setup stops there)
@@ -2618,6 +2625,7 @@ class PascalForQfn(unittest.TestCase):
         self.assertIn("CUDA 13 dropped Volta and Pascal", out)
         self.assertIn("Pascal need CUDA 12.x", out)                    # (the hint with the packages to install)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_cuda_12_installed_sets_the_p40_up(self):
         out, pc = self.run_check_pc(("/usr/local/cuda-12.8/bin/nvcc", (12, 8)))
         self.assertIsNotNone(pc)                                       # (past the checks: the P40 is chosen)
@@ -2632,6 +2640,7 @@ class PascalForQfn(unittest.TestCase):
         self.assertIn("the issue #1 box of two Tesla P40s answers Qwen3.8-Flash-Next at 30.8", out)
         self.assertIn("not measured on a Pascal card yet", out)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_a_p100_is_set_up_with_a_loud_untested_warning(self):
         """p100-sm60: MIN_CC 60 - a Tesla P100 (cc 6.0, 16 GB) is chosen for QFN and Qwen4, with the UNTESTED
         warning naming the tester guide and the opt-outs; a P40 gets no such line."""
@@ -2646,6 +2655,7 @@ class PascalForQfn(unittest.TestCase):
         out, pc = self.run_check_pc(("/usr/local/cuda-12.8/bin/nvcc", (12, 8)))
         self.assertNotIn("UNTESTED CARD", out)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_cuda_arch_overrides_what_the_cards_report(self):
         """--cuda-arch (issue #1 item 9): name the build architectures - and the toolkit rules follow the named
         list, not the cards: a T4 box told to build sm_61 asks CUDA 12.x too and refuses CUDA 13, and the
@@ -2666,6 +2676,7 @@ class PascalForQfn(unittest.TestCase):
         self.assertIn("not a list of CUDA architectures", out)
         self.assertNotIn("Traceback", out)
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_a_mixed_pre_turing_and_newer_list_is_said_plainly(self):
         """Review finding 4: CMakeLists.txt's qfn rule (1787-1808) builds engines/qfn's pre-Turing path only when
         EVERY arch is < 75, so a P40 named beside a T4 builds sm_75 only - the P40 would get a binary with no

@@ -23,9 +23,13 @@
 # maintainers' cards (CONTRIBUTING.md), as they are for every workflow here.
 name: windows
 
+# By hand only (Actions tab, or gh workflow run): every push started it and mailed its failures.
 on:
+<<<<<<< HEAD
   push:
     branches: [saguaro/q1-win-ci]
+=======
+>>>>>>> saguaro/q1-rc2
   workflow_dispatch:
     inputs:
       only_model_host:
@@ -153,7 +157,7 @@ jobs:
       # kernels (saguaro.py's compile_engine caps its jobs the same way, at RAM / 4 GB), and 6 would OOM the 16 GB.
       - name: Build saguaro-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3
         shell: bash
-        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 -j 3
+        run: cmake --build build --target saguaro-qfn maya maya-ds4 maya-mm3 -j 3 -- -k 0
       # vision-qfn (engines/qfn/tools/vision, the CMake target strata-vision): the picture reader the setup compiles
       # for QFN's vision path (saguaro.py's compile_vision_qfn) - its own CMake project and build folder
       # (<build-vision-qfn>/bin/vision-qfn.exe), the same llama.cpp and the same sm_75 CUDA as the engine, and the
@@ -383,4 +387,5 @@ jobs:
         run: cmake --build build --target saguaro-model -j 3 -- -k 0
       - name: It loads and prints its usage (no GPU touched)
         shell: bash
-        run: ./build/saguaro-model.exe --help
+        # (--help is no option of its own: the usage and exit 2, as saguaro-mm3's)
+        run: ./build/saguaro-model.exe --help || [ $? -eq 2 ]

@@ -19,7 +19,9 @@ setting is called now. See also [SETTINGS-TOML.md](SETTINGS-TOML.md) (where your
 ./saguaro.sh --update --ref v1.3.13
 ```
 
-Restart Saguaro afterwards. Your configs stay as the 1.4 update left them. Where the update kept a copy
+Restart Saguaro afterwards. Your configs stay as the 1.4 update left them. 1.3.13 does not read the 1.4
+`"settings"` block, so the switches the update moved there (`spec_pipe`, `p40_expert`, ...) are off on 1.3.13: put
+the kept copy back (or set the old `SAGUARO_*` env names again) to have them there. Where the update kept a copy
 (`<config>.bak-<date>-...` beside the config), you can put it back by hand. Saved conversations written by 1.4 are
 not kept (next section).
 

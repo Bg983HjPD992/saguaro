@@ -646,6 +646,7 @@ class PascalCard(unittest.TestCase):
     ALTS = ("GLM-5.3-Flash, DeepSeek-V4.1-Flash-1017, Qwen3.8-Flash-Next (saguaro-qfn), "
             "Qwen4 (saguaro-qfn), Inkling 2 Mini, Ling-3.2-air")
 
+    @unittest.skipIf(sys.platform == "darwin", "the CUDA setup refuses macOS first")
     def test_p40(self):
         p40 = {"index": 0, "name": "Tesla P40", "arch": "61", "vram_gb": 24.0, "driver": "580.0"}
         said, failed = [], []

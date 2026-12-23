@@ -20,6 +20,16 @@ import saguaro as maya  # noqa: E402
 import data_folders as DF  # noqa: E402
 
 
+def _case_sensitive() -> bool:
+    """The temp disk keeps `saguaro-data` and `Saguaro-data` apart (macOS's and Windows' own disks do not)."""
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "a").mkdir()
+        return not (Path(d) / "A").exists()
+
+
+TWO_NAMES = unittest.skipUnless(_case_sensitive(), "a case-insensitive disk: saguaro-data and Saguaro-data are one folder")
+
+
 class DataFolder(unittest.TestCase):
     """default_models_dir / data_folder_note / models_folder resolve the data folder the one way (data_folders)."""
 
@@ -51,6 +61,7 @@ class DataFolder(unittest.TestCase):
         self.folder("Maya-data")
         self.assertEqual(maya.default_models_dir(), self.d / "Maya-data" / "models")
 
+    @TWO_NAMES
     def test_saguaro_data_wins_over_saguaro_data_and_says_so(self):
         self.folder("Saguaro-data")
         self.folder("saguaro-data")
@@ -61,6 +72,7 @@ class DataFolder(unittest.TestCase):
         self.assertIn("not used", note)
         self.assertTrue((self.d / "Saguaro-data").is_dir())       # (the other is left as it is)
 
+    @TWO_NAMES
     def test_note_when_all_three_exist(self):
         for name in ("Maya-data", "Saguaro-data", "saguaro-data"):
             self.folder(name)
@@ -74,6 +86,7 @@ class DataFolder(unittest.TestCase):
         self.assertIsNone(maya.data_folder_note())                # (only one: nothing to clarify)
 
     # --- a config's explicit models_dir / --models-dir always wins (never rewritten) ---
+    @TWO_NAMES
     def test_explicit_models_dir_wins(self):
         self.folder("Saguaro-data")
         self.folder("saguaro-data")
@@ -84,6 +97,7 @@ class DataFolder(unittest.TestCase):
         self.assertEqual(got, explicit.resolve())
         self.assertEqual(said, [])                                # (the user chose: no note about the data folders)
 
+    @TWO_NAMES
     def test_existing_config_models_dir_is_kept_on_update(self):
         self.folder("Saguaro-data")
         self.folder("saguaro-data")
@@ -102,6 +116,7 @@ class DataFolder(unittest.TestCase):
         self.assertEqual(got, dd / "models")
 
     # --- the default branch says which folder is used (the plan's "saguaro-data + Saguaro-data -> saguaro-data with the note") ---
+    @TWO_NAMES
     def test_default_branch_prints_the_note(self):
         self.folder("Saguaro-data")
         self.folder("saguaro-data")
@@ -125,6 +140,7 @@ class DataFoldersModule(unittest.TestCase):
     def test_fold_order(self):
         self.assertEqual(DF.FOLDERS, ("saguaro-data", "Saguaro-data", "Maya-data"))
 
+    @TWO_NAMES
     def test_existing_in_order(self):
         for name in ("Maya-data", "Saguaro-data", "saguaro-data"):
             (self.d / name).mkdir()

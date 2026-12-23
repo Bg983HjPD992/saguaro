@@ -59,6 +59,7 @@ target_link_libraries(saguaro-ds4 shared_base)
 add_subdirectory(qfn_src qfn)
 """
 SUB = """add_library(saguaro_kq SHARED kq.c)
+set_target_properties(saguaro_kq PROPERTIES SUFFIX .so)
 add_executable(saguaro-qfn qfn.c)
 target_link_libraries(saguaro-qfn shared_base)
 add_dependencies(saguaro-qfn saguaro_kq)
