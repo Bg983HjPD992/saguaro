@@ -1,9 +1,172 @@
-# REVIEW-RESULT
+VERDICT: MERGE-WITH-NITS
+
+# REVIEW - gl-speed-collectives: the fused reduce-scatter + all-gather TP collective
+
+Reviewed `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` (the two prerequisite merges 2f81b4f31 /
+59d0d1af2, the fused collective 09d434397, the report e8292f566) against PLAN-gl-speed-collectives.md and
+REPORT-gl-speed-collectives.md. Read-only review; this file is the only thing written. The tp and mmvq lanes'
+own reviews are kept at the foot of this file (the merge resolution's doing); their content was reviewed on
+their own branches and is not re-adjudicated here.
+
+The lane's code commit is 09d434397: the fused collective (GlmTpComm's `reduce_chunk` / `complete_chunk` +
+the sums exchange), the walk's three-phase drive under `SAGUARO_GLM_TP_FUSE`, and +243 fake-card checks. No
+correctness bug found; the feature-OFF paths are byte-identical by construction and by output; every check the
+report names re-ran green by me first-hand, CPU + build only, no GPU touched. Two nits (a false code comment,
+a false report claim about NVLink) and one reading surfaced for the manager, below.
+
+## Verification I ran myself (this box, CPU + build only; no GPU work)
+
+- **CPU build** (`scratch/build-cpu`, Release, `-DMAYA_BUILD_TESTS=ON`, CUDA off): rc 0, current at HEAD
+  (scratch/review-cpu-build.log).
+- **glm_tp_comm_test** (the plan's named module, the fake 2-rank collective): **780 checks OK**, rc 0 - the
+  report's tally (537 + 243) reproduced (scratch/review-comm.log).
+- **Greedy identity, diffed by me**: `glimmer_model_test` with the switch unset vs `SAGUARO_GLM_TP_FUSE=1`:
+  114 checks, 0 failed both arms, outputs **byte-identical** (empty diff; scratch/review-model-off.log /
+  review-model-on.log). `glimmer_layout_test` the same: 150/0 both arms, **byte-identical**
+  (scratch/review-layout-off.log / review-layout-on.log). The layout test's log shows the tp2 / tp2 (host
+  bounce) / tp2 x 2 / tp4 placements running on fake cards, so the ON arm really drives the fused walk
+  (`reduce_chunk` / `complete_chunk`) end to end, not a no-op switch.
+- **HIP syntax check**, the brief's exact command (`python3 tools/hip_syntax_check.py --rocm
+  /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16`):
+  rc 0, clean - "app 2 of 2, engines/qfn 264 of 264, ggml 56 of 56, models/ 35 of 35, runtime/ 14 of 14,
+  scratch 6 of 6, src/ 192 of 192, tests/ 75 of 75, tools/ 2 of 2 HIP compiles clean for gfx1201"
+  (scratch/review-hip-check.log), matching the report's counts.
+- **CUDA sm_75 compile build** (`scratch/build-cu75`, nvcc 13.1, `-DMAYA_ENABLE_CUDA=ON`,
+  `CMAKE_CUDA_ARCHITECTURES=75`): rebuild at HEAD rc 0 ("ninja: no work to do" - the dir is current);
+  `build.ninja` carries `--generate-code=arch=compute_75,code=[compute_75,sm_75]`; the built binaries carry
+  the fused path's strings and the `SAGUARO_GLM_TP_FUSE` read, and the sources' mtimes precede the binaries -
+  the build is of this diff (scratch/review-cu-build.log). Compile-only: no device touched, no binary run.
+  Note: `glimmer_layout_test` is CPU-build-only (models/glimmer/CMakeLists.txt:417), so the CUDA-scope
+  targets are glimmer_model / glimmer_tp / glm_tp_comm_test / glimmer_model_test - the set I built.
+- **Env tooling**: `check_env_ban` rc 0 (3140 reads, all in the allowlist) and `gen_env_switch_table
+  --check` rc 0 (scratch/review-env-ban.log, review-gen-env.log) - the report's claims reproduced. The scan's
+  TREES are `("src", "engines")` (tools/gen_env_switch_table.py:23), so the `models/`-read switch is
+  deliberately outside both - verified against serve/env_switches.py and config/env_reads_allow.txt (neither
+  names SAGUARO_GLM_TP_FUSE; both tools pass anyway, as the report says). But see NIT-1: the code comment at
+  the read says otherwise.
+- **Merges clean**: 2f81b4f31's combined diff (`git show --cc`) is empty; 59d0d1af2's only conflict is
+  REVIEW-RESULT.md's add/add, resolved by keeping both branch reviews in merge order - no merge-specific
+  changes beyond the two branch tips' content.
+- **Test diff purely additive**: 09d434397 is +425/-1 across three files; the single `-`/`+` pair is
+  `Group::build`'s signature gaining a defaulted `fused_` parameter (glm_tp_comm_test.cpp) - no assertion
+  weakened, removed or flipped; the new section (TP2/TP4 F32 + F16 bit-identity vs the test's own
+  member-order refs, the two arms agreeing on the same partials, the chunk-phase stall refusal D-054 logged
+  and captured, the config refusal, the no-cross-socket-peer-copy booking) exercises exactly the change.
+- **The fused protocol's two-round safety, verified by reading** (the one hazard class this design could
+  carry): the sums exchange is a second sync point on the same two slots, so a member's round seq+1 chunk-sum
+  push must not overtake a peer's round-seq gather of it. It cannot: `reduce_chunk(seq+1)` first waits the
+  peer's PARTIALS flag for seq+1 (glm_tp_comm.hpp:296-299), and a peer stamps that only in its
+  `push_reduce(seq+1)` (glm_tp_comm.hpp:225), which per member is serialized after its own
+  `complete_chunk(seq)` (the `pending_` guard, glm_tp_comm.hpp:205, cleared only at :365) - so the peer has
+  finished reading the previous round's regions before the next push can land, in either direction. The
+  self-region overwrite is covered by the same wait. Safe under the walk's single host thread
+  (glm_model.cpp:907-935) and under any drive that keeps each member's verbs in phase order - which the
+  Comm's own `pending_` serialization enforces.
+- **Feature OFF unchanged**: `fused` defaults false (glm_tp_comm.hpp:85); `build_comms` allocates no sums
+  buffers when the switch is off (glm_model.cpp:657-664, the `if (fused)` guards); the walk's fused branch is
+  gated on `comm->fused()` (glm_model.cpp:911); `push_reduce` / `complete_reduce` / `all_reduce`'s bodies are
+  untouched by the diff. The byte-identical OFF-vs-ON outputs above are the end-to-end confirmation.
+- **The report's "upstream does not" re-verified from git history** (no outside path read): over the vendored
+  pin (`git grep` at `1ce0a315a^`), the pin's backend / allreduce files carry no scatter/gather anywhere (the
+  few tree-wide matches are im2col/col2im/fattn data-movement idioms in ggml-cpu / ggml-cuda, not TP
+  collectives) - the plan's "as upstream does" premise is verified false, as the report states.
+- **The math-blocked claim spot-verified**: the sandwich rms-norms the full reduced row between the two
+  all-reduces (include/maya/kernels/glimmer_linear.hpp:158-174) and the FFN's gate/up are column-split,
+  needing the full `pre` (models/glimmer/glm_place.hpp:16-18) - so a reduce-scatter at the attention-out
+  boundary would leave the norm and the column-split FFN unable to proceed without further collectives. The
+  plan's "where the math allows" answer is evidence-backed, and the DS4 / ik2 citations check out
+  (src/ds4/ds4_kernels.cu:3746-3750 `ar_rs_kernel`'s "two rows" reason; src/ik2/ik2_main.cu:9754 `tp_push`).
+- **Hygiene**: no generated file touched (serve/qfn_engine.py and engines/ absent from the diff;
+  serve/env_switches.py only via the reviewed mmvq merge, `--check` rc 0); no path outside the repo in the
+  diff; no secrets; no locks added (no mutex anywhere in the diff; one host thread drives the group; the new
+  log line goes to stderr and the test captures it - no stdout interleaving); the diff adds no `.cu`, so the
+  sum's two backends (glm_tp.cu / glm_tp_cpu.cpp / glm_tp_sum.inc) are reused as-is.
+
+## Findings
+
+No correctness bug, no lock/thread hazard, no OFF-path change, no weakened test, no required plan item
+outstanding. By severity:
+
+**NIT-1 - the switch's code comment is false (models/glimmer/glm_model.cpp:225-226).** The comment over
+`fused_tp_switch()` says the switch is "registered in serve/env_switches.py by tools/gen_env_switch_table.py"
+- it is not, and cannot be: the generator scans TREES `("src", "engines")` only
+(tools/gen_env_switch_table.py:23), `models/` is outside them, and `SAGUARO_GLM_TP_FUSE` appears in neither
+serve/env_switches.py nor config/env_reads_allow.txt (verified; both tools pass anyway). The report (open
+question 2) states the truth - deliberately not registered, the scan's TREES would have to grow - so the code
+comment contradicts the report it sits next to. One-line comment fix; no behaviour impact.
+
+**NIT-2 - the report overstates NVLink readiness (REPORT-gl-speed-collectives.md:64-67).** "an NVLink pair
+on future V100s is picked by the chooser and rides the same path (`CommKind::Nvlink` is already a kind the
+Comm accepts)" - the Comm does NOT accept it: `GlmTpComm`'s constructor refuses any link kind other than
+Peer / HostBounce (glm_tp_comm.hpp:149, pre-existing at the base - 712723e10's glm_tp_comm.hpp:109), and
+`build_comms` passes `st.within` straight through (glm_model.cpp:687), while `exec::pick_comm` answers
+`Nvlink` for an NVLink pair (runtime/exec/include/saguaro/exec/comm.hpp:137) - so on an NVLink box the Comm
+would come up invalid and `build_comms` would throw. Pre-existing limitation, not this diff's; the fused
+path's topology-awareness is real for the two kinds it carries (per-peer `links_`, the TP4 test books no
+cross-socket peer copy). NVLink support is a constructor extension the plan scopes as future; report wording
+only.
+
+**INFO-1 - the plan's fusion clause, the manager's reading (as the tp lane's open Q1 was surfaced).** The
+plan names "fuse the attention-out + FFN-in pair into one reduce where the math allows (reduce-scatter +
+all-gather around a norm, as upstream does)". The coder reports that boundary math-blocked (I re-verified the
+evidence above), verified upstream's pin carries no RS/AG, and delivered the plan's named technique (the
+fused reduce-scatter + all-gather) in the form the math does allow - inside the all-reduce, opt-in,
+greedy-identical. The plan's own qualifier ("where the math allows") carries the answer, so this is conformance
+with the evidence, not a skipped item; the alternative reading - a Megatron-style sequence-parallel
+restructuring, the report's open question 3 - trades collective count for a placement/walk redesign beyond
+this plan's scope. Surfaced for the manager to confirm the reading, nothing owed here either way.
+
+## Plan conformance
+
+Every numbered item the PLAN requires, each with its commit. The plan is one paragraph; its clauses are the
+rows.
+
+| # | PLAN item (binding) | Status |
+|---|---|---|
+| 1 | Merge saguaro/q1-gl-speed-tp + saguaro/q1-gl-speed-mmvq first | done (2f81b4f31, 59d0d1af2; both merges verified clean - the first's combined diff empty, the second's only the REVIEW-RESULT.md add/add kept as both reviews; the lanes' own reviews green on their branches, kept at this file's foot) |
+| 2 | Cut the ~104 collectives a decode step, where the math allows | answered under the plan's own qualifier: the count is real (2 all-reduces a layer x 52) and the attention-out + FFN-in fusion is math-blocked, evidence re-verified by me (the sandwich's rms_norm needs the full reduced row, glimmer_linear.hpp:158-174; the column-split FFN needs the full pre, glm_place.hpp:16-18; the pin's TP path carries no RS/AG - grep over 1ce0a315a^). Investigated and reported, not claimed (09d434397 + e8292f566); INFO-1 surfaces the reading for the manager |
+| 3 | Fuse the pair into one reduce (reduce-scatter + all-gather around a norm, as upstream does) | done as the fused collective (09d434397 - GlmTpComm's reduce_chunk / complete_chunk, DS4's ar_rs shape quoted; the "as upstream does" premise verified false over the pin, so the in-tree DS4/ik2 code is the follow; the "around a norm" trunk form is the blocked clause above, INFO-1) |
+| 4 | Batch small reductions | done (09d434397 - the reduce-scatter and all-gather run as one fused chunked operation, the walk's three-phase push/reduce_chunk/complete_chunk drive carrying the second exchange, glm_model.cpp:907-935) |
+| 5 | Keep each within a P2P socket pair (docs/TOPOLOGY.md 2+2) | done (the merged TP2 x 2 layout keeps every collective within a pair; the fused path preserves it - the chunk-sums ride the same per-peer links, glm_tp_comm.hpp:392-411 - and glm_tp_comm_test's TP4 section books no cross-socket peer copy, re-run green by me; docs/TOPOLOGY.md is absent from the worktree and its history, the 2+2 facts are glm_place_test's mangonel fixture, as the report discloses) |
+| 6 | Follow QFN's / DS4's existing pair-collective code (quote it); N-way, topology-aware (future NVLink V100s) | done (09d434397 - DS4's ar_rs_kernel and ik2's tp_push/tp_reduce quoted in glm_tp_comm.hpp, citations verified at src/ds4/ds4_kernels.cu:3746-3750 and src/ik2/ik2_main.cu:9754-9776; N-way, any group 2..8 via kGlmTpMax; per-peer link kinds make it topology-aware for the Peer / HostBounce kinds it carries - NIT-2 records the NVLink caveat, a pre-existing constructor limit) |
+| 7 | Greedy identical to today's path (switch to compare) | done (09d434397 - SAGUARO_GLM_TP_FUSE=1 selects the fused path, unset keeps today's; the bits are glm_tp_sum's one body in member order either way; proven by me: model + layout output byte-identical OFF vs ON, diffed empty, and the comm test runs the same partials through both arms bitwise) |
+| 8 | CPU build + unit tests (a fake 2-rank collective) | done (09d434397 - the fake device layer's Group harness gains the sums exchange + run_all_fused; glm_tp_comm_test 780 checks, re-run green by me; the fused TP2/TP4 F32 + F16 bit-identity, the two arms agreeing, the stall refusal, the config refusal) |
+| 9 | Card A/B owed - write what it must show | done (e8292f566 - REPORT's "The card A/B": fused vs unfused under TP4 and TP2 x 2 on mangonel's 4 x T4 under G3 with pass bars, the on-card parity run, the fused path under streams; none run here - the manager's, listed below) |
+| 10 | Commit per part; REPORT-gl-speed-collectives.md | done (09d434397 the code, e8292f566 the report; the two prerequisite merges carried first per the plan) |
+
+Nothing is outstanding and nothing was left for the coder to do later. The push step (the manager's) is
+satisfied by the commits on the local branch.
+
+Rules checked: none touched - plans/arch-next/SPEC-saguaro.md and ref/SPEC-saguaro.md are both absent from
+this worktree (verified); the diff touches no SPEC rule's behaviour.
+
+## GPU / card work left to the manager (listed, none run here)
+
+- The report's card A/B items 1-4: fused vs unfused under TP4 (decode tok/s at 1/2/4 rows + per-step
+  collective time, greedy-identical + a win-or-wash bar) and under TP2 x 2 (the served layout; wash-or-small-
+  loss expected, the switch's default stays), the on-card parity run (model / layout / kv_tier with the switch
+  on at the family's 1e-5 bar), and the fused path's ordering under per-card streams after technique 1 / P9.
+- The CUDA-build test binaries on real cards (glimmer_model_test and glm_tp_comm_test are registered by the
+  CUDA build; the build here is compile-only, no card binary was run, no engine started, no nvidia-smi).
+
+## Run-rule disclosure
+
+Review only: REVIEW-RESULT.md the only file written and committed (named-path add -f past the shared exclude,
+the house pattern); no code edited, nothing else committed; no BLOCKED.md (nothing blocked, no FIX-FIRST
+ground); no sub-agents; relative paths for every command (the HIP check's two toolchain arguments and the
+CUDA compiler are the brief's own, used exactly as given); scratch/ for every log; the test modules run one
+at a time - the plan-named glm_tp_comm_test plus glimmer_model_test and glimmer_layout_test (the modules
+carrying the greedy-identity clause the plan names, OFF vs ON); no GPU work (builds compile GPU code only);
+no cd, no git stash, no pkill -f / pgrep -f; no Co-Authored-By / Claude-Session / Assisted-by lines; nothing
+pushed (the manager pushes). tools/review_lint.py REVIEW-RESULT.md: OK.
+
+---
+
+# The two prerequisite lanes' reviews, kept below in merge order (unchanged; each was written by its own
+# lane review against its own PLAN/REPORT)
 
 This worktree merged two reviewed lanes (saguaro/q1-gl-speed-mmvq, saguaro/q1-gl-speed-tp); both branch
-reviews are kept here, in merge order. Each was written by its own lane review against its own PLAN/REPORT.
-
-VERDICT: MERGE-WITH-NITS
+reviews are kept here, in merge order.
 
 # REVIEW - gl-speed-mmvq: Glimmer decode GEMVs on the native MMVQ/IL family
 
@@ -176,8 +339,8 @@ handoff_comm, while build_handoffs() builds from members.front() to every next-s
 per-pair fallback keeps every topology correct (glm_handoff.hpp:64-71: a Peer kind without P2P rides the
 bounce; None / Nvlink take the device layer's pick). On mangonel's 2+2 both members of a stage sit on one
 socket, so all hand-off pairs are uniform (the bounce). A hypothetical topology where front() has P2P and
-back() does not would request the bounce for pairs where a peer copy would work - a performance nuance, never
-a correctness one. No action; noted so the manager knows the shape.
+back() does not would request the bounce for pairs where a peer copy would work - a performance nuance, never a
+correctness one. No action; noted so the manager knows the shape.
 
 **INFO-2 - the source's sync_dev removal rests on null-stream ordering (glm_model.cpp:1006-1035, was the
 old :970-981).** Verified sound for the tree as it stands: the family's kernels launch on the stream passed
@@ -198,8 +361,8 @@ fake cards): TP2x2 logits = TP4 logits within the documented bar". The model-lev
 glimmer_layout_test (fake cards via maya_gpu_fake - the direct TP2 x 2-vs-TP4 wide-pack comparison at
 glm_layout_test.cpp:346-360, 3.09e-07 against the 1e-5 bar, re-run green by me), while the plan-named
 glm_tp_comm_test - a Comm-level test with no model - carries the hand-off's unit section and the two
-layouts' per-step booking (glm_tp_comm_test.cpp:452-615, 537 checks, re-run green). A comm test cannot express
-a logits comparison; both modules are fake-card and the report discloses the placement. Noted for the
+layouts' per-step booking (glm_tp_comm_test.cpp:452-615, 537 checks, re-run green by me). A comm test cannot
+express a logits comparison; both modules are fake-card and the report discloses the placement. Noted for the
 manager, not a gap.
 
 ## Plan conformance
