@@ -40,6 +40,9 @@ BLOCK_FUNCTIONS = {
     ("tools/settings_schema.py", "unread_note"): "other",
     ("tools/settings_schema.py", "load_schema"): "other",          # (the schema file's own [settings])
     ("tools/migrate_live_config.py", "migrate"): "other",
+    ("tools/migrate_renamed_env.py", "_rewrite_start"): "other",
+    ("tools/migrate_renamed_env.py", "migrate"): "other",
+    ("tools/migrate_renamed_env.py", "_verify"): "other",
     ("tools/resolved_settings.py", "resolve"): "other",            # (a report)
     ("tools/resolved_settings.py", "_load_settings_toml"): "other",
 }
