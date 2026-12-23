@@ -325,10 +325,15 @@ struct GlimmerModel::Impl {
     }
     ~Impl() {
         // the route's handles first, in QFN's order (graph.cpp:37-46: an exec's destroy BLOCKS until its
-        // launches completed - drain the cards, then destroy the execs, then the streams the members own)
-        for (auto& mp : members) gm::sync_dev(mp->g.dev);
-        for (auto& cs : graph_cache) gm::graph_exec_destroy(cs.exec);
-        graph_cache.clear();
+        // launches completed - drain the cards, then destroy the execs, then the streams the members own).
+        // Guarded on the route being on: with it off there is nothing to drain or destroy (the walk
+        // device-syncs every entry, the cache is never filled, the members' streams are null), and the
+        // unconditional drain made the OFF path no longer the literal old code (REVIEW-RESULT's N4).
+        if (graph_route != gg::kGraphsOff) {
+            for (auto& mp : members) gm::sync_dev(mp->g.dev);
+            for (auto& cs : graph_cache) gm::graph_exec_destroy(cs.exec);
+            graph_cache.clear();
+        }
         drafter.reset();
         df2.reset();
         members.clear();
