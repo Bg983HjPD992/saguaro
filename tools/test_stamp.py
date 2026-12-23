@@ -445,10 +445,9 @@ class UpdateGlue(unittest.TestCase):
 
     def test_a_stale_object_engine_takes_the_clean_rebuild(self):
         inst = FakeInstall(self.tmp / "prod")
-        # GLM's engine: a manifest whose one object's source does not match what compiled it.  The source is a file
-        # of the tree BEFORE the stamps are computed: the tree stamp hashes every file of the target's tree (src/
-        # among them), so a file added after the stamps would make both engines look stale on their own
-        src = inst.root / "src" / "kern.cpp"
+        # GLM's engine: a manifest whose one object's source does not match what compiled it.  The source sits
+        # outside src/ and include/: the update moves untracked files there aside, which would change both stamps
+        src = inst.root / "kernsrc" / "kern.cpp"
         src.parent.mkdir(parents=True)
         src.write_text("int x=1;\n")
         self._current_stamps(inst)

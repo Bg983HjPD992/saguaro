@@ -13,6 +13,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import saguaro as maya
 
 
+_HOLDS = tempfile.TemporaryDirectory()
+_HOLD_ENV = patch.dict(os.environ, {"SAGUARO_HOLD_DIR": _HOLDS.name})
+
+
+def setUpModule():
+    _HOLD_ENV.start()   # --bench takes a card hold: never in this machine's real hold folder
+
+
+def tearDownModule():
+    _HOLD_ENV.stop()
+    _HOLDS.cleanup()
+
+
 class HipSetupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
