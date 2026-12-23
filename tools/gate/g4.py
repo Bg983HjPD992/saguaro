@@ -25,6 +25,16 @@ Inputs (--gate G4):
   --g4-port-base   the first step's port (default 8190; each step takes base + its index - the gate's own ports,
                    never production's)
   --g4-steps-json  judge mode: a recorded steps file [{"name", "rc", "rule"}], no card, no server
+  --keep-work      keep the steps' own session saves (PLAN-g4-pressure-cleanup).  By default a step that points
+                   an engine at its own sessions dir deletes that dir when the step ends - PASS or FAIL - the
+                   logs, prompts and JSON stay under the step's folder.  The shell steps (layer-pause,
+                   park-beside, mortar-pressure) do it themselves in their EXIT trap (health.sh's
+                   step_sessions_clean - and mortar-pressure's disk-space pre-check refuses a full disk before
+                   it writes); the cardrun steps have no trap of their own, so run() sweeps every step's folder
+                   after the step (a no-op backstop for the shell steps, the deletion for the cardrun ones) and
+                   records what it removed.  --keep-work keeps them, as for the other work dirs: it rides
+                   through to the shell steps and the sweep stands down.  12-22: the mortar-pressure step left
+                   124 GB of saves behind and a full disk then failed g4-saves ("auto session cap 0 MiB").
 
 Pass rule (pure, `pass_rule` on recorded steps): every step's rc == 0 (the cardrun verdict convention: a step's
 exit code is its verdict) or SKIP_RC (77, the automake "skipped" code: the step does not apply to this config's
@@ -38,6 +48,7 @@ other rc fails and names the step, its rule tag and its rc.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -68,6 +79,9 @@ def add_args(ap):
     g.add_argument("--g4-port-base", type=int, default=PORT_BASE_DEFAULT,
                    help="the first step's port (default 8190; the gate's own ports)")
     g.add_argument("--g4-steps-json", default=None, help="judge mode: a recorded steps file, run nothing")
+    g.add_argument("--keep-work", action="store_true",
+                   help="keep the steps' own session saves (a step deletes them when it ends otherwise - "
+                        "PLAN-g4-pressure-cleanup; the logs, prompts and JSON stay either way)")
 
 
 def steps_for(host: str, only: str) -> list:
@@ -95,7 +109,8 @@ def inputs(cfg: dict, host: str, *, engine: str, build_dir: Path, out: Path | No
     only = getattr(a, "g4_only", "") or ""
     steps = steps_for(host, only)          # ValueError on unknown names carries its own fix
     return {"mode": "run", "steps": steps, "host": host,
-            "port_base": int(getattr(a, "g4_port_base", PORT_BASE_DEFAULT) or PORT_BASE_DEFAULT)}
+            "port_base": int(getattr(a, "g4_port_base", PORT_BASE_DEFAULT) or PORT_BASE_DEFAULT),
+            "keep_work": bool(getattr(a, "keep_work", False))}
 
 
 def plan(inp: dict, cfg_path: Path, python: str, out: Path | None = None) -> list:
@@ -103,6 +118,7 @@ def plan(inp: dict, cfg_path: Path, python: str, out: Path | None = None) -> lis
     if inp["mode"] != "run":
         return [f"[judge mode: read {inp['steps_json']}, run nothing]"]
     folder = Path(out) / "g4" if out else Path("scratch") / "gate-g4"
+    keep_work = bool(inp.get("keep_work", False))
     cmds = []
     for i, (name, kind, script, _tag) in enumerate(inp["steps"]):
         path = str(CARD_TESTS / script)
@@ -111,9 +127,29 @@ def plan(inp: dict, cfg_path: Path, python: str, out: Path | None = None) -> lis
                                                str(inp["port_base"] + i), "--out", str(folder / name)],
                          "script": script})
         else:
-            cmds.append({"name": name, "cmd": ["bash", path, "--out", str(folder / name)], "script": script,
+            cmd = ["bash", path, "--out", str(folder / name)]
+            if keep_work:                     # the cardrun steps take no --keep-work: the gate's sweep stands
+                cmd.append("--keep-work")     # down for them instead (run()); the shell steps keep their saves
+            cmds.append({"name": name, "cmd": cmd, "script": script,
                          "env": {"CFG": str(cfg_path)}})
     return cmds
+
+
+def clean_step_sessions(step_out) -> list:
+    """Delete the step's own saved conversations (PLAN-g4-pressure-cleanup): every sessions/ dir under the
+    step's out folder - the logs, the prompts and the JSON stay.  The cardrun steps have no EXIT trap of their
+    own, so run() sweeps them here after the step (a no-op backstop for the shell steps, which clean themselves
+    in their trap).  -> the session dirs actually removed, relative to step_out."""
+    step_out = Path(step_out)
+    removed = []
+    for d in sorted(step_out.rglob("sessions")):
+        if not d.is_dir():
+            continue
+        rel = str(d.relative_to(step_out))
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists():
+            removed.append(rel)
+    return removed
 
 
 def load_steps(path: Path) -> list:
@@ -153,6 +189,7 @@ def run(inp: dict, *, runner, out: Path | None = None, cfg_path=None, python=Non
     python = python or sys.executable
     folder = Path(out) / "g4" if out else Path("scratch") / "gate-g4"
     folder.mkdir(parents=True, exist_ok=True)
+    keep_work = bool(inp.get("keep_work", False))
     recorded = []
     for i, (name, kind, script, tag) in enumerate(inp["steps"]):
         path = str(CARD_TESTS / script)
@@ -164,12 +201,19 @@ def run(inp: dict, *, runner, out: Path | None = None, cfg_path=None, python=Non
         else:
             cmd = ["bash", path, "--out", str(step_out)]
             env = {"CFG": str(cfg_path)}
+            if keep_work:
+                cmd.append("--keep-work")
         p = runner(cmd, env=env)
+        # The step's own session saves go when the step ends - PASS or FAIL (PLAN-g4-pressure-cleanup).  The
+        # shell steps deleted theirs in their EXIT trap (unless --keep-work rode through); this sweep is the
+        # cardrun steps' deletion and a no-op backstop for the shell steps.  --keep-work: nothing is removed.
+        removed = [] if keep_work else clean_step_sessions(step_out)
         recorded.append({"name": name, "rule": tag, "script": script, "rc": p.returncode,
                          "verdict": "PASS" if p.returncode == 0 else "SKIP" if p.returncode == SKIP_RC else "FAIL",
                          "out": str(step_out), "stdout": (p.stdout or "")[-1000:],
                          # (a shell step's FAIL line goes to stderr - layer_pause.sh's fail(): b10's record had
                          #  only the stdout tail, the verdict cut off)
-                         "stderr": (getattr(p, "stderr", None) or "")[-1000:]})
+                         "stderr": (getattr(p, "stderr", None) or "")[-1000:],
+                         "sessions_removed": removed})
     ok, detail = pass_rule(recorded)
     return ok, detail, {"steps": recorded, "out": str(folder)}
