@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -252,7 +253,7 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     totals = [0, 0, 0, 0]              # (summed over the modules: unittest's own testsRun, failures, errors, skipped)
     crashed: list[str] = []
     started = time.monotonic()
-    lock = __import__("threading").Lock()
+    lock = threading.Lock()
 
     def one(idx: int, name: str, capture: bool = True) -> tuple:
         wdir = work / f"{'w' if capture else 'a'}{idx}"
