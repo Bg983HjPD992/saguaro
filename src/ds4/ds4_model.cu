@@ -12,6 +12,7 @@
 // and after the last layer logits = head(rmsnorm(sum_s pre[s] h[s])).
 #include "ds4_model.hpp"
 #include "ds4_mem_route.hpp"   // (PLAN-p7-ds4-port-1 unit 1: the engine's allocations through the Ledger - MEM-1)
+#include "saguaro/mem/load_overheads.hpp"   // (fix pass 3, the review's item 8: the named overheads at load - MEM-3)
 #include "ds4_borrow.hpp"
 #include "ds4_elastic_group.hpp"
 #include "ds4_ep.hpp"
@@ -1238,6 +1239,20 @@ static thread_local int g_rd_seq = -1;
 saguaro::mem::Backend& mem_real_backend() {
     static saguaro::mem::Backend* b = saguaro::mem::make_cuda_backend();
     return *b;
+}
+
+// The load-time overhead meter (fix pass 3, the review's item 8; MEM-3, D-007): the named load steps'
+// free-memory deltas into the Ledger under their names (OverheadKind: driver_context, blas_ws, graph_pool,
+// comm, vision_tower, drafter).  Over the route's Ledger - note_overhead is pure recording, it touches no
+// backend (ledger.hpp) - and the real backend above for the mem_get_info reads; the Ledger's rejecting
+// observer is never consulted.  The engine seats begin/end around the load steps this engine has; the two
+// kinds it has no step for are not seated (graph_pool: this engine's graphs are runtime captures, SAGUARO_
+// DS4_GRAPHS, never a load-time pool; drafter: the DSpark blocks' bytes ride the experts' placement and the
+// layer blobs' load, no step of their own) - a kind with no window records nothing, as the meter states.
+// Leaked, never destroyed: a window can outlive its scope (the same note as mem_real_backend).
+saguaro::mem::OverheadMeter& mem_overheads() {
+    static saguaro::mem::OverheadMeter m(mem_route::ledger(), mem_real_backend());
+    return m;
 }
 
 }  // namespace
@@ -4582,6 +4597,11 @@ struct Model::Impl {
         for (size_t i = 0; i < ids.size(); ++i) {
             Dev& d = devs[i];
             d.id = ids[i];
+            // (fix pass 3, the review's item 8; MEM-3: the driver context's delta - the device's whole setup step,
+            // the context creation included on a lazy-init driver, the streams' and the exl3 scratch's beside it.
+            // Whatever the window's own first query creates stands in the baseline: the figure is the step's delta,
+            // MEM-3's approximate source, clamped at zero and labelled in the Ledger's overhead rows)
+            mem_overheads().begin(d.id);
             CK(cudaSetDevice(d.id));
             // the layers' streams at the device's greatest priority: the expert cache's and the prompt path's other
             // streams (the least, the default) never hold a multiprocessor a layer's kernel could take.
@@ -4626,6 +4646,7 @@ struct Model::Impl {
                              d.id, n, bad, now_ms() - t0, ((double) f0 - (double) f1) / 1048576.0);
             }
             CK(mem_info(&d.free0, &d.total));
+            mem_overheads().end(d.id, saguaro::mem::OverheadKind::driver_context);   // (item 8: the step's delta lands under its name)
         }
         late_read();   // (#1026: what this PC's start and requests took after the plan before - kept free beside it)
         // abliteration: the direction read once, a copy on every device (projected out at each hc_post: ablate())
@@ -4999,6 +5020,10 @@ struct Model::Impl {
                          o.prefill_chunk == 0 ? "leave --prefill-chunk out for chunks"
                                               : "leave --tp 1 out, or pass --threads on, for chunks");
         // the vision tower on the first GPU, before the split: the layers get what it leaves
+        // (fix pass 3, the review's item 8; MEM-3: the tower's runtime delta on the first GPU - the window
+        //  opens only when the tower is asked for and closes after it whether it loaded or not: a tower
+        //  that failed and released leaves the window at ~0, a measured zero)
+        if (o.vision) mem_overheads().begin(devs[0].id);
         if (o.vision && !load_vision(err)) {   // (a tower that cannot load leaves the model reading text: said loudly,
             if (o.vision_only) return false;   // and the server is told pictures are off - info_lines)
             std::fprintf(stderr, "saguaro ds4: WARNING: the vision tower did not load (%s): pictures are OFF, the model reads "
@@ -5008,7 +5033,11 @@ struct Model::Impl {
             vt.release();
             img_tok = -1;
         }
-        if (o.vision_only) return true;
+        if (o.vision) mem_overheads().end(devs[0].id, saguaro::mem::OverheadKind::vision_tower);
+        if (o.vision_only) {   // (the tower-only load: print what it measured - driver_context + vision_tower)
+            if (!mem_overheads().samples().empty()) std::fputs(mem_overheads().load_table().c_str(), stderr);
+            return true;
+        }
 
         // layers: roles and the sources they read
         if (!o.dspark) g.n_mtp = 0;
@@ -6219,7 +6248,15 @@ struct Model::Impl {
         if (cp_pin_last()) cp_pin();   // (#589: after every pinned buffer above, before the paths are timed)
         if (!read_help_setup(err)) return false;   // (DS4_READ_HELP: needs the copies' pins)
 #if defined(MAYA_USE_HIP) || defined(DS4_CUDA_PEER_AR)
+        // (fix pass 3, the review's item 8; MEM-3: the comm step's delta - the peer-AR transport's buffers, one
+        // sample per device (the step is a single call across the pairs; each device's window closes after it, so
+        // each sample is that device's share).  Opt-in: unset DS4_HIP_PEER_AR returns before any allocation and
+        // the windows close at zero - a measured zero, the step seated either way.  A failing step leaves the
+        // windows open: nothing is recorded, and the next load's begin() replaces them)
+        for (size_t di = 0; di < devs.size(); ++di) mem_overheads().begin(devs[di].id);
         if (!init_peer_ar(err)) return false; // after expert placement: optional scratch does not shrink the expert cache
+        for (size_t di = 0; di < devs.size(); ++di)
+            mem_overheads().end(devs[di].id, saguaro::mem::OverheadKind::comm);
 #endif
         // Opt-in startup work only: a calibration of one representative layer does not prepare every
         // CPU format, nor both one-token and multi-token backends. Never defer their parity checks to a
@@ -6259,6 +6296,9 @@ struct Model::Impl {
         blas_warm_start();
         p2p_place();
         late_check(true);   // (#1026: what the start took after the experts' plan, against the reserve)
+        // (fix pass 3, the review's item 8; MEM-3: the named overheads this load measured - the figures D-007
+        //  subtracts.  Printed only when a window closed: a load that measured nothing prints nothing)
+        if (!mem_overheads().samples().empty()) std::fputs(mem_overheads().load_table().c_str(), stderr);
         return true;
     }
 
@@ -6722,11 +6762,15 @@ struct Model::Impl {
                 CK(cudaEventCreateWithFlags(&c.filled[i], cudaEventDisableTiming));
                 CK(cudaEventCreateWithFlags(&c.freed[i], cudaEventDisableTiming));
             }
+            // (fix pass 3, the review's item 8; MEM-3: the cuBLAS handle's delta - the handle + the workspace it
+            // lazily takes on the first gemm.  The window's own first query stands in the baseline, as above)
+            mem_overheads().begin(d.id);
             if (cublasCreate(&c.blas) != CUBLAS_STATUS_SUCCESS) c.blas = nullptr;   // (alloc_chunks_fit destroys a made one)
             if (c.blas == nullptr || cublasSetStream(c.blas, d.st) != CUBLAS_STATUS_SUCCESS) {
                 err = "cuBLAS on CUDA" + std::to_string(d.id);
                 return false;
             }
+            mem_overheads().end(d.id, saguaro::mem::OverheadKind::blas_ws);   // (item 8: the step's delta lands under its name)
             // (the hand-offs between groups: none where one group holds every layer - a chunk's h alone is 80 KB a row)
             const bool hands = d.mi == 0 && groups.size() > 1;
             for (int sl = 0; sl < 2; ++sl) {
