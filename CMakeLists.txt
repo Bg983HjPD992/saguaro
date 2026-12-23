@@ -571,6 +571,17 @@ if(MAYA_BUILD_TESTS)
   target_include_directories(mac_facts_test PRIVATE runtime/mem)
   target_link_libraries(mac_facts_test PRIVATE maya_warnings)
   add_test(NAME mac_facts_test COMMAND mac_facts_test)
+  # mu-6b (1.4 P4 item 3; DESIGN-metal-unify section 2 rule 2): the Metal decode window's eight state parts,
+  # DECLARED as the runtime's ModelSpec::state (strata/core/metal_state.hpp) - the declaration the conversation
+  # store saves and restores through mem copies.  Pure header, CPU only: no GPU, no CUDA, no engine, no Metal -
+  # the fixed figures are the window's slot_alloc / checkpoint_save byte counts off the compiled geometry, both
+  # shapes (Qwen4-35B-A3B, Flash-Next) pinned here (the metal_state_test pattern)
+  add_executable(metal_state_test engines/qfn/tests/core/metal_state_test.cpp)
+  target_include_directories(metal_state_test PRIVATE
+    engines/qfn/include runtime/exec/include runtime/mem/include runtime/sample/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(metal_state_test PRIVATE maya_warnings)
+  add_test(NAME metal_state_test COMMAND metal_state_test)
   # p3-broker-lib: the give-way library (MEM-5, MEM-7, MEM-9, MEM-12; D-002, D-008, D-031): the Evictable
   # interface and the Broker over the compiled give-way table (config::kGiveWayOrder, read never retyped),
   # the order's pin (MEM-7: "The order is pinned by a test") and the broker's CPU test
