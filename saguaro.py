@@ -16070,21 +16070,29 @@ def glimmer_entry(pack_name: str) -> dict:
 def choose_nemochonk_geometry(a, prev: dict) -> str:
     """NemoChonk's geometry: --model's (nemochonk-nano carries it), the setup before's, else asked - the offered
     geometries only (the catalog's \"offered\" flag): Flash is not offered in this release (PLAN-nc-gl-quant-menu.md:
-    no REPORT shows Flash ran on our engine; --model nemochonk-flash says so and stops).  With one geometry offered
-    there is nothing to ask."""
+    no REPORT shows Flash ran on our engine; --model nemochonk-flash says so and stops).  An offered geometry named
+    explicitly wins over the setup before's record: a PC that set up Flash on an older build can still name Nano
+    here - the stale record only decides when nothing offered was named (else the refusal's own guidance, \"set up
+    NemoChonk Nano instead\", would be the command that just failed).  With one geometry offered there is nothing
+    to ask."""
     from tools.nemochonk import setup as NC
     offered = NC.offered_models()
+
+    def refuse(want):
+        fail(f"NemoChonk {want} is not offered in this release - no measured run of it on Saguaro's engine yet "
+             "(PLAN-nc-gl-quant-menu.md holds it back; its files stay pinned in the catalog)",
+             f"set up NemoChonk Nano instead: {ME} --setup --model nemochonk-nano")
+
     geo = getattr(a, "nc_geometry", None)
     before = (prev.get("installer") or {}).get("nemochonk_geometry")
-    for want in (geo, before):
-        if want in NC.models() and want not in offered:
-            fail(f"NemoChonk {want} is not offered in this release - no measured run of it on Saguaro's engine yet "
-                 "(PLAN-nc-gl-quant-menu.md holds it back; its files stay pinned in the catalog)",
-                 f"set up NemoChonk Nano instead: {ME} --setup --model nemochonk-nano")
     if geo in offered:
-        return geo
+        return geo                                # (the geometry named wins over a stale setup-before record)
+    if geo is not None and geo in NC.models():
+        refuse(geo)                               # (a geometry the catalog does not offer: --model nemochonk-flash)
     if before in offered:
         return before
+    if before is not None and before in NC.models():
+        refuse(before)                            # (a setup before of the geometry the catalog does not offer)
     if len(offered) == 1:
         return next(iter(offered))
     rows = [(NC.model(g)["name"], None, NC.about(g)) for g in offered]
