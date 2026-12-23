@@ -342,8 +342,8 @@ def host_config(model_dir, exe, geometry: str, files: dict, devices=None, *, par
 def entry(name: str, pack_name: str) -> dict:
     """The download entry the setup's offer_download reads for `name`'s pack (the shape saguaro.py's hy4_entry
     builds): repo, revision, the files with their sizes and sha256, each file's source and source folder
-    ("source_folders": the file's folder in its repo - the UD-Q4_K_XL pack's shards live under a subfolder, and
-    file_url builds the download URL from it), download_gb, about.  Raises ValueError while the pack's pins are
+    ("source_folders": the file's folder in its repo - the menu's UD-Q8_K_XL pack's two shards live under a
+    subfolder, and file_url builds the download URL from it), download_gb, about.  Raises ValueError while the pack's pins are
     unfilled - the gate holds the pack until then (the message names what to fill, from where)."""
     files = pack_files(name, pack_name)
     held = [e for e in files if not pinned(e)]
