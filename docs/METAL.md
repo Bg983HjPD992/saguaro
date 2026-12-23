@@ -60,10 +60,10 @@ file in 1.4 s and answered in 5.1 s, where it re-read the whole conversation for
 back in 3.1 s. `--conversation-cache-read-min-free-mib` (512) is the RAM floor of that read.
 
 **Memory sizing (Qwen4, streamed):** the setup sizes the arena to leave 4 GiB of RAM beside it for the K/V and the
-saves, with the 7 GiB for macOS on top: 13.4 GiB (14.4 GB) on a 32 GB Mac with pictures, UD-Q4_K_XL. Since 1.4.0 the
-engine also leaves 3 GB of the GPU's memory share free when it starts. A larger arena in the config
-(`SAGUARO_METAL_ARENA_GB`) is lowered to fit, and the log says so (`the expert arena is X GB, not the Y GB
-SAGUARO_METAL_ARENA_GB asks for`): 12.79 GB instead of 14.4 on that Mac.
+saves, with the 7 GiB for macOS on top. Since 1.4.0 the setup and the engine also leave 3 GB of the GPU's memory share
+free: about 12.8 GB of arena on a 32 GB Mac with UD-Q4_K_XL. A larger arena in the config (`SAGUARO_METAL_ARENA_GB`; a
+1.3.x setup wrote 14.4 on that Mac) is lowered to fit, and the log says so (`the expert arena is X GB, not the Y GB
+SAGUARO_METAL_ARENA_GB asks for`).
 
 **Pictures (Qwen4):** with the mmproj (`mmproj-F16.gguf`, 0.9 GB, downloaded by the setup unless `--no-vision`) the setup
 builds QFN's picture reader, `vision-qfn` (`engines/qfn/tools/vision` with ggml's Metal backend, in `build-vision-qfn`),

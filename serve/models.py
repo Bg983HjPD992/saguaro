@@ -454,6 +454,11 @@ def mm3_pack_has(cfg: dict, key: str) -> bool:
         return False
 
 
+def qfn_max_parallel(cfg: dict) -> int:
+    """The answers at once a saguaro-qfn config can run: 8; on a Mac 3 with Qwen4 (batch_gate.hpp's kMetalMaxSlots), else 1."""
+    return 8 if cfg.get("backend") != "metal" else 3 if maya_quants.qwen4_key(cfg) else 1
+
+
 def choices(cfg: dict) -> dict:
     """What this config can be set to beyond what it is: a drafter and an image encoder that exist on this PC."""
     if family(cfg) == "ik2" and cfg.get("backend") == "intel":   # (Intel: plain decoding, text only for now)
@@ -488,6 +493,7 @@ def choices(cfg: dict) -> dict:
     if family(cfg) == "qfn":                           # (images: the engine's --vision, the setup's vision entry)
         return {"draft": (["mtp"] + (["dmtp"] if qwen4_dmtp(cfg) is not None else []) + ["none"])
                          if qfn_mtp(cfg) is not None or qwen4_mtp(cfg) else ["none"],
+                "max_parallel": qfn_max_parallel(cfg),
                 "images": bool(cfg.get("vision") or cfg.get("vision_off")
                                or "--vision" in [str(a) for a in (cfg.get("args") or [])])}
     f = dflash_file(cfg)
@@ -554,7 +560,9 @@ def _settings_of(cfg: dict) -> dict:
         ec, pf = flag(args, "--expert-cache", "auto"), flag(args, "--prefill", "auto")
         out.update(images=bool(cfg.get("vision")) or "--vision" in [str(a) for a in args],
                    reserve_mib=_int(flag(args, "--vram-reserve-mib")),
-                   parallel=_int(cfg.get("parallel"), 1),
+                   # (a Mac config that asks for more: what the engine runs)
+                   parallel=min(_int(cfg.get("parallel"), 1), qfn_max_parallel(cfg)) if cfg.get("backend") == "metal"
+                   else _int(cfg.get("parallel"), 1),
                    draft=("dmtp" if flag(args, "--draft") == "dmtp" else "mtp")
                    if flag(args, "--mtp") and flag(args, "--mtp-max-t") != "1" else "none",
                    expert_cache=None if ec == "auto" else _int(ec), prefill=None if pf == "auto" else _int(pf),
@@ -855,7 +863,7 @@ def _apply(cfg: dict, settings: dict) -> dict:
             args = set_flag(set_flag(set_flag(args, "--draft", "dmtp"), "--draft-model", str(dm)), "--spec", 8)
         elif flag(args, "--draft") == "dmtp":
             args = set_flag(drop_flag(drop_flag(args, "--draft"), "--draft-model"), "--spec", 3)
-        par = _num(s, "parallel", 1, 8, "Answers at once", none_ok=False)
+        par = _num(s, "parallel", 1, qfn_max_parallel(cfg), "Answers at once", none_ok=False)
         if par > 1:
             out["parallel"] = par
         else:

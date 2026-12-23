@@ -442,7 +442,7 @@ class Settings(unittest.TestCase):
                              "kv_resident": 32768, "ram_gib": 71, "mtp_q4": None, "spec_min_p": 0.7})
         self.assertEqual(set(s), set(M.QFN_KEYS))
         self.assertNotIn("ram_gb", M.QFN_KEYS)                    # (SAGUARO_EXPERT_RAM_GB: QFN ignores it)
-        self.assertEqual(M.choices(cfg), {"draft": ["mtp", "none"], "images": False})
+        self.assertEqual(M.choices(cfg), {"draft": ["mtp", "none"], "max_parallel": 8, "images": False})
         bare = M.read(qfn_cfg(self.d, "maya-qfn-bare.json", mtp=False))     # (the draft layer was not downloaded)
         self.assertEqual(M.choices(bare)["draft"], ["none"])
         self.assertEqual(M.settings_of(bare)["draft"], "none")
@@ -667,6 +667,33 @@ class RamBudget(unittest.TestCase):
             self.assertNotIn("ram_budget", M.describe(p, None)["settings"])
             with self.assertRaises(ValueError):
                 M.apply(M.read(p), {"ram_budget": 12})
+
+
+class QfnMaxParallel(unittest.TestCase):
+    """The Models page's "Answers at once" ends where the engine does: 3 on a Mac with Qwen4, 1 with Qwen3.8, else 8."""
+
+    def cfg(self, stem, **kw):
+        return {"engine": "strata", "args": ["--native", f"/m/{stem}.gguf"], "env": {}, "gpu": [0], **kw}
+
+    def test_max(self):
+        q4, q38 = "Qwen4-35B-A3B-UD-Q4_K_XL", "Qwen3.8-Flash-Next-UD-Q4_K_XL"
+        self.assertEqual(M.qfn_max_parallel(self.cfg(q4, installer=self.INST, backend="metal")), 3)
+        self.assertEqual(M.qfn_max_parallel(self.cfg(q38, backend="metal")), 1)
+        self.assertEqual(M.qfn_max_parallel(self.cfg(q4, installer=self.INST, backend="cuda")), 8)
+
+    INST = {"family": "qfn", "qwen4_model": "35b-a3b", "qwen4_quant": "ud-q4_k_xl"}
+
+    def test_page_and_save(self):
+        mac = self.cfg("Qwen4-35B-A3B-UD-Q4_K_XL", installer=self.INST, backend="metal", parallel=5)
+        self.assertEqual(M.family(mac), "qfn")
+        self.assertEqual(M.choices(mac)["max_parallel"], 3)
+        s = M.settings_of(mac)
+        self.assertEqual(s["parallel"], 3)
+        self.assertEqual(M.apply(mac, s)["parallel"], 3)
+        with self.assertRaises(ValueError):
+            M.apply(mac, {**s, "parallel": 4})
+        card = self.cfg("Qwen4-35B-A3B-UD-Q4_K_XL", installer=self.INST, backend="cuda", parallel=12)
+        self.assertEqual(M.settings_of(card)["parallel"], 12)   # (never lowered behind the user's back)
 
 
 class QfnTurbo(unittest.TestCase):
