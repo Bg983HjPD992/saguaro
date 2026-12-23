@@ -162,7 +162,8 @@ public:
     size_t device_bytes() const;
 
     // ---- N1.4: the host tier as the runtime will run it (ARCH 5.6) - the kv parts' rows past a VRAM window live
-    // in a host region reserved for `max_cells` positions (mmap, no reserve: context not in use costs nothing),
+    // in a host region reserved for `max_cells` positions (mmap MAP_NORESERVE / VirtualAlloc MEM_RESERVE: context
+    // not in use costs nothing; the rows a spill writes are committed before it writes them),
     // the index keys / scales in VRAM grown in steps of `key_step` cells; the other parts as alloc()
     void alloc_tiered(const StateLayout& L, int64_t window, int64_t max_cells, int64_t key_step,
                       const std::vector<int>& devs = {});
@@ -174,7 +175,7 @@ public:
     std::vector<std::vector<uint8_t>> park(const StateLayout& L, int64_t used) const;
     void restore(const StateLayout& L, const std::vector<std::vector<uint8_t>>& bytes, int64_t used);
     int64_t split(size_t part) const { return views_[part].split; }
-    size_t host_bytes_touched() const;   // the host regions' resident bytes (mincore)
+    size_t host_bytes_touched() const;   // the host regions' resident bytes (mincore; Windows: the committed bytes)
     ~PartArena();
 
 private:
