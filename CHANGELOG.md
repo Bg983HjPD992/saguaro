@@ -117,6 +117,8 @@ The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answ
 on every host, not release candidates.
 
 **1.4.0-rc2 - fixed since rc1**
+- Setup and `--update` check the memory plan on the cards the config uses, not on every card in the PC. Before, a small
+  second card (3 GB, for example) could end the setup with "this model cannot run on this machine", or stop an update.
 - Web page: one damaged chat in the browser's storage no longer stops the page from starting (#38). It is skipped with a
   note, the other chats load, and the model's name and the tools no longer wait on the chat store.
 - MCP tools: a call that leaves the server's name off (`replace_in_file` for `workstation__replace_in_file`, as Qwen4

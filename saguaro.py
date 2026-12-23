@@ -75,7 +75,9 @@ Nothing is installed system-wide: a missing tool is reported with the command th
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import io
 import json
 import math
 import os
@@ -4793,6 +4795,20 @@ def _plan_json(text: str) -> dict | None:
     return None
 
 
+def plan_engine_env(cfg: dict) -> dict:
+    """The environment the plan check's engine runs in: the one the server starts this config's engine in (its
+    child_env), so the planner sees the config's cards ("gpu", as CUDA_/HIP_VISIBLE_DEVICES) and no others.  Without
+    it the plan split the weights over every card of the PC, and a small second card the config does not use made it
+    refuse a PC that runs the model.  What child_env prints (a split's card order) is the start's to say, not the
+    check's."""
+    if config_family(cfg) == "qfn":
+        from serve.qfn_engine import child_env
+    else:
+        from serve.server import child_env
+    with contextlib.redirect_stdout(io.StringIO()):
+        return child_env(cfg)
+
+
 def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | None, str]:
     """The CTX-8 check's engine half (ARCH 5.2b): the NEW engine's planner answers for this config - `exe --plan
     --settings-file <config> --json`, the format p3-plan-at-load's --plan adds: one JSON verdict on stdout,
@@ -4805,7 +4821,11 @@ def plan_verdict(exe: Path, cfg_path: Path, timeout: int = 120) -> tuple[dict | 
     not answer in time is killed, not left running."""
     cmd = [str(exe), "--plan", "--settings-file", str(cfg_path), "--json"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        env = plan_engine_env(read_json(cfg_path))
+    except (ImportError, OSError, TypeError, ValueError, SystemExit) as e:   # (no verdict: never a refusal)
+        return None, f"the config's cards could not be read ({e})"
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return None, f"the engine did not answer in {timeout} s"
     except OSError as e:
