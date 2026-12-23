@@ -29,9 +29,9 @@
  },
  {
   "model": "gl",
-  "item": "SAGUARO_GLM_TP_FUSE",
-  "off": {"env": {"SAGUARO_GLM_TP_FUSE": "0"}},
-  "on": {"env": {"SAGUARO_GLM_TP_FUSE": "1"}},
+  "item": "GLM_TP_FUSE",
+  "off": {"env": {"GLM_TP_FUSE": "0"}},
+  "on": {"env": {"GLM_TP_FUSE": "1"}},
   "reload": true
  }
 ]
