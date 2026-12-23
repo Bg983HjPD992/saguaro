@@ -9121,35 +9121,36 @@ def key_entries(value) -> list[dict]:
     when it names none.  Every entry comes back as {"key", "priority", "max_priority", "max_rank", "name"}: the
     two priorities are queue LEVELS (priority_level) or None, the rank ceiling a rank (parse_rank) or None, the
     name a label or None.  A plain key (a string, or one half of a "k1,k2") carries none of them - it behaves
-    exactly as it always did.  A bad "priority" / "max_priority" / "max_rank" is a ValueError naming the key
-    (the caller makes it a startup error)."""
+    exactly as it always did.  A bad "priority" / "max_priority" / "max_rank" is a ValueError naming the entry by its
+    place in the list and its "name", never the key: the caller prints it as a startup error, which logs keep."""
     if not value:
         return []
     items = [value] if isinstance(value, dict) else (value if isinstance(value, (list, tuple))
                                                      else str(value).split(","))
     entries = []
-    for item in items:
+    for n, item in enumerate(items, 1):
         if isinstance(item, dict):
             k = str(item.get("key", "")).strip()
             if not k:
                 continue
+            nm = item.get("name")
+            nm = nm.strip() if isinstance(nm, str) else ""
+            which = f"api_key entry {n}" + (f" ({nm!r})" if nm and k not in nm else "")
             ent = {"key": k, "priority": None, "max_priority": None, "max_rank": None, "name": None}
             for field in ("priority", "max_priority"):
                 v = item.get(field)
                 if v is not None:
                     try:
-                        ent[field] = priority_level(v)
+                        ent[field] = priority_level(v, field)
                     except ValueError as e:
-                        raise ValueError(f"api_key {k!r}: {e}") from None
+                        raise ValueError(f"{which}: {e}") from None
             mr = item.get("max_rank")
             if mr is not None:
                 try:
-                    ent["max_rank"] = ranks.parse_rank(mr, f"api_key {k!r}: max_rank")
+                    ent["max_rank"] = ranks.parse_rank(mr, "max_rank")
                 except ValueError as e:
-                    raise ValueError(f"api_key {k!r}: {e}") from None
-            nm = item.get("name")
-            if isinstance(nm, str) and nm.strip():
-                ent["name"] = nm.strip()
+                    raise ValueError(f"{which}: {e}") from None
+            ent["name"] = nm or None
             entries.append(ent)
         elif str(item).strip():
             entries.append({"key": str(item).strip(), "priority": None, "max_priority": None,
