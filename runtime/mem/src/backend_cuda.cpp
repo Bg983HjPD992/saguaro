@@ -318,7 +318,10 @@ inline BackendError vmm_op_reserve(int dev, size_t bytes, size_t alignment, void
     if (ptr == nullptr) return BackendError::invalid_argument;
     *ptr = nullptr;
     if (bytes == 0) return BackendError::ok;
-    // (the pool asks alignment 0 - the proven shape; a non-zero alignment is passed through)
+    // (the HIP reservation is always at alignment 0 - the proven shape, whatever the caller asks: a
+    // recommended-aligned reservation lands its offset-0 step and nothing past it, and QFN has always asked
+    // 0 - so the alignment parameter is not passed through here; the CUDA branch's vmm_op_reserve above
+    // passes it to cuMemAddressReserve)
     const uint64_t base = hip_reserve(dev, bytes);
     if (base == 0) return BackendError::out_of_memory;
     (void) alignment;
