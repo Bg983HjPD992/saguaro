@@ -1,242 +1,201 @@
 # REVIEW-RESULT
 
-This worktree merged two reviewed lanes (saguaro/q1-gl-speed-mmvq, saguaro/q1-gl-speed-tp); both branch
-reviews are kept here, in merge order. Each was written by its own lane review against its own PLAN/REPORT.
-
 VERDICT: MERGE-WITH-NITS
 
-# REVIEW - gl-speed-mmvq: Glimmer decode GEMVs on the native MMVQ/IL family
+# REVIEW - gl-dflash2-e2e: Glimmer decode with its DFlash-2 drafter driven end to end
 
-Reviewed `git diff c3c2b0799..HEAD` (commits d9cf89ab7, 8d10417de, a703a84ef) against
-PLAN-gl-speed-mmvq.md and REPORT-gl-speed-mmvq.md. Read-only review; this file is the only thing written.
+Reviewed `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` against PLAN-gl-dflash2-e2e.md and
+REPORT-gl-dflash2-e2e.md. The range's first half is the two merged, already-reviewed lanes the plan names
+first (2a39def30 saguaro/q1-gl-speed-tp, 4d864b499 saguaro/q1-gl-speed-mmvq - both real two-parent merges;
+their own reviews stand in the history at b4052489d and 0562cccc6, and this review replaces the merged
+REVIEW-RESULT.md that carried them). This lane's own delta is 1289ffcd9 (the decision comment + the stale
+register.cpp comment), f62fff45a (the plan's upstream citations at the seam), a440229a5 (the acceptance per
+position on the done + ended lines), f289fefc5 (the end-to-end loop test) and 466b6b243 (the report).
+Read-only review; this file is the only thing written.
 
-The route is real and faithfully ported: the decision is a pure header (`include/maya/kernels/glm_mmvq.hpp`)
-the backend and the CPU test share; the IL kernels (`src/kernels/cuda/native_mmvq.cu:1143-1908`) are a faithful
-transcription of QFN's family (verified cell-by-cell against `engines/qfn/include/strata/kernels/mmvq_il_table.hpp`
-and QFN's IL section / `q8_1_il.cuh`); the wiring (`src/kernels/cuda/glimmer_linear.cu:385-408`) passes the right
-shapes and keeps the old kernel as the fallback. No correctness bug found; no plan item outstanding. The nits
-below are non-blocking.
+The lane's code delta is small and honest: the draft/verify loop already existed in the tree and is
+family-agnostic (HostLoop::decode_all proposes through the sm::DraftKind seat, runs ONE target step over
+every row's drafted cells, verifies with the sampler's point-mass pick and appends only the accepted
+prefix). What the lane adds is the decision made explicit with the plan's citations at the seam, the
+acceptance-per-position telemetry on the engine's lines, and the family's first end-to-end loop test. No
+correctness bug found; every plan item is done and committed; no test was weakened or flipped (the test
+diff is purely additive: one new file + the CMakeLists registration; host_loop_test.cpp is untouched).
 
-## Verification I ran myself (this box, CPU + build only; no GPU work)
+## Verification I ran myself (this box, CPU + build only; no GPU work, no card touched)
 
-- **CUDA sm_75 build** (`scratch/build-sm75`, Release, `-DMAYA_NATIVE_EXPERTS=OFF`, nvcc 13.1): `maya_kernels`
-  links; `glm_mmvq_route_test` and `glm_mmvq_device_test` both compile and link. Re-ran the build (EXIT=0); the
-  objects carry the new symbols (`native_mmvq_il_kernel<IlQ3K,...>`, `native_q8_1_interleave_kernel`,
-  `mmvq_switch` / `device_cc` / `il_scratch` / `routed_stream`, `kIlRows_61/75`), so the build is current.
-- **HIP syntax check** (`tools/hip_syntax_check.py --rocm .../rocm-7.1-syntax --ggml .../llama.cpp-3cf03257
-  --arch gfx1201 -j 16`): EXIT=0 - `src/ 110 of 110, engines/qfn 82 of 82`, clean. The IL section's HIP stubs
-  (`native_mmvq.cu:1911-1921`) and the route compile under ROCm.
-- **CPU ctest** (`ctest -L glimmer` in `scratch/build-cpu`): 32/32 passed, incl. `glm_mmvq_route_test`
-  (ran it directly: 526 checks, 0 failed). `glm_mmvq_device_test` is correctly absent from the CPU build and
-  from the `glimmer` label (it is `glimmer-device`, built not run).
-- **check_non_linux**: EXIT=0 (642 entry points defined in every backend). The skipped TUs (native_expert.cpp,
-  generate.cpp, ...) are the Mac-SDK / llama.cpp-dependent ones this box lacks; none is a file this lane touched.
-- **check_env_ban**: EXIT=0 - 3128 reads, all allowlisted; the new `SAGUARO_GLM_MMVQ` read is registered.
-- **gen_env_switch_table / gen_kernel_registry / gen_region_map / gen_settings_doc / gen_tuning_table** `--check`:
-  all EXIT=0 (so `serve/env_switches.py` matches the scan - it is a generated file and was changed correctly).
-- **check_win_macros**: the tool is NOT in HEAD (added by 74747b48c, not an ancestor - confirmed). I retrieved the
-  latest history version (620a668f7) and ran it: 224 offenders tree-wide, **none in any file this lane touched**
-  (all pre-existing in `src/ik2/*`, `src/metal/*`, `src/kernels/sampler_parity.cpp`, `models/nemochonk/tests/*`,
-  etc.). The report ran the older 74747b48c version (173 offenders) to the same conclusion. The tool's absence
-  from HEAD is a pre-existing tree state, not this lane's defect.
+- **CPU build at HEAD** (scratch/build, Release, MAYA_ENABLE_CUDA/HIP=OFF): rc 0; zero warnings in any file
+  this lane touched (scratch/review_cpu_build.log).
+- **glm_draft_loop_test - the plan's unit test** (a tiny synthetic Glimmer + drafter on the host seat):
+  ctest Passed (fixture glimmer_fixtures green first), then ran directly: 99 checks, 0 failed, rc 0
+  (scratch/review_glm_draft_loop_test*.log). The report's numbers hold first-hand: cases A (four fixed
+  prompts incl. the golden's 40 tokens) and A2 (chunk 7) and C (two rows in one step) and D (the second
+  turn) all drafted == plain; case E's perfect chain books 22 of 70 accepted over mixed rounds in 7 steps
+  against the plain 29, equality holding; the booking invariants (sum == accepted, monotone prefix, bounded
+  by the rounds) are checked per run.
+- **host_loop_test** (the loop-logic-on-fakes regression over the changed host_loop.cpp): OK; the new done
+  line is present and correct - the toy family's drafting case carries `drafts accepted 15 of 25,
+  acc/pos (0.889, 0.778), mean acc len 2.667` exactly as the report states, and the plain case degrades to
+  the token count (scratch/review_host_loop_test*.log).
+- **HIP syntax check - the brief's exact command** (`tools/hip_syntax_check.py --rocm
+  /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16`):
+  rc 0, `app 2 of 2, engines/qfn 264 of 264, ggml 56 of 56, models/ 35 of 35, runtime/ 14 of 14,
+  scratch 6 of 6, src/ 192 of 192, tests/ 75 of 75, tools/ 2 of 2 HIP compiles clean for gfx1201` - the
+  report's final line, matched exactly (scratch/review_hip_check.log).
+- **CUDA compile build** (FRESH dir scratch/build-cuda, nvcc 13.1.115, `-DCMAKE_CUDA_COMPILER=
+  /usr/local/cuda-13.1/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=75`; compute_75/sm_75 verified in every
+  flags.make): 164 CUDA objects, 0 failures, every target built to 100% (scratch/review_cuda_*.log). The
+  merged mmvq lane's IL kernels are in the objects (`native_mmvq_il_kernel<IlQ3K,...>` symbols in
+  maya_kernels's native_mmvq.cu.o) and the parity tests link (glimmer_linear_parity, iq_mmvq_parity_test,
+  ...). 19 warnings, all pre-existing in files outside the whole diff range (src/core/weights.cpp,
+  src/ds4/ds4_kernels.cu, src/hy4/hy4_model.cu, models/nemochonk/kernels/dsa.cu, runtime/serve/src/
+  engine_server.cpp, src/program/generate.cpp); zero in any changed file. No CUDA binary was run -
+  compile-only.
 
-GPU tests left to the manager (listed, not run here): `glm_mmvq_device_test` (label `glimmer-device`, returns 77
-with no card) on a T4 and a P40; and the card A/B the report's section 6 specifies (decode tok/s at 1 and 2 chats
-on 4x T4 / one 9070 XT / a free P40, KL vs the old kernel).
+Correctness checks first-hand (file:line):
+
+- **The booking arithmetic** (runtime/sched/src/host_loop.cpp:518-530): a round accepting a drafts credits
+  position i for every i < a, per row (acc_pos) and engine-wide (LoopStats.drafts_acc_per_pos); rounds
+  count only the rounds a draft was offered (n > 0), so the rate denominator is right and `offered > 0`
+  implies `rounds >= 1` - no division by zero (done_line guards `offered <= 0`, host_loop.cpp:24;
+  host_main.cpp:614 guards `draft_rounds > 0`). The figures are consistent: sum(acc_pos) == accepted,
+  acc_pos is a monotone non-increasing prefix vector, each count <= rounds (the test's check_booking pins
+  all three, glm_draft_loop_test.cpp:234-248). Mean acc len = 1 + accepted/rounds (the anchor included) -
+  verified against the test's own line (22 of 70 over 6 rounds: rates 1.000, 1.000, 0.667, 0.667, 0.333
+  x 6 = 6, 6, 4, 4, 2, sum 22; mean 4.667).
+- **No stale telemetry across slot reuse**: rows are reset wholesale at admit (`r = Row{}`,
+  host_loop.cpp:222), so acc_pos/rounds/produced/accepted/offered start fresh per request.
+- **The verify + append path is unchanged by the lane**: a is the leading accepted prefix from
+  sampler_.verify, cells[0..a] are appended and out[0..a] emitted, r.pending = out[a]
+  (host_loop.cpp:502-538) - the lane's booking sits between the stats update and the append, touching no
+  existing line.
+- **The no-rollback rule** the append-only-accepted design relies on holds in the library: the block's own
+  keys stay out of the ring and a block reads ring positions strictly below its start (`j < s`,
+  models/glimmer/kernels/dflash2_cpu.cpp:192-198), so a rejected cell's taps are never read before the
+  next feed overwrites them.
+- **The selector is greedy-lossless by construction**: df2_select (dflash2_cpu.cpp:261-284) takes a
+  per-position greedy argmax over the top-k candidates with a strict `>` (ties to the lower candidate);
+  the selector only proposes - the target's own verify decides, so a rejected candidate changes no token.
+- **The block + taps the plan names are in the tree as described**: propose() places r.anchor at pos 0
+  through `d->block(nullptr, 0, r.row.pos, r.anchor, fn)` with max_drafts() = block - 1 = 15
+  (glm_model.cpp:289, 320); the walk d2d's the residual ENTERING the tap layer into the drafter member's
+  B_TAPS before the layer's attention (glm_model.cpp:1019-1026); feed_drafter feeds those taps to the
+  conversation's own drafter_kv ring (glm_model.cpp:1112-1128); propose() reads only that part
+  (glm_model.cpp:313-319). The citations (f62fff45a) sit at the seam (glm_model.cpp:249-273) and name the
+  plan's list: speculative.cpp:78,80,605,809-812,1011,1153,1352-1356 + muse-glimmer.cpp:81 (MIT),
+  vLLM dflash2/speculator.py:266-281 (Apache-2.0), SGLang dflash.py:640-677 (Apache-2.0), ExLlamaV3
+  dflash2.py:25-26,42-43 + muse_glimmer_assistant.py:14-17 (MIT), mistral.rs dflash/mod.rs:5-7 (MIT).
+- **The stale register.cpp comment is gone and the replacement is accurate**: the engine path does call the
+  registry - host_main.cpp:41's kArchFamily maps "muse-glimmer" to the family, :354 find_family resolves
+  it, :507 calls fam->factory(cfg), and register.cpp:48 registers glimmer's describe_config + make_model.
+- **Locks / threads / stdout**: no locks are involved; HostLoop runs on one sched thread; acc_pos/rounds
+  are mutated only in decode_all and read in finish/fail; the done line is one fprintf to stderr per
+  completion (unbuffered, line-atomic), so no in-engine line interleaving - the interleaving visible in a
+  merged stdout+stderr capture of the test run is the shell merging the two streams, not the engine.
+- **The wire is unchanged**: ev_.done's signature and the BDONE frame are untouched (the done line is
+  stderr-only telemetry, as QFN's bdone_say precedent does - engines/qfn/src/program/generate.cpp:16079-
+  16088, itself unconditional per answer, guarded on produced not on drafts); serve/qfn_engine.py and
+  engines/ are untouched (not in the diff); the ended line's acc/pos append is byte-identical with the
+  feature OFF (host_main.cpp:613-623, empty string when draft_rounds == 0). Nothing parses the model
+  host's stderr shape: serve/test_model_host.py parses stdout's SSE/"tokens:" lines and uses stderr only
+  for failure diagnostics; tools/test_p40_sweep_summary.py parses QFN's "saguaro batch:" line, not this
+  one.
+- **No paths outside the repo, no secrets** in the lane diff (the upstream citations are source-relative
+  paths; the HIP tool's --rocm/--ggml arguments are the harness's own command, not the lane's).
 
 ## Findings
 
 ### Blocking (FIX-FIRST)
 
-None. Every plan item is done and committed; no test was weakened or flipped; no required step was skipped.
+None. Every plan item is done and committed; no required step was skipped or deferred; no test was
+weakened, flipped or changed from answered to refused.
 
 ### Nits / observations (non-blocking)
 
-1. **The OFF path issues one extra `cudaGetDevice()` per `gemv_q` (CUDA builds).** `src/kernels/cuda/glimmer_linear.cu:388`
-   evaluates `device_cc()` (which calls `cudaGetDevice`, `:302-318`) as an argument to `route()` *before*
-   `route()` short-circuits on the switch (`glm_mmvq.hpp:154`). With `SAGUARO_GLM_MMVQ=0` the result is still
-   byte-identical - `route()` returns `kOldKernel` and the per-row kernel runs unchanged - but the call is not
-   strictly the base's instruction sequence. Trivial (a cheap host-side query, no output change); guarding on
-   `mmvq_switch()` before evaluating `device_cc()` would remove it. Noted against the brief's "feature OFF =
-   byte-identical path" check; it does not change any result.
-
-2. **The `gemv_q` routing glue is not exercised end-to-end by a test that runs here.** `glm_mmvq_route_test`
-   pins the pure decision (`route`/`rows_for`/`mmvq_type_covered`); `glm_mmvq_device_test` pins the kernels
-   bitwise on a card. The branch in `glimmer_linear.cu:385-408` (switch read, cc read, scratch alloc, interleave
-   + `native_mmvq_il`, the null-stream `routed_stream`/`sync` handling) is thin glue over those two tested halves,
-   and the plan scopes end-to-end device quality to the manager's card A/B - so this is within plan scope, not a
-   gap to fix here. Flagged so the manager knows the glue's first live exercise is the A/B.
-
-3. **`il_scratch()` (`glimmer_linear.cu:327-345`) uses unlocked per-device statics and leaks the old buffer on
-   growth.** The leak is deliberate and documented (freeing a buffer a still-in-flight kernel may read is unsafe;
-   the decode walk device-syncs each entry, and the sizes settle after a couple of growths). The unlocked
-   `buf[dev]`/`have[dev]` statics match the tree's existing `device_cc` / QFN `il_cc` pattern and assume a
-   serialized decode path per device. No action owed; noted for the record.
-
-4. **On HIP (gfx1201) the route lands on `native_mmvq`'s HIP kernels, which this lane's device test does not
-   validate for Glimmer.** `device_cc()` returns 0 under `__HIPCC__` (`glimmer_linear.cu:304`), so `rows_for`
-   reads 0 and the route answers `kMmvq` (`native_mmvq.cu:1911-1921` stubs: `native_mmvq_il` declines to
-   `native_mmvq`). `native_mmvq`'s HIP path is the established QFN family (the same call QFN's HIP build runs),
-   but `glm_mmvq_device_test` on a HIP card only exercises the decline (every cell declines, so it compares
-   `native_mmvq` against itself). The 9070 XT's routed-decode quality is therefore measured by the manager's card
-   A/B (KL vs the old kernel), exactly as the report's section 6 states - within plan scope, flagged so the A/B is
-   read as the HIP path's verification.
-
-None of these blocks the merge. (1) is a one-line cleanup if the manager wants the OFF path literal; (2)-(4) are
-records of what is verified where, consistent with the plan deferring card work to the manager.
-
-## Plan conformance
-
-| # | PLAN item (binding) | Status |
-|---|---|---|
-| 1 | Route decode GEMVs (1-4 rows; list which types fall back) through native_mmvq/IL | done (d9cf89ab7) - `glm_mmvq.hpp:62` window `kRouteMaxRows=4`; `:67-74` covered types {2,6,8,11,12,13,14,20,23,42}; fallbacks listed in report sec.3 (F32/F16, rows outside 1-4, non-int-fittable, non-block-aligned, switch off, unaccepted) |
-| 1 | Per-arch row tables: sm_75, sm_61, gfx1201 | done (d9cf89ab7) - `glm_mmvq.hpp:87-116` `kIlRows_75` / `kIlRows_61` + `kIl1Rows_61` (transcribed verbatim from QFN, verified); gfx1201 has no IL row (IL kernels are CUDA-only) so it reads 0 -> `kMmvq`, the report's stated gfx1201 answer |
-| 1 | Keep old kernel as fallback; one switch `SAGUARO_GLM_MMVQ=0`, registered in the env table | done (d9cf89ab7) - `glimmer_linear.cu:291-298` switch, `:389` fallback; registered `serve/env_switches.py:677` + `config/env_reads_allow.txt:2127` (gen_env_switch_table --check EXIT=0) |
-| 2 | Parity: device vs CPU per the family's rule - a fake/CPU-backend test + a card test labelled glimmer-device, built not run | done (8d10417de) - `glm_mmvq_route_test.cpp` (CPU, `glimmer` label, 526 checks pass); `glm_mmvq_device_test.cpp` (label `glimmer-device`, `SKIP_RETURN_CODE 77`, `models/glimmer/CMakeLists.txt:219-226`, built not run) |
-| 2 | State the expected bit relationship (exact or documented ulp bar) | done (8d10417de / a703a84ef) - report sec.4: IL is bitwise `native_mmvq` (exact); `native_mmvq` vs the CPU double-accumulating core is the q8_1 format's bar (0.1 rel q8_1 path, 1e-5 f32 goldens, 4.5e-2 real slice), not bitwise - stated in `glm_mmvq_device_test.cpp:9-20` and the report |
-| 3 | CUDA sm_75 build + HIP syntax check + CPU ctest glimmer + check_non_linux/env_ban/gen_*/check_win_macros | done (a703a84ef) - all re-run by me this box, all green (see Verification above); check_win_macros run from history (not in HEAD), lane's files clean |
-| 3 | REPORT with what the card A/B should measure (decode tok/s 1 and 2 chats, 4x T4 and one 9070 XT; KL vs old kernel) | done (a703a84ef) - report sec.6: arms `SAGUARO_GLM_MMVQ=0` vs unset; decode tok/s at 1 and 2 chats on 4x T4 (sm_75), one 9070 XT (gfx1201), a free P40 (sm_61); KL vs the old kernel as the quality gate; `glm_mmvq_device_test` on T4/P40 |
-
-No item is outstanding and none was left for the coder to do later. The push step (the manager's) is satisfied by
-the three commits on the local branch.
-
-Rules checked: none touched - `plans/arch-next/SPEC-saguaro.md` is not in this tree and the plan cites no SPEC
-rule; the family's bitwise-IL / q8_1-tolerance rules (`docs/MMVQ_IL_TABLE.md`, which the report is held to) were
-checked against the code and the report, and the findings above are where they land.
-
----
-
-# REVIEW-RESULT - gl-speed-tp (the 4 x T4 collectives: TP2 per P2P pair x 2 stages)
-
-VERDICT: MERGE-WITH-NITS
-
-Reviewed `git diff c3c2b0799..HEAD` (3 commits: 2956cbb44 the hand-off, 0e9c99521 the plan's fake-card rows,
-03abb0457 the report) against PLAN-gl-speed-tp.md and REPORT-gl-speed-tp.md. Six files: REPORT + five under
-models/glimmer (glm_model.cpp +68, kernels/glm_handoff.hpp new +155, kernels/glm_tp_comm.hpp's note, the two
-test files +172/+73). No correctness bug found; the feature-OFF paths are byte-identical by construction; every
-check the report names re-run green by me first-hand, CPU only. Two nits (both cosmetic) and four info items
-below; the plan's conformance table is under it.
-
-## What I re-ran myself (CPU only, one at a time, at HEAD 03abb0457)
-
-- **glm_tp_comm_test** (the module the plan names): 537 checks OK, rc 0 - matches the report
-  (scratch/review-test-comm.log).
-- **glimmer_layout_test** (the module carrying the plan's bar + layout-key rows): 150 checks, 0 failed, rc 0;
-  "wide: tp2 x 2 vs tp4 worst rel 3.09e-07 (bar 1e-05)" - matches the report exactly
-  (scratch/review-test-layout.log).
-- **HIP syntax check**, the brief's exact command (`python3 tools/hip_syntax_check.py --rocm
-  /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16`):
-  rc 0, "src/ 110 of 110, engines/qfn 82 of 82 HIP compiles clean for gfx1201" (scratch/review-hip-check.log).
-- **CUDA sm_75 compile build**, fresh dir (scratch/review-cu-build): configure rc 0
-  (scratch/review-cu-configure.log); the 12 glimmer-scope targets (glimmer_model, glimmer_tp, glimmer_kernels,
-  glimmer_head, glimmer_dflash2, glimmer_cpu_slice, glimmer_vision + the five test binaries) 60/60, rc 0
-  (scratch/review-cu-build.log). nvcc V13.1.115, -DCMAKE_CUDA_ARCHITECTURES=75 -> the ninja command DB carries
-  `--generate-code=arch=compute_75,code=[compute_75,sm_75]` (verified, as the report claims). Compile-only: no
-  device touched, no binary run. The warnings in the log are all pre-existing and all in src/ files outside the
-  diff (weights.cpp format, exl3.cu unused WmmaSmem, glm_fast.cu, glm_ffn.cu dsigmoid); zero name a file of
-  the diff. The report's target list is right - `glimmer_linear` is an INTERFACE lib (CMakeLists.txt:44) and
-  not a buildable target (the report's first configure attempt's failure the coder disclosed).
-- **CPU build + saguaro-model link**: up to date at HEAD (`cmake --build scratch/build-gltp --target
-  saguaro-model` -> "ninja: no work to do"); the test binaries likewise up to date at HEAD.
-- **Test diffs purely additive**: glm_tp_comm_test.cpp +172/-0, glm_layout_test.cpp +73/-0 - no assertion
-  weakened or removed; the tallies are consistent (comm 478+59=537; layout 143+7=150, both re-run green).
-- **Scope of the diff**: serve/qfn_engine.py, engines/ and src/ untouched (the generated file's rule is not
-  engaged); no path outside the repo in the diff (the only "/tmp" string is the report's own disclosure text);
-  no secrets.
-- **Feature OFF unchanged**: B_HAND sizes only when d.handoff (glm_model.cpp:144, set at :618 from
-  stages.size() > 1); the walk's hand-off branch runs only when si + 1 < stages.size() (glm_model.cpp:1006);
-  build_handoffs() builds nothing on a one-stage placement (glm_model.cpp:669-687); the ScratchView carve
-  fires on one card only (glm_model.cpp:1093-1095), where B_HAND is 0 B; the Buf enum addition is internal
-  (the enum is the only index; carve_bytes adds align_up(0) = 0 with the hand-off off). The one-card / TP4 /
-  layer-split-off paths take byte-identical code.
-
-## Findings
-
-No correctness bugs, no lock or thread hazard (GlmHandoff carries no lock and the walk drives it from the one
-host thread; no nested acquire anywhere in the diff), no stdout interleaving (the diff adds no print outside
-the tests), no generated-file or engines/ touch, no weakened test. By severity:
-
-**NIT-1 - per_slot_bytes no longer matches what grow() sizes (glm_spec.hpp:148-171, :460).** The comment
-(:149-150) claims "exactly the buffers glm_model.cpp's Impl::grow() sizes per slot", but B_HAND (2 x E floats
-per slot, multi-stage placements only - glm_model.cpp:116, :144) is not in the estimate, so
-describe_placed's descriptive `work_bytes` (glm_spec.hpp:460) undercounts a multi-stage placement's workspace
-by 2 x E x 4 B per slot. No correctness impact: the placed spec.scratch is overridden with the exact
-carve_bytes over the placed Dims - B_HAND included (glm_model.cpp:765-776) - and the ScratchView carve path
-is one-card-only (glm_model.cpp:1093-1095), where the hand-off buffer is 0 B. Worth a comment fix or the
-2 x E added to the estimate; not blocking.
-
-**NIT-2 - the report's warning tally undercounts (REPORT-gl-speed-tp.md:141-143).** "The two warnings in the
-log are pre-existing" - my fresh CUDA build shows pre-existing warnings in four src/ files (weights.cpp,
-exl3.cu, glm_fast.cu, glm_ffn.cu), not two sites. All outside the diff; the substantive claim (no warning
-names a file of the diff) holds. Report wording only.
-
-**INFO-1 - the hand-off kind is picked for one pair but applied per pair (glm_place.hpp:388-392 vs
-glm_model.cpp:669-687).** row_plan sets st.handoff from (devs.back(), next-stage devs.front()) via
-handoff_comm, while build_handoffs() builds from members.front() to every next-stage member. GlmHandoff's
-per-pair fallback keeps every topology correct (glm_handoff.hpp:64-71: a Peer kind without P2P rides the
-bounce; None / Nvlink take the device layer's pick). On mangonel's 2+2 both members of a stage sit on one
-socket, so all hand-off pairs are uniform (the bounce). A hypothetical topology where front() has P2P and
-back() does not would request the bounce for pairs where a peer copy would work - a performance nuance, never
-a correctness one. No action; noted so the manager knows the shape.
-
-**INFO-2 - the source's sync_dev removal rests on null-stream ordering (glm_model.cpp:1006-1035, was the
-old :970-981).** Verified sound for the tree as it stands: the family's kernels launch on the stream passed
-in (the walk passes nullptr; the glm_ffn.cu:30 shape), gm::d2d is a blocking cudaMemcpy (glm_mem.cu:42-44),
-the CPU backend is plain synchronous copies (glm_mem_cpu.cpp:31-33, :50-53), and the group's all_reduce
-completes with a stream sync before the stage's last kernels run. The coder disclosed exactly this (report
-open Q3, card item 5): with per-card streams (technique 1 / P9's wiring) the push orders on the source's
-stream and complete becomes the event wait - both headers name that as the engine's job. Correct today; the
-card run is where streams show it.
-
-**INFO-3 - a refused push mid-bounce leaves issued copies on the stream (glm_handoff.hpp:96-115).** push()
-returns false with pending_ unset after some chunks may have been issued; the walk throws
-(glm_model.cpp:1022-1024) and the destructor unpins the ring. Error path only (a copy refusal), and the same
-shape exec's HostBounceComm::move carries (comm_impl.hpp:250-265). No action.
-
-**INFO-4 - where the plan's bar clause lands.** The plan reads "fake-card tests (glm_tp_comm_test runs on
-fake cards): TP2x2 logits = TP4 logits within the documented bar". The model-level logits comparison lives in
-glimmer_layout_test (fake cards via maya_gpu_fake - the direct TP2 x 2-vs-TP4 wide-pack comparison at
-glm_layout_test.cpp:346-360, 3.09e-07 against the 1e-5 bar, re-run green by me), while the plan-named
-glm_tp_comm_test - a Comm-level test with no model - carries the hand-off's unit section and the two
-layouts' per-step booking (glm_tp_comm_test.cpp:452-615, 537 checks, re-run green). A comm test cannot express
-a logits comparison; both modules are fake-card and the report discloses the placement. Noted for the
-manager, not a gap.
+1. **"acc/pos ()" - empty parentheses when drafts were offered but none ever accepted.** done_line builds
+   the rate list from acc_pos, which stays empty while every round's a == 0 (host_loop.cpp:26-33), so a
+   row that offered 55 drafts and accepted none prints `drafts accepted 0 of 55, acc/pos (), mean acc len
+   1.000` (the test's own D-case second turn shows exactly this); the ended line carries the same
+   `, acc/pos ()` shape when draft_rounds > 0 and drafts_acc_per_pos is empty (host_main.cpp:614-623).
+   Cosmetic - the figures are correct (mean acc len 1.000 says the story) - but a zero list or omitting
+   the empty figure would read cleaner.
+2. **The per-request done line is new stderr output that fires with drafting OFF too.** finish/fail emit
+   it whenever produced > 0 || offered > 0 (host_loop.cpp:595-597, 615-618); pre-lane the model host
+   emitted no such line, so the feature-OFF path is not byte-identical on stderr (it is on the wire and
+   in model output). Noted against the brief's OFF-path bar and disclosed by the report ("the done line
+   is additive stderr, and no Python test parses the engine's stderr shape" - verified: nothing does). The
+   plan names the done line as the acceptance's carrier, so creating it is in scope, and the QFN bdone_say
+   precedent the report cites is likewise unconditional per answer; gating the line on drafts-offered
+   instead would be a defensible alternative, but that is a design call for the manager, not a defect -
+   flagged here so the manager sees the one OFF-path delta first-hand.
+3. **Info: the tiny synthetic drafter's own acceptance is 0/315 on every case-A prompt** (its random
+   weights do not agree with the tiny trunk - the report's scratch probes' 0/15 at both alignments, no
+   off-by-one). The a > 0 booking path is nonetheless exercised over the REAL loop, verify and booking by
+   case E's fake (22/70, mixed rounds) and by host_loop_test's toy family; the trained drafter's rate is
+   the card run's (the report's open Q1). Disclosed; the CPU test bars the wiring, not the rate, as the
+   report says.
+4. **Info: case E's PerfectDrafter runs the trunk's own decode inside propose** (glm_draft_loop_test.cpp:
+   154-204, the toy family's ToyDrafter pattern), writing KV at the drafted positions through the
+   conversation's SeqView; the loop's verify step recomputes those positions and the equality check pins
+   the consistency - it holds over the full 30-token mixed-round run (re-run first-hand). Test-fake
+   design, as disclosed.
+5. **Info: the ended line's acc/pos append (host_main.cpp:611-631) has no direct test assertion** - no
+   Python test or unit test captures the engine's ended line. It is covered indirectly: the same
+   LoopStats fields check_booking pins feed it, the construction is guarded (draft_rounds > 0) and
+   byte-identical with the feature OFF. The per-request done line IS covered (the test's runs print it;
+   host_loop_test's toy drafting case asserts the loop's totals through the done event).
 
 ## Plan conformance
 
-The plan is one paragraph; its clauses are the rows. Every row done, each with its commit.
+| # | PLAN-gl-dflash2-e2e.md item | Status |
+|---|-----------------------------|--------|
+| 1 | Drive the loop through the existing sm::DraftKind spec machinery; decide vs a Glimmer-local loop and say why | done - 1289ffcd9; the decision comment at glm_model.cpp:228-247 names the reasons (the loop exists, is family-agnostic and is tested; NemoChonk's MTP takes the same seat; the family-specific taps live where the seat puts them; the verify step is layout-agnostic). Verified against the code: decode_all proposes through the seat, one target step over every row's drafted cells, append only accepted |
+| 2 | Clean up the stale register.cpp:1-3 comment | done - 1289ffcd9; the replacement is accurate (host_main.cpp:41,354,507 route muse-glimmer through the registry; register.cpp:48 registers the family) |
+| 3 | Draft block 16 (anchor + 15 masks) with target-feature taps as upstream injects them; port, cite file:line | done - the port was already in the tree and is verified clause by clause (glm_model.cpp:289,320 the anchor-at-pos-0 block with max_drafts = block - 1 = 15; :1019-1026 the walk's tap copy of the entering residual into B_TAPS; :1112-1128 feed_drafter's ring feed; :313-319 propose reads only the conversation's drafter_kv part); the citations landed at f62fff45a (glm_model.cpp:249-273) covering the plan's whole list (llama.cpp, vLLM, SGLang, ExLlamaV3, mistral.rs, with licenses and the basis note) |
+| 4 | The DFlash-2 per-position candidate selector (greedy-lossless) | done - in the library, verified: df2_select (dflash2_cpu.cpp:261-284) per-position greedy argmax, ties to the lower candidate; lossless by construction (the target's verify decides); coverage: glimmer_dflash2_test 267/0 + the fixture test 65/0 (the coder's CPU run) |
+| 5 | Verify all drafted rows in one target step (rows on the TP2x2 layout); merge saguaro/q1-gl-speed-tp + saguaro/q1-gl-speed-mmvq first | done - both merges are real and precede the lane's commits (2a39def30, 4d864b499 - two-parent merges carrying the lanes' reviewed tips b4052489d, 0562cccc6); decode_all's one step is rows x width, layout-agnostic; the test's case C pins two rows in one step, each text equal to its alone run's |
+| 6 | Append only accepted positions (no rollback for the dense SWA model - mistral.rs's note) | done - the loop appends cells[0..a] / emits out[0..a] (host_loop.cpp:531-537, untouched by the lane); the ring's j < s rule (dflash2_cpu.cpp:192-198) makes a rejected tail safe without rollback; the rule is cited at the seam (glm_model.cpp:245-248, 271-272) |
+| 7 | Log acceptance per position (llama.cpp's n_acc_tokens_per_pos, speculative.cpp:195) in the engine's done: line | done - a440229a5; per-row acc_pos/rounds (host_loop.hpp:132-133) + engine-wide LoopStats.drafts_acc_per_pos/draft_rounds (:91-92); done_line on finish/fail (host_loop.cpp:20-40, 595-597, 615-618); the ended line carries the engine-wide figure (host_main.cpp:611-631); re-ran: the line carries the figures, degrades to the plain token count with no drafts, and the wire frame is unchanged |
+| 8 | Greedy: drafted text == undrafted text (the test) | done - f289fefc5; glm_draft_loop_test re-run first-hand: 99 checks, 0 failed - the fixture golden's 40 tokens + three synthetic lengths + the chunked read + two rows + the second turn, all drafted == plain, plus case E's forced accept path |
+| 9 | CPU build + unit tests (a tiny synthetic Glimmer + drafter where the family has one); the card run is owed - say what it must show | done - the CPU build is green (re-ran) and the family HAS the tiny synthetic pair, so the plan's test is glm_draft_loop_test (re-ran, green); the report's "The card run is owed" section lists the five things it must show (greedy draft-on == draft-off per host on the fixed set; tok/s solo + 2 chats drafting on/off; accepted tok/round by position from the new telemetry; the width per host from ARCH 8's controller; the glimmer-device label + the dflash2 device path on the cards) |
+| 10 | Commit per part; REPORT | done - four part commits (1289ffcd9 the decision + comment, f62fff45a the citations, a440229a5 the acceptance, f289fefc5 the test) on the two merges (2a39def30, 4d864b499), plus the report (466b6b243) |
 
-| plan clause | state |
-|---|---|
-| Make the 4-card layout TP2 within each pair x 2 pipeline stages, so a token crosses the socket once | done (2956cbb44 - GlmHandoff + the walk's fused one-transfer-per-destination hand-off; the tp_stages row was in the tree - mangonel-tp2x2 the default row, glm_place.hpp:240, and exec::choose's socket-pairs answer; under TP2 x 2 the hand-off is the layout's only cross-socket traffic - the collectives stay inside the pairs, booked in glm_tp_comm_test) |
-| Keep TP4 selectable (layout key in the plan) | done (0e9c99521 - the config's "layout" key: serve/model_host.py:59-60 -> --layout -> ModelConfig.layout -> place_config, glm_spec.hpp:377-408; the mangonel-tp4 row (glm_place.hpp:242) places one stage of four whose all-reduce crosses the sockets; booked in glimmer_layout_test's place_config section on mangonel's 2+2 facts, re-run green by me) |
-| Async pushes for the stage hand-off | done (2956cbb44 - GlmHandoff's push/complete phases, glm_handoff.hpp:92-127; the walk pushes every destination's transfer then completes every one, glm_model.cpp:1020-1034, one host thread driving; the overlap the real per-card streams give is disclosed as awaiting technique 1 / P9's wiring - report open Q3, card item 5) |
-| Fuse each layer's partial sums into one transfer | done (2956cbb44 - the stage's whole payload (the residual and the normed input carrying the accumulated sums) staged contiguous on the source and pushed in ONE transfer per destination, where it was two, glm_model.cpp:1017-1033; 0e9c99521 - each layer's TP2 x 2 collectives booked as one within-pair transfer per member per sum point, 2 a layer; the plan's own reference ranks the all-reduce protocol's small-message shape (technique 7 (iii)) "only if (i)+(ii) measure short on the box", ref/UPSTREAM-glimmer.md:382-384 - that protocol reading stays the manager's call after the A/B, surfaced as the report's open Q1) |
-| Do not touch glimmer_linear's GEMV kernels (gl-speed-mmvq does) | done (the diff is six files - the REPORT + five under models/glimmer (glm_model.cpp, glm_handoff.hpp new, glm_tp_comm.hpp's note, the two test files); no glimmer_linear source touched) |
-| Fake-card tests: TP2 x 2 logits = TP4 logits within the documented bar | done (0e9c99521 - glimmer_layout_test compares the two 4-card layouts directly on the wide pack: worst rel 3.09e-07 against the family's 1e-5 bar, re-run by me green; the plan-named glm_tp_comm_test carries the hand-off's unit + the layouts' booking, 537 checks, re-run by me green - see INFO-4 for the clause's landing) |
-| The plan books both layouts right | done (0e9c99521 - the two layouts' per-step transfer shapes on mangonel's 2+2 facts booked in glm_tp_comm_test (TP4: 4 within-pair peer copies + 64 bounce legs a sum, no peer copy crossing a socket; TP2 x 2: 2 peer copies a collective, no bounce; the hand-off: one fused transfer per destination, peer and bounce) + the layout-key placements booked in glimmer_layout_test; glm_place_test's 48 checks unchanged by the diff) |
-| Checks as usual | done (HIP syntax check rc 0 - re-run by me with the brief's exact command; CUDA sm_75 compile build 60/60 rc 0 - re-run by me in a fresh dir, flags verified; CPU build + saguaro-model link up to date at HEAD; the named tests + the two regression modules (glimmer_model_test 114/0, glimmer_kv_tier_test 174/0) green per the report's logs, the changed walk exercised on fake cards by the layout test's read/decode/two-row steps) |
-| REPORT with the card A/B to run | done (REPORT-gl-speed-tp.md committed at 03abb0457; the card A/B's five items listed for the manager, none run here) |
+No item is outstanding on any commit: every row above is done and committed on the local branch (pushing
+is the manager's job - the branch not being on the remote is not a finding). No test was changed from
+answered to refused/failed; the test diff is purely additive (one new 413-line file + 11 CMakeLists lines
+registering it CPU-only, LABELS glimmer, FIXTURES_REQUIRED glimmer_fixtures); no assertion weakened
+anywhere in the range that this lane owns.
 
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md - and ref/SPEC-saguaro.md - absent from this
-worktree, verified; the diff touches no SPEC rule's behaviour).
+Rules checked: none touched (SPEC-saguaro.md is absent from the worktree - plans/arch-next/SPEC-saguaro.md
+and ref/SPEC-saguaro.md both verified absent at HEAD, the latter added in dda06010e and not in the current
+tree; the lane's comments cite rule ids - SCHED-1, ARCH 8, OBS-3 - but there is no spec text present to
+check them against, and no wire/behaviour rule of the served engine changes: the BDONE frame and the wire
+schema are untouched).
 
-## GPU / card work left to the manager (listed, none run here)
+## GPU left to the manager (listed, not run here - the cards serve other work)
 
-The report's card A/B items 1-5: (1) mangonel TP4-vs-TP2 x 2 under G3 (tools/maya_bench.py --compare under
-tools/gate/run.py --gate G3, the g3_tp4_q4k / g3_tp2x2_q4k rows); (2) the on-card parity run of
-glimmer_model_test / glimmer_layout_test / glimmer_kv_tier_test on real cards; (3) glm_tp.cu's group sum
-against the CPU twin's bits + the ik2 timing; (4) the hand-off's bounce-vs-peer timing on the box; (5) the
-hand-off under per-card streams after technique 1 / P9. The CUDA build here is compile-only - no card binary
-was run, no engine started, no nvidia-smi.
+- **The card run the report specifies** (the g4_drafting row, tools/glimmer/card_rows.py, on mangonel /
+  mortar / paul): (1) greedy draft-on == draft-off on the fixed set's text, per host (the CPU test bars
+  the wiring, the card bars the trained drafter's agreement); (2) tok/s solo + 2 chats, drafting on vs
+  off, per host; (3) accepted tok/round by position - from the engine's own done line (`acc/pos (...)`)
+  and the ended line, the two figures this lane added; (4) the width per host from the spec controller's
+  cost model (ARCH 8), GR12's off-where-it-loses; (5) the GPU build's own tests on the cards.
+- **The glimmer-device label on the cards**: glm_mmvq_device_test (the merged mmvq lane's device test,
+  SKIP/77 without a card) on a T4 and a P40, and the dflash2 device path (kernels/dflash2.cu - nvcc
+  sm_75+ / hipcc wave32; compiles clean here, compile-only) with its on-card agreement against the CPU
+  body.
+- The new glm_draft_loop_test needs no card registration (CPU-only by construction, registered inside
+  `if(NOT (MAYA_ENABLE_CUDA OR MAYA_ENABLE_HIP))`, CMakeLists.txt:3515-3524).
 
-## Run-rule disclosure
+## Housekeeping
 
-Review only: REVIEW-RESULT.md the only file written and committed (named-path add past the shared exclude);
-no code edited, nothing else committed; no BLOCKED.md (nothing blocked, no FIX-FIRST ground); no sub-agents;
-relative paths for every command (the HIP check's two toolchain arguments are the brief's own, used exactly
-as given); scratch/ for every log and the fresh CUDA build dir; the test modules run one at a time - the
-plan-named glm_tp_comm_test plus glimmer_layout_test, the module carrying the plan's bar + layout-key rows;
-no GPU work (the builds compile GPU code only, no device touched); no cd, no git stash, no pkill -f /
-pgrep -f; no Co-Authored-By / Claude-Session / Assisted-by lines; nothing pushed (the manager pushes).
-tools/review_lint.py REVIEW-RESULT.md: OK.
+REVIEW-RESULT.md is the only file written and committed; the two merged-lane reviews stay in the git
+history (b4052489d, 0562cccc6, and the merge 4d864b499's tree) - this review replaces the merged file,
+the house overwrite pattern. No code edited; no BLOCKED.md (nothing blocked - the HIP check and the CUDA
+compile build both ran here); no GPU/engine/nvidia-smi work (the CUDA build is compile-only, no binary
+run); no path outside the worktree read/listed/written (the HIP tool's --rocm/--ggml arguments are the
+harness's own command); relative paths only; no cd / cd .., no git stash, no pkill -f / pgrep -f;
+scratch/ holds this review's logs (review_cpu_build.log, review_glm_draft_loop_test.log,
+review_glm_draft_loop_test_out.log, review_host_loop_test.log, review_host_loop_test_out.log,
+review_hip_check.log, review_cuda_configure.log, review_cuda_build.log) and the fresh CUDA build dir
+(scratch/build-cuda); test modules run one at a time; no sub-agents; no Co-Authored-By / Claude-Session /
+Assisted-by lines; no git add -A; nothing pushed.
