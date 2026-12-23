@@ -2,55 +2,125 @@
 
 VERDICT: FIX-FIRST
 
-# REVIEW - gl-speed-graphs: the whole decode step as one CUDA/HIP graph per shape
+# REVIEW - gl-speed-graphs, the re-review after the fix round (supersedes cb173d7bd's)
 
-Reviewed `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` against PLAN-gl-speed-graphs.md and
-REPORT-gl-speed-graphs.md. Read-only review; this file is the only thing written. The range's scope: the two
-merges (8861bc717 saguaro/q1-gl-speed-mmvq, a30ae2e9a saguaro/q1-gl-speed-tp - both verified to keep their
-lanes' content verbatim: every lane file is byte-identical to the lane tip, the REVIEW-RESULT.md add/add keeps
-both branch reviews below in merge order, and nothing outside the lanes' own files moved - the only non-
-models/ deltas in the whole range are the mmvq lane's already-reviewed SAGUARO_GLM_MMVQ registration), the
-route (72742809f: glm_graphs.hpp new, glm_mem.hpp/.cu/_cpu.cpp, glm_model.cpp, the new test, CMake) and the
-report (a0b643bba: REPORT-gl-speed-graphs.md only). The two merged lanes carry their own reviews below.
+Reviewed `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` (HEAD be55af532) against
+PLAN-gl-speed-graphs.md, REPORT-gl-speed-graphs.md and FIX-REPORT.md. This is the re-review of the round the
+prior review (cb173d7bd, FIX-FIRST) sent back: the five fix commits (d6f460198 F1, 3fbabc69b N2, cd1939746 N3,
+4058cacf1 N4, ce5f3fd1b N1) and the FIX-REPORT (be55af532) are inside the range. Read-only review; this file
+and BLOCKED.md are the only things written.
 
-## FIX-FIRST finding
+**The verdict's ground is one clause, and it is a manager action, not a coder defect.** Every finding of the
+prior review is verified fixed below; the code is otherwise in mergeable shape. The single surviving FIX-FIRST
+ground is the plan's "with the host syncs removed from the step (device-side picks; the step's host reads move
+off the critical path)" clause - not done, by the coder's own words (FIX-REPORT.md:133-170, "NOT DONE
+(surfaced, not deferred)"; REPORT-gl-speed-graphs.md:14, :236-246), and not fixable by the coder without a
+manager re-scope decision or card access - so it is FIX-FIRST per the brief's binding conformance rule, and
+BLOCKED.md names it for the manager at once.
 
-**F1 - the TP-to-next-stage hand-off's push is never issued on the graph route: a correctness bug on every
-multi-stage placement whose source stage is TP, breaking the plan's own byte-identical bar on exactly the
-layouts the card A/B runs.**
+## The prior review's findings: all verified fixed
 
-- The replay loop calls `handoff_phase(si)` only when `seg.kind == gg::kSegStage`
-  (models/glimmer/glm_model.cpp:1536-1539).
-- But `segment_plan` gives a tp>1 stage three per-layer segments - `kSegTpAttn` / `kSegTpFfn` /
-  `kSegTpSandwich`, no `kSegStage` (models/glimmer/glm_graphs.hpp:120-130) - and the source stage's last
-  `kSegTpSandwich` stages the hand-off payload into the source's B_HAND (`seg_handoff_out`,
-  glm_model.cpp:1374-1378), while the next stage's first segment (`kSegTpAttn` layer 0 at
-  glm_model.cpp:1366-1367, or `kSegStage` at :1353-1354) reads B_HAND via `seg_handoff_in`
-  (:1326-1331).
-- `handoffs[si]` exists for every boundary (`build_handoffs`, glm_model.cpp:726-741 - built for all
-  placements, route on or off), so on a TP-source boundary the payload is staged on the source card and the
-  destination consumes it - but nothing ever pushes it: the destination stage runs on its own stale B_HAND
-  (leftover from an earlier step or uninitialised), not the source's residual. Greedy output diverges from
-  the walk arm; the switch's promise - PLAN: "keep greedy byte-identical to no-graph (the switch to compare)"
-  - fails there.
-- Reachable configurations: the tp lane's booked TP2 x 2 (mangonel 2+2 - two stages of TP2, the report's own
-  A/B layout family, REPORT-gl-speed-graphs.md:207), any mixed placement with a TP stage followed by another
-  stage, and any 3+-stage placement with a TP source stage. NOT affected: single-stage placements (TP4 - no
-  boundary; tp-1 single - `kSegWhole`), and tp-1-source boundaries (the `kSegStage` push fires). The
-  single-stage tp-1 `kSegWhole` plan - the plan's headline "the whole decode step as ONE graph" - is correct.
-- The CPU tests cannot catch it: the CPU backend refuses the route (`graph_mode`'s first line),
-  glm_graphs_test pins only the pure decisions (the plan's shapes, not the runner's protocol wiring), and the
-  runner is card-only - which is exactly why it slipped. The manager's card A/B parity arm (REPORT:213-214:
-  "the graphs arm's greedy tokens == the walk arm's on every card") is where it lands: TP2 x 2's graphs arm
-  would serve wrong tokens.
-- The fix is small: trigger `handoff_phase` after the boundary-carrying segment of any kind - the source
-  stage's last `kSegTpSandwich` (kind == kSegTpSandwich && seg.layer == stage's last layer && seg.stage + 1 <
-  n_stages) as well as `kSegStage` - or carry the boundary as its own plan segment; and pin the wiring with
-  whatever CPU-visible shape the family has (the runner's protocol sequence is the untested half of this
-  lane - at minimum the report's conformance table should name that gap).
+**F1 - the TP-to-next-stage hand-off's push never issued on the graph route (the correctness FIX-FIRST): FIXED
+(d6f460198), verified.**
 
-Why FIX-FIRST and not MERGE-WITH-NITS: a correctness bug on a reachable configuration, against the plan's
-own bar clause, in the very lane whose switch exists to compare against the walk.
+- The fix: `seg_protocol` / `plan_protocols` (models/glimmer/glm_graphs.hpp:148-182) - the boundary carried
+  as `kProtoHandoff` after `kSegStage` AND after a TP stage's LAST `kSegTpSandwich`
+  (`seg.layer + 1 == stage_layers && seg.stage + 1 < n_stages`, glm_graphs.hpp:163-166); the replay loop's
+  hand-rolled dispatch is now that same function (glm_model.cpp:1554-1559), so the runner and the test take
+  one decision. Verified against the walk's boundary block (glm_model.cpp:1124-1153): the per-layer protocol
+  order matches (attn -> all_reduce B_Y, ffn -> all_reduce B_DOWN, sandwich last - the walk's :1096-1122),
+  the boundary fires after the source stage's last sandwich - the segment whose `seg_handoff_out` stages the
+  payload (glm_model.cpp:1325-1330) - and `handoff_phase(seg.stage)` pushes from the source's front member
+  (:1398-1415) while the destination's first segment splits B_HAND into B_X/B_CUR (`seg_handoff_in`,
+  :1331-1336). The ordering is the verified one: the staging copy is on the member's blocking stream
+  (glm_mem.cu's `stream_create`, not NonBlocking), the push is on the legacy stream - the legacy stream's
+  implicit sync orders the push after the staging - and the destination's split is ordered after the legacy
+  work; F1 only adds the trigger, the protocol's ordering is unchanged from the `kSegStage` path the prior
+  review verified good.
+- The pin: `test_protocols` (models/glimmer/tests/glm_graphs_test.cpp:243-322) pins `plan_protocols` over
+  every plan family - the whole step (none), tp-1 x 2 (the boundary after stage 0's segment), a single TP
+  stage (the two all-reduces a layer, none on the sandwich), **TP2 x 2** (the boundary rides segment 8, and
+  the test pins that segment is `kSegTpSandwich` / stage 0 / layer 2 - so `handoff_phase(seg.stage)` pushes
+  from the right stage), the mixed placement (the tp-1 source's boundary fires, the TP last stage's carries
+  none). 153 checks, 0 failed - re-run first-hand here. The TP2 x 2 expectation is exactly F1's shape: before
+  the fix, segment 8 carried no protocol and the payload was staged and consumed but never pushed.
+- The residual gap, disclosed as the review's N5 asks (FIX-REPORT.md:82-87): the runner's loop *structure*
+  that calls the pinned decision is card-only (the CPU backend refuses the route - `graph_mode`'s first line,
+  glm_graphs.hpp:85), so the decision is pinned on CPU and the wiring is verified by compile + the card A/B's
+  parity arm. This is the best CPU-visible pin the family has, and the gap is named - accepted, not a finding.
+
+**N2 - the head segment ran twice per step: FIXED (3fbabc69b), verified.** The replay loop skips `kSegHead`
+(glm_model.cpp:1536-1538); the tail launches it once after the drafter's taps have landed
+(glm_model.cpp:1564-1577) - the walk's order (walk, feed_drafter, head; do_decode:1645-1647). The
+whole-step plan is unaffected: its head is inside the one graph (run_segment's kSegWhole case,
+glm_model.cpp:1352) and the tail's else branch (:1578-1581) does not launch a head. The head's members (all
+of the last stage's) match the walk's `head_into` loop (glm_model.cpp:1184-1186). `seg_protocol` answers
+`kProtoNone` for `kSegHead`, consistent with the skip.
+
+**N3 - the hand-off staged on every TP member while only the front's is pushed: FIXED (cd1939746), verified.**
+`seg_handoff_out` in `kSegTpSandwich` is guarded to `mi == st.members.front()` (glm_model.cpp:1381-1387),
+matching the walk, which stages from `members.front()` alone (:1132); the guard's condition
+(`seg.layer + 1 == st.layer_end - st.layer_begin && seg.stage + 1 < n_stages`) is exactly `seg_protocol`'s
+`kProtoHandoff` condition, so the staging and the push fire on the same segment, and `handoff_phase`'s push
+source (:1399) is the same front member's B_HAND.
+
+**N4 - ~Impl's drain ran unconditionally: FIXED (4058cacf1), verified.** The route's teardown (per-member
+`sync_dev` + the exec-destroy walk) is guarded on `graph_route != gg::kGraphsOff` (glm_model.cpp:326-336),
+so the OFF path reduces to the pre-route code (drafter / df2 / members / uploads) - the byte-identical bar is
+literal again; the ON path keeps QFN's order (drain, destroy the execs, then the members' streams via
+`members.clear` - Member's dtor destroys the stream, glm_model.cpp:361-366).
+
+**N1 - the header claimed a switch registration that does not exist: FIXED (ce5f3fd1b), verified.** The
+comment now states the truth the REPORT discloses (glm_graphs.hpp:34-38): the read sits in glm_model.cpp
+under `models/`, outside both env tools' scan trees - re-verified first-hand (tools/gen_env_switch_table.py:23
+`TREES = ("src", "engines")`; tools/check_env_ban.py:85 uses the same TREES) - and both tools re-run rc 0
+with the read present (below). The same profile as the nemochonk model's direct env reads, as the comment
+says.
+
+**N5 - the runner's protocol wiring had no CPU-pinnable test: addressed by F1's shape-level pin** (above);
+the residual card-only gap is named in FIX-REPORT.md:82-87, as the prior review's "at minimum the report's
+conformance table should name that gap" asked.
+
+## The surviving FIX-FIRST ground (a manager action - see BLOCKED.md)
+
+**The plan's "with the host syncs removed from the step (device-side picks; the step's host reads move off
+the critical path)" (PLAN-gl-speed-graphs.md:4) is not done.** What IS done, and verified here: the ~1,190
+per-launch syncs a step are gone for captured segments - every entry's null-stream device sync is a no-op on
+a passed stream (src/kernels/cuda/glimmer_linear.cu:66-72, models/glimmer/kernels/glm_attn.cu:52-57,
+models/glimmer/kernels/head.cu:46-50) and no segment body issues a synchronous cudaMemcpy (re-grepped over
+the three kernel files the segment bodies call: zero hits). What the clause names and the route does not
+carry:
+
+- **Device-side picks.** The split count stays a host policy baked into the cache key (REPORT Open Q1,
+  REPORT-gl-speed-graphs.md:236-240). The coder's byte-identity argument holds on inspection: the split count
+  IS the reduction order - "the order is the contract" (include/maya/kernels/glimmer_splitk.hpp:7, the policy
+  at :36-41) - the walk arm computes it on the host from host-resident descriptors with no device sync
+  anywhere (stage_step, glm_model.cpp:1251-1286, the comment at :1255), so a device-side pick either changes
+  the bits (breaking the plan's own byte-identical bar and the A/B's parity arm) or reproduces the host
+  policy exactly (removing no sync - the host pick is already free). A genuine device-side pick (one that
+  depends on device state) is a kernel redesign the current step has no target for.
+- **The step's host reads off the critical path.** The drafter's feed and the TP comm's host phase still sync
+  per step at the segment boundaries (run_graph_step's tail + the all-reduce / hand-off protocols; REPORT Open
+  Q3, REPORT-gl-speed-graphs.md:244-246). Moving them off needs QFN's event / doorbell shape - a protocol
+  redesign touching the merged tp lane's reviewed GlmTpComm / GlmHandoff code - and the plan's own "follow
+  QFN's own design" clause keeps host phases between graphs (session.cpp:598-702's pre/post split, quoted at
+  session.cpp:636: the host runs the CPU pool between the two graphs). The plan is internally in tension here,
+  and resolving which reading wins is a scope decision.
+- **Neither form is verifiable without a card.** The runner is card-only (the CPU backend refuses the route,
+  glm_graphs.hpp:85), and this run - the coder's and this review's - is forbidden GPU work (the cards serve
+  other work). Attempting either redesign here would risk the byte-identity bar F1's fix exists to restore,
+  with no card to check it on.
+
+The coder surfaced this rather than deferring it silently (FIX-REPORT.md:133-170, with the unblock paths
+named), and the prior review already routed it to the manager ("the manager may re-scope, but as written the
+clause is not done"). Per the brief's binding rule a deferred required item is FIX-FIRST whatever the reason,
+and per this run's instruction a FIX-FIRST ground the coder cannot fix - a manager action / scope decision -
+is ALSO written to BLOCKED.md. The manager's options, unchanged from FIX-REPORT.md:165-170: (a) re-scope the
+clause - accept the REPORT's follow-up framing (the per-launch syncs ARE gone; the two fuller forms are
+follow-ups Q1/Q3), closing the conformance gap with no code; (b) fund card access and send the redesign back
+to be implemented and validated against the byte-identical bar; (c) merge with the clause recorded open -
+that last one is the manager's call, not this review's to make (the brief forbids a merge verdict on a
+deferred required item).
 
 ## Plan conformance
 
@@ -58,129 +128,95 @@ The plan is one paragraph; every clause it requires, each done (commit) or missi
 
 | plan clause | status |
 |---|---|
-| Base saguaro/q1-int-14u (712723e10); merge saguaro/q1-gl-speed-mmvq + saguaro/q1-gl-speed-tp first | done (8861bc717, a30ae2e9a - both merges verified lane-content-preserving; REVIEW-RESULT.md's add/add resolved keeping both branch reviews in merge order) |
-| Capture the whole decode step as one graph per (batch rows, stage) shape and replay it | done (72742809f: glm_graphs.hpp's segment_plan + GraphKey, glm_model.cpp's capture_segments/run_graph_step - one graph per (member, segment, shape key); single-stage tp-1 = ONE graph (kSegWhole); the key = rows + workspace generation + the segment's split counts + the logits window, compared exactly, never hashed - glm_graphs.hpp:141-154, pinned by glm_graphs_test) |
-| The host syncs removed from the step (device-side picks; the step's host reads move off the critical path) | missing (deferred) - the per-launch syncs ARE gone for captured segments (the entries' null-stream device sync is a no-op on a passed stream - verified first-hand: src/kernels/cuda/glimmer_linear.cu:66-72, models/glimmer/kernels/glm_attn.cu:52-57, models/glimmer/kernels/head.cu:46-49 - and no synchronous cudaMemcpy in any segment body), but the plan's two named forms are not done: device-side picks (the split count stays a host policy baked into the cache key; REPORT "Open questions" 1, REPORT:236-240) and the step's host reads off the critical path (the drafter feed and the TP comm's host phase still sync per step at the segment boundaries; REPORT "Open questions" 3, REPORT:244-246). Per the review brief's binding conformance rule a deferred required item is FIX-FIRST whatever the reason; the report discloses both honestly (REPORT:14, REPORT:236-246) and argues they are follow-ups - the manager may re-scope, but as written the clause is not done |
-| Follow QFN's own design (generate.cpp decode graphs + the MTP drafter's re-capture - quote it) | done (the report quotes mtp.cpp:1586-1604's finish_capture, generate.cpp:9498-9509's graphs_stale, graph.cpp:37-46's reset note and session.cpp:598-702's pre/post split, REPORT:22-82; the route follows each - the capture's four moves (glm_mem.cu's capture_begin/end/instantiate/upload + the explicit upload+sync at glm_model.cpp:1462-1465), staleness refused never replayed (the exact GraphKey), the destroy order (drain, execs, streams - ~Impl glm_model.cpp:327-333), the CPU-slice refusal with QFN's pre/post as the named follow-up) |
-| Glimmer's existing tp-stages layout | done (segment_plan walks placement.stages: kSegStage per tp-1 stage, three per layer of each TP stage, the head last - glm_graphs.hpp:109-133, pinned by glm_graphs_test's plan shapes incl. the mixed placement) |
-| Keep greedy byte-identical to no-graph (the switch to compare) | missing on multi-stage TP placements - F1 above. The OFF arm IS byte-identical (verified: the walk's calls pass the same literal values as before - nullptr streams, false graph_stage, splits 0; the pin staging is skipped when graph_stage is false; head_into's refactor reproduces the old loop exactly), and the ON arm is order- and buffer-identical by construction on single-stage / tp-1 placements - but F1 makes the ON arm wrong on TP-source stage boundaries, so the comparison the switch exists for fails there |
-| CPU build + unit tests | done (re-ran first-hand at HEAD: the CPU build up to date, glm_graphs_test 107 checks 0 failed, the report's eight named regression modules at the report's exact counts, the CUDA sm_75 build rc 0, the HIP syntax check rc 0 - details below) |
-| The card A/B (per-card idle at 10 Hz, tok/s solo + 2 chats) is owed - write what it must show | done (REPORT:197-224: the 10 Hz idle booking, the three arms incl. the P40 switch-2 experiment and the streams-only data point, the four must-show requirements incl. parity and the capture-cost question, the prior lanes' stacked card items; none run here - correct, this box has no card) |
-| Commit per part; REPORT-gl-speed-graphs.md | done (72742809f the route, a0b643bba the report; the two merges separate commits) |
+| Base saguaro/q1-int-14u (712723e10); merge saguaro/q1-gl-speed-mmvq + saguaro/q1-gl-speed-tp first | done (8861bc717, a30ae2e9a - lane content preserved: every lane file byte-identical since the merge, spot-checked here (`git diff a30ae2e9a HEAD` over the mmvq/tp lane files: empty), the prior review verified both merges in detail; the only non-models/ deltas in the range are the mmvq lane's reviewed SAGUARO_GLM_MMVQ registration) |
+| Capture the whole decode step as one graph per (batch rows, stage) shape and replay it | done (72742809f + d6f460198: glm_graphs.hpp's segment_plan + GraphKey, glm_model.cpp's capture_segments/run_graph_step - one graph per (member, segment, shape key); single-stage tp-1 = ONE graph (kSegWhole); the key = rows + workspace generation + the segment's split counts + the logits window, compared exactly, never hashed - glm_graphs.hpp:190-203, pinned by glm_graphs_test) |
+| The host syncs removed from the step (device-side picks; the step's host reads move off the critical path) | missing (deferred) - the per-launch syncs ARE gone for captured segments (verified first-hand: the entries' device sync is a no-op on a passed stream, glimmer_linear.cu:66-72 / glm_attn.cu:52-57 / head.cu:46-50, and no synchronous cudaMemcpy in any segment body), but the clause's two named forms are not done - device-side picks (the split count stays a host policy in the key; REPORT Open Q1) and the host reads off the critical path (the drafter feed / TP comm still sync per step at the segment boundaries; REPORT Open Q3) - the coder's own FIX-REPORT.md:133-170 says "NOT DONE (surfaced, not deferred)" with the byte-identity / merged-lane-scope / no-card arguments above. Per the brief's binding rule a deferred required item is FIX-FIRST whatever the reason; the ground is a manager action (re-scope) or needs card access, so it is ALSO in BLOCKED.md |
+| Follow QFN's own design (generate.cpp decode graphs + the MTP drafter's re-capture - quote it) | done (the report's quotes re-verified first-hand against the engine sources: mtp.cpp:1586-1604's finish_capture - begin/end/instantiate/upload+sync; graph.cpp:37-46's reset note ("an exec's destroy BLOCKS") + :48-52's ThreadLocal begin; generate.cpp:9499-9510's graphs_stale ("the captured graphs bake the host bases ... refuse to replay them" + the detour-not-a-restart rule); session.cpp:598-702's pre/post split at :636; the route follows each - the capture's four moves (capture_segments, glm_model.cpp:1455-1492), staleness refused never replayed (the exact GraphKey + ws_gen), the destroy order (drain, execs, streams - ~Impl :326-336), the company rule (three running refusals retire the route, :1519-1530)) |
+| Glimmer's existing tp-stages layout | done (segment_plan walks placement.stages: kSegStage per tp-1 stage, three per layer of each TP stage, the head last - glm_graphs.hpp:113-137; the bind feeds it the placement's stage_tp / stage_layers - glm_model.cpp:857-866; pinned by glm_graphs_test's plan shapes incl. the mixed placement) |
+| Keep greedy byte-identical to no-graph (the switch to compare) | done at the decision level after F1's fix (the boundary now fires on a TP source stage's last sandwich - pinned by test_protocols over TP2 x 2 and the mixed placement; the OFF arm is byte-identical, verified: the bind's route block is skipped when off (glm_model.cpp:857), the direct calls pass the old literals (nullptr/false/0 - e.g. attention(..., nullptr, false, 0) at :1098), the pin staging is skipped when graph_stage is false (:202), ~Impl's teardown is guarded (N4)), and the ON arm replays the same kernels, order and buffers as graphs; the on-card confirmation is the A/B's parity arm - the runner is card-only, the disclosed shape of the lane |
+| CPU build + unit tests | done (re-ran first-hand at HEAD: the CPU build up to date (ninja rc 0), the nine named modules one at a time at the FIX-REPORT's exact counts, the CUDA sm_75 compile build rc 0, the HIP syntax check rc 0, the four hygiene tools rc 0 - details below) |
+| The card A/B (per-card idle at 10 Hz, tok/s solo + 2 chats) is owed - write what it must show | done (REPORT-gl-speed-graphs.md:197-224: the 10 Hz idle booking, the three arms incl. the P40 switch-2 experiment and the streams-only data point, the four must-show requirements incl. parity and the capture-cost question, the prior lanes' stacked card items; none run here - correct, this box has no card) |
+| Commit per part; REPORT-gl-speed-graphs.md | done (72742809f the route, a0b643bba the report, the two merges separate commits; the fix round: d6f460198 / 3fbabc69b / cd1939746 / 4058cacf1 / ce5f3fd1b + FIX-REPORT be55af532) |
 
-Rules checked: none touched (plans/arch-next/SPEC-saguaro.md and SPEC-saguaro.md both absent from the
-worktree - verified; no SPEC rule applies).
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md, SPEC-saguaro.md and ref/SPEC-saguaro.md all
+absent from the worktree - verified; the plan cites no SPEC rule).
 
-## Verified good (no finding)
+## Verified good (no finding) - re-verified first-hand this pass
 
-- **The OFF path is the walk, byte for byte** (glm_model.cpp): the direct-path calls pass the same values the
-  old code passed as literals - `attention(..., nullptr, false, 0)` (:1093), `ffn_card(..., nullptr)`
-  (:1103, :1050 via ffn_with_cpu), `head_into` -> `head_into_member(..., nullptr)` reproducing the old
-  loop's set_device-then-body order (:1156-1181); `graph_stage` false keeps the views_host/plan_host vectors
-  (:1008, :1010); the bind's route block (:843-884) is skipped entirely when the switch is off; the entry
-  syncs no-op on a null stream exactly as before. The only new OFF-path work is unobservable: ~Impl's
-  per-member sync_dev + empty-cache walk (:327-333) and Member's `stream_destroy(nullptr)` no-op (:357-358).
-- **Capture legality**: every entry in a segment body no-ops its device sync when given a stream and issues
-  only kernel launches and cudaMemcpyAsync (verified in glimmer_linear.cu:66-72, glm_attn.cu:52-57 +
-  :310-322/:344-358/:512-514, head.cu:46-49/:121-148; no synchronous cudaMemcpy in any of them) - the
-  ThreadLocal capture (glm_mem.cu's capture_begin) records cleanly; a refusal returns false and the step falls
-  back to the walk (glm_model.cpp:1509-1519, 1613-1620 - QFN's "a detour, not a restart"), three running
-  refusals retire the route (:1511-1516).
-- **The split-count parity holds**: stage_step's nsplits (glm_model.cpp:1267-1270 - max of
-  glimmer_attn_splits_for over the resolved views) is the entry's own step-5 policy over the same views in
-  the same order (glm_attn.cu:516-522), with the same resolution order (plan -> depth bookkeeping -> views,
-  stage_step :1249-1270 vs the entry :495-511); the entry receives the value the key carries, so a replayed
-  graph runs the captured reduction order - "the order is the contract" (glimmer_splitk.hpp) is honoured, and
-  a policy change re-captures (the key compares the split counts exactly, memcmp - glm_graphs.hpp:149-154).
-- **Staleness is refused, never replayed**: grow() bumps ws_gen on every re-base (glm_model.cpp:744-756) and
-  every key carries it; the pinned staging (views_pin/plan_pin, the graph bakes their addresses) re-bases only
-  when m exceeds pin_cap, which only happens through grow() (which bumps ws_gen in the same call) - the carve
-  path's host(m) cannot re-base pins past pin_cap while the route is on, because run_graph_step grows first
-  (:1495) and prefill carves at kReadSub <= the bind's cap (:888-890): no use-after-free path found.
-- **The destroy order is QFN's**: ~Impl drains every member's device, then destroys the execs (whose destroy
-  blocks until its launches completed - graph.cpp:37-46's note), then the members' streams (Member's dtor,
-  :352-359) - glm_model.cpp:327-333.
-- **The protocols between segments keep the walk's order**: kSegTpAttn -> all_reduce(B_Y), kSegTpFfn ->
-  all_reduce(B_DOWN) (:1536-1537) matching the walk's :1095/:1105; the member streams are created blocking
-  (glm_mem.cu's stream_create, not cudaStreamNonBlocking) so the TP/hand-off protocols' legacy-stream copies
-  order on them through the legacy stream's implicit sync - the design glm_mem.hpp's note states; the taps
-  gather keeps the walk's point (before the layer's attention, from the stage's front member - :1287-1294 vs
-  the walk's :1083-1090) and the multi-segment tail drains the tap sources before feed_drafter reads B_TAPS
-  (:1544-1547).
-- **The merges are clean**: both lane tips' content is byte-identical in the merge results (checked per lane:
-  `git diff <merge>^2 <merge>` restricted to the lane's files shows only the other side's base advance); no
-  engines/ or serve/qfn_engine.py change anywhere in the range (the only serve/ + config/ deltas are the mmvq
-  lane's reviewed SAGUARO_GLM_MMVQ registration); the test diffs are purely additive (glm_graphs_test.cpp new,
-  CMake registration additive - no existing test changed, no assertion weakened or flipped anywhere in the
-  range's glimmer tests).
-- **Hygiene**: the switch read (glm_model.cpp:844) sits under models/ - outside both env tools' scan trees
-  (tools/gen_env_switch_table.py:23 `TREES = ("src", "engines")`; check_env_ban.py:85 uses the same TREES -
-  verified) - and both tools re-run rc 0 with the read present (check_env_ban: 3140 reads all allowlisted;
-  gen_env_switch_table --check rc 0); check_non_linux rc 0 (642 entry points, all defined in every backend);
-  tools/glimmer/goldens.py check rc 0; no paths outside the repo in any code (the toolchain paths appear only
-  in the report's prose, as the review brief's own commands name them); no secrets.
-
-## Nits (non-blocking)
-
-- **N1 - glm_graphs.hpp:34-35 says the switch is "registered in serve/env_switches.py and
-  config/env_reads_allow.txt" - it is not** (the read is under models/, outside both tools' scan trees, so
-  there is nothing to register). The REPORT discloses the truth (REPORT:126-131, verified above); the header
-  comment should match it - a future reader will go looking for a registration that does not exist.
-- **N2 - the head segment runs twice per step in every multi-segment plan**: the replay loop launches all
-  segments including the head (glm_model.cpp:1523-1535), then the tail launches the head again "after the
-  drafter's taps have landed" (:1544-1557) - whose own comment says the head "comes last", but it comes
-  twice. Idempotent (same input buffers, same output window, nothing between the two launches touches either
-  - no correctness impact), but the head GEMV is paid twice per decode step in exactly the TP plans this lane
-  is for; the loop should stop before the head.
-- **N3 - kSegTpSandwich's seg_handoff_out runs on every member of the TP stage** (seg_members = the stage's
-  members; glm_model.cpp:1374-1378) while only the front's B_HAND is pushed (handoff_phase :1389) - the other
-  members' staging copies are redundant device work at every boundary (their residuals are identical after the
-  stage's all-reduces, so the result is correct).
-- **N4 - ~Impl's new drain is unconditional** (glm_model.cpp:328-333): a cudaDeviceSynchronize per member at
-  teardown even with the route OFF. Not observable in output, but the OFF path is no longer the literal old
-  code; an `if (graph_route != kGraphsOff)` guard would make it literal (the mmvq review's nit (1) is the
-  same shape on the same principle).
-- **N5 (observation)** - the runner's protocol wiring (the part F1 lives in) has no CPU-pinnable test: the
-  decisions are pinned (glm_graphs_test, 107 checks, real ones - the switch's dark-launch rule, the mode per
-  backend/card, the plan's shapes incl. the mixed placement, the key's exactness, the entry-state sim), but
-  the segment/protocol sequence only runs on a card. That is the lane's disclosed shape (the mmvq/tp lanes'
-  same), and it is why F1 slipped - noted so the fix adds at least a shape-level pin.
+- **The OFF path is the walk, byte for byte** (glm_model.cpp): the switch read (:849) answers kGraphsOff on
+  unset/0/garbage (glm_graphs.hpp:73-78 - the dark-launch rule: an unknown value keeps the walk), the bind's
+  whole route block is skipped when off (:857-889: no streams, no pinned staging, no plan), the direct calls
+  pass the pre-route literals, Work's pin staging is guarded on graph_stage (:202-208) and freed in the dtor
+  (:188-192), and ~Impl's teardown is guarded (N4). The only OFF-path work left is unobservable.
+- **Capture legality**: every segment-body entry no-ops its device sync on a passed stream and issues only
+  launches + cudaMemcpyAsync (the three kernel files re-grepped: no synchronous cudaMemcpy); capture is
+  ThreadLocal (glm_mem.cu's capture_begin, matching QFN's graph.cpp:48-52); a refusal returns false and the
+  step falls back to the walk (glm_model.cpp:1519-1530, 1629-1640 - QFN's detour-not-a-restart), three
+  running refusals retire the route for the model (graphs_dead, a one-line stderr note).
+- **The F1 fix's protocol ordering**: the staging (seg_handoff_out) is on the member's blocking stream, the
+  push (handoff_phase) on the legacy stream - the legacy stream's implicit sync orders the push after the
+  staging, and the destination's seg_handoff_in after the legacy work - the same mechanism the prior review
+  verified for the kSegStage path; the staging trigger (N3's guard) and the push trigger (seg_protocol) are
+  the same condition on the same segment; handoffs[si] is built from the source's front member to every
+  next-stage member (build_handoffs, glm_model.cpp:728-747), matching the push's source and destinations.
+- **The entry-state simulation is consistent with the runner**: seg_xin is set before every segment's
+  capture and replay (glm_model.cpp:1466, 1543); the simulation (glm_graphs.hpp:213-226) flips only at
+  kSegTpSandwich and resets per stage - matching the hand-off's landing state (seg_handoff_in sets B_X,
+  :1335) - and the head reads B_CUR, not xin (:1163), so its simulated entry is irrelevant; pinned by
+  test_entry_xin.
+- **The merges are clean**: lane files byte-identical since the merge (spot-checked: `git diff a30ae2e9a
+  HEAD` over glm_handoff.hpp, glm_tp_comm.hpp, native_mmvq.cu, glm_mmvq.hpp, env_switches.py,
+  env_reads_allow.txt - empty); no engines/ or serve/qfn_engine.py change anywhere in the range (the
+  generated-file rule is not engaged; serve/env_switches.py's +1 is the mmvq lane's reviewed registration,
+  and gen_env_switch_table --check rc 0 confirms it matches the scan); the test diffs are purely additive
+  across the whole range (numstat: every test file N/0 - no existing test changed, no assertion weakened or
+  flipped; glm_graphs_test.cpp is new in the range, extended by F1's pin).
+- **No lock or thread hazard**: the range adds no lock, no thread, no atomic (grepped); the route is driven
+  by the one host thread (do_decode), GlmHandoff / GlmTpComm are lockless (the tp lane's review verified the
+  same); the member streams are per-member objects created at bind and destroyed in Member's dtor.
+- **stdout/stderr**: the route adds two single-line stderr notes on error paths only (the route retired,
+  glm_model.cpp:1523-1526; the step's fallback, :1638) - no stdout print, no interleaving surface.
+- **No paths outside the repo, no secrets**: the toolchain paths appear only in the reports' prose (the
+  review brief's own commands); no code path leaves the worktree; nothing secret in the range.
 
 ## Re-run first-hand (CPU + build only; no GPU touched - no card on this box)
 
-- **CUDA sm_75 build** (nvcc 13.1, `-DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc` +
-  CMAKE_CUDA_ARCHITECTURES=75 verified in the cache): ninja rc 0 in scratch/build-glgraphs-cu; forced a
-  rebuild of the lane's glm_mem.cu + glm_model.cpp under nvcc (scratch/review-build-cu3.log): glm_mem.cu's
-  graph/stream/async-copy API compiles clean for compute_75/sm_75, zero warnings naming any diff file,
-  saguaro-model links (scratch/review-build-cu.log / -cu2.log / -cu3.log). Compile-only - no device touched.
+- **CPU build**: up to date at HEAD (`cmake --build scratch/build-glgraphs` rc 0, "ninja: no work to do").
+- **The nine named test modules, one at a time**, every count matching FIX-REPORT.md's table exactly:
+  glm_graphs_test 153 checks 0 failed (the +46 protocol pins); glimmer_model_test 114/0; glimmer_layout_test
+  150/0 ("wide: tp2 x 2 vs tp4 worst rel 3.09e-07 (bar 1e-05)"); glimmer_kv_tier_test 174/0; glm_tp_layer_test
+  16980 OK; glm_tp_comm_test 537 OK; glm_tp_split_test 112 OK; glimmer_place_test 48/0; glm_mmvq_route_test
+  526/0 (scratch/review2-*.log).
+- **CUDA sm_75 compile build** (nvcc 13.1.115, -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc +
+  CMAKE_CUDA_ARCHITECTURES=75 in scratch/build-glgraphs-cu's cache, `--generate-code=arch=compute_75,
+  code=[compute_75,sm_75]` verified in the ninja DB): forced a rebuild of the lane's two files under nvcc
+  (glm_mem.cu + glm_model.cpp - glm_mem.cu reaches glm_graphs.hpp via glm_mem.hpp): rc 0, zero warnings
+  naming any file of the diff (the ik2_main.cu warnings are pre-existing, that file is outside the diff),
+  saguaro-model links (scratch/review2-build-cu.log / -cu-link.log). Compile-only - no device touched.
 - **HIP syntax check** (the brief's exact command, --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml
   /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16): **rc 0** - "app 2 of 2, engines/qfn 264 of
   264, ggml 56 of 56, models/ 35 of 35, runtime/ 14 of 14, scratch 6 of 6, src/ 192 of 192, tests/ 75 of 75,
-  tools/ 2 of 2 HIP compiles clean for gfx1201" (scratch/review-hip-check.log) - matching the report's claim.
-- **Tests, one at a time** (the report's named set; every count matches the report's table exactly):
-  glm_graphs_test 107 checks 0 failed; glimmer_model_test 114/0; glimmer_layout_test 150/0;
-  glimmer_kv_tier_test 174/0; glm_tp_layer_test 16980 OK; glm_tp_comm_test 537 OK; glm_tp_split_test 112 OK;
-  glimmer_place_test 48/0; glm_mmvq_route_test 526/0. The CPU build is up to date at HEAD (ninja: no work to
-  do).
+  tools/ 2 of 2 HIP compiles clean for gfx1201" (scratch/review2-hip-check.log) - models/ 35 of 35 carries
+  glm_mem.cu's HIP path, so the graph API compiles for gfx1201.
 - check_env_ban rc 0 (3140 reads, all in the allowlist, 2283 pairs); gen_env_switch_table --check rc 0;
-  check_non_linux rc 0 (642 entry points); tools/glimmer/goldens.py check rc 0
-  (scratch/review-env-ban.log, review-env-table.log, review-non-linux.log, review-goldens.log).
-- **GPU left to the manager** (none run here, as the report books - REPORT:226-232): the card A/B (the plan's
-  owed measurement - note F1 above says its parity arm will fail on TP2 x 2 until F1 is fixed),
-  glm_mmvq_device_test on a T4 + a P40 (glimmer-device, returns 77 with no card), and the merged walk's
-  on-card parity runs (glimmer_model_test / glimmer_layout_test / glimmer_kv_tier_test on a card).
+  check_non_linux rc 0 (642 entry points, all defined in every backend) (scratch/review2-env-ban.log,
+  review2-env-table.log, review2-non-linux.log).
+- **GPU left to the manager** (none run here, as the report books - REPORT-gl-speed-graphs.md:226-232,
+  FIX-REPORT.md:244-255): the card A/B (the plan's owed measurement - with F1 fixed, its parity arm should
+  now hold on TP2 x 2 and the other TP-source layouts; before F1 it would have failed there),
+  glm_mmvq_device_test on a T4 + a P40 (glimmer-device, SKIP_RETURN_CODE 77 - it declines with no card), and
+  the merged walk's on-card parity runs (glimmer_model_test / glimmer_layout_test / glimmer_kv_tier_test on a
+  card).
 
 ## Process
 
-REVIEW-RESULT.md is the only file written and committed (named-path add -f past the shared
-.git/info/exclude entry, the house pattern); no code edited; no BLOCKED.md (every required check ran here -
-the FIX-FIRST ground, F1, is a coder-fixable code bug, not a manager action / missing tool / scope decision);
-relative paths only (the two toolchain paths are the brief's own, used as given); scratch/ for every log;
-no cd / cd .., no git stash, no pkill -f / pgrep -f; no git add -A; no sub-agents; tests run one at a time;
-no GPU work (no CUDA/HIP test binary run, no engine, no nvidia-smi - the CUDA build is compile-only); no
-Co-Authored-By / Claude-Session / Assisted-by lines; nothing pushed.
-
----
+REVIEW-RESULT.md and BLOCKED.md are the only files written and committed (named-path `git add -f` past the
+shared exclude, the house pattern); no code edited; the prior review's text is superseded here and preserved
+in git (cb173d7bd); relative paths only (the two toolchain paths are the brief's own, used as given);
+scratch/ for every log; no cd / cd .., no git stash, no pkill -f / pgrep -f; no git add -A; no sub-agents;
+tests run one at a time and only the modules the report names; no GPU work (no CUDA/HIP test binary run, no
+engine, no nvidia-smi - the CUDA build is compile-only, the HIP check compiles for gfx1201 without a card);
+no Co-Authored-By / Claude-Session / Assisted-by lines; nothing pushed (the manager pushes).---
 
 The two merged lanes' reviews follow, in merge order (unchanged from a30ae2e9a).
 
