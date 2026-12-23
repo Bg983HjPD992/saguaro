@@ -15,6 +15,10 @@
 // rows, attn_output's and ffn_down's columns) - the planner chooses the pair, the cut gathers whole
 // blocks, the pair's greedy output is the single card's; the split head's Q6_K rows under the layer split -
 // bit-identical to the single card's.
+//
+// Arm 4 (the booking): every block's tp_split divides by tp, and the column-cut tensors' member gather
+// (cut_cols, row_bytes at the member's width) times tp is the tensor's whole bytes exactly - the booking
+// counts the cut bytes exactly as cut_* uploads them.
 #include "nemochonk/model/nc_model.hpp"
 #include "nemochonk/ref/fixture.hpp"
 
@@ -283,6 +287,50 @@ int main() {
             const Out ref = script(m1, tok, "aligned single (head)");
             const Out o = script(m, tok, "layer split, Q6_K head");
             CHECK(same(o, ref), "the layer split: the single-card logits bit for bit");
+        }
+
+        // ---- PLAN-nc-tp-col-cut item 5: the booking counts the cut bytes exactly as cut_* uploads them,
+        // for these types.  Every block's tp_split divides by tp (stage_need's member share - its ceil -
+        // is exact), and the column-cut tensors' member gather (cut_cols: row_bytes at the member's
+        // width, whole rows) times tp is the tensor's whole bytes exactly - the share price()'s tp_split
+        // counts and the cut uploads.  The split head's rows: head_w is row_bytes * rows, so head_on's
+        // per-stage part is exact for the Q6_K head too.
+        {
+            sm::ModelConfig cfg;
+            cfg.pack = nemochonk::ref::fixture("tiny-tp-kq.blk.gguf");
+            const loader::Loaded L = loader::load(cfg.pack, "", "", "");
+            const NcCosts costs = price(L);
+            const int64_t tp = 2;
+            int n_col = 0, n_split = 0;
+            for (const auto& [name, ti] : L.tensors) {
+                if (name.rfind("blk.", 0) != 0) continue;
+                const size_t dot = name.find('.', 4);
+                const int bi = std::stoi(name.substr(4, dot - 4));
+                if (bi >= (int) L.geo.blocks.size() || L.geo.blocks[(size_t) bi].mtp) continue;
+                const loader::Block& b = L.geo.blocks[(size_t) bi];
+                if (!tp_split_tensor(b.mixer, name, *ti, L.geo.gdp_qk_heads)) continue;
+                ++n_split;
+                const uint64_t whole = tensor_bytes(*ti);
+                CHECK(whole % (uint64_t) tp == 0, "%s: the whole %llu B divides by tp", name.c_str(),
+                      (unsigned long long) whole);
+                if (!name.ends_with("attn_output.weight") && !name.ends_with("ffn_down.weight")) continue;
+                ++n_col;
+                const int64_t in = (int64_t) ti->shape.at(0);
+                const int64_t out = (int64_t) (ti->elements() / (uint64_t) in);
+                CHECK(moe::col_cut_ok(ti->type, in, 0, in / tp), "%s: the member's range is cuttable", name.c_str());
+                const uint64_t member = (uint64_t) moe::row_bytes(ti->type, (size_t) (in / tp)) * (uint64_t) out;
+                CHECK(member * (uint64_t) tp == whole,
+                      "%s: the member's gather %llu B x tp == the whole %llu B", name.c_str(),
+                      (unsigned long long) member, (unsigned long long) whole);
+            }
+            CHECK(n_split > 0 && n_col > 0, "the pack's split tensors: %d, the column-cut ones %d", n_split, n_col);
+            for (const NcBlockCost& b : costs.blocks)
+                if (!b.mtp)
+                    CHECK(b.tp_split % (uint64_t) tp == 0, "block %d: tp_split %llu divides by tp", b.block,
+                          (unsigned long long) b.tp_split);
+            CHECK(costs.head_type == moe::kTypeQ6_K && costs.head_rows > 0 &&
+                      costs.head_w % (uint64_t) costs.head_rows == 0,
+                  "the Q6_K head's rows are whole at row_bytes (head_on's part is exact)");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: exception %s\n", e.what());
