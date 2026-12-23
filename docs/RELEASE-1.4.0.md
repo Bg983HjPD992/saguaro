@@ -3,18 +3,22 @@
 1.4 replaces the 1.3 line. Its main change is how memory is handled: a conversation that needs more memory waits for
 it instead of being refused, and a setup that asks for more than the machine has gets a warning instead of a stop.
 
-To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
+To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro. Use this command for the first update to 1.4:
+`git pull` and the dashboard's Update button do not work from a folder on the branch `main`
+([why, and what to do if the update stops](UPGRADING-1.4.md#if-the-first-update-stops)).
 
 ## What is new
 
+- **Two new models: NemoChonk Nano and Muse Glimmer 1.5 30B.** [NemoChonk Nano](models/nemochonk.md) is Mistral 5's 95B
+  mixture-of-experts model, [Muse Glimmer](models/glimmer.md) is Meta's dense 30B. Both run on NVIDIA and AMD, on a new
+  shared engine program, `saguaro-model`. There is no Mac version. They are text only for now and not fully tuned yet.
+  The setup offers published files for both, shows the size of each and says whether it fits your PC: pick one in the
+  model list, or run `./saguaro.sh --setup --model nemochonk` or `--model glimmer`. The setup shows the licence notice
+  before the download.
 - **Memory.** When the Qwen engine loads, it works out what your context and your number of parallel answers need on
   each card and in RAM. If the machine is short, it says what is missing and which context fits, and loads anyway.
   While it runs, a conversation that needs more room waits while the expert cache and idle conversations give some
   back. Answers get slower instead of failing. An error for lack of memory is the last resort.
-- **Two new models, text only for now.** [NemoChonk](models/nemochonk.md) (Mistral 5 Nano) and
-  [Muse Glimmer 1.5 30B](models/glimmer.md) run on a new shared engine program, `saguaro-model`, on NVIDIA and AMD.
-  There is no Mac version. Neither is fully tuned yet. NemoChonk Nano (MXFP4) on 4x Tesla T4 writes 19.9 tokens/s
-  with one chat and no drafting, and reads a 512-token prompt at 143 tokens/s. Glimmer has no measured speed yet.
 - **A list of settings.** `config/settings.toml` names every user setting with its type, default and range. Your
   options and config keys from 1.3.x work as before; keep using them. The newer settings go into the config's
   `"settings"` block. [SETTINGS-TOML.md](SETTINGS-TOML.md) says which goes where. An API key, address or list of
@@ -29,7 +33,10 @@ To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
   memory share free. If the config asks for a larger expert area, the engine makes it smaller and says so in the log:
   on an M2 Max with 32 GB, 14.4 GB becomes 12.79 GB. Measured on that Mac with Qwen4-35B-A3B UD-Q4_K_XL and
   2K-token prompts: two chats at once write 27.6 tokens/s together (1.3.13: 28.1), one chat 25.0 (1.3.13: 24.6).
-- **Pictures do not wait.** A question with a picture no longer waits until a running text answer has ended.
+- **Pictures.** A question with a picture no longer waits until a running text answer has ended. With the Qwen models, a
+  chat that holds pictures continues where it left off instead of reading everything again each turn.
+- **The Mac engine ends with its server.** When the server was killed or crashed, the engine kept running and held its
+  memory. Now it ends too.
 
 ## Before you update
 
@@ -39,8 +46,10 @@ To upgrade from any 1.3.x, run `./saguaro.sh --update` and restart Saguaro.
    `var/models/<model>/sessions` first.
 2. **On the Mac all saved conversations start fresh.** The older files can hold the wrong positions, so the first
    start of 1.4.0 deletes them.
-3. **Some switches are settings now.** 18 `SAGUARO_*` switches from 1.3.11 no longer work. A start names the ones you
-   still set. Look up the new name in [UPGRADING-1.4.md](UPGRADING-1.4.md#switches-that-are-settings-now).
+3. **Some switches are settings now.** 24 `SAGUARO_*` switches of 1.3.11 to 1.3.13 are keys in the config's `"settings"`
+   block. `--update` moves them there, names each one and keeps a copy of the config. If you set them outside the config,
+   in your shell or a service file, move them yourself: 18 of them no longer work there.
+   [The list](UPGRADING-1.4.md#switches-that-are-settings-now).
 4. **Card holds on Linux need one step as root,** so that every user's hold counts. The setup does it when it runs as
    root. Otherwise put the line `d /run/saguaro 1777 root root -` in `/etc/tmpfiles.d/saguaro.conf` and run
    `sudo systemd-tmpfiles --create /etc/tmpfiles.d/saguaro.conf`. Without it, only your own holds and root's count.

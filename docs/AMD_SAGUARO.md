@@ -15,6 +15,9 @@ measured figures of every machine, this one among them, are on one screen: [SPEE
 | Hy4-Flash | `saguaro-hy4` (`maya-hy4`) | builds and runs on an RX 9070 XT (gfx1201): Maya-S IQ2_S answers at 19.3 tok/s writing, 377 reading an 8K prompt, its K/V reserved whole at the load (the growing K/V refused prompts past ~6K tokens - SAGUARO_HY4_KV_VRAM_ELASTIC=1 to try it); the setup offers it (`--model hy4-flash-maya-s`, the engine's own card split at a 32K context), the vision tower's FP16 fallback picked per card (BF16 GEMMs need matrix BF16: gfx906 and RDNA 1 / 2 run them in FP16); it stays offered as a choice, not the recommendation (`HY4_AMD_RECOMMENDED` in `saguaro.py`) |
 | Inkling 2 Mini | `saguaro-ik2` | builds and runs on an RX 9070 XT (gfx1201, ROCm 7.1): UD-Q4_K_XL on the offload path about 71 tok/s, every serve check incl. pictures passes; the setup recommends it for one 16-23 GB RDNA 3 / 4 card where no Qwen3.8-Flash-Next quant runs there (a 16 GB card with 96 GB of RAM gets Qwen3.8-Flash-Next in UD-Q4_K_XL); its files question offers unsloth's GGUF and Strata's SQ-20 / SQ-15 / SQ-10 packs |
 | Ling-3.2-air | `saguaro-ling` (`maya-ling`) | builds and runs on an RX 9070 XT (gfx1201; since 1.2.8): Maya-S at 32K read a 2K prompt at ~1800 tok/s and wrote 37.5 tok/s; its K/V grows on ROCm's virtual memory - [below](#ling-32-air) |
+| ERNIE-5.5-Flash | `saguaro-ds4`, DeepSeek's engine | builds, and the setup offers it; the README lists it as run on an RX 9070 XT. No speed measured on AMD yet |
+| NemoChonk Nano | `saguaro-model` | builds, and the setup offers it (`--model nemochonk`), text only; not measured on AMD yet |
+| Muse Glimmer 1.5 30B | `saguaro-model` | builds, and the setup offers it (`--model glimmer`), text only; not measured on AMD yet |
 
 `./saguaro.sh --check` on an AMD PC lists the same. Report how a model runs on your card in an
 [issue](https://github.com/ksanislo/saguaro/issues).
@@ -602,5 +605,5 @@ RAM tier; the prompt speeds above were measured there.
 
 
 ### Confirmed working 
--  Test host: RX 7900 XT 20 GiB, Ryzen 9 7900X, 96 GB installed DDR5, decokerized Ubuntu Linux, system ROCm 7.2.4, Saguaro base v1.1.46 (`3589d6f`). 
+-  Test host: RX 7900 XT 20 GiB, Ryzen 9 7900X, 96 GB installed DDR5, non-Docker Ubuntu Linux, system ROCm 7.2.4, Saguaro base v1.1.46 (`3589d6f`).
 - Model : Maya-S24, 1M context

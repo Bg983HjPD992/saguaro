@@ -12,7 +12,7 @@ What to know first:
 
 - **Text only for now.** The model itself can read pictures. Saguaro refuses them for this model.
 - **NVIDIA and AMD.** There is no Mac version.
-- **Not fully tuned yet.** Only Nano on four Tesla T4 cards has a measured speed ([below](#speed)).
+- **Not fully tuned yet.** Speed figures for the release are not published yet.
 - **An extra model.** It is no PC's default. Pick NemoChonk in the setup's model list, or run
   `./saguaro.sh --setup --model nemochonk`.
 
@@ -33,7 +33,7 @@ file that is too big gives a warning and asks you to confirm.
 
 | File | From | Size | |
 | --- | --- | ---: | --- |
-| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 53.4 GB | first screen; the one measured below |
+| MXFP4 | [ggml-org](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 53.4 GB | first screen |
 | Q2_K | ggml-org | 44.2 GB | first screen; part of the experts in Q2_K |
 | UD-Q2_K_XL | [unsloth](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) | 38.3 GB | under "more published files", the smallest |
 | UD-Q3_K_XL | unsloth | 49.9 GB | under "more published files" |
@@ -57,14 +57,6 @@ For Nano:
 | --- | ---: | ---: | --- |
 | K/V | 4,752 B | 4.98 GB | the newest part in VRAM, the rest in RAM |
 | Search keys | 1,188 B | 1.25 GB | VRAM |
-
-## Speed
-
-| Model and file | Hardware | Conditions | Writing | Reading |
-| --- | --- | --- | ---: | ---: |
-| Nano, MXFP4 | 4x Tesla T4 | one chat, no drafting, 1.4.0 before release | 19.9 tokens/s | 143 tokens/s (a 512-token prompt) |
-
-All experts were in VRAM. No other machine and no other file has been measured, and there is no figure for Flash.
 
 ## Thinking and sampling
 
