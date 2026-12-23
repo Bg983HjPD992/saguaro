@@ -205,6 +205,16 @@ from 1.3.x. The full upgrade list - every old name and its new one - is
 The 1.4 prereleases: the 1.4 rework, with no intended change in how a model answers. Test releases for the gates
 on every host, not release candidates.
 
+**Fixed since rc1**
+- `--update` moves the renamed env switches into the config's settings block (GitHub #34): 1.4 turned the
+  1.3.11's spec-pipe and P40 env switches and the 1.3.12/1.3.13's six into settings keys and dropped their
+  env reads, so a config still carrying `SAGUARO_SPEC_PIPE=1` lost the switch silently (-15..-29 % decode on
+  the two-card P40 layer split). The update now converts each such value to the settings key's type and
+  writes it under the key (`[ok] <config>: SAGUARO_X=v -> settings.x = v`), drops the env names 1.4 deleted
+  with no setting, and keeps a value the settings block already sets - one line per key, the config's old
+  copy kept beside it. The rename table is read from `config/settings.toml` itself, never hand-copied
+  (`tools/migrate_renamed_env.py`).
+
 **Fixed since beta.16**
 - A prompt read or an answer pausing about half a second to a second, once a minute, with one card sitting idle:
   something on the host reading PSS or `/proc/<pid>/smaps` of the engine's process (Proxmox's ksmtuned runs
