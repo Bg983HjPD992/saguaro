@@ -378,10 +378,10 @@ class QfnAdmissionReads(unittest.TestCase):
             self.assertEqual(stat.read_pos, 438)              # prompt - reused, exactly
             self.assertEqual(svc._read_counted(stat), 438)    # the engine-total window saw the same
             t[0] += 2.0
-            # PLAN-f8: the live figure is the per-second sample of the tokens that landed - 438 over the
-            # 2 s since the steps booked - and that sample is the peak (no minimum gate any more)
-            self.assertAlmostEqual(svc._prefill_tok_s(), 438 / 2.0, places=3)
-            self.assertAlmostEqual(svc.totals["peak_prefill"]["tok_s"], 438 / 2.0)
+            # the live figure is the tokens that landed over the engine's own time for them (the lines' own 44.2),
+            # and that sample is the peak (no minimum gate any more)
+            self.assertAlmostEqual(svc._prefill_tok_s(), 438 / 9.897, places=3)
+            self.assertAlmostEqual(svc.totals["peak_prefill"]["tok_s"], 44.3)
 
     def test_provisional_steps_never_count_as_reads_they_may_be_positions(self):
         # a BRP line is the read's start (its position may count from the prompt's start): a delta of 0 leaves
@@ -813,7 +813,7 @@ RDONE
             rows = {e["id"]: e for e in svc.metrics()["live"]["conversations"]}
             er, ew = rows[r.conv.id], rows[w.conv.id]
             self.assertEqual(er["state"], "reading")
-            self.assertEqual(er["turn"]["prefill_tok_s"], 1000.0)   # ITS own per-second sample, not a stale row
+            self.assertEqual(er["turn"]["prefill_tok_s"], 500.0)   # ITS own rate (1000 in 2000 ms), not a stale row
             self.assertEqual(ew["state"], "writing")
             self.assertIsNone(ew["turn"]["prefill_tok_s"])         # (its answer is written: no read rate)
 
