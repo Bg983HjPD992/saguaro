@@ -23,9 +23,8 @@
 # maintainers' cards (CONTRIBUTING.md), as they are for every workflow here.
 name: windows
 
+# By hand only (Actions tab, or gh workflow run): every push started it and mailed its failures.
 on:
-  push:
-    branches: [main, saguaro/dev]
   workflow_dispatch:
 
 permissions:
