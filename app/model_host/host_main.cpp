@@ -49,7 +49,7 @@ struct ArchFamily {
 constexpr ArchFamily kArchFamily[] = {{"nemochonk", "nemochonk"}, {"muse-glimmer", "glimmer"}};
 
 // The host's RAM, bytes (the machine's facts): sysconf's product on POSIX, GlobalMemoryStatusEx on Windows -
-// the same figure engines/qfn's total_physical_memory reads (strata/platform/memory.cpp).
+// the same figure engines/qfn's total_physical_memory reads.
 uint64_t total_ram_bytes() {
 #if defined(_WIN32)
     MEMORYSTATUSEX ms{};
