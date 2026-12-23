@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import saguaro as SG  # noqa: E402
 import settings_schema as SS  # noqa: E402
-from tools.test_update_cli import HAVE_GIT, FakeInstall, head  # noqa: E402
+from tools.test_update_cli import HAVE_GIT, FakeInstall, head, sh  # noqa: E402
 
 SECRET = "sk-do-not-show-7f3a"
 
@@ -138,6 +138,23 @@ class Update(Base):
         note = (inst.root / SG.UPDATE_BLOCKED).read_text()         # (the running server's /health shows it)
         self.assertIn("api_key", json.loads(note)["shortfall"])
         self.assertNotIn(SECRET, said + note)
+
+    def test_a_refused_update_of_a_run_that_recorded_no_ref_still_puts_the_checkout_back(self):
+        """(The rc2-upgrade-rehearsal's settings-conn case from a v1.3.13 install: a pre-1.4 first run moves the
+        checkout and re-execs, but records no ref (SAGUARO_UPDATE_FROM is newer) - the refused update would leave
+        the checkout on the new ref, the old version unable to start, against the run's own promise.  The re-exec'd
+        run reads the ref the update started from from the reflog - the entry before its own checkout - and puts
+        the checkout back, as a run that recorded the ref does.)"""
+        inst = FakeInstall(self.d / "prod")
+        sh(inst.root, "checkout", "-q", "v1.0.1")                   # (the first run's checkout: the reflog's newest move)
+        cfg = json.loads(inst.configs["ds4"].read_text())
+        inst.configs["ds4"].write_text(json.dumps({**cfg, "settings": {"api_key": SECRET}}))
+        with patch.dict(os.environ, {"SAGUARO_UPDATE_REEXEC": "1"}):
+            rc, built, said = self.update(inst)
+        self.assertEqual((rc, built), (1, []))
+        self.assertEqual((inst.root / "VERSION").read_text().strip(), "1.0.0")   # (the checkout went back)
+        self.assertIn("saguaro-ds4.json: this version does not start with it", said)
+        self.assertIn("the checkout is back where it was", said)
 
     def test_a_block_with_other_keys_does_not_stop_it(self):
         inst = FakeInstall(self.d / "prod")

@@ -468,6 +468,43 @@ class UpdateOnAFakeInstall(unittest.TestCase):
         self.assertEqual((rc, inst.configs["glm"].read_text()), (0, before))
         self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
 
+    def test_a_config_whose_only_env_keys_are_kept_is_still_reported(self):
+        """(The rc2-upgrade-rehearsal's unknown-key and tail-skip cases: a config carrying only keys both
+        migrations keep - an unknown switch and a tail skip the engines still read - used to go through --update
+        in silence (the report lived inside the "the config was rewritten" branch), against both migrations'
+        "kept AND reported" rule.  The keeps are reported whatever the config's fate: the line names every kept
+        key and why it stays, the config is untouched (no rewrite, no .bak), and a second update reports the
+        same and changes nothing.)"""
+        inst = FakeInstall(self.tmp / "prod-keeps", models=("glm",))
+        cfg = {"exe": str(inst.exe["glm"]), "gpu": [0], "model_name": "glm",
+               "env": {"SAGUARO_NO_SUCH_SWITCH": "7", "SAGUARO_ROUTE_TAIL_SKIP": "1"}}
+        inst.configs["glm"].write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        original = inst.configs["glm"].read_text()
+        import contextlib
+        says = []
+
+        def run():
+            with contextlib.ExitStack() as stack:
+                for p in inst.patches([]):
+                    stack.enter_context(p)
+                stack.enter_context(
+                    patch.object(SG, "say", side_effect=lambda *a: says.append(" ".join(map(str, a)))))
+                stack.enter_context(patch.object(SG, "ok"))
+                stack.enter_context(patch.object(SG, "warn"))
+                return SG.do_update(inst.args())
+
+        rc = run()
+        self.assertEqual(rc, 0)
+        self.assertEqual(inst.configs["glm"].read_text(), original)             # (kept: the config is untouched)
+        self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*")), [])  # (nothing rewritten: no .bak)
+        line = ("2 env key(s) kept, reported: SAGUARO_NO_SUCH_SWITCH=7 (no home yet); "
+                "SAGUARO_ROUTE_TAIL_SKIP=1 (no home yet)")
+        self.assertTrue(any(line in x for x in says), says)
+        says.clear()
+        self.assertEqual(run(), 0)                                              # (and again: the same report)
+        self.assertEqual(inst.configs["glm"].read_text(), original)
+        self.assertTrue(any(line in x for x in says), says)
+
     def test_a_renamed_env_switch_moves_into_the_settings_block_and_reports(self):
         """(D-063 / GitHub #34's do_update wiring: a 1.3.13 P40 config carrying the plan's env block -
         SAGUARO_SPEC_PIPE=1, SAGUARO_P40_EXPERT=1, SAGUARO_SM61_DENSE_MMQ=1 and one dead name - has every
@@ -1506,6 +1543,35 @@ class UpdateAsidesStaleShadows(unittest.TestCase):
         self.checkout()
         with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)):
             self.assertEqual(SG.stale_shadows(), [])
+
+    def test_an_untracked_file_the_ref_tracks_moves_aside_before_the_checkout(self):
+        """(The rc2-upgrade-rehearsal's step 4 collision: a stale untracked file under the NEW folder names -
+        a copy-in deploy's leftover - sits at a path the ref tracks: `git checkout` aborts with git's "would be
+        overwritten" list (not among git's last lines, so the run showed "Aborting" and nothing the user could
+        act on), and a re-run aborts the same way.  The leftover goes aside BEFORE the checkout, by
+        stale_shadows' own rule: kept, never deleted, one line naming it.)"""
+        # (the ref adds the header the install's leftover will sit at - the rename's shape: the old tree tracks
+        #  include/maya/, the new one include/saguaro/, and a deploy left new-name files untracked)
+        (self.root / "include" / "saguaro" / "core").mkdir(parents=True)
+        (self.root / "include" / "saguaro" / "core" / "pinned.hpp").write_text("// the ref's own header\n")
+        (self.root / "VERSION").write_text("1.0.2\n")
+        sh(self.root, "add", "-A")
+        sh(self.root, "commit", "-m", "1.0.2")
+        sh(self.root, "tag", "-a", "v1.0.2", "-m", "v1.0.2")
+        sh(self.root, "checkout", "-q", "v1.0.0")               # (the install back at the old release)
+        (self.root / "include" / "saguaro" / "core").mkdir(parents=True)
+        (self.root / "include" / "saguaro" / "core" / "pinned.hpp").write_text("// STALE copy-in leftover\n")
+        with patch.object(SG, "ROOT", self.root), patch.object(SG, "say", lambda m="": self.lines.append(m)), \
+                patch.object(SG, "ok"), patch.object(SG, "warn"):
+            ref = SG.checkout_ref("v1.0.2")
+        self.assertEqual(ref, "v1.0.2")
+        self.assertEqual(head(self.root), "v1.0.2")
+        self.assertEqual((self.root / "include" / "saguaro" / "core" / "pinned.hpp").read_text(),
+                         "// the ref's own header\n")             # (the ref's own file is in place)
+        self.assertEqual((self.aside() / "include" / "saguaro" / "core" / "pinned.hpp").read_text(),
+                         "// STALE copy-in leftover\n")           # (the leftover, kept byte for byte)
+        moved = [ln for ln in self.lines if ln.strip().startswith("moved ")]
+        self.assertTrue(any("include/saguaro" in ln for ln in moved), moved)
 
     def test_the_real_gitignore_keeps_the_aside_folders_out_of_status(self):
         """(The aside folders are kept, not source: the tree's .gitignore keeps them out of git status, so a

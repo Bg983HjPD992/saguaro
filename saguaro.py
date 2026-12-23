@@ -4461,6 +4461,15 @@ def stale_shadows(dry: bool = False) -> list[str]:
                 break
     if not moves:
         return []
+    return _aside_moves(moves, dry)
+
+
+def _aside_moves(moves: list[tuple[str, str]], dry: bool) -> list[str]:
+    """The moves stale_shadows and the checkout's conflict pass share: each (path, why) unit goes into
+    ROOT/.update-aside-<date>/ at its own relative path - a same-day earlier run's copy of the same path takes a
+    .1 suffix - kept, never deleted, one line per move naming it and where it is kept.  dry lists the same
+    subjects and moves nothing (the --check run's list).  Returns the relative paths moved (or, dry, that would
+    move)."""
     aside = ROOT / f".update-aside-{time.strftime('%Y-%m-%d')}"
     units: dict[str, str] = {}                     # the path that moves -> the reason (a leftover folder goes
     for unit, why in moves:                        #  whole: its first file's reason names the move)
@@ -4488,6 +4497,41 @@ def stale_shadows(dry: bool = False) -> list[str]:
     return out
 
 
+def aside_checkout_conflicts(ref: str) -> list[str]:
+    """The checkout's half of update-stale-shadow, BEFORE the checkout (the rc2-upgrade-rehearsal's step 4): an
+    untracked file the ref tracks stops `git checkout` ("would be overwritten by checkout", the file list not
+    among git's last lines the run can show) - and a re-run stops the same way, with nothing the user can act on.
+    They are the same leftovers stale_shadows moves after the checkout - a copy-in deploy's stale tree, a
+    hand-made install - under the old or the new folder names; the ones the checkout itself trips over go aside
+    before it, by the same rule: kept, never deleted, one line per move.  Never dry: the checkout is not a dry
+    run's (--setup --check --ref has always checked the ref out)."""
+    o = _git(ROOT, "ls-files", "--others", "--exclude-standard", "-z")
+    if o.returncode:
+        return []                                  # (git can't list: the checkout's own error names it below)
+    untracked = [p for p in o.stdout.split("\0") if p]
+    if not untracked:
+        return []
+    t = _git(ROOT, "ls-tree", "-r", "--name-only", "-z", ref)
+    if t.returncode:
+        return []
+    at_ref = {p for p in t.stdout.split("\0") if p}
+    hits = [p for p in untracked if p in at_ref]
+    if not hits:
+        return []
+    r = _git(ROOT, "ls-files", "-z")               # (the folder's own tracked files: _aside_unit's rule - a
+    tracked = [p for p in r.stdout.split("\0") if p] if r.returncode == 0 else []   #  folder with tracked
+    tracked_dirs = set()                           #  files stays, the file alone moves)
+    for f in tracked:
+        d = f.rsplit("/", 1)[0] if "/" in f else ""
+        while d:
+            tracked_dirs.add(d)
+            d = d.rsplit("/", 1)[0] if "/" in d else ""
+    moves = [(_aside_unit(p, tracked_dirs, ""),
+              f"an untracked leftover the checkout would overwrite (the ref {ref[:12]} tracks it)")
+             for p in hits]
+    return _aside_moves(moves, False)
+
+
 def checkout_ref(ref: str | None, dry: bool = False) -> str:
     """The git half of --update (and of --setup --ref: a beta / development branch sets up exactly like a release,
     the owner's rule - only the ref differs): refuse a folder changed by hand, fetch, check out the ref (default:
@@ -4513,6 +4557,10 @@ def checkout_ref(ref: str | None, dry: bool = False) -> str:
     ref = ref or latest_release_tag(ROOT)
     if not ref:
         fail("this repository has no release tag to update to", f"pass one: {ME} --update --ref <tag|branch|commit>")
+    # (update-stale-shadow's checkout half: an untracked file the ref tracks - a copy-in deploy's leftover under
+    #  the old or the new folder names - stops the checkout with git's "would be overwritten" abort, and a re-run
+    #  stops the same way; they go aside before the checkout, by stale_shadows' own rule)
+    aside_checkout_conflicts(ref)
     r = _git(ROOT, "checkout", ref)
     if r.returncode:
         fail(f"could not check out {ref}: {_git_last(r.stderr)}", f"check the ref (a tag, branch or commit) and run "
@@ -5137,6 +5185,15 @@ def do_update(a) -> int:
     # re-exec'd run reads it from the environment (its own HEAD is already the new ref); None when HEAD has not
     # moved, and so there is nothing to put back
     prev_ref = os.environ.pop("SAGUARO_UPDATE_FROM", None) or None
+    # (a pre-1.4 first run moves the checkout and re-execs, but records no ref (SAGUARO_UPDATE_FROM is newer): a
+    #  config this version refuses, or a plan that does not fit, would leave the checkout on the new ref with the
+    #  old version unable to start - the run's own promise is that the old version keeps starting.  This run IS
+    #  that re-exec (SAGUARO_UPDATE_REEXEC), and the first run's checkout is the reflog's newest HEAD move, so
+    #  the entry before it names the ref the update started from.)
+    if prev_ref is None and os.environ.get("SAGUARO_UPDATE_REEXEC"):
+        r = _git(ROOT, "rev-parse", "--verify", "--quiet", "HEAD@{1}")
+        if r.returncode == 0 and r.stdout.strip() and r.stdout.strip() != running:
+            prev_ref = r.stdout.strip()
     # (update-stale-shadow: --check lists the untracked leftovers the checkout would move aside instead of moving
     #  them; the rest of this run goes on as it always has - --update --check has always run the update's build
     #  half.  getattr: the test drives of do_update build their args without the flag)
@@ -5257,20 +5314,17 @@ def do_update(a) -> int:
                 ok(f"{p.name}: Turbo is available for this model at {turbo_registry.label(turbo_registry.level_of(cfg))} "
                    "(the config's settings.turbo says so now; the sidecar beside it is kept)")
             if ren:
-                for ch in ren_changes:                 # (the config's own env order; keeps are reported too -
-                    if ch.action == "move":            #  a value that is not the schema's type stays in env
+                for ch in ren_changes:                 # (the config's own env order; the keeps are reported
+                    if ch.action == "move":            #  below, whether or not the config was rewritten)
                         ok(f"{p.name}: {ch.key}={ch.value} -> settings.{ch.target} = {ch.detail}")
                     elif ch.action == "already":
                         say(f"{p.name}: {ch.key}={ch.value}: settings.{ch.target} is already set "
                             f"(= {ch.detail}) - the settings value wins; the env entry is dropped")
                     elif ch.action == "drop":
                         warn(f"{p.name}: {ch.key}={ch.value} dropped (no 1.4 setting)")
-                    elif ch.action == "keep":
-                        warn(f"{p.name}: {ch.key}={ch.value} kept in env: {ch.detail}")
             if live:
                 dropped = [c for c in live_changes if c.action == "drop"]
                 moved = [c for c in live_changes if c.action == "move"]
-                kept = [c for c in live_changes if c.action == "keep"]
                 parts = []
                 if dropped:
                     parts.append("the tuning table already gives " +
@@ -5281,9 +5335,17 @@ def do_update(a) -> int:
                 ok(f"{p.name}: {'; '.join(parts)} - out of the config's env (the engines set the same values "
                    "themselves; a switch you set is kept whatever it is, so nothing here changes an answer; "
                    "the config's old copy is kept beside it)")
-                if kept:
-                    say(f"{p.name}: {len(kept)} env key(s) kept, reported: " +
-                        "; ".join(f"{c.key}={c.value} ({c.short_reason()})" for c in kept))
+        # (the kept keys are reported whether or not the config was rewritten: a config carrying only keys the
+        #  migrations keep - an unknown switch, a tail skip the engines still read, a value that is not the
+        #  settings key's type - used to go through --update in silence, against both migrations' "kept AND
+        #  reported" rule (tools/migrate_renamed_env.py, tools/migrate_live_config.py).)
+        for ch in ren_changes:
+            if ch.action == "keep":
+                warn(f"{p.name}: {ch.key}={ch.value} kept in env: {ch.detail}")
+        kept = [c for c in live_changes if c.action == "keep"]
+        if kept:
+            say(f"{p.name}: {len(kept)} env key(s) kept, reported: " +
+                "; ".join(f"{c.key}={c.value} ({c.short_reason()})" for c in kept))
         select_build_backend(cfg.get("backend", "cuda"))              # (H1: on a HIP / Metal / Intel install the
                                                                         #  stamp and the engines live in that
                                                                         #  backend's build folder: every snapshot,
