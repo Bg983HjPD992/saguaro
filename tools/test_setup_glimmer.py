@@ -21,11 +21,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 
 from tools.glimmer import setup as GL  # noqa: E402
+import saguaro as maya  # noqa: E402  (the setup's wiring: the menu entry, the gated offer, the config)
+import maya_quants as Q  # noqa: E402
+import families  # noqa: E402
 
 CATALOG_TEXT = (ROOT / "tools" / "glimmer" / "models.json").read_text(encoding="utf-8")
 README = (ROOT / "tools" / "glimmer" / "README.md").read_text(encoding="utf-8")
@@ -362,6 +367,87 @@ class TestAbout(unittest.TestCase):
         self.assertIn("USAGE_POLICY.md", a)
         # (no speed claim: G3 has not measured the family yet)
         self.assertNotIn("tok/s", a)
+
+
+def gl_args(**kw):
+    """The setup's `a` for the wiring tests: the fields model_option and write_config_glimmer read."""
+    base = dict(model=None, nc_geometry=None, mm3_quant=None, model_dir=None, models_dir=None,
+                backend="cuda", yes=True, port=None, host=None, api_key=None, env=[], parallel=None,
+                context=None, download_model=False, no_vision=False, gpus=None, gpu=None, llama_dir=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+class TestSetupWiring(unittest.TestCase):
+    """saguaro.py's side of Muse Glimmer (setup-nc-gl-offer part 3): the model question's entry, the catalog's gate
+    through glimmer_entry, the config write_config_glimmer writes (GL.host_config() with the setup's envelope around
+    it), and setup_family's reading of a written config.  CPU only: no engine, no card, no download."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name in ("ok", "say", "step", "warn"):
+            p = patch.object(maya, name, lambda *a, **kw: None)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_model_question_carries_the_family(self):
+        self.assertIn("glimmer", maya.FAMILIES)
+        self.assertEqual(maya.FAMILY_SHOWN["glimmer"], "Muse Glimmer 1.5 30B")
+        self.assertEqual(maya.GLIMMER, "Muse-Glimmer-1.5-30B")
+        self.assertEqual(families.ids_map()["Muse-Glimmer-1.5-30B"], "glimmer")
+
+    def test_model_option_sets_the_model(self):
+        for name in ("glimmer", "muse-glimmer-1.5-30b", "Muse-Glimmer-1.5-30B"):
+            a = gl_args(model=name)
+            self.assertIsNone(maya.model_option(a))
+            self.assertEqual(a.model, maya.GLIMMER)
+
+    def test_the_entry_is_the_default_pack(self):
+        m = maya.glimmer_entry()
+        self.assertEqual(sorted(m["files"]), sorted(e["name"] for e in GL.default_pack()))
+        self.assertAlmostEqual(m["download_gb"], sum(e["size"] for e in GL.default_pack()) / 1e9, places=3)
+        self.assertEqual(m["format"], "glimmer-gguf")
+
+    def test_the_gate_holds_an_unpinned_pack(self):
+        cat = unfilled()                                  # (the real catalog with the default pack's pins nulled)
+        with patch.object(GL, "catalog", lambda: copy.deepcopy(cat)):
+            with self.assertRaises(SystemExit):            # (fail(): the refusal names what to fill)
+                maya.glimmer_entry()
+
+    def test_write_config_is_the_host_config_with_the_envelope(self):
+        d = self.root / "models" / maya.GLIMMER
+        files = {"model": d / "m.gguf", "drafter": d / "d.gguf", "mmproj": d / "mm.gguf"}
+        pc = {"backend": "cuda", "gpus": [{"index": 0, "vram_gb": 16.0}]}
+        with patch.object(maya, "ROOT", self.root), \
+                patch.object(maya, "write_run_script", lambda p, port: p.with_name("run-" + p.stem + ".sh")):
+            path = maya.write_config_glimmer(gl_args(), pc, {"lib_dirs": []}, d, files, 262144, 2,
+                                             self.root / "models", {})
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(path.name, "saguaro-muse-glimmer-1.5-30b.json")
+        self.assertEqual(cfg["engine"], "model-host")
+        self.assertTrue(cfg["exe"].endswith("saguaro-model"))
+        self.assertEqual(cfg["family"], "glimmer")
+        self.assertEqual(cfg["model_name"], "Muse-Glimmer-1.5-30B")
+        self.assertEqual(cfg["installer"]["family"], "glimmer")
+        self.assertEqual(cfg["tokenizer"], "gguf")
+        self.assertEqual(cfg["max_context"], 262144)
+        self.assertEqual(cfg["parallel"], 2)
+        self.assertEqual(cfg["draft"], GL.DRAFT)                 # (the DFlash-2 drafter's width, 15)
+        self.assertTrue(cfg["mtp_pack"].endswith("d.gguf"))
+        self.assertTrue(cfg["pack"].endswith("m.gguf"))
+        self.assertEqual(cfg["devices"], [0])
+        self.assertEqual(cfg["gpu"], [0])
+        self.assertEqual(cfg["sampling"], {"temperature": 1.0, "top_p": 0.95, "top_k": 64})
+        self.assertEqual(cfg["reasoning_effort"], "xhigh")
+        self.assertEqual(cfg["installer"]["cards"], 1)
+
+    def test_setup_family_reads_a_written_config(self):
+        cfg = {"engine": "model-host", "exe": "/x/saguaro-model", "family": "glimmer",
+               "installer": {"family": "glimmer"}}
+        self.assertEqual(maya.setup_family(cfg), "glimmer")
+        self.assertEqual(Q.family_of(cfg), "glimmer")
 
 
 if __name__ == "__main__":

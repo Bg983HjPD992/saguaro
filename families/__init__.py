@@ -13,7 +13,7 @@ from __future__ import annotations
 
 # The model question's order (the setup's model rows show the families in it).  A new family adds its file and
 # one line here; tools/test_family_descriptors.py fails on a file not registered or a registration without a file.
-ORDER = ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie")
+ORDER = ("glm", "deepseek", "minimax", "qfn", "qwen4", "hy4", "ling", "ik2", "ernie", "nemochonk", "glimmer")
 
 # The bl26 table's order (CC_FLOORS / pascal_alternatives): the families whose floor is a plain number the
 # alternatives sentence lists, in the sentence's own order.  MiniMax's and Hy4's engines have no Pascal kernels

@@ -24,9 +24,11 @@ FAMILIES = ("glm", "deepseek", "minimax", "qfn", "hy4", "ik2", "ling")
 # ("ling": inclusionAI's Ling-3.2-air on saguaro-ling - the sizes are offered once tools/ling/download.json
 #  lists their files, maya.named_quants)
 MODEL = {"glm": "GLM-5.3-Flash", "deepseek": "DeepSeek-V4.1-Flash-1017", "minimax": "MiniMax-M3.1-Flash",
-         "qfn": "Qwen3.8-Flash-Next", "hy4": "Hy4-Flash", "ik2": "Inkling-2-Mini", "ling": "Ling-3.2-air"}
+         "qfn": "Qwen3.8-Flash-Next", "hy4": "Hy4-Flash", "ik2": "Inkling-2-Mini", "ling": "Ling-3.2-air",
+         "mistral5": "NemoChonk", "glimmer": "Muse-Glimmer-1.5-30B"}
 SHOWN = {"glm": "GLM-5.3", "deepseek": "DeepSeek V4.1", "minimax": "MiniMax M3.1", "hy4": "Hy4-Flash",
-         "ik2": "Inkling 2 Mini", "ling": "Ling-3.2-air"}   # the model's name on screen (the chat header:
+         "ik2": "Inkling 2 Mini", "ling": "Ling-3.2-air", "mistral5": "NemoChonk",
+         "glimmer": "Muse Glimmer 1.5 30B"}   # the model's name on screen (the chat header:
                                                      #  serve/web/lib.js's modelName(id, true), "Qwen-3.8-Flash-Next")
 SEP = " · "
 
@@ -198,7 +200,11 @@ OTHERS = {("deepseek", "gguf-q8"): "UD-Q8_K_XL", ("deepseek", "gguf-q4"): "UD-Q4
           ("ik2", "strata-sq-20"): "Strata SQ-20", ("ik2", "strata-sq-15"): "Strata SQ-15",
           ("ik2", "strata-sq-10"): "Strata SQ-10",   # (Strata's .strata packs of Inkling-2-Mini)
           ("ik2", "iq2_xxs-mix"): "IQ2_XXS-mix",     # (Inkling-2-Small's GGUF, peasantsmith/Inkling-2-Small-GGUF)
-          ("ik2", "iq1_s-mix"): "IQ1_S-mix"}         # (its smaller GGUF, the same repo: 129.7 GB)
+          ("ik2", "iq1_s-mix"): "IQ1_S-mix",         # (its smaller GGUF, the same repo: 129.7 GB)
+          # (NemoChonk's packs: the catalog's own keys, tools/nemochonk/models.json - the geometry is the config's
+          #  installer "nemochonk_geometry", beside them; NemoChonk's configs read as "mistral5", family_of's)
+          ("mistral5", "mxfp4"): "MXFP4", ("mistral5", "q2_k"): "Q2_K",
+          ("mistral5", "ud_q4_k_xl"): "UD-Q4_K_XL", ("mistral5", "ud_iq2_xxs"): "UD-IQ2_XXS"}
 # installer keys the setup's quant list never names, whose files have a label of their own: DeepSeek's one old
 # "abliterated" alias (saguaro.py's DS4_ABL_ALIAS - newer installs record abliterated-128g/-256g, OTHERS' two).
 # quant_name and serve/models.py's quant_label read this one map (the model-names review's nit 3: the page's
@@ -370,6 +376,14 @@ def ik2_setup_id(key: str | None) -> str:
 # Ling-3.2-air: the names it is asked for by beyond its setup ids (QUANTS) and its model name (MODEL); the sizes'
 # files arrive with tools/ling/download.json (families.ling.published), the ids resolve either way
 LING_IDS = ("ling", "ling-3.2-air", "ling32", "ling32-air")
+# Muse Glimmer 1.5 30B and NemoChonk: the model host's two families (saguaro-model; the setup's families are
+# "glimmer" and "nemochonk" - NemoChonk's configs read as "mistral5", family_of's, the server's name for the family).
+# NemoChonk is one family, two geometries: the family by its name (the geometry then asked, Q10 revised), each
+# geometry by its own.  The ids resolve to the setup family; model_option (saguaro.py) takes them from there.
+GLIMMER_IDS = ("muse-glimmer-1.5-30b", "glimmer")
+NEMOCHONK_IDS = ("nemochonk",)
+NEMOCHONK_GEOMETRY_IDS = {"nano": ("nemochonk-nano", "nemochonk-nano-95b-a7b"),
+                          "flash": ("nemochonk-flash", "nemochonk-flash-422b-a24b")}
 
 
 def tier(family: str, key: str | None) -> str | None:
@@ -463,6 +477,13 @@ def resolve(name: str, glm_downloads=()) -> tuple | None:
     for k, v in ERNIE_QUANTS.items():                  # (ernie-xs, ernie-maya-xs, ERNIE-5.5-Flash-Maya-XS ...)
         if low in (k, f"ernie-{v.lower()}", f"ernie-5.5-flash-{v.lower()}"):
             return "deepseek", k
+    if low in GLIMMER_IDS or low == MODEL["glimmer"].lower():   # (Muse Glimmer 1.5 30B on the model host)
+        return "glimmer", None
+    if low in NEMOCHONK_IDS or low == MODEL["mistral5"].lower():   # (NemoChonk: the family - the geometry asked)
+        return "nemochonk", None
+    for geo, ids in NEMOCHONK_GEOMETRY_IDS.items():    # (one geometry by its own name)
+        if low in ids:
+            return "nemochonk", geo
     if low in DS4_1214_IDS or low == DS4_1214.lower():
         return "deepseek", None                        # (DeepSeek-V4.1-Flash-1214: its own UD-IQ2_XXS, no quant key)
     for f in ("deepseek", "minimax", "hy4"):
@@ -555,7 +576,15 @@ def config_label(cfg: dict) -> str | None:
         return f"{ERNIE} · {ERNIE_QUANTS.get(ek, ek)}"
     if qwen4_key(cfg):
         return shown("qwen4", qwen4_key(cfg))
-    return shown(family_of(cfg), config_key(cfg))
+    fam = family_of(cfg)
+    if fam == "mistral5" and cfg["installer"].get("nemochonk_geometry"):
+        # (NemoChonk: the geometry beside the model's name - "NemoChonk Nano · UD-Q4_K_XL"; the pack is the
+        #  installer's "quant", the catalog's own key)
+        key = config_key(cfg)
+        what = OTHERS.get(("mistral5", key)) or key
+        return f"{SHOWN['mistral5']} {str(cfg['installer']['nemochonk_geometry']).capitalize()}" + \
+            (f" · {what}" if key else "")
+    return shown(fam, config_key(cfg))
 
 
 # a quant's own name ending a config's model_name ("Qwen3.8-Flash-Next-UD-Q4_K_XL", "GLM-5.3-Flash-Maya-L"): what

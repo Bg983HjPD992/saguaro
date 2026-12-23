@@ -5,7 +5,8 @@ the catalog (tools/glimmer/models.json) names the published files, the per-host 
 download notice; this module reads them and gates them.  The engine is the model host (saguaro-model: GL1.1's
 Model on the 1.4 runtime, the family registered in it as NemoChonk is) - host_config() below is the config it
 serves; the fit is the host's `--plan` (the family's placement, ENGINE below), the figures here are the plan's
-pre-engine ones (ref/PLAN-glimmer.md §§3/6).  Until the family is registered (families/, the model question) nothing offers it - and by Q2 it is
+pre-engine ones (ref/PLAN-glimmer.md §§3/6).  The family is registered (families/glimmer.py, the model question):
+the setup offers it (saguaro.py set_up_glimmer, entry_default() the download every host gets) - and by Q2 it is
 served only once GL1 ships.
 
 The gate (Q5): every file offered for download is a published one, pinned by Hugging Face revision and sha256
@@ -265,6 +266,32 @@ def entry(host: str) -> dict:
     for e in files:
         if e["role"] == "license":
             continue
+        m["files"][e["name"]] = e["size"]
+        m["sha256"][e["name"]] = e["sha256"]
+        m["sources"][e["name"]] = (e["repo"], e["revision"])
+    m["download_gb"] = sum(m["files"].values()) / 1e9
+    return m
+
+
+def entry_default() -> dict:
+    """The download entry the setup offers on every PC (the Q5 default pack - the model, its DFlash-2 drafter and
+    the mmproj - plus the license files): the shape saguaro.py's offer_download reads (entry(host)'s, minus the
+    host's extras - which published files a host is offered beside the default is the catalog's per-host offer's,
+    ggml-org's Q8_0 on mangonel only among them; a copy on hand is matched by --import-model).  Raises ValueError
+    while the default pack's pins are unfilled - the gate holds the pack until then (the message names what to
+    fill, from where)."""
+    files = [e for e in default_pack() if pinned(e)]
+    if not files:
+        held = [e["role"] for e in default_pack() if not pinned(e)]
+        cat = catalog()
+        raise ValueError(f"{NAME}: the catalog's pins are not filled - {', '.join(held)} have no name, size or "
+                         f"sha256 yet; fill them from the repo's tree at {cat['repo']}@{cat['revision']} before "
+                         "the pack is offered (Q5: a published file, pinned, never re-quantized)")
+    cat = catalog()
+    m = {"about": about(), "format": "glimmer-gguf", "repo": cat["repo"], "revision": cat["revision"],
+         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
+         "license": cat["license"], "license_files": license_files(), "notice": notice()}
+    for e in files:
         m["files"][e["name"]] = e["size"]
         m["sha256"][e["name"]] = e["sha256"]
         m["sources"][e["name"]] = (e["repo"], e["revision"])

@@ -40,6 +40,7 @@ setting is in [docs/UPGRADING-1.4.md](docs/UPGRADING-1.4.md).
   layers are shared out over them. Contexts go up to 1M. NemoChonk Nano (MXFP4) on 4x Tesla T4, every expert in VRAM:
   one chat without drafting writes 19.9 tokens/s, a 512-token prompt reads at 143 tokens/s, and its output matches
   llama.cpp's at KL 0.0037 (the same top token at 97.9 % of 2K positions). Glimmer has no measured speed yet.
+  The setup offers both (`--model nemochonk`, `--model glimmer`); they are no PC's default.
   [NemoChonk](docs/models/nemochonk.md), [Glimmer](docs/models/glimmer.md).
 - **Priority reads (opt-in, `SAGUARO_PRIORITY_READS=1`).** A request can ask for a queue level in its model name
   (`"<model>:high"`, `:normal`, `:low`), for programs that cannot set a request field. The request's own `priority` and

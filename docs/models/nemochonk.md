@@ -14,7 +14,8 @@ What to know first:
 - **Text only for now.** The model itself can read pictures. Saguaro refuses them for this model.
 - **NVIDIA and AMD.** There is no Mac version.
 - **Not fully tuned yet.** Only Nano on four Tesla T4 cards has a measured speed ([below](#speed)).
-- **An extra model.** It is no PC's default.
+- **An extra model.** It is no PC's default. Pick NemoChonk in the setup's model list, or run
+  `./saguaro.sh --setup --model nemochonk`; it then asks for the size (`nemochonk-nano` and `nemochonk-flash` name one).
 
 Back to [the models](../MODELS.md) and the [README](../../README.md).
 

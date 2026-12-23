@@ -418,6 +418,7 @@ KEY_PINS = {
         "installer": X(DESC),
         "lib_dirs": X(DESC),
         "log": X(DESC),
+        "max_context": K("max_context"),     # (a model-host config's top-level context - saguaro-model takes its flags as config keys; setup_plan_check reads it back, config_context_parallel)
         "model_name": X(IDENTITY),
         "no_peer": K("no_peer"),             # (1.3.11 setup-peer-device-mismatch: the setup's record - a settings.toml entry since settings-1311-env-to-toml)
         "open_browser": K("open_browser"),

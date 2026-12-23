@@ -7,7 +7,8 @@ the program `saguaro-model`.
 - **Text only for now.** The model itself can read pictures and video. Saguaro refuses them for this model.
 - **NVIDIA and AMD.** There is no Mac version.
 - **Not fully tuned yet.** There is no measured speed to quote.
-- **An extra model.** It is no PC's default.
+- **An extra model.** It is no PC's default. Pick Muse Glimmer in the setup's model list, or run
+  `./saguaro.sh --setup --model glimmer`.
 
 Back to [the models](../MODELS.md) and the [README](../../README.md).
 

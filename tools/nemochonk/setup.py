@@ -4,10 +4,11 @@ The family in the stock setup, written so it only needs the family's registered 
 catalog (tools/nemochonk/models.json) names the published files, the per-host offer, the fit figures and the
 download notice; this module reads them and gates them.  The family is one, the geometries two - Nano
 (NemoChonk-Nano-95B-A7B) and Flash (NemoChonk-Flash-422B-A24B), both offered, the user picks (Q10 revised) -
-so every function takes the model.  The engine is the family's own (saguaro-nemochonk, the Model on the 1.4
-runtime - N1.1, not in this tree yet); the fit is the engine's `--plan --json` (ENGINE below), the figures here
-are the published files' own, read from the GGUF headers (ref/gguf-headers-nemochonk.md).  Until the family is
-registered (families/, the model question) nothing offers it.
+so every function takes the model.  The engine is Saguaro's model host (saguaro-model, the family's Model -
+models/nemochonk - registered in it, app/model_host/main.cpp); the fit is the host's `--plan --json` (ENGINE
+below), the figures here are the published files' own, read from the GGUF headers (ref/gguf-headers-nemochonk.md).
+The family is registered (families/nemochonk.py, the model question): the setup offers it (saguaro.py
+set_up_nemochonk, the config host_config() below writes).
 
 The gate (Q2/Q11): every file offered for download is a published one, pinned by Hugging Face revision and
 sha256 read from the HF API (the catalog's pins) - Saguaro makes no quant of its own, nothing here is
@@ -224,14 +225,14 @@ def fit(host: str, name: str) -> dict:
 
 
 def engine() -> dict:
-    """The family's engine (the catalog's): saguaro-nemochonk, the Model on the 1.4 runtime (N1.1); its
-    --plan --json is the fit authority once it ships (as Qwen4's and QFN's are)."""
+    """The family's engine (the catalog's): Saguaro's model host (saguaro-model), the family's Model registered
+    in it (models/nemochonk); its --plan --json is the fit authority once it ships (as Qwen4's and QFN's are)."""
     return dict(catalog()["engine"])
 
 
 def about(name: str) -> str:
-    """The setup's model row for `name` (the family's line when N1's engine ships and the family is
-    registered).  No speed claim: the G3 rows have not measured the family (Ken Q1)."""
+    """The setup's model row for `name` (the family's row when the family is registered; saguaro.py's menu row
+    covers both geometries).  No speed claim: the G3 rows have not measured the family (Ken Q1)."""
     m = model(name)
     if name == "nano":
         what = ("Mistral's NemoChonk Nano (a 95.2B-total / 6.7B-active MoE: 32 gated-delta mixers, 8 sparse "
@@ -241,17 +242,49 @@ def about(name: str) -> str:
         what = ("Mistral's NemoChonk Flash (a 422B-total / 24B-active MoE of the same family - 40 gated-delta "
                 "mixers, 12 sparse attention layers, 36 latent MoE layers, Pixtral vision, up to a 1M context; "
                 "only the four-card hosts can hold it, the rest only by SSD streaming)")
-    return (f"{what} on its own engine, saguaro-nemochonk: the published GGUFs as offered (ggml-org's MXFP4 "
+    return (f"{what} on Saguaro's model host, saguaro-model: the published GGUFs as offered (ggml-org's MXFP4 "
             "primary; the small Q2_K file; unsloth's UD-Q4_K_XL and, for Paul, UD-IQ2_XXS - Q12 revised), each "
             "pinned by revision and sha256, never re-quantized (Q2/Q11).  " + catalog()["license"] + " (" +
             LICENSE_FILE + " next to the model).")
 
 
+DRAFT = 3                                   # the host's --draft with the MTP head: the draft chain's depth
+                                            # (models/nemochonk/mtp/mtp.hpp's depth 3; the model's own
+                                            # max_drafts - models/nemochonk/tests/model_test.cpp)
+
+
+def host_config(model_dir, exe, geometry: str, files: dict, devices=None, *, parallel: int = 2,
+                max_context: int | None = None) -> dict:
+    """The config the model host serves NemoChonk from (serve/model_host.py's keys, as a Glimmer config's): the
+    pack's first model file as the pack (the host reads the shards beside it), the MTP head as its second file
+    (the host's --mtp: the family's drafter is the pack's own mtp file - named here, for the packs whose mtp is
+    not mtp-<the pack's file name> beside it), the tokenizer and chat template read from the pack's own GGUF,
+    the cards (absent: every visible one, the family's placement over them), the context and the conversations
+    at once.  `files`: {role: file name} - the pack's (the catalog's; a sharded pack's "model" its first
+    shard's).  With the MTP file the draft width is DRAFT.  The config's top-level "family" is the host's
+    registered name ("nemochonk"); the installer record's is the server's - "mistral5", maya_quants.family_of's
+    name for the family, with the geometry beside it."""
+    d = Path(model_dir)
+    names = {r: (v[0] if isinstance(v, (list, tuple)) and v else v) for r, v in (files or {}).items()}
+    cfg = {"engine": "model-host", "exe": str(exe), "family": FAMILY,
+           "model_name": model(geometry)["name"],
+           "pack": str(d / names["model"]), "tokenizer": "gguf", "parallel": int(parallel),
+           "max_context": int(max_context or model(geometry)["context_max"]),
+           "installer": {"family": "mistral5", "nemochonk_geometry": geometry}}
+    if names.get("mtp"):            # (the host's --draft defaults to 0: without the width the MTP head is idle)
+        cfg["mtp_pack"] = str(d / names["mtp"])
+        cfg["draft"] = DRAFT
+    if devices is not None:
+        cfg["devices"] = [int(x) for x in (devices if isinstance(devices, (list, tuple)) else [devices])]
+    return cfg
+
+
 def entry(name: str, pack_name: str) -> dict:
     """The download entry the setup's offer_download reads for `name`'s pack (the shape saguaro.py's hy4_entry
-    builds): repo, revision, the files with their sizes and sha256, each file's source, download_gb, about.
-    Raises ValueError while the pack's pins are unfilled - the gate holds the pack until then (the message
-    names what to fill, from where)."""
+    builds): repo, revision, the files with their sizes and sha256, each file's source and source folder
+    ("source_folders": the file's folder in its repo - the UD-Q4_K_XL pack's shards live under a subfolder, and
+    file_url builds the download URL from it), download_gb, about.  Raises ValueError while the pack's pins are
+    unfilled - the gate holds the pack until then (the message names what to fill, from where)."""
     files = pack_files(name, pack_name)
     held = [e for e in files if not pinned(e)]
     if held:
@@ -263,12 +296,13 @@ def entry(name: str, pack_name: str) -> dict:
                          f"(Q2/Q11: a published file, pinned, never re-quantized)")
     first = next(e for e in files if e["role"] == "model")
     m = {"about": about(name), "format": "nemochonk-gguf", "repo": first["repo"], "revision": first["revision"],
-         "folder": "", "files": {}, "sha256": {}, "sources": {}, "download_gb": 0.0,
+         "folder": "", "files": {}, "sha256": {}, "sources": {}, "source_folders": {}, "download_gb": 0.0,
          "license": catalog()["license"], "license_files": license_files(), "notice": notice()}
     for e in files:
         m["files"][e["name"]] = e["size"]
         m["sha256"][e["name"]] = e["sha256"]
         m["sources"][e["name"]] = (e["repo"], e["revision"])
+        m["source_folders"][e["name"]] = (e.get("folder") or "").strip("/")
     m["download_gb"] = sum(m["files"].values()) / 1e9
     return m
 
