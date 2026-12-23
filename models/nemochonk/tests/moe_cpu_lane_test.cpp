@@ -84,6 +84,8 @@ static std::vector<uint8_t> kq_weights(uint32_t wt, size_t rows, size_t in) {
         case kTypeQ4_K: bb = 144, at = {0, 2}; break;
         case kTypeQ5_K: bb = 176, at = {0, 2}; break;
         case kTypeQ6_K: bb = 210, at = {208}; break;
+        case kTypeQ3_K: bb = 110, at = {108}; break;
+        case kTypeIQ4_XS: bb = 136, at = {0}; break;
         case kTypeIQ2_XXS: bb = 66, at = {0}; break;
         case kTypeIQ2_XS: bb = 74, at = {0}; break;
         case kTypeIQ2_S: bb = 82, at = {0}; break;
@@ -414,9 +416,10 @@ int main() {
         tier_identity(kTypeQ2_K, "Q2_K", 256, 30);
         tier_identity(kTypeIQ3_S, "IQ3_S", 256, 30);
         // N1.3: the UD packs' K-quant / IQ expert rows (UD-Q4_K_XL's Q4_K / Q5_K / Q6_K, the IQ2 / IQ3 / IQ1
-        // quants of the small packs), bit for bit the core's
+        // quants of the small packs), bit for bit the core's; nc-gl-quant-types adds Q3_K and IQ4_XS
         const struct { uint32_t t; const char* n; } kq[] = {
-            {kTypeQ4_K, "Q4_K"},       {kTypeQ5_K, "Q5_K"},       {kTypeQ6_K, "Q6_K"},       {kTypeIQ2_XXS, "IQ2_XXS"},
+            {kTypeQ4_K, "Q4_K"},       {kTypeQ5_K, "Q5_K"},       {kTypeQ6_K, "Q6_K"},       {kTypeQ3_K, "Q3_K"},
+            {kTypeIQ4_XS, "IQ4_XS"},   {kTypeIQ2_XXS, "IQ2_XXS"},
             {kTypeIQ2_XS, "IQ2_XS"},   {kTypeIQ2_S, "IQ2_S"},     {kTypeIQ3_XXS, "IQ3_XXS"}, {kTypeIQ1_S, "IQ1_S"}};
         for (const auto& q : kq) {
             vs_core(q.t, q.n, 256, 256);

@@ -5,7 +5,8 @@
 // and MXFP4 / Q8_0 (Q8_0) vs ggml-cpu's generic vec_dot rows (bit-exact, x86) and its runtime vec_dot (the
 // SIMD path llama.cpp runs; rel 1e-5), on weights quantised by ggml itself.  The experts' up -> down on the
 // Q2_K file's mixed types, Q2_K up with MXFP4 down and the reverse, and on the unsloth files' mixed IQ types,
-// against the same rows composed from ggml's.  No GPU.
+// against the same rows composed from ggml's.  nc-gl-quant-types adds Q3_K and IQ4_XS (UD-IQ3_XXS's experts,
+// the UD-IQ2_XXS file's dense tensors).  No GPU.
 #include "nemochonk/moe/moe.hpp"
 
 #include "ggml-cpu.h"
@@ -37,12 +38,16 @@ void ggml_vec_dot_mxfp4_q8_0_generic(int n, float* s, size_t bs, const void* vx,
                                      size_t by, int nrc);
 void ggml_vec_dot_q8_0_q8_0_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
                                     size_t by, int nrc);
-void ggml_vec_dot_q4_K_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
-                                    size_t by, int nrc);
+void ggml_vec_dot_q4_K_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy, size_t by,
+                                    int nrc);
 void ggml_vec_dot_q5_K_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
                                     size_t by, int nrc);
 void ggml_vec_dot_q6_K_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
                                     size_t by, int nrc);
+void ggml_vec_dot_q3_K_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
+                                    size_t by, int nrc);
+void ggml_vec_dot_iq4_xs_q8_K_generic(int n, float* s, size_t bs, const void* vx, size_t bx, const void* vy,
+                                      size_t by, int nrc);
 }
 #endif
 
@@ -111,6 +116,8 @@ static float generic_dot(uint32_t wt, const uint8_t* row, const uint8_t* act, si
     else if (wt == kTypeQ4_K) ggml_vec_dot_q4_K_q8_K_generic((int)in, &s, 0, row, 0, act, 0, 1);
     else if (wt == kTypeQ5_K) ggml_vec_dot_q5_K_q8_K_generic((int)in, &s, 0, row, 0, act, 0, 1);
     else if (wt == kTypeQ6_K) ggml_vec_dot_q6_K_q8_K_generic((int)in, &s, 0, row, 0, act, 0, 1);
+    else if (wt == kTypeQ3_K) ggml_vec_dot_q3_K_q8_K_generic((int)in, &s, 0, row, 0, act, 0, 1);
+    else if (wt == kTypeIQ4_XS) ggml_vec_dot_iq4_xs_q8_K_generic((int)in, &s, 0, row, 0, act, 0, 1);
     else ggml_vec_dot_q8_0_q8_0_generic((int)in, &s, 0, row, 0, act, 0, 1);
     return s;
 }
@@ -275,6 +282,17 @@ int main() {
     rows_vs_ggml(kTypeQ5_K, "Q5_K", 768, 16);
     rows_vs_ggml(kTypeQ6_K, "Q6_K", 768, 16);
     rows_vs_ggml(kTypeQ6_K, "Q6_K", 4096, 4);
+    // nc-gl-quant-types: unsloth UD-IQ3_XXS's Q3_K experts and the UD-IQ2_XXS file's IQ4_XS dense tensors
+    CHECK(ggml_get_type_traits_cpu(GGML_TYPE_Q3_K)->vec_dot_type == GGML_TYPE_Q8_K &&
+              ggml_get_type_traits_cpu(GGML_TYPE_IQ4_XS)->vec_dot_type == GGML_TYPE_Q8_K,
+          "ggml: Q3_K / IQ4_XS take Q8_K activations (act_q8_K)");
+    CHECK(row_bytes(kTypeQ3_K, 256) == ggml_row_size(GGML_TYPE_Q3_K, 256) &&
+              row_bytes(kTypeIQ4_XS, 256) == ggml_row_size(GGML_TYPE_IQ4_XS, 256),
+          "row_bytes == ggml_row_size (Q3_K / IQ4_XS)");
+    rows_vs_ggml(kTypeQ3_K, "Q3_K", 768, 16);
+    rows_vs_ggml(kTypeQ3_K, "Q3_K", 4096, 4);
+    rows_vs_ggml(kTypeIQ4_XS, "IQ4_XS", 768, 16);
+    rows_vs_ggml(kTypeIQ4_XS, "IQ4_XS", 4096, 4);
     expert_vs_ggml(kTypeQ4_K, kTypeQ6_K, "Q4_K up / Q6_K down");
     expert_vs_ggml(kTypeQ5_K, kTypeQ4_K, "Q5_K up / Q4_K down");
     expert_vs_ggml(kTypeQ4_K, kTypeMXFP4, "Q4_K up / MXFP4 down");
@@ -284,6 +302,8 @@ int main() {
     expert_vs_ggml(kTypeIQ2_XXS, kTypeIQ2_XXS, "IQ2_XXS up / IQ2_XXS down");
     expert_vs_ggml(kTypeIQ1_S, kTypeIQ3_XXS, "IQ1_S up / IQ3_XXS down");
     expert_vs_ggml(kTypeIQ2_S, kTypeIQ2_XS, "IQ2_S up / IQ2_XS down");
+    expert_vs_ggml(kTypeQ3_K, kTypeIQ3_S, "Q3_K up / IQ3_S down");
+    expert_vs_ggml(kTypeIQ4_XS, kTypeQ4_K, "IQ4_XS up / Q4_K down");
     ggml_quantize_free();
     std::printf("nemochonk_moe_ggml_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
