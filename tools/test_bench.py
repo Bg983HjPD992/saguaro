@@ -40,7 +40,11 @@ def _barred(*a, **k):
 def _no_subprocess():
     with patch("subprocess.run", side_effect=_barred), \
             patch("subprocess.Popen", side_effect=_barred), \
-            patch("os.system", side_effect=_barred):
+            patch("os.system", side_effect=_barred), \
+            (patch.object(maya, "_mem_gb_real", return_value=(64.0, 48.0)) if sys.platform == "darwin"
+             else contextlib.nullcontext()), \
+            (patch("card_hold.proc_start", return_value="1") if sys.platform == "darwin"
+             else contextlib.nullcontext()):          # (the Mac asks ps, vm_stat and sysctl; Linux reads /proc)
         yield
 
 
@@ -507,6 +511,7 @@ class BenchStandard(unittest.TestCase):
         self.assertFalse(MB.vram_matches("", 5000))          # (no figure: no claim)
         self.assertFalse(MB.vram_matches("21564", None))     # (the card's figure missing: no claim)
 
+    @unittest.skipUnless(Path("/proc/self/comm").exists(), "reads /proc/<pid>/comm")
     def test_busy_gpus_an_unseen_name_a_visible_pid_takes_its_comm(self):
         """the same '[Not Found]' when the pid IS visible here (not a container): /proc/<pid>/comm names it."""
         pid = MB.os.getpid()

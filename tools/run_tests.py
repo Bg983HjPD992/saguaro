@@ -353,6 +353,13 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     return 1 if note or crashed or failed or errored else 0
 
 
+def real_tempdir() -> None:
+    """The temp folder by its real path, here and in every child: macOS's TMPDIR is under /var, a link to
+    /private/var, and a test that compares a path it made with one the code resolved failed on the spelling."""
+    tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
+    os.environ["TMPDIR"] = tempfile.tempdir
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(add_help=True, description=__doc__.split("\n")[0])
     ap.add_argument("-j", "--jobs", type=int, default=None,
@@ -363,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="write the per-test verdict list here (the parallel/serial equivalence comparison)")
     ap.add_argument("--run-one", default=None, help=argparse.SUPPRESS)   # (the child's mode: one module)
     a = ap.parse_args(argv)
+    real_tempdir()
     if a.run_one is not None:
         return run_one_module(a.run_one)
     target = venv_python()

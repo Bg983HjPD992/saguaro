@@ -1733,15 +1733,17 @@ PACK_MARKS = ("sources.json", "tensors.txt", "mm3.txt", "ds4.txt", "native_exper
 
 def models_dirs(root: Path) -> list:
     """The folders the setup downloaded into: each config's, and the setup's own - the data folder's models/ beside the
-    project (saguaro-data, or an earlier Saguaro-data / Maya-data; data_folders.FOLDERS lists every one that exists, so
+    project (saguaro-data, or an earlier Saguaro-data / Maya-data; data_folders.existing lists every one there is, so
     a leftover in any of them is found)
     - not the home folder, nor one the project is in."""
     project, home = _res(root), Path.home().resolve()
     found = [_res((read(p).get("installer") or {}).get("models_dir")) for p in config_paths(root)]
-    found += [_res(Path(root).parent / d / "models") for d in data_folders.FOLDERS]
+    found += [_res(d / "models") for d in data_folders.existing(root)]
     out = []
     for d in found:
         if d is None or d in out or not d.is_dir() or _within(home, d) or (project and _within(project, d)):
+            continue
+        if any(os.path.samefile(d, o) for o in out):     # (a case-insensitive disk: saguaro-data is Saguaro-data)
             continue
         out.append(d)
     return out

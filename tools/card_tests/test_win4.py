@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WIN4 = ROOT / "tools" / "card_tests" / "harness" / "win4.sh"
 
 
+@unittest.skipUnless(shutil.which("flock"), "win4.sh takes its lock with flock(1): none here (macOS has none)")
 class Win4Case(unittest.TestCase):
     def setUp(self):
         self.d = ROOT / "scratch" / ("win4-test-%d-%s" % (os.getpid(), self.id().rsplit(".", 1)[-1]))
@@ -133,7 +134,7 @@ class TestClaimRace(Win4Case):
                 peak[0] = max(peak[0], len(self.claims()))
                 time.sleep(0.01)
 
-        m = threading.Thread(target=monitor)
+        m = threading.Thread(target=monitor, daemon=True)
         m.start()
         gate.touch()                         # both windows start within milliseconds of each other
         ao = a.communicate(timeout=60)[0]

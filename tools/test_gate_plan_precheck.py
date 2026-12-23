@@ -184,6 +184,8 @@ class TheCollector(unittest.TestCase):
         # a PATH without nvidia-smi / rocm-smi: the probe reads the host's own figures only (no GPU query)
         empty = SCRATCH / "empty-bin"
         empty.mkdir()
+        if sys.platform == "darwin":                      # (the Mac's own figure comes from sysctl, not /proc)
+            (empty / "sysctl").symlink_to("/usr/sbin/sysctl")
         env = dict(os.environ, PATH=str(empty))
         doc = self.run_collect(install, env=env)
         self.assertEqual(doc["facts_source"], "probe")

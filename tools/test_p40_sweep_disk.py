@@ -150,6 +150,7 @@ class SweepDiskTest(unittest.TestCase):
         self.assertNotIn("-mmin +10", src)                      # the 10-min-only sweep of other runs is gone
 
     # ---- step 3: the space gate and the folder byte count ------------------------------------------------------
+    @unittest.skipIf(sys.platform == "darwin", "the sweep reads sizes with GNU df -B1 and du -sb")
     def test_space_gate_refuses_with_one_line_and_passes_with_room(self):
         p = harness(["space_gate"], "", 'space_gate "%s" 1000000000000000000 "test why"' % SCRATCH)
         self.assertEqual(p.returncode, 1)
@@ -189,6 +190,7 @@ class SweepDiskTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(p.stdout.strip(), "")       # the caller then uses the 20 GB fallback
 
+    @unittest.skipIf(sys.platform == "darwin", "the sweep reads sizes with GNU df -B1 and du -sb")
     def test_run_folder_bytes_counts_the_folder(self):
         d = SCRATCH / "counted"
         d.mkdir()

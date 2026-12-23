@@ -7,6 +7,7 @@ order is used and the setup says which one it is (and that the others are not, l
 explicit `models_dir` (or `--models-dir`) always wins and is never rewritten - it is not read here."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 FOLDERS = ("saguaro-data", "Saguaro-data", "Maya-data")   # the resolution order: the first that exists is used.
@@ -15,15 +16,22 @@ FOLDERS = ("saguaro-data", "Saguaro-data", "Maya-data")   # the resolution order
                                                           # are earlier setups', kept working as they are.
 
 
+def _present(parent: Path) -> list:
+    """The FOLDERS names that are folders in `parent`, in resolution order, by the names the disk lists: on a
+    case-insensitive disk (macOS, Windows) is_dir() answers for `saguaro-data` and `Saguaro-data` alike, and one
+    folder counted as two.  A parent that cannot be listed falls back to asking for each name."""
+    try:
+        names = set(os.listdir(parent))
+    except OSError:
+        names = set(FOLDERS)
+    return [name for name in FOLDERS if name in names and (parent / name).is_dir()]
+
+
 def data_dir(root: Path) -> Path:
     """The data folder beside `root` (the project folder): the first of FOLDERS that exists there, else FOLDERS[0]
     (`saguaro-data`, which a new install creates).  An existing folder is never renamed, moved or removed."""
     parent = Path(root).resolve().parent
-    for name in FOLDERS:
-        d = parent / name
-        if d.is_dir():
-            return d
-    return parent / FOLDERS[0]
+    return parent / (_present(parent) or FOLDERS)[0]
 
 
 def models_dir(root: Path) -> Path:
@@ -35,4 +43,4 @@ def existing(root: Path) -> list:
     """The data folders that exist beside `root`, in resolution order (empty on a fresh install).  Two or more: the
     first is used and the setup says which one it is - the others are not used, left as they are."""
     parent = Path(root).resolve().parent
-    return [parent / name for name in FOLDERS if (parent / name).is_dir()]
+    return [parent / name for name in _present(parent)]
