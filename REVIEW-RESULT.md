@@ -1,213 +1,167 @@
-# REVIEW-RESULT - int-14v (the 1.4.0-rc1 integration: beta.16 + the gate-tool fixes + the PSS docs note) - round 2, at the fix tip
+# REVIEW-RESULT - update-env-migrate (D-063 / GitHub #34): --update moves renamed env switches into settings
 
-MERGE
+VERDICT: FIX-FIRST
 
-Read-only review of `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` (344d46594 - the fix pass's
-tip: the six --no-ff merges including branch 5's re-merge at its tip and the sixth branch's merge, the
-task-paper drops, the CHANGELOG, the corrected REPORT, FIX-REPORT and the nit-N1 follow-up) against
-PLAN-int-14v.md, REPORT-int-14v.md and FIX-REPORT.md. This is the re-review after round 1's FIX-FIRST
-(b33c91da7): every FIX-FIRST ground is fixed and verified first-hand, every plan item is done, and the
-plan's checks were re-run at this tip. The diff is clean - the remaining items are all pre-existing,
-environmental, the standard task-branch state, or the manager's (the GPU runs, the rc1 tag), so the
-verdict is MERGE with no nits. Nothing here is a manager action, a missing tool or a scope decision, so
-no BLOCKED.md is owed.
+Reviewed `git diff f1664b3052a622859c60614e78d95be9a6a7d80f..HEAD` (commits 2a0755ac8, d28f5468f, 7e005b33a)
+against PLAN-update-env-migrate.md and REPORT-update-env-migrate.md. Read-only review: no code edited; this
+file is the only file written and committed. The plan names no PLAN-UPDATE and no RCA as binding.
 
-## Findings
+The fix's shape is right and most of it is excellent: the rename table is genuinely derived (never
+hand-copied), the 24 names match docs/UPGRADING-1.4.md's two tables exactly, the conversions match the
+schema, the CHANGELOG and the wiring test are as described, and every check the report claims was re-run
+here and reproduced. But `migrate()` has a hard crash on a realistic legacy-config shape - the very config
+class GitHub #34 is about - and the report's purity claim is false for a second shape. Both are one small
+coder-fixable defect with one fix; neither is a manager action, so no BLOCKED.md.
 
-### FIX-FIRST
+## Findings (by severity)
 
-None. Round 1's three FIX-FIRST findings, each re-verified at this tip:
+### F1 - FIX-FIRST: `migrate()` crashes with KeyError on a no-settings config carrying a deleted name before a renamed one
 
-1. **The sixth branch `saguaro/q1-contributing-settings` (round 1 finding 1) - FIXED.** Merged --no-ff at
-   its tip fb0fad6a5: 1e103aa6f (`git merge-base --is-ancestor saguaro/q1-contributing-settings HEAD`:
-   yes), its REPORT paper dropped at 6c39935b2 (the task-paper rule; the branch carries no
-   REVIEW-RESULT.md - verified via git ls-tree). The CHANGELOG decision (no bullet - a contributor-facing
-   doc rewrite is neither the plan's one named user-visible item nor a gate-tool fix) is disclosed in the
-   merge commit, REPORT-int-14v.md section 2 and FIX-REPORT.md; the plan's bullet list stays exactly one
-   user-visible bullet + the one internal line, as written.
-2. **Branch 5 merged at a stale tip (round 1 finding 2) - FIXED.** Re-merged --no-ff at the branch tip
-   359f32ee1: 8711278c5; 7fc505513 is now an ancestor of HEAD (verified). Its three pieces are in HEAD and
-   in the code: the timing guard's lock-first read (`GATERUN.clocks_verdict(facts["clocks_lock"], ...)`,
-   tools/p3_exit.py:719), the this-run's-file measured dump with GATE_START (tools/p3_exit.py:251-286,
-   GATE_START at :286; the old `ls -t | head -1` is gone from the code), and the REFUSE-tail block
-   (tools/p3_exit.py:1015-1021). The REVIEW-RESULT.md add/add conflict kept HEAD's integration review (the
-   branch's is a task paper and leaves the tree; its substance - nit N1 - is folded per finding 3, its
-   observations O1/O2/L1 are recorded in the report's row 5 and sections 5-6). tools/p3_exit.py and
-   tools/test_p3_exit.py auto-merged with both behaviours kept - verified in the code (HEAD's arena-na
-   FAIL-dependency wording and the host-alias here-check comment, plus the branch's lock-first guard /
-   this-run's dump / REFUSE tail). The branch's REPORT paper dropped at 9ec33ee49.
-3. **The plan's nit rule for branch 5 (round 1 finding 3) - FIXED.** N1 was the only nit any branch
-   carried. The follow-up 03b46ebb7 floors the event-reason CSV form at cards like the -q path does
-   (tools/gate/run.py:531-532 - fewer rows than cards cannot vouch for every card: unknown, the live-clock
-   fallback decides), pinned at both ends in tools/gate/test_gate_run.py: the unit floor
-   (test_clocks_lock_state_reads_the_shapes, :512 - one "Active" row for cards=2 and cards=4 unknown, two
-   rows for cards=2 vouch) and the end-to-end (test_the_event_reason_reading_vouches_only_when_active,
-   :490 - a lone "Active" row on the 2-card fake config refuses unknown, never "clocks: locked"). PERF-6
-   preserved: the floor only ever turns a would-be vouch into unknown, never the reverse. tools.gate.
-   test_gate_run re-run here: 83 OK.
+- tools/migrate_renamed_env.py:230-234 - the move branch assigns `new["settings"] = settings` only inside
+  `if new is None:` (line 233), i.e. only when the MOVE is the first change; `_set_path(new["settings"], ...)`
+  at :234 then assumes the key exists.
+- tools/migrate_renamed_env.py:239-241 - the drop branch creates `new = dict(cfg)` WITHOUT a settings key.
+  When a deleted-name drop (e.g. SAGUARO_ALLOWED_HOSTS) is processed before a renamed-name move and the
+  config carries no "settings" block, `new["settings"]` does not exist and :234 raises `KeyError: 'settings'`.
+- Reproduced first-hand, both entry points: `scratch/review_purity_probe2.py` - the module call and the CLI
+  (`python3 tools/migrate_renamed_env.py --write <cfg>`) both die with the traceback (main() does not catch
+  it: tools/migrate_renamed_env.py:324).
+- Production path: saguaro.py:5016 calls `migrate_renamed_env.migrate(cfg)` unguarded per config, so
+  `./saguaro.sh --update` aborts with a traceback on a 1.3.x config with no settings block whose env lists a
+  deleted name (any of the 13, SAGUARO_ALLOWED_HOSTS included) before a renamed switch - exactly the legacy
+  configs this fix targets. The plan's own test config avoids the crash only by env ORDER (its three moves
+  precede the drop: tools/test_migrate_renamed_env.py:124-127, and the same order in the wiring test,
+  tools/test_update_cli.py's FakeInstall config) - the pin set never exercises the failing order.
+- Fix direction: give `new` the deep-copied settings at EVERY creation site (already :215-217, drop :239-241,
+  move :230-233 - one helper, or `new["settings"] = settings` in all three); this also closes F2. Add pins
+  for the failing shapes: (a) no settings block, deleted name before renamed name, through both `migrate()`
+  and the do_update wiring (the reverse of the plan config's order); (b) the aliased shapes of F2. Re-run
+  the two test modules, the tools suite and the HIP check after the fix.
 
-### Nits
+### F2 - FIX-FIRST (same defect): `migrate()` mutates the input config's settings block in place - the purity claim is false
 
-None. Round 1's report nit (the stale branch-3/5 REVIEW-RESULT claims) was corrected in a99b54f1f and
-verified in the corrected report: row 3 now carries the round-2 re-review ed413097c (MERGE, no new nits)
-and the FIX-REPORT paper 1ec0c0b8e as task papers, row 5 carries the re-merge and the N1 fix, and the
-provenance note matches the branch refs.
+- tools/migrate_renamed_env.py:215-218 (already) and :239-241 (drop) create `new = dict(cfg)` - a shallow
+  copy, so `new["settings"]` ALIASES `cfg["settings"]`; the move branch's `_set_path` (:234) then writes
+  through the alias into the INPUT config when the move is not the first change.
+- Reproduced: `scratch/review_purity_probe.py` - case A (already->move) and case B (drop->move), both with a
+  pre-existing settings block: the input config's settings gains the moved key (`p40_expert` / `spec_pipe`).
+- This falsifies three claims: the module docstring (tools/migrate_renamed_env.py:28-29 "the input config
+  never touched"), `migrate()`'s own docstring (:191-192 "the original is untouched"), and REPORT §1
+  (REPORT-update-env-migrate.md:34-35 "migrate() is pure (the input config untouched)"). The purity pin
+  (tools/test_migrate_renamed_env.py:141-143) covers only the no-settings shape (setUp :123-128 carries no
+  settings key), so the suite's claim to pin it is incomplete.
+- No current caller observes it - do_update rebinds `cfg = ren_cfg` (saguaro.py:5018-5019) and drops the
+  mutated original; the CLI migrates each file once - but the contract is false, the report claim is false,
+  and the next in-process caller inherits the landmine. The F1 fix closes it; pin both shapes.
 
-### INFO (no action asked)
+### F3 - nit: per-config re-parse costs ~0.65 s per config in --update
 
-- I1 (carried) tools/test_repo_tidy is red at this tip solely on the three tracked task papers
-  (REPORT-int-14v.md, REVIEW-RESULT.md, FIX-REPORT.md) - the repo's standard task-branch state; they drop
-  at the manager's merge (re-run here, log scratch/review-repo-tidy.log).
-- I2 The tools suite re-run at this tip (log scratch/review-tools-suite.log): Ran 4436, FAILED
-  (failures=4, errors=1, skipped=86). Every failure is outside the diff or environmental: the known base
-  pair test_rename_upstream.RealTree x2 (pre-existing - the rename residue it lists touches none of the
-  diff's files); test_repo_tidy (I1); `test_setup_dash.Start.test_a_start_runs_the_engine_on_the_screen`
-  (the pre-existing host-state error the fix pass diagnosed - the test reads the machine's real card-hold
-  folder, zero diff 712723e10..HEAD across every file in the traceback, the module errors identically run
-  alone; the hold folders are outside this worktree and were not touched; the follow-up is the manager's,
-  REPORT section 6 Q4); and `test_setup_dash.IdleScreen.test_ready_and_quiet_slows_the_timers_and_lays_out_
-  rarely` - NEW against the fix pass's run of the SAME tip (theirs failures=3), a load-induced flake, not
-  a regression: it passes run alone at this tip (45 tests, only the Start error above), the same code
-  passed in the fix pass's run, the assertion is wall-clock dependent (a 1.6 s pilot pause against the
-  quiet-counter's ~1 s idle transition, tools/setup_tui.py:62,209 - DRAIN_S 0.05 vs IDLE_DRAIN_S 0.25,
-  the 0.05 != 0.25 it reported is the app simply not having gone quiet in the pause window under the
-  suite's load), and the diff touches none of the traceback's files (setup_tui.py, setup.py, saguaro.py,
-  test_setup_dash.py). The suite's other "FAIL:" text lines are echoed generated-script output inside
-  passing tests, as the report says.
-- I3 (carried) The plan's premise "all are tools/docs; no engine change" (PLAN-int-14v.md:3) did not
-  hold: p3-exit-arena-na carries one engine line - the serve-setup INFO `kv_host_arena=%d`
-  (engines/qfn/src/program/generate.cpp:18370, once at serve setup, inside the pregrow-wiring block) -
-  disclosed by the report and verified (round 1's I3; the HIP check compiles engines/qfn 264/264 clean
-  with it).
-- I4 (carried) The "D-061" citation is loose (no record in the tree; the underlying fact - the arena off
-  by default - is verified in layer.cpp's host_arena_on). Left as INFO by the fix pass; nothing asked.
-- I5 The CHANGELOG's "Fixed since beta.16" block (CHANGELOG.md:208-216, top of the 1.4.0-beta prerelease
-  section's lists) matches the house pattern (676571cc9's "Fixed since beta.7" went in the same place)
-  with the plan's exact shape: one user-visible bullet (the PSS/smaps note, GitHub #33) + one internal
-  "Release gate tools: ..." line. VERSION has no diff (stays 1.4.0-beta.16, verified).
-- I6 No CUDA build: the plan names none (its Checks line names the tools suite, the serve modules
-  touched, tools/check_env_ban.py and test_repo_tidy), and the diff's only C++ change (generate.cpp's
-  INFO line) compiles clean under the HIP syntax check. The HIP check was run first-hand here and never
-  deferred (the table below).
+- tools/migrate_renamed_env.py:195-196 - `migrate()` re-derives the table and re-parses serve/server.py
+  (874 KB, ast) on EVERY call: measured 0.65 s/call (5 calls = 3.27 s; the module's 22-test run took 55 s
+  for this alone). saguaro.py:4996 loops over configs, so --update pays N x 0.65 s. `migrate()` already
+  accepts precomputed `table`/`deleted` - compute once per do_update run (or cache at module level). Also
+  note the feature-OFF path now reads two extra files per config: a missing/unreadable config/settings.toml
+  or serve/server.py would crash do_update where it previously ran (not realistic in a checkout - both are
+  repo files - but a cache + one try would harden it).
 
-## Verified first-hand (evidence, this review)
+### F4 - nit (disclosed, manager's call): the plan's "[!!]" marker renders as the house "[!]"
 
-- The merge structure: six true --no-ff merges (each has 2 parents) in the plan's order - b06186136
-  (docs-pss-stall @24ead632b), 974e1ed94 (p3-exit-arena-na @320f53049), 1f02eaf8c (g4-pin-residency
-  @ae0cfea9d), 674ca90ea (gate-host-alias @503817adb), 8711278c5 (gs-clock-under-load @359f32ee1, the
-  re-merge after 891870764's b943c5048), 1e103aa6f (contributing-settings @fb0fad6a5). Five of the six
-  branch refs are ancestors of HEAD; the g4-pin-residency branch sits beyond the merged ae0cfea9d by two
-  task papers only (1ec0c0b8e FIX-REPORT, ed413097c the round-2 review - MERGE, no new nits; verified via
-  git show --stat), nothing to fold.
-- Both conflicts resolved in favour of both behaviours: 674ca90ea's run_host docstring carries HEAD's
-  arena-na FAIL-dependency wording AND the branch's host_is_here here-check comment (tools/p3_exit.py:936-
-  944, `ssh = ssh or RG.ssh_run` auto-merged); 8711278c5's p3_exit.py/test_p3_exit.py auto-merge keeps
-  both sides (verified in the code, finding 2 above).
-- The clock layering (tools/gate/run.py:509-674): the driver's lock reading answers first
-  (clocks_lock_state, every shape the plan names plus the event-reason CSV with N1's cards floor), the
-  live CSV is the fallback, both silent -> unknown -> the refusal names BOTH readings and the fix
-  (:665-669); clocks_verdict layers them with the source named (:620-633); the timing guard uses the same
-  verdict (tools/p3_exit.py:719). PERF-6 preserved: unknown still refuses, no fabricated lock, and the
-  N1 floor only ever withholds a vouch.
-- arena_off's four signals (tools/p3_exit.py:781-822): the engine's report, then the step facts'
-  presence, then the config's two arms (env SAGUARO_KV_HOST_ARENA first char "1" / memory_mode
-  dedicated - matching layer.cpp:1348-1355's host_arena_on and generate.cpp:3434's dedicated read), then
-  the hard rule stands on any missing or erroneous signal; the N/A row carries the reason and
-  host_verdict counts N/A as settled (tools/p3_exit.py:884-894). The config-hash probe matches the
-  gate's own result naming (tools/gate/run.py:284 sha256-16 vs the dump's hashlib probe,
-  tools/p3_exit.py:257-259).
-- The tests really exercise the change: the dependency graph is one edge, gs -> everything, pinned in
-  both directions (a g1 FAIL leaves the independent checks running, a gs FAIL voids all with the reason);
-  arena_off pinned by ArenaNotApplicable incl. the probe run against fake configs; the measured dump
-  pinned by MeasuredDump against real bash (stale never rides, this run's does, a refused run dumps
-  nothing); the residency pin pinned via the script's real heredocs (tools/test_card_tools.py); the host
-  alias pinned with gethostname/subprocess faked. No test changed from answered to refused; the one
-  replaced test (FAIL-stops-run) is strictly stronger; the one narrowed assertion ("nvidia-smi" ->
-  "--query-gpu=memory.used") is directed with compensating new assertions (the branch review's O1 - no
-  re-litigation owed).
-- Feature-OFF paths unchanged: with the lock reading silent (the test seam's default (None, "")) the
-  live-clock fallback is the unchanged old path; cardrun.test_config's pin_residency defaults OFF so
-  every other step's config path is unchanged; host_is_here keeps the tools' name among the aliases and
-  falls back to (host,) for unknown hosts, so ssh_run's here-check is the old one for every name but the
-  aliases.
-- serve/qfn_engine.py: zero diff; no serve/ path in the diff at all (git diff --name-only), so the
-  report's "no serve module touched" is verified. No generated file touched.
-- No locks or threads introduced (the lock runner is a sequential subprocess with a 30 s timeout,
-  tools/gate/run.py:604-617; collect_facts' new read is one more sequential ssh); no nested lock
-  acquisition anywhere in the diff; the new prints are flush=True single-process line prints.
-- No secrets in the diff (the api_key hits are the test copy dropping the key and a fixture's dummy);
-  no new out-of-repo runtime paths (the /opt/... and /tmp/... strings in the diff are test-fixture data
-  or the pre-existing /tmp/paul.hold convention).
-- Commit hygiene: no Co-Authored-By / Claude-Session / Assisted-by trailers in 712723e10..HEAD (grepped);
-  author Ken Sanislo only; named-path commits, never git add -A.
+- saguaro.py:5052 goes through the house `warn()` (setup.py:62-64, marker "[!]"); the plan wrote "[!!]"
+  for the dropped-dead-name line. The text "dropped (no 1.4 setting)" matches the plan. The house
+  vocabulary has no "[!!]" and the deviation is disclosed (REPORT Q2, REPORT-update-env-migrate.md:120-123)
+  with a one-line-change offer. Not a blocker; if the coder commits for F1/F2 anyway, the manager may want
+  the literal marker or an explicit acceptance of "[!]".
 
-## Checks run here (CPU only, one at a time, sanctioned venv python)
+## What I verified (first-hand, CPU-only, one at a time)
 
-| check | result |
-|---|---|
-| tools suite `python -m unittest discover -s tools -p 'test_*.py'` | Ran 4436, FAILED (failures=4, errors=1, skipped=86) - every failure explained in I2: the known base pair x2, repo_tidy on the tracked papers, the pre-existing host-state Start error, and one load-flake IdleScreen failure that passes alone at this tip; no failure touches anything the diff changed (log scratch/review-tools-suite.log) |
-| serve suite modules touched | NONE - 0 serve/ paths in the diff (verified), so no serve module was run |
-| tools/check_env_ban.py | rc 0 - 3139 reads, all in the allowlist (2282 pairs), matching the report (log scratch/review-check-env-ban.log) |
-| tools.test_repo_tidy | 1 test, red at tip solely on the three tracked task papers (I1; log scratch/review-repo-tidy.log) |
-| HIP syntax check `python tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` | rc 0 - app 2/2, engines/qfn 264/264, ggml 56/56, models/ 35/35, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75, tools/ 2/2 clean for gfx1201 (646/646), compile-only, matching the report's record exactly; never deferred (log scratch/review-hip-syntax-check.log) |
-| CUDA build | not run: the plan names none (I6); the diff's only C++ change compiles clean under the HIP check above |
-| fix-relevant modules, one at a time | tools.test_p3_exit 89 OK; tools.gate.test_gate_run 83 OK - both matching the fix pass's counts (logs in the suite log's modules; the two re-run here directly) |
-
-## GPU tests left to the manager
-
-None created by this integration (tools/docs + one engine INFO line; the HIP check is compile-only). The
-branches' own card-side runs stay with the branches' managers, in REPORT-int-14v.md section 5's order:
-
-1. the G4 residency pin's on-card runs (REPORT-g4-pin-residency, in the branch's history);
-2. the gs-clock-under-load clock work: the busy-host gate run on mangonel (a locked card under load - the
-   fix's whole point; expected still REFUSE under load on 620.70.06, passing idle), the locked-card
-   `nvidia-smi -q -d CLOCK` re-probe after an llm-gpu-clocks lock, the llm-gpu-clocks range's semantics
-   (+ SAGUARO_CLOCK_LOCK_CMD wiring if read-only - the manager's production-ops call, the branch review's
-   O2), and p3_exit on mangonel (the ssh PATH for the lock fact, --dry-run, the real --only gs refusal
-   behaviour); plus the note that a driver reload clears the -lgc lock;
-3. p3_exit's arena N/A on a real arena-off engine;
-4. the rc1 tag itself (VERSION bump + gate runs on every host) is the manager's, at tag time - and the
-   CHANGELOG block's placement under a 1.4.0-rc1 heading is theirs to adjust (REPORT section 6 Q3).
-
-Plus the fix pass's Q4 follow-up (the manager's call, not a branch run): tools/test_setup_dash.py's Start
-test isolation flaw - it reads the machine's real card-hold folder, so it errors on any host whose hold
-folder carries an expired/ended hold file (I2); point it at a scratch folder via SAGUARO_HOLD_DIR or
-clean the host's hold folder.
+- The 24-name table == docs/UPGRADING-1.4.md's "Gone" (18, lines 151-168) + "Moved, still accepted" (6,
+  lines 182-187) tables, row for row; the derivation reads config/settings.toml's doc lines ("was
+  SAGUARO_X"), never a hand-copied list; the convention check ("SAGUARO_" + key upper) matches
+  engines/qfn/include/strata/core/settings_file.hpp:119-123's runtime-built shim names; the SWITCHES
+  cross-check correctly excludes SAGUARO_SLOT_ADMIT (a docs/SETTINGS.md:2393 "gone" row that the engines
+  still read - engines/qfn/src/core/mtp.cpp:656 - so a naive hand-copied "gone" list would have been wrong)
+  and the two pre-ban allowlisted names.
+- All 24 schema entries are plain scalar types (no unions); ranges/choices match the conversions
+  (spec_pipe_rows 2..8, router_p40 0..16, chain 1..7; hc_p40/qkv_packed auto/on/off; the two skip lists
+  free strings). DELETED_ENV_NAMES: 13 names, read via ast from serve/server.py:3994-4008, no import -
+  serve/__init__.py is a one-line docstring and `serve.env_switches` imports light (0.15 s, no jinja2/regex).
+- The six shim names moved deliberately: the engine's reader lets the block stand over the env name
+  (settings_file.hpp:107-123), so the move keeps the same resolution (REPORT Q4); the plan's own test carries
+  SAGUARO_SM61_DENSE_MMQ, so inclusion is intended.
+- Feature-OFF path: a config with no renamed/deleted names gets the same dict back, no print, no write -
+  byte-identical output (the only addition is the two file reads of F3). No locks, no threads; the ren lines
+  go through the house ok/say/warn, one line each (setup.py:43-64, flush=True).
+- serve/qfn_engine.py: zero diff; no engines/, src/ or generated file in the diff (6 files, all named).
+- Tests: purely additive (tools/test_update_cli.py +47/-0); no assertion weakened anywhere. The wiring test
+  is real: fake install, exact [ok] lines, the drop line, the .bak verbatim, idempotent second run with no
+  new backup.
+- Re-ran: `python3 -m unittest tools.test_migrate_renamed_env -v` - 22 OK (55 s, see F3); the wiring test -
+  1 OK; `tools.test_update_cli` whole module - 63 tests, 1 error = the system-python jinja2 artifact
+  (ServerStaleWarning's mock server; documented in tools/run_tests.py's docstring; NOT among the suite's 3
+  failures under the .venv).
+- Tools suite (`/opt/llm/saguaro/.venv/bin/python tools/run_tests.py`, log scratch/review_tools_suite.out/.err):
+  Ran 4459 - 4370 ok, 86 skipped, 3 failed, rc 1 - the same 3 as the report and the known base state:
+  test_rename_upstream's two whole-tree checks (56 files flagged, strata::/internal-name residues; grep over
+  the run's output for migrate_renamed_env / test_update_cli / saguaro.py / CHANGELOG: zero hits - no diff
+  file is flagged) and test_repo_tidy on the tracked task papers. Note for the record: at HEAD repo_tidy
+  flags FOUR papers (FIX-REPORT.md, REPORT-int-14v.md, REPORT-update-env-migrate.md, REVIEW-RESULT.md - the
+  report's run predates its own commit, hence its "three"); standard task-branch state, dropped at the merge.
+- HIP syntax check re-run as the harness requires (the plan names none, the coder ran it - verified, never
+  deferred): `python3 tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml
+  /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` - rc 0, 646/646 clean for gfx1201 (app 2/2,
+  engines/qfn 264/264, ggml 56/56, models/ 35/35, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75,
+  tools/ 2/2; log scratch/review_hip_syntax_check.out) - matches the report exactly.
+- CUDA build: the plan names none - none run (house precedent: int-14v's review, same).
+- No secrets in the diff; no hardcoded out-of-repo paths (the tool is ROOT-relative; the CLI takes the
+  user-named config paths, the migrate_live_config precedent); tests write only under scratch/ (gitignored).
+- Commit hygiene: three named-path commits, no attribution trailers (grep over the range: none).
 
 ## Plan conformance
 
-| # | Plan item | Status |
-|---|-----------|--------|
-| 1 | --no-ff merge saguaro/q1-docs-pss-stall | done - b06186136 (papers dropped 846f6cd65); its review is MERGE with two informational notes, nothing to fix |
-| 2 | --no-ff merge saguaro/q1-p3-exit-arena-na | done - 974e1ed94 (paper dropped 001aef5ab); the branch carries no REVIEW-RESULT.md (verified via git ls-tree) |
-| 3 | --no-ff merge saguaro/q1-g4-pin-residency | done - 1f02eaf8c (paper dropped 53d90fa25); round-1 nits were folded ON the branch (22590a705, ae0cfea9d); the branch's later commits are task papers only (1ec0c0b8e, ed413097c the round-2 review: MERGE, no new nits - verified), nothing to fold |
-| 4 | --no-ff merge saguaro/q1-gate-host-alias | done - 674ca90ea (the run_host docstring conflict resolved keeping both behaviours - verified; paper dropped f9445a7d0); no REVIEW-RESULT.md (verified) |
-| 5 | --no-ff merge saguaro/q1-gs-clock-under-load | done - first merge 891870764 (b943c5048), re-merged at the tip 359f32ee1 in 8711278c5 (7fc505513 now in HEAD - is-ancestor verified, its three pieces in the code); paper dropped 9ec33ee49 |
-| 6 | --no-ff merge saguaro/q1-contributing-settings | done - 1e103aa6f (fb0fad6a5 tip, is-ancestor verified; the CHANGELOG no-bullet decision disclosed); paper dropped 6c39935b2 |
-| 7 | each branch's REVIEW-RESULT.md nits: small ones fixed in a follow-up commit, the rest listed | done - branch 5's N1 was the only nit any branch carried, fixed in 03b46ebb7 (floor + both pins, verified); branch 1's review MERGE with two informational notes; branch 3's round-2 review MERGE, no new nits; branches 2, 4, 6 carry no REVIEW-RESULT.md (verified via git ls-tree); nothing left to list |
-| 8 | CHANGELOG 1.4.0 "Fixed since beta.16": one bullet per user-visible item (the PSS/smaps note) + at most one internal "release gate tools: ..." line | done - 9cf7ef517 (I5); the block's rc1 placement is the manager's (Q3) |
-| 9 | VERSION stays 1.4.0-beta.16 | done - no VERSION diff (verified) |
-| 10 | checks: tools suite, failures vs the base only | done - re-run here (I2): the known base pair + the tracked-papers repo_tidy + the pre-existing host-state error + one load flake; no failure touches the diff |
-| 11 | checks: serve suite modules touched | done - none touched (0 serve/ paths in the diff, verified) |
-| 12 | checks: tools/check_env_ban.py | done - re-run here rc 0 (3139/2282) |
-| 13 | checks: test_repo_tidy | done - red solely on the tracked task papers (I1, the standard task-branch state, papers drop at the merge) |
-| 14 | CPU only | done - every run here CPU-only; the HIP check compile-only; no GPU/engine/nvidia-smi |
-| 15 | Commit; REPORT-int-14v.md (merges, conflicts, checks, nits left) | done - 8d7a8f8c2, corrected in a99b54f1f (the branch-6 row, the branch-5 re-merge row, the stale branch-3/5 claims, the nit-rule record, the fix-tip checks); the fix pass's account in FIX-REPORT.md (344d46594) |
+| # | Item the PLAN requires | State |
+|---|---|---|
+| 1 | In the --update config migration (saguaro.py), for every env name in the rename table: set settings.<key> to the converted value (bool/int/string per type; "1"/"0" -> true/false), remove the env entry | done - 2a0755ac8: tools/migrate_renamed_env.py migrate()/coerce() (:144-246), saguaro.py:5016-5019 |
+| 2 | Rename table read from the source of truth the tree has (settings.toml's old-name field or env_switches.py), NOT hand-copied | done (disclosed adaptation, REPORT Q1): the plan's old-name field does not exist in this tree (verified); derived from settings.toml's doc lines + the SAGUARO_+upper-key convention + the env_switches cross-check; pinned to the 24 (tools/test_migrate_renamed_env.py:49-74, 88-97) - verified == UPGRADING-1.4.md's two tables |
+| 3 | Print "[ok] <config>: SAGUARO_X=v -> settings.x = v" per move | done - 2a0755ac8: saguaro.py:5046-5047 via the house ok(); exact line pinned in the wiring test |
+| 4 | Dead env name with no setting: remove + "[!!] ... dropped (no 1.4 setting)" | done - 2a0755ac8: saguaro.py:5051-5052; the house "[!]" marker instead of the plan's "[!!]" (F4, disclosed REPORT Q2); text matches |
+| 5 | Keep the config backup the migration already writes | done - 2a0755ac8: saguaro.py:5028-5029 (backup condition extended to ren; .bak-<date>-pre-live-config); wiring test asserts the .bak verbatim and no new backup on the second run |
+| 6 | Values already set in settings win (log it) | done - 2a0755ac8: tools/migrate_renamed_env.py:214-221 (already branch), saguaro.py:5048-5050 (the say line); pinned at tools/test_migrate_renamed_env.py:203-207 |
+| 7 | Tests: the 1.3.13 P40 config (SAGUARO_SPEC_PIPE=1, SAGUARO_P40_EXPERT=1, SAGUARO_SM61_DENSE_MMQ=1, one dead name) -> expected settings block and lines; idempotent second run | done - 2a0755ac8, pinned twice (ThePlanConfig :119-156; the do_update wiring test); both re-run OK here - but the pin set misses the failing env ORDER (F1): the dead name must also be pinned BEFORE the renamed names, no settings block |
+| 8 | CHANGELOG (Fixed since rc1) | done - d28f5468f: CHANGELOG.md:208-217, a new "Fixed since rc1" section above "Fixed since beta.16" in 1.4.0-beta's list (disclosed REPORT Q3) |
+| 9 | Tools suite | done - coder's run and my re-run agree: 4459 / 4370 ok / 86 skipped / 3 failed, the 3 the known base state, none touching the diff |
+| 10 | Commit; REPORT | done - 2a0755ac8, d28f5468f, 7e005b33a; REPORT-update-env-migrate.md (its F1/F2 claims need correcting with the fix - REPORT :34-35) |
 
-Rules checked: PERF-6 (spec.lock:136 - the clock check's layered reading still refuses unknown and never
-fabricates a lock: both readings silent -> the refusal naming both, tools/gate/run.py:665-669, and N1's
-floor only withholds a vouch, pinned by test_gate_run's 83) and PERF-9 (spec.lock:139 - the arena-off
-N/A keeps the hard rule whenever the arena is on or any signal is absent or erroneous,
-tools/p3_exit.py:781-822's four signals, pinned by ArenaNotApplicable); plans/arch-next/SPEC-saguaro.md
-and ref/SPEC-saguaro.md absent from this worktree (verified), ids from spec.lock per house precedent.
+No required item is missing or deferred; the FIX-FIRST verdict rests on F1 (a correctness bug on a realistic
+production path) and F2 (a false purity claim in the code's contract and the report), both coder-fixable in
+one small commit plus the two test pins.
 
-REVIEW-RESULT.md the only file written and committed (named-path add -f past the shared info/exclude that
-names it, the house pattern); no code/plan/config/test/fixture/generated file edited; no BLOCKED.md (no
-FIX-FIRST ground here, round 1's all fixed); no GPU/engine/nvidia-smi/CUDA/HIP test binary (the HIP check
-is compile-only); the two /data/llm/toolchains paths appear only as the brief's HIP command's tool
-arguments; no path outside the worktree read, listed or written (the card-hold folders the I2 Start error
-points at were not touched); scratch/ for every log (review-tools-suite.log, review-check-env-ban.log,
-review-repo-tidy.log, review-hip-syntax-check.log, review-p3exit.diff, review-layerpause.diff,
-review-test-p3exit.diff); relative paths only; no cd, no git stash, no pkill -f/pgrep -f; no sub-agents;
-no questions asked; no Co-Authored-By/Claude-Session/Assisted-by lines; no git add -A; nothing pushed (the
-manager's).
+Rules checked: CFG-1 (spec.lock:148) and CFG-2 (spec.lock:149) - CFG-1: an out-of-type/range/choices value
+stays in env, reported, never written on a guess (tools/migrate_renamed_env.py:144-186, :222-229; verified
+against all 24 schema entries); CFG-2: no new env read - values move into the config's settings block, the
+1.4 home, and the table excludes every name the engines still read (SWITCHES; settings_file.hpp's
+block-over-env resolution keeps the six shimmed names' behaviour). plans/arch-next/SPEC-saguaro.md and
+ref/SPEC-saguaro.md are absent from this worktree (verified); ids from spec.lock per house precedent.
+
+## GPU tests left to the manager
+
+The plan names no card run and the change is config-migration Python only - nothing here needs a card, and
+none was run (no CUDA/HIP test binary, no engine, no nvidia-smi; the HIP check above is compile-only).
+For the record, what a manager may still want after the F1/F2 fix:
+
+- a real `./saguaro.sh --update` on a 1.3.x install carrying a renamed switch (the coder's REPORT §4, the
+  manager's call - the wiring test covers the path on a fake install);
+- after the fix: --update on a no-settings config with a deleted name listed BEFORE a renamed name (the F1
+  shape), and on a config with a pre-existing settings block plus both an already-set and a movable name
+  (the F2 shape).
+
+## Process
+
+Read-only review: no code edited, no test changed; REVIEW-RESULT.md is the only file written and committed
+(named-path add -f past the shared exclude that names it, the house pattern; it replaces int-14v's tracked
+REVIEW-RESULT.md, whose content stays in history at f1664b305). No BLOCKED.md - the FIX-FIRST grounds are
+coder-fixable, not a manager action, a missing tool or a scope decision. No sub-agents; no questions asked;
+worktree-contained (relative paths only, no cd, no git stash, no pkill -f/pgrep -f); temp files and command
+output under scratch/ (gitignored: review_purity_probe.py, review_purity_probe2.py, review_tools_suite.out,
+review_tools_suite.err, review_hip_syntax_check.out, review_settings_gone.txt); the toolchain paths appear
+only as the harness's HIP arguments; no GPU/engine/nvidia-smi; no attribution lines; no git add -A; nothing
+pushed (the manager's). tools/review_lint.py on this file: run after writing.
