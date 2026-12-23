@@ -838,6 +838,42 @@ class PascalDetection(unittest.TestCase):
         self.assertEqual(p100["env"].get("SAGUARO_Q8_SM60"), "1")
 
 
+class P40ExpertSetting(unittest.TestCase):
+    """D-063 / GitHub #34: p40_expert is on by default again (off cost a P40 14-22 % of decode), and the setup
+    writes the setting into a P40 host's config - true, so the switch's answer is the config's own rather than a
+    later schema's.  A config before that names the key keeps its answer (the user's explicit false survives the
+    setup again), and a non-Pascal card's config carries no key: the switch is inert off sm_61 by the kernels'
+    own sm_61 and shape guards, so there the schema's default stands and nothing is written."""
+
+    P40 = [{"index": 0, "name": "Tesla P40", "vram_gb": 24.0, "arch": "61", "display": False}]
+    T4 = [{"index": 0, "name": "Tesla T4", "vram_gb": 15.0, "arch": "75", "display": False}]
+
+    def written(self, gpus, old=None):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            models, d = t / "models", t / "models" / maya.qfn_entry("ud-q4_k_xl")["name"]
+            files = [t / "gguf" / n for n in maya.qfn_entry("ud-q4_k_xl")["files"]]
+            with cpu(), patch.object(maya, "ROOT", t), patch.object(maya, "mem_gb", return_value=(220.0, 200.0)), \
+                    patch.object(maya, "write_run_script", return_value=t / "run.sh"), \
+                    patch("sys.stdout", new=io.StringIO()), patch.object(maya.S, "UI", None):
+                p = maya.write_config_qfn(args(backend="cuda"), {"backend": "cuda", "gpus": gpus}, {},
+                                          "ud-q4_k_xl", files, d / "pack", None, 65536, models, d, old or {})
+            return json.loads(p.read_text())
+
+    def test_a_p40_host_gets_the_setting_true(self):
+        cfg = self.written(self.P40)
+        self.assertIs(cfg["settings"]["p40_expert"], True)
+
+    def test_a_t4_host_gets_no_key(self):
+        cfg = self.written(self.T4)
+        self.assertNotIn("p40_expert", cfg.get("settings") or {})
+
+    def test_a_config_naming_the_key_keeps_its_answer(self):
+        old = {"installer": {"family": "qfn", "qwen_quant": "ud-q4_k_xl"}, "settings": {"p40_expert": False}}
+        cfg = self.written(self.P40, old=old)
+        self.assertIs(cfg["settings"]["p40_expert"], False)      # (the user's explicit off survives the setup again)
+
+
 class ReportHandMadeEngine(unittest.TestCase):
     """issue #1 item 3: --report on a hand-built engine.  The reporter's build lives in a build folder of its
     own and the config was written by hand, so the report said "Engine build: not compiled yet" and

@@ -620,6 +620,17 @@ class Setup(unittest.TestCase):
         for k, v in {**maya.QF.SPLIT_ENV, **maya.QF.PASCAL_ENV}.items():
             self.assertEqual(env.get(k), v, k)
 
+    def test_the_p40_box_config_carries_p40_expert_true(self):
+        """D-063 / GitHub #34: p40_expert is on by default again (off cost a P40 14-22 % of decode), and the setup
+        writes the setting into a P40 host's config - true, so the switch's answer is the config's own rather than
+        a later schema's.  A non-Pascal box's config carries no key: the switch is inert off sm_61 by the kernels'
+        own sm_61 and shape guards, so there the schema's default stands and nothing is written."""
+        cards = maya.choose_gpus(args(yes=True), self.P40S, maya.QF.MIN_CC, "qwen4")
+        _, cfg, _ = self.write("35b-a3b", "ud-q4_k_xl", 2, gpus=cards)
+        self.assertIs(cfg["settings"]["p40_expert"], True)
+        _, cfg, _ = self.write("35b-a3b", "ud-q4_k_xl", 1)   # (the default card: a Tesla T4)
+        self.assertNotIn("p40_expert", cfg.get("settings") or {})
+
     def test_the_ram_answer_is_the_tier(self):
         """shared-mode-134 S1: a RAM answer under all of it pins the experts outside VRAM in a --resident-budget-gib
         tier (its menu kept for the web page); none written when not asked."""
