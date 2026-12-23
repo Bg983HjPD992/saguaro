@@ -13071,6 +13071,27 @@ def qfn_context_cost(par: int, ctx: int, lay: dict) -> None:
 QFN_SLOT_BUDGET_MIB = 1024   # (the engine's SAGUARO_ELASTIC_SLOTS_MIB default a card - generate.cpp)
 
 
+def qwen4_slot_holds(a, prev: dict, m: str, backend: str, n_cards: int):
+    """default_context's slot_holds for Qwen4: write_config_qwen4's own slot check, asked before the context is chosen -
+    or None where that check does not apply (AMD and Metal force lean slots).  The env's slot keys and the answers at
+    once are read where the config's writer reads them."""
+    if backend not in ("cuda", None, "") or n_cards != 1:
+        return None
+    env = merge_env(prev.get("env"), parse_env(getattr(a, "env", None) or []))
+    par = int(getattr(a, "parallel", None) or prev.get("parallel") or 1)
+    kv = Q4F.kv_layers(m) * Q4F.KV_BYTES_LAYER
+
+    def holds(ctx: int, fitted: dict) -> bool:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                qfn_parallel_slot_check("", par, ctx, kv, n_cards, env,
+                                        give_room_mib=int((fitted.get("expert_room_gib") or 0.0) * 1024))
+        except SystemExit:
+            return False
+        return True
+    return holds
+
+
 def qfn_parallel_slot_check(shown: str, par: int, ctx: int, kv_bytes: int, n_cards: int, env: dict,
                             give_room_mib: int | None = None) -> None:
     """batch-admit-fallback, the setup half (1.3.4, Paul's P40): on ONE card a batch slot holds its
@@ -13958,7 +13979,9 @@ def set_up_qwen4(a, prev: dict) -> Path | None:
         fail(f"{Q4F.model(m)['name']} has no compiled build for this PC's cards (saguaro-qfn)",
              "Qwen4-35B-A3B on NVIDIA (Pascal or newer), AMD or a Mac")
     ctx_cards = [g["vram_gb"] for g in Q4F.best_cards(pc["gpus"], Q4F.max_cards(m))]
-    rec = Q4F.default_context(m, ctx_cards, quant=q, ram_gb=ram)
+    slot_prev = prev if Q.qwen4_key(prev or {}) else {}
+    rec = Q4F.default_context(m, ctx_cards, quant=q, ram_gb=ram,
+                              slot_holds=qwen4_slot_holds(a, slot_prev, m, pc.get("backend"), len(ctx_cards)))
     ctx = choose_context(a, prev_ctx, cat["contexts"], rec)
     ok(f"context: {context_label(ctx)}" + (" (recommended)" if ctx == rec else ""))
     # (the engine's RAM tier: every routed expert, the stock shape's one arena of them all; a smaller RAM answer

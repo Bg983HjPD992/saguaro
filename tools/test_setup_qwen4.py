@@ -499,6 +499,38 @@ class Context(unittest.TestCase):
         self.assertEqual(F.default_context("35b-a3b", [15.0], quant="ud-q4_k_xl", ram_gb=32), 524288)   # (RAM short)
         self.assertEqual(F.default_context("35b-a3b", [15.0], quant="ud-q4_k_xl", ram_gb=16), 32768)    # (no room)
 
+    def test_the_setup_never_recommends_a_context_its_last_step_refuses(self):
+        """(8, 10 and 12 GB cards with 64 GB of RAM: 1M was recommended, then "does not reach 1M" at step 9 - after the
+        download and the build.  The recommended context goes through write_config_qwen4 itself.)"""
+        q, seen = "ud-q4_k_xl", {}
+        for vram in (8.0, 10.0, 12.0, 16.0, 24.0):
+            for ram in (32, 64, 128):
+                a = args()
+                rec = F.default_context("35b-a3b", [vram], quant=q, ram_gb=ram,
+                                        slot_holds=maya.qwen4_slot_holds(a, {}, "35b-a3b", "cuda", 1))
+                seen[vram, ram] = rec
+                with tempfile.TemporaryDirectory() as t:
+                    t = Path(t)
+                    d = t / "models" / "Q"
+                    g, pack = d / F.file_name("35b-a3b", q), d / "pack"
+                    (pack / "tokenizer").mkdir(parents=True)
+                    g.write_bytes(b"")
+                    pc = {"backend": "cuda", "gpus": [{"index": 0, "vram_gb": vram, "arch": "86", "name": "RTX"}]}
+                    with mock.patch.object(maya, "ROOT", t), mock.patch.object(maya, "mem_gb", return_value=(ram, ram)), \
+                            mock.patch.object(maya, "write_run_script", lambda p, port: p), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        cfg = maya.write_config_qwen4(a, pc, {}, "35b-a3b", q, [g], pack, rec, t / "models", d, {},
+                                                      drafter=g)
+                    self.assertIn(str(rec), json.loads(cfg.read_text())["args"], (vram, ram))
+        self.assertEqual([seen[v, 64] for v in (8.0, 10.0, 12.0, 16.0, 24.0)], [524288] * 3 + [1048576] * 2)
+
+    def test_the_slot_check_is_asked_only_where_the_writer_asks_it(self):
+        for backend, cards in (("hip", 1), ("metal", 1), ("cuda", 2)):
+            self.assertIsNone(maya.qwen4_slot_holds(args(), {}, "35b-a3b", backend, cards), (backend, cards))
+        big = {"env": {"SAGUARO_ELASTIC_SLOTS_MIB": "16384"}}              # (a budget set by hand holds 1M)
+        self.assertEqual(F.default_context("35b-a3b", [8.0], quant="ud-q4_k_xl", ram_gb=64,
+                                           slot_holds=maya.qwen4_slot_holds(args(), big, "35b-a3b", "cuda", 1)), 1048576)
+
 
 class Names(unittest.TestCase):
     CFG = {"exe": "/b/qfn/saguaro-qfn", "model_name": "Qwen4-35B-A3B-UD-Q4_K_XL",
