@@ -39,7 +39,7 @@ permissions:
 jobs:
   qfn-windows:
     if: ${{ !inputs.only_model_host && github.ref != 'refs/heads/saguaro/q1-win-ci' }}
-    runs-on: windows-latest
+    runs-on: windows-2022
     # 150, as the two-configure job had: the same five CUDA targets, one configure now (build/, clang-cl for
     # every family), on the 4-core runner at -j 3
     timeout-minutes: 150
@@ -280,7 +280,7 @@ jobs:
 
   # saguaro-model: the model host NemoChonk and Glimmer run in, configured like the engines above; -k 0 lists every error
   model-host-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
