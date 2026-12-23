@@ -53,7 +53,8 @@ RESULT_MARK = "SAGUARO_TEST_RESULT\t"   # (the child's per-test verdict line's p
 SUMMARY_MARK = "SAGUARO_TEST_SUMMARY\t" # (the child's unittest count line: testsRun, failed, errored, skipped)
 STDOUT_AT_IMPORT = sys.stdout           # (the verdict line's way out even if a test left sys.stdout replaced)
 MODULE_TIMEOUT = 3600                # (one module's wall-clock cap: the slowest measured is ~300 s serial; the cap
-                                     #  is a hang-net, never a budget - a module that hits it is reported, not cut)
+                                     #  is a hang-net, never a budget - subprocess.run kills the child when it hits
+                                     #  the cap, and the except branch below reports that module as crashed)
 
 # (PLAN-tools-suite-fast.md's measure: the slowest modules of the 2026-12-22 serial run, wall seconds -
 #  scratch/module_times.txt.  They start first so the 8 workers' tail is not one of them landing last; the
