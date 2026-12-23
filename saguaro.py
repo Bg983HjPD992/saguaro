@@ -101,6 +101,7 @@ import settings_schema  # noqa: E402  the user-settings schema and the old-form 
 import turbo_registry  # noqa: E402  the Turbo registry (PLAN-p6-turbo): the lossy modes, the model's availability
                   #  and level, and the stock update's migration of a model's live Turbo into its config
 import migrate_live_config  # noqa: E402  the live-config migration (1.4 P6 item 10): the stock update's per-config env migration
+import migrate_renamed_env  # noqa: E402  the renamed env switches' migration (D-063, GitHub #34): the 1.3 env names the settings took over, moved into the config's settings block by --update
 import data_folders as DF  # noqa: E402  the data folder beside the project: saguaro-data, else Saguaro-data, else
 #  Maya-data, else saguaro-data (the one rule; default_models_dir / models_folder, the Models page, qwen4_dayone)
 import maya_import as MI  # noqa: E402  --import-model: model files downloaded some other way, found by size + sha256
@@ -5006,6 +5007,16 @@ def do_update(a) -> int:
         floor = migrate_qwen4_spec_min_p(cfg, p)       # (Qwen4's draft floor 0.7 -> 0.5: the old setup default's config)
         turbo = turbo_registry.migrate_turbo_config(cfg, cfg_path=p)   # (PLAN-p6-turbo: the model's live Turbo
                                                        #  level - today's sidecar - declared in the config)
+        # (D-063 / GitHub #34: the env switches 1.3.11-1.3.13 shipped and 1.4 turned into settings keys -
+        #  the spec-pipe and P40 families - are moved into the config's settings block before the live-config
+        #  pass runs (its unknown-key report would otherwise carry them twice): 1.4 ignores the old env
+        #  names, so a config still carrying SAGUARO_SPEC_PIPE=1 lost the switch silently.  The rename table
+        #  is derived from config/settings.toml, never hand-copied; tools/migrate_renamed_env.py owns the
+        #  rules, and a value already set in the settings block wins.)
+        ren_cfg, ren_changes = migrate_renamed_env.migrate(cfg)
+        ren = migrate_renamed_env.changed(ren_changes)
+        if ren:
+            cfg = ren_cfg
         # (1.4 P6 item 10, the live-config migration: the env switches the tuning table already gives are
         #  dropped - the engines inject the same values themselves, setenv(..., 0) - and every key left is
         #  kept AND reported; the config's old copy is kept beside it.  tools/migrate_live_config.py owns
@@ -5014,8 +5025,8 @@ def do_update(a) -> int:
         live = migrate_live_config.changed(live_changes)
         if live:
             cfg = live_cfg
-        if reader or one or bare or floor or turbo or live:
-            if live:
+        if reader or one or bare or floor or turbo or ren or live:
+            if ren or live:
                 shutil.copy2(p, p.with_name(p.name + f".bak-{time.strftime('%Y-%m-%d')}-pre-live-config"))
             p.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
             if bare:
@@ -5030,6 +5041,17 @@ def do_update(a) -> int:
             if turbo:
                 ok(f"{p.name}: Turbo is available for this model at {turbo_registry.label(turbo_registry.level_of(cfg))} "
                    "(the config's settings.turbo says so now; the sidecar beside it is kept)")
+            if ren:
+                for ch in ren_changes:                 # (the config's own env order; keeps are reported too -
+                    if ch.action == "move":            #  a value that is not the schema's type stays in env
+                        ok(f"{p.name}: {ch.key}={ch.value} -> settings.{ch.target} = {ch.detail}")
+                    elif ch.action == "already":
+                        say(f"{p.name}: {ch.key}={ch.value}: settings.{ch.target} is already set "
+                            f"(= {ch.detail}) - the settings value wins; the env entry is dropped")
+                    elif ch.action == "drop":
+                        warn(f"{p.name}: {ch.key}={ch.value} dropped (no 1.4 setting)")
+                    elif ch.action == "keep":
+                        warn(f"{p.name}: {ch.key}={ch.value} kept in env: {ch.detail}")
             if live:
                 dropped = [c for c in live_changes if c.action == "drop"]
                 moved = [c for c in live_changes if c.action == "move"]
