@@ -6,9 +6,9 @@ The same installer sets Saguaro up natively on Windows 10/11 (64-bit), and the e
 encoder compile there with Visual Studio 2022 and CUDA 12.8 (CUDA 13 works for RTX 20 and newer). Saguaro is developed
 and measured on Linux; on Windows 11 a user runs Maya-L on an RTX 4090, built with CUDA 13.4
 ([#63](https://github.com/mw00/project-maya/issues/63)). Tell us how it runs on yours. GitHub Actions compiles the QFN
-engine, its picture reader vision-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3 here on every push to `main` and
-`saguaro/dev` when Actions is on
-([windows.yml](../.github/workflows/windows.yml): VS 2022, CUDA 12.8, sm_75 - compile only, no GPU on the runner).
+engine, its picture reader vision-qfn, saguaro-glm, saguaro-ds4 and saguaro-mm3 here when a maintainer starts it
+by hand ([windows.yml](../.github/workflows/windows.yml): VS 2022, CUDA 12.8, sm_75 - compile only, no GPU on the
+runner).
 Qwen4, Qwen3.8-Flash-Next and Hy4-Flash are offered since 1.3.5 as source builds - written for Windows, not yet
 built or run on a Windows PC ([below](#qwen4-qwen38-flash-next-and-hy4-flash-on-windows)).
 
@@ -129,22 +129,16 @@ new code, stops and starts again by itself, compiles only the engine files that 
 again - the model is not downloaded again, and your settings stay
 ([SETUP.md](SETUP.md#next-time-and-updating)).
 
-By hand, stop Saguaro first (Ctrl+C in its window, or close the window - [below](#known-limits)), then either
-
-```powershell
-git pull
-.\START-SAGUARO.bat
-```
+By hand, stop Saguaro first (Ctrl+C in its window, or close the window - [below](#known-limits)), then run
 
 ```powershell
 .\START-SAGUARO.bat --update
 .\START-SAGUARO.bat
 ```
 
-`git pull` moves the checkout, and `START-SAGUARO.bat` recompiles only what changed and starts. (A folder from the
-source zip has no git: download the new release into a new folder and set it up there.) `--update` moves the
-checkout itself (default: the latest release tag; `--ref <tag|branch|commit>` for another) and rebuilds the engines
-of every installed config whose source changed; it never starts a server, so start Saguaro afterwards as usual - it
+(A folder from the source zip has no git: download the new release into a new folder and set it up there. From 1.3.x to
+1.4: [UPGRADING-1.4.md](UPGRADING-1.4.md).) `--update` moves the checkout itself (default: the latest release tag;
+`--ref <tag|branch|commit>` for another) and rebuilds the engines of every installed config whose source changed; it never starts a server, so start Saguaro afterwards as usual - it
 is the update path for an install a supervisor starts
 ([SETUP.md](SETUP.md#running-under-llama-swap--systemd)). A build that fails leaves the engine from before in place
 and exits non-zero.

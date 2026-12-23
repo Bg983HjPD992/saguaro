@@ -6,12 +6,40 @@
 
 That is the whole upgrade. It fetches the latest release, rebuilds the engines whose source changed and updates your
 configs. It does not start a server: restart Saguaro afterwards. (Under a service manager, restart the service.)
+If it stops, see [below](#if-the-first-update-stops).
 
 1.4 replaces the 1.3 line. New fixes go into 1.4.
 
 This page says what the update changes, what happens to saved conversations, how to go back, and what each renamed
 setting is called now. See also [SETTINGS-TOML.md](SETTINGS-TOML.md) (where your settings go) and
 [SETTINGS.md](SETTINGS.md) (every setting).
+
+## If the first update stops
+
+The first update to 1.4 begins with the code of your old version. Two things can be in its way.
+
+**Old files in the folder.** If newer files were once copied into the Saguaro folder by hand, git does not overwrite
+them. The update stops with `could not check out v1.4.0: Aborting`. Nothing has been changed. To see which files are
+meant, run
+
+```
+git checkout v1.4.0
+```
+
+Git lists them under "would be overwritten by checkout". Move those files out of the folder, then run
+`./saguaro.sh --update` again. From 1.4.0 on, the update moves such files aside by itself.
+
+**A folder on the branch `main`.** A plain `git clone` leaves the folder there. `main` gets a new history with 1.4.0, so
+`git pull` fails and the dashboard does not offer the update. `./saguaro.sh --update` works, because it goes to the
+release and not to the branch. If you would rather do that step by hand:
+
+```
+git fetch --tags
+git checkout v1.4.0
+./saguaro.sh --update
+```
+
+After the update the folder is at the release, and the dashboard's Update button works again.
 
 ## Going back to 1.3.13
 
@@ -46,13 +74,18 @@ else before the update.
 with `--config` or `--configs-dir`.
 
 1. **It moves the code** to the latest release, or to the `--ref` you give. Files left over from an older version that
-   would be in the way are moved aside.
+   would be in the way are moved aside. (The first update from 1.3.x cannot do that yet:
+   [see above](#if-the-first-update-stops).)
 2. **It updates each config:**
    - The DeepSeek and Hy4 names `DS4_*` and `HY4_*` in the `"env"` block become `SAGUARO_DS4_*` and `SAGUARO_HY4_*`.
    - Qwen4 configs with the old draft floor (`--spec-min-p 0.7`) get 0.5. The old config is kept beside it.
    - A model with Turbo set up gets that written into its config as `settings.turbo`.
-   - An `"env"` switch that only repeats the built-in value is removed. The old config is kept as
-     `<config>.bak-<date>-pre-live-config`. A switch with another value, or one the update does not know, stays.
+   - A switch in `"env"` that is a setting now moves into the `"settings"` block ([the list](#switches-that-are-settings-now)).
+     A value already in the block wins. A value the setting does not accept stays in `"env"`, and the update says so.
+   - Of the names that [do nothing any more](#switches-that-are-gone), the 13 in the table are removed from `"env"`.
+   - An `"env"` switch that only repeats the built-in value is removed. A switch with another value, or one the update
+     does not know, stays, and the update names it.
+   - Before it moves or removes a switch, the update keeps the old config as `<config>.bak-<date>-pre-live-config`.
 3. **It rebuilds the engines** whose source changed. If a build fails, the engine from before stays in place and the
    update says so.
 4. **It checks the memory plan** of each Qwen config with the new engine:
@@ -83,9 +116,11 @@ anything.
 
 ## Switches that are settings now
 
-These 18 `SAGUARO_*` switches of 1.3.11 no longer work. A start prints one line that names the ones you still set. Put
-the settings key in the config's `"settings"` block. They are for the Qwen engine. The defaults are in
-[SETTINGS.md](SETTINGS.md).
+`--update` moves these switches from a config's `"env"` block into its `"settings"` block. It does not see switches you
+set elsewhere, in your shell or a service file: put those in the block yourself. They are for the Qwen engine. The
+defaults are in [SETTINGS.md](SETTINGS.md).
+
+These 18 `SAGUARO_*` switches of 1.3.11 no longer work. A start prints one line that names the ones you still set.
 
 | Old switch (no longer works) | Key in the `"settings"` block |
 |---|---|
@@ -120,8 +155,8 @@ use. If both are set, the settings key wins.
 | `SAGUARO_SM61_DENSE_MMQ` | `sm61_dense_mmq` |
 | `SAGUARO_SM61_DENSE_MMQ_SKIP` | `sm61_dense_mmq_skip` |
 
-Apart from the names in the next section, the other `SAGUARO_*` switches in [SETTINGS.md](SETTINGS.md) work as before, from the environment or the config's
-`"env"` block.
+Apart from the names in the next section, the other `SAGUARO_*` switches in [SETTINGS.md](SETTINGS.md) work as before,
+from the environment or the config's `"env"` block.
 
 ## Switches that are gone
 

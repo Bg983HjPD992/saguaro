@@ -505,8 +505,8 @@ Mistral 5's mixture-of-experts family - **Nano** (95.2 B parameters, 6.7 B activ
 **Flash** (422 B, 24 B active) is not offered in this release, no measured run of it on Saguaro's engine yet.  It
 runs on Saguaro's model host, `saguaro-model`, on NVIDIA from Pascal (compute capability 6.1, a Tesla P40) and newer
 and on AMD (ROCm); there is no Mac version.  Text only in this release - the model host serves no pictures - and an
-extra model: no PC's default moves to it.  Nano, MXFP4 on 4x Tesla T4 with every expert in VRAM writes 19.9
-tokens/s with one chat and no drafting.  Its context menu: 32768 to 1048576 tokens - up to the trained 1 M, the
+extra model: no PC's default moves to it.
+Speed figures for the release are not published yet.  Its context menu: 32768 to 1048576 tokens - up to the trained 1 M, the
 K/V int8 at every context.  What it is, the files and the figures: [its page](models/nemochonk.md).
 
 ## Muse Glimmer 1.5 30B
@@ -516,7 +516,7 @@ text model on Saguaro's model host, `saguaro-model`: `./setup.sh --model glimmer
 it up.  It runs on NVIDIA from Pascal (compute capability 6.1 - the Tesla P40 on the engine's FP32 / DP4A kernels)
 and newer and on AMD (ROCm); there is no Mac version.  Text only in this release - the model host serves no
 pictures, and the model's 1.8 B vision tower is not served - and an extra model: no PC's default moves to it.
-There is no measured speed to quote yet.  Its context menu: 32768 to 1048576 tokens - up to the trained 1 M.
+Speed figures for the release are not published yet.  Its context menu: 32768 to 1048576 tokens - up to the trained 1 M.
 What it is and the figures: [its page](models/glimmer.md).
 
 ## Community quants of GLM-5.3-Flash
