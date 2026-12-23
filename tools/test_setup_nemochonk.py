@@ -9,7 +9,8 @@ screen + \"more published files\"; Flash not offered until a REPORT shows it ran
 (its two IQ4_XS tensors are dense and the card build's dense path does not read them yet - nc-gl-quant-types
 merged 12-23, the GPU dense dispatcher wiring is the manager's open decision), UD-IQ3_XXS importable as published
 since 12-23 (PLAN-int-14w.md: its Q3_K tensors are expert tensors the MoE path reads on the card); no mmproj
-downloads - text only in this release), the per-host offer (mangonel / mortar / Paul P40 / Mac with the plan's section-6 profiles; the
+downloads - text only in this release, and the two Nano mmproj pins sit in held_types since 12-23, REVIEW-RESULT
+F2: every mmproj stays held), the per-host offer (mangonel / mortar / Paul P40 / Mac with the plan's section-6 profiles; the
 per-host defaults TODO markers until the G3 rows exist), the download notice and the licence install (section 2:
 LICENSE.mistral5 next to the model, condition 2's MaaS / >$1B clause), the sha pinning (Q2/Q11: a published
 file, pinned by revision and sha256, never re-quantized - the gate holds every file the tree has not pinned, and
@@ -145,14 +146,16 @@ class TestCatalogEntries(unittest.TestCase):
         #  so it is importable as published. UD-IQ2_XXS stays held: its two IQ4_XS tensors are DENSE, and the
         #  card build's dense path (kernels/mm.cu's MmWeight / nc_ops_gpu.cu) takes F32 / BF16 / Q8_0 only; the
         #  GPU dense dispatcher's wiring is the manager's open decision (REPORT-nc-gl-quant-types.md section 5).
-        #  The held file's pin stays on record in "held_types")
+        #  The held file's pin stays on record in "held_types"; the two Nano mmproj pins left "others" into the
+        #  hold on 12-23 (REVIEW-RESULT F2; PLAN-int-14w.md: every mmproj stays held - text only in this release),
+        #  pins byte-identical, so held() and the not-importable check below cover them too)
         self.assertEqual(list(NC.offered_models()), ["nano"])
         self.assertIs(NC.models()["flash"]["offered"], False)
         held = NC.held("nano")
         self.assertEqual(held["repo"], "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF")
         self.assertRegex(held["revision"], r"^[0-9a-f]{40}$")
         self.assertEqual(sorted(held["files"]),
-                         ["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"])
+                         ["NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", "mmproj-BF16.gguf", "mmproj-F16.gguf"])
         for path, pin in held["files"].items():
             self.assertIsInstance(pin, list)
             self.assertIsInstance(pin[0], int)

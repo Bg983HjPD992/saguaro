@@ -79,8 +79,10 @@ def held(name: str) -> dict:
     does not route it yet - the manager's open decision, REPORT-nc-gl-quant-types.md section 5.  UD-IQ3_XXS left
     this hold on 12-23 (PLAN-int-14w.md): its Q3_K tensors are expert tensors the MoE path reads on the card, so
     it is importable as published now; the menu stays as it is): {repo, revision, files: {path: [size, sha256]}}.
-    Neither offered nor importable while held - the engine would refuse the files at load; the pins stay on
-    record for their return."""
+    The two Nano mmproj pins joined the hold on
+    12-23 (REVIEW-RESULT F2; PLAN-int-14w.md: every mmproj stays held - the model host serves no pictures in
+    this release, text only), pins byte-identical.  Neither offered nor importable while held - the engine would
+    refuse the files at load; the pins stay on record for their return."""
     h = model(name).get("held_types") or {}
     return {k: v for k, v in h.items() if not k.startswith("_")}
 
