@@ -16628,8 +16628,8 @@ def model_option(a) -> str | None:
         if key is not None:
             a.ling_quant = key
         return None
-    if family == "glimmer":                            # (Muse Glimmer 1.5 30B on the model host: the Q5 default
-        a.model = GLIMMER                              #  pack on every host - one offer, no quant flag)
+    if family == "glimmer":                            # (Muse Glimmer 1.5 30B on the model host: the 12-22 menu
+        a.model = GLIMMER                              #  asks the pack at the setup - no quant flag)
         return None
     if family == "nemochonk":                          # (NemoChonk: the family by its name - the geometry then
         a.model = NEMOCHONK                            #  asked at the setup - or named by --model, which carries
