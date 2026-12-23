@@ -393,18 +393,18 @@ inline std::vector<int> cut_by_need(const NcCosts& c, const std::vector<uint64_t
     if (n <= 1 || nb <= 0 || n > nb) return cuts;
     auto bal = [&](int i) { return i >= 0 && (size_t) i < balance.size() ? (double) balance[(size_t) i] : 0.0; };
     const bool split = c.pair_split && paired && paired->size() == (size_t) n;
-    std::vector<double> pre((size_t) nb + 1, 0.0), far((size_t) nb + 1, 0.0), far_sl((size_t) nb + 1, 0.0);
+    std::vector<double> pre((size_t) nb + 1, 0.0), far_acc((size_t) nb + 1, 0.0), far_sl((size_t) nb + 1, 0.0);
     std::vector<int64_t> own_sl((size_t) nb + 1, 0);
     for (const NcBlockCost& b : c.blocks)
         if (!b.mtp && b.block >= 0 && b.block < nb) {
             pre[(size_t) b.block + 1] = (double) (b.dense + b.experts) + bal(b.block);
-            far[(size_t) b.block + 1] = split ? (double) b.split_far : 0.0;
+            far_acc[(size_t) b.block + 1] = split ? (double) b.split_far : 0.0;
             own_sl[(size_t) b.block + 1] = split ? b.split_own_slack : 0;
             far_sl[(size_t) b.block + 1] = split ? (double) b.split_far_slack : 0.0;
         }
     for (int i = 0; i < nb; ++i) {
         pre[(size_t) i + 1] += pre[(size_t) i];
-        far[(size_t) i + 1] += far[(size_t) i];
+        far_acc[(size_t) i + 1] += far_acc[(size_t) i];
         own_sl[(size_t) i + 1] += own_sl[(size_t) i];
         far_sl[(size_t) i + 1] += far_sl[(size_t) i];
     }
@@ -420,7 +420,7 @@ inline std::vector<int> cut_by_need(const NcCosts& c, const std::vector<uint64_t
     for (uint64_t r : rooms) any_room |= r > 0;
     auto room_of = [&](int card) { return any_room ? (double) rooms[(size_t) card] : 0.0; };
     auto W = [&](int f, int e) { return pre[(size_t) e] - pre[(size_t) f]; };
-    auto F = [&](int f, int e) { return far[(size_t) e] - far[(size_t) f]; };
+    auto F = [&](int f, int e) { return far_acc[(size_t) e] - far_acc[(size_t) f]; };
     auto OS = [&](int f, int e) { return (double) (own_sl[(size_t) e] - own_sl[(size_t) f]); };
     auto FS = [&](int f, int e) { return far_sl[(size_t) e] - far_sl[(size_t) f]; };
     auto tail_on = [&](int card) { return card == n - 1 ? tail : 0.0; };

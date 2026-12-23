@@ -552,10 +552,10 @@ int main() {
             for (size_t li = 0; li < X.n_layers(); ++li) {
                 if (!X.ep((int) li)) continue;
                 const NcExperts::Layer& L = X.layer((int) li);
-                int far = 0;
-                for (size_t e = 0; e < L.n; ++e) far += X.dev_of((int) li, (int) e) == L.far_dev;
-                CHECK(far == (int) (L.n / 4), "layer %zu: the far card holds %d of %zu (the share's quarter)", li,
-                      far, L.n);
+                int far_count = 0;
+                for (size_t e = 0; e < L.n; ++e) far_count += X.dev_of((int) li, (int) e) == L.far_dev;
+                CHECK(far_count == (int) (L.n / 4), "layer %zu: the far card holds %d of %zu (the share's quarter)", li,
+                      far_count, L.n);
                 ++checked;
             }
             CHECK(checked > 0, "the share's pool checked on %d layers", checked);

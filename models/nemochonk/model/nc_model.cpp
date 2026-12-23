@@ -906,16 +906,16 @@ sm::Status NcModel::bind(const BindInput& in) {
                     // whole on rank 0 - the combine is the pair's).  Under the layer split the pair
                     // partner's stage (H1's pairing).  The MTP block keeps its experts whole on the last
                     // stage's rank 0 - it runs whole there.
-                    int far = -1;
+                    int far_card = -1;
                     if (costs_.ep && !b.mtp) {
                         if (tpw > 1) {
-                            if (tpw == 2) far = ps.member_dev(1);
+                            if (tpw == 2) far_card = ps.member_dev(1);
                         } else {
                             const int fsm = pair_partner(place_, sb);
-                            if (fsm >= 0) far = place_.stages[(size_t) fsm].dev;
+                            if (fsm >= 0) far_card = place_.stages[(size_t) fsm].dev;
                         }
                     }
-                    if (far >= 0) el.far_dev = far;
+                    if (far_card >= 0) el.far_dev = far_card;
                 }
                 B.expert_li = experts_->add_layer(el);
             }
