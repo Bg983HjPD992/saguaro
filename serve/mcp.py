@@ -19,6 +19,7 @@ breaking.
 from __future__ import annotations
 
 import collections
+import difflib
 import json
 import os
 import re
@@ -540,6 +541,23 @@ class McpHub:
 
     def openai_tools(self) -> list[dict]:
         return [{"type": "function", "function": t} for t in self.template_tools()]
+
+    def short_name(self, name: str, offered) -> list[str]:
+        """The offered tools that a name written without its `<server>__` can mean (GitHub #39: Qwen4 drops it)."""
+        return [n for n, (_, tool) in self.routes().items() if n in offered and name in (tool, _clean(tool))]
+
+    @staticmethod
+    def unknown_tool(name: str, matches, offered) -> dict:
+        """The result of a call no tool answers: an error that names the right ones, so the model can try again."""
+        names = list(matches)
+        if not names:
+            short = {n.split("__", 1)[-1]: n for n in offered}
+            close = difflib.get_close_matches(name, [*offered, *short], n=5)
+            names = list(dict.fromkeys(short.get(c, c) for c in close)) or sorted(offered)[:50]
+        text = (f"error: {name!r} is the name of {'several tools' if matches else 'no tool'}, nothing ran. "
+                f"Call one of these by its full name: {', '.join(names)}")
+        return {"server": None, "tool": name, "ok": False, "text": text, "chars": len(text), "truncated": False,
+                "ms": 0}
 
     def call(self, name: str, arguments: dict, cancel: threading.Event | None = None) -> dict:
         """Run one tool -> {"ok", "text" (what the model reads, capped), "chars" (its full length), "truncated",

@@ -54,7 +54,7 @@ jobs:
         with:
           cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "nvtx", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and
@@ -161,6 +161,7 @@ jobs:
       # (<build-vision-qfn>/bin/vision-qfn.exe), the same llama.cpp and the same sm_75 CUDA as the engine, and the
       # same clang-cl for its C++ (compile_vision_qfn's Windows branch names clang-cl too; nvcc's host stays cl)
       - name: Configure vision-qfn (the setup's line, clang-cl for its C++)
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: >-
           cmake -S engines/qfn/tools/vision -B build-vision-qfn -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -168,6 +169,7 @@ jobs:
           -DSAGUARO_VISION_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DSAGUARO_PORTABLE=OFF
           -DCMAKE_C_COMPILER="$CLANG_CL" -DCMAKE_CXX_COMPILER="$CLANG_CL"
       - name: Build vision-qfn
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: cmake --build build-vision-qfn --target strata-vision -j 3
       # linked and loadable: each engine's --help exits in its option parser before any device call, and loading the
@@ -175,6 +177,7 @@ jobs:
       # --help: the unknown option prints its usage and exits 2 - the same parse-before-device guarantee, so the
       # exit code is what the step checks; vision-qfn answers --version the same way, it has no --help either.)
       - name: The engines load and answer (no GPU touched)
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         shell: bash
         run: |
           ./build/qfn/saguaro-qfn.exe --help > /dev/null
@@ -273,6 +276,7 @@ jobs:
       # gates once a green run here proves it does.  Until then its failure is a warning, not a red workflow (the
       # compile check above is the point of this file).
       - name: Installer and tools tests
+        if: ${{ !cancelled() }}   # (one run lists every fault)
         continue-on-error: true
         timeout-minutes: 15
         env:
@@ -294,7 +298,7 @@ jobs:
         with:
           cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "cuda_profiler_api", "nvtx", "visual_studio_integration"]'
       # llama.cpp at the commit the installer pins (setup.py's LLAMA_CPP_COMMIT; engines/qfn's own FetchContent
       # fallback, engines/qfn/CMakeLists.txt:1909, pins the same): its ggml for the engine builds, its tools/mtmd
       # for vision-qfn's build (engines/qfn/tools/vision, LLAMA_DIR) and for the picture reader's patch test, and

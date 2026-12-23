@@ -333,6 +333,60 @@ class ToolLoop(unittest.TestCase):
         self.assertIn('"name": "fake__echo"', self.engine.prompt_text(0))
         self.assertEqual(len(self.engine.prompts), 1)
 
+    def test_short_name_runs_the_one_tool(self):
+        # GitHub #39: the model leaves the server's prefix off; the numbers must arrive as numbers all the same
+        self.start(call_script("add", a=2, b=3), "</think>\n\n5.")
+        code, text = self.post({"strata_mcp": True})
+        cs = self.chunks(text)
+        mcp = [c["strata_mcp"] for c in cs if "strata_mcp" in c]
+        self.assertEqual([m["event"] for m in mcp], ["start", "call", "result"])
+        self.assertEqual((mcp[1]["name"], mcp[1]["tool"], mcp[1]["arguments"]), ("fake__add", "add", {"a": 2, "b": 3}))
+        self.assertEqual((mcp[2]["ok"], mcp[2]["text"]), (True, "5"))
+        self.assertFalse([c for c in cs if c["choices"][0]["delta"].get("tool_calls")])
+        self.assertIn("<function=fake__add>", self.engine.prompt_text(1))     # it reads the right name back
+
+    def test_short_name_keeps_text_as_text(self):
+        for value in ('{"a": 1}', "42", "true"):
+            with self.subTest(value=value):
+                self.start(call_script("echo", text=value), "</think>\n\nDone.")
+                code, text = self.post({"strata_mcp": True})
+                got = [c["strata_mcp"] for c in self.chunks(text) if c.get("strata_mcp", {}).get("event") == "call"]
+                self.assertEqual(got[0]["arguments"], {"text": value})
+                self.httpd.shutdown()
+                self.httpd.server_close()
+                self.httpd = None
+
+    def test_unknown_name_is_an_error_the_model_can_retry_on(self):
+        self.start(call_script("ecko", text="x"), call_script("fake__echo", text="again"), "</think>\n\nDone.")
+        code, text = self.post({"strata_mcp": True})
+        cs = self.chunks(text)
+        got = [c["strata_mcp"] for c in cs if c.get("strata_mcp", {}).get("event") == "result"]
+        self.assertEqual([g["ok"] for g in got], [False, True])
+        self.assertIn("fake__echo", got[0]["text"])
+        self.assertIn("<tool_response>\nerror: 'ecko' is the name of no tool", self.engine.prompt_text(1))
+        self.assertEqual(Path(self.log.name).read_text().count('"call"'), 1)
+        self.assertEqual(cs[-1]["choices"][0]["finish_reason"], "stop")
+
+    def test_short_name_of_two_tools_runs_neither(self):
+        self.hub.close()
+        self.hub = McpHub({"one": stdio(), "two": stdio()}, {"timeout_s": 10, "max_result_chars": 500, "max_rounds": 2})
+        self.hub.start(wait=True)
+        self.start(call_script("echo", text="x"), "</think>\n\nDone.")
+        code, text = self.post({"strata_mcp": True})
+        got = [c["strata_mcp"] for c in self.chunks(text) if c.get("strata_mcp", {}).get("event") == "result"]
+        self.assertFalse(got[0]["ok"])
+        self.assertIn("one__echo, two__echo", got[0]["text"])
+        self.assertNotIn('"call"', Path(self.log.name).read_text())
+
+    def test_own_tool_wins_over_a_short_name(self):
+        own = [{"type": "function", "function": {"name": "echo", "parameters": {"type": "object", "properties": {
+            "text": {"type": "string"}}}}}]
+        self.start(call_script("echo", text="x"), "</think>\n\nnever")
+        code, text = self.post({"strata_mcp": True, "tools": own})
+        cs = self.chunks(text)
+        self.assertEqual(cs[-1]["choices"][0]["finish_reason"], "tool_calls")
+        self.assertNotIn('"call"', Path(self.log.name).read_text())
+
     def test_tool_error_is_a_result(self):
         self.start(call_script("fake__fail"), "</think>\n\nIt failed.")
         code, text = self.post({"strata_mcp": True})

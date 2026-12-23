@@ -8577,13 +8577,35 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
 
     `mcp_names`: the MCP tools this request offered; any other call is one of the request's own tools and ends the
     turn as always (the client answers it).  MCP calls written in the same answer are then not run (their results
-    could not reach the model before the client's)."""
+    could not reach the model before the client's).
+
+    A name that is neither (GitHub #39: `replace_in_file` for `workstation__replace_in_file`) is the one MCP tool it
+    can mean; with none or several, the call's result is an error that names the right ones."""
     max_rounds = int(hub.settings["max_rounds"])
+    own_names = {t.get("name") for t in tools or []} - set(mcp_names)
+    unknown = {}                                         # call id -> the tools an unusable name could mean
+    # the parser reads a short name's arguments by that tool's own schema: a text "42" stays a text
+    offered = {t.get("name"): t for t in tools or []}
+    short = {n: hub.short_name(n, mcp_names) for n in {m.split("__", 1)[-1] for m in mcp_names} - set(offered)}
+    parse_tools = (tools or []) + [{**offered[m[0]], "name": n} for n, m in short.items() if len(m) == 1] or None
+
+    def mcp_call(call):
+        """The call as the MCP loop runs it, or None: one of the request's own."""
+        if call is None or call.name in mcp_names:
+            return call
+        if call.name in own_names or call.namespace is not None:
+            return None
+        matches = hub.short_name(call.name, mcp_names)
+        if len(matches) != 1:
+            unknown[call.id] = matches
+            return call
+        return dataclasses.replace(call, name=matches[0])
+
     total, rounds, done = 0, 0, None
     messages = list(messages)
     while True:
         text, reasoning, calls, own_calls = [], [], [], 0
-        with contextlib.closing(svc.run(ids, thinking, tools, max_new, sampling, cancel)) as _inner:
+        with contextlib.closing(svc.run(ids, thinking, parse_tools, max_new, sampling, cancel)) as _inner:
             # (closed on any exit: Python 3.12 ran the inner STOP + drain only when the outer one was freed)
             for kind, x in _inner:
                 if kind == "done":
@@ -8591,11 +8613,12 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
                     continue
                 if kind == "event":
                     ev: Event = x
-                    if ev.call is not None and ev.call.name in mcp_names:
+                    call = mcp_call(ev.call)
+                    if call is not None:
                         if ev.kind == "tool_start":          # the model has started writing a call: say so at once
-                            yield "mcp", {"event": "start", "id": ev.call.id, "name": ev.call.name}
+                            yield "mcp", {"event": "start", "id": call.id, "name": call.name}
                         elif ev.kind == "tool_call":
-                            calls.append(ev.call)
+                            calls.append(call)
                         continue                             # its argument pieces are not streamed to the client
                     if ev.kind == "tool_call":
                         own_calls += 1
@@ -8626,7 +8649,8 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
 
             def work(c=c, box=box):
                 try:
-                    box["r"] = hub.call(c.name, c.arguments, cancel)
+                    box["r"] = (hub.unknown_tool(c.name, unknown[c.id], mcp_names) if c.id in unknown
+                                else hub.call(c.name, c.arguments, cancel))
                 except McpCancelled:
                     box["cancelled"] = True
             worker = threading.Thread(target=work, daemon=True)

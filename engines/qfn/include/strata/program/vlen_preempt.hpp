@@ -20,6 +20,23 @@ inline bool interrupts(bool step_pending) {
     return step_pending;
 }
 
+/// Whether a pending step holds the reads stopped at a piece boundary (review 4b): a pending LEND does - its give
+/// must run on the quiet CUDA0 the reads just released.  A pending RECLAIM does not: it was answered already
+/// (VRECLAIMED), and the expert cache cannot take the VRAM back while those reads hold their loan (elastic_idle's
+/// `lent`), so holding them for it left both waiting until the 60 s stall watch ended the engine - every request in
+/// flight failing - before the reclaim's own 120 s fuse (GitHub #37).  Its take-back goes on at the settles after
+/// the reads: the log shows the cache growing back once they end.
+inline bool holds_reads(bool lend_pending) {
+    return lend_pending;
+}
+
+/// Whether the line waiting first in the queue yields the step: a pending lend pre-empts, and so does a reclaim's
+/// command - which interrupts once, as a command.  A reclaim's pending TAKE-BACK does not: it waits for the loan the
+/// held reads hold (holds_reads), so the reads go on first and the take-back follows them.
+inline bool yields_line(bool lend_pending, bool reclaim_cmd) {
+    return interrupts(lend_pending || reclaim_cmd);
+}
+
 /// What the read loop knows at one piece boundary.
 struct In {
     bool step_pending = false;   ///< a VLEND awaits its VLENT, or a VRECLAIM's take-back is still growing the cache
