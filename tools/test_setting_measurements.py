@@ -62,12 +62,15 @@ class Schema(unittest.TestCase):
         return p
 
     # ---------------------------------------------------------------- the shipped file
-    def test_the_shipped_file_is_an_empty_table_of_this_schema(self):
+    def test_the_shipped_file_is_a_table_of_this_schema(self):
         data = SM.load()
         self.assertEqual(data["schema"], SM.SCHEMA)
-        self.assertEqual(data["measurements"], [])
+        self.assertIsInstance(data["measurements"], list)
         self.assertEqual(sorted(data["fields"]), sorted(SM.FIELDS + SM.OPTIONAL))
         self.assertEqual(SM.problems(data), [])
+        for row in data["measurements"]:                    # (every row names a catalog setting)
+            self.assertIsInstance(row["setting"], str)
+            self.assertTrue(row["setting"].strip())
 
     def test_a_row_carries_every_field_and_missing_is_not_measured(self):
         row = SM.new_row("p40_expert", "off")
