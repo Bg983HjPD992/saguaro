@@ -17,15 +17,22 @@ The suite runs in parallel by default: each discovered test module runs in its o
 of one module, `python -m unittest <module>`, the same tests the in-process run would run - the count, the pass/
 skip/fail set and the skip reasons come out the same for all but the suite's machine-load-sensitive tests,
 only the order changes; the verdict comparison and its exceptions are in REPORT-tools-suite-fast.md), -j workers
-at a time, default min(8, cpus/4).  Every worker gets its own temp dir and its own card-hold dir under the ignored scratch/ (the
-suite's starts read SAGUARO_HOLD_DIR, never the box's live hold; every port the suite binds is an ephemeral one,
-bind(..., 0) - no two modules can meet on a port), and the slowest modules go first so the tail is not one module
-alone.  `-j 1` (or `--serial`) is the old one-process run; `--results-out PATH` writes the per-test verdict list
-(one `test id<TAB>ok|skipped|failed|errored[<TAB>reason]` line per test, sorted) the two runs are compared with -
-the equivalence proof of PLAN-tools-suite-fast.md.  One module runs alone - ALONE_MODULES below, the plan's
-"modules that cannot share the machine": its child runs before the parallel wave, one at a time, its output to
-files under the run's scratch dir rather than the pool's pipes.  Every other module shares the machine: every
-test is CPU-only by construction (no GPU, no engine, no network), and every port is an ephemeral bind.
+at a time, default min(8, cpus/4).  Every worker gets its own temp dir and its own card-hold dir under a per-run
+system-temp dir - not under scratch/: chromium's headless singleton socket lives at
+<TMPDIR>/org.chromium.Chromium.XXXXXX/SingletonSocket, a UNIX socket whose path the kernel caps at 107 chars
+(sun_path), and a worker dir under scratch/ overflows it on this checkout - test_page_check's chromium page loads
+died SIGABRT on every pool run until the worker temp dirs moved (ALONE_MODULES below has the full account); the
+run's own child-output files stay under the ignored scratch/ (the suite's starts read SAGUARO_HOLD_DIR, never the
+box's live hold; every port the suite binds is an ephemeral one, bind(..., 0) - no two modules can meet on a
+port), and the slowest modules go first so the tail is not one module alone.  `-j 1` (or `--serial`) is the old
+one-process run; `--results-out PATH` writes the per-test verdict list (one `test id<TAB>ok|skipped|failed|errored[<TAB>reason]`
+line per test, sorted) the two runs are compared with - the equivalence proof of PLAN-tools-suite-fast.md.  No
+module runs alone: ALONE_MODULES below - the plan's "modules that cannot share the machine" list - is empty.
+test_page_check was on it while its chromium aborts went unexplained; the root cause turned out to be the worker
+temp dirs' path length, not machine contention, and the module shares the machine again.  The mechanism stays for
+a module that genuinely cannot share one: its child would run before the parallel wave, one at a time, its output
+to files under the run's scratch dir rather than the pool's pipes.  Every module is CPU-only by construction (no
+GPU, no engine, no network), and every port is an ephemeral bind.
 
 The unittest progress and any failure traceback go to the child's stderr (shown for a failing module); the line
 above is the run's verdict on stdout.  A test whose optional module is missing (jinja2, regex, Textual, psutil,
@@ -64,20 +71,24 @@ SLOW_FIRST = ("test_rename_upstream", "card_tests.test_port_batch", "test_page_c
               "test_setup_tui", "test_raw_alloc_lint", "test_hip_compat", "qwen4.test_restore_check")
 
 # (PLAN-tools-suite-fast.md: "modules that cannot share the machine run alone, listed by name with the reason."
-#  test_page_check is that module - the suite's one real-browser page-load test (RealPage launches a headless
-#  chromium per page): its chromium loads abort with -6/SIGABRT on all 4 pages, instantly, inside the runner's
-#  child during intermittent machine-load windows.  Observed 4/4 in every pool run - 2026-12-22 22:56-23:50
-#  (par_run{2,3,4}) and 2026-12-23 02:07 (the review's re-run) - and 6/6 in two bisect rounds at 02:36 and
-#  02:44 with the module as the pool's only child (scratch/bisect_pool_ctx.py, scratch/bisect_steps.py: pool
-#  thread or not, pipes or files, it fails in the window and passes out of it, so the window - not the pool -
-#  is the trigger).  It passes in every run outside a window: 7 straight runner-child probes 02:47-03:14
-#  (scratch/catch_window.out), the 21:56 serial baseline, the direct-child reproductions of 23:09-23:11
-#  (repro_chrome{2,3}).  Root cause not identified: page_check.py discards chromium's own stderr in every
-#  observed failure, and a stderr-capturing wrapper caught no failure in 12 minutes of probing
-#  (scratch/catch_window.py - the windows are the box's own load, other sessions' compiles and workloads,
-#  which no runner setting controls).  So it runs alone: its own child before the parallel wave, no other
-#  module of the suite running with it - the plan's own mechanism for this case.)
-ALONE_MODULES = ("test_page_check",)
+#  Empty.  The one module ever listed here, test_page_check, failed for a reason nothing to do with sharing the
+#  machine: chromium's headless singleton socket lives at <TMPDIR>/org.chromium.Chromium.XXXXXX/SingletonSocket
+#  - a UNIX socket whose path the kernel caps at 107 chars (sun_path, NUL included) - and this runner put the
+#  children's TMPDIR under scratch/, where <root>/scratch/saguaro-tests-par-XXXXXXXX/w0 is 75 chars on this
+#  checkout: socket path 120, "Socket path too long" (process_singleton_posix.cc:315), SIGABRT on every page
+#  load, in every pool run (par_run{2,3,4} 2026-12-22 22:56-23:50, the review's 02:07 re-run) and in the alone
+#  phase's own child (a0 is as long as w0) - the 2026-12-23 03:35/03:53 suite runs.  Caught first-hand 04:07 by
+#  scratch/watch_chrome_window.py's stderr-capturing wrapper (scratch/chrome_wrap/chromium) at its 10th
+#  iteration - the one whose TMPDIR, scratch/watch_window/it10, is 63 chars and makes the socket path 108, one
+#  over the cap; iterations 1-9 (62 chars, socket path exactly 107) passed, which is also why the earlier
+#  "intermittent machine-load windows" reading was wrong: every probe dir under 63 chars passed and every
+#  runner-context dir (75+) failed, deterministically, in any context - pool, alone-phase, or a plain --run-one
+#  child under the runner's work dir (scratch/exp_parent_discover.py: the same child passes from a 56-char
+#  TMPDIR whether the parent ran discovery or not).  The fix is the worker temp dirs moving to the system temp
+#  (run_parallel below: 34 chars, 28 under the cap at any checkout depth, the serial path's own precedent); the
+#  module shares the machine again and the list is empty.  The mechanism stays for a module that genuinely
+#  cannot share one.)
+ALONE_MODULES = ()
 
 
 def venv_python() -> str:
@@ -233,9 +244,12 @@ def run_one_module(name: str) -> int:
 
 
 def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
-    """The parallel run: the modules in -j worker processes.  Each worker gets its own scratch/ temp dir (TMPDIR:
-    the tests' tempfile calls) and its own card-hold dir; the slowest modules start first (SLOW_FIRST); the
-    ALONE_MODULES run before the wave, one at a time, each in its own child with its output to files."""
+    """The parallel run: the modules in -j worker processes.  Each worker gets its own temp dir and card-hold dir
+    under a per-run system-temp dir (TMPDIR: the tests' tempfile calls and chromium's singleton socket - under
+    scratch/ the latter overflowed the kernel's 107-char sun_path cap and killed test_page_check's page loads,
+    ALONE_MODULES above has the account; the run's child-output files stay under scratch/); the slowest modules
+    start first (SLOW_FIRST); any ALONE_MODULES run before the wave, one at a time, each in its own child with
+    its output to files (the list is empty - see ALONE_MODULES above)."""
     os.chdir(ROOT)
     suite = discover()
     units = module_units(suite)
@@ -249,6 +263,12 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     #  system temp and never needed it)
     (ROOT / "scratch").mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="saguaro-tests-par-", dir=str(ROOT / "scratch")))
+    # (the children's own temp dirs: the system temp, not under scratch/ above - chromium's headless singleton
+    #  socket is <TMPDIR>/org.chromium.Chromium.XXXXXX/SingletonSocket, capped at 107 chars by the kernel's
+    #  sun_path, and a worker dir here made that path 120 on this checkout: test_page_check's page loads died
+    #  SIGABRT in every pool run and in the alone phase's child alike (ALONE_MODULES above has the full
+    #  account).  The system temp keeps it 34 chars at any checkout depth - the serial path's own precedent.)
+    tmpwork = Path(tempfile.mkdtemp(prefix="saguaro-tests-par-"))
     verdicts: dict = {}
     totals = [0, 0, 0, 0]              # (summed over the modules: unittest's own testsRun, failures, errors, skipped)
     crashed: list[str] = []
@@ -256,7 +276,7 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
     lock = threading.Lock()
 
     def one(idx: int, name: str, capture: bool = True) -> tuple:
-        wdir = work / f"{'w' if capture else 'a'}{idx}"
+        wdir = tmpwork / f"{'w' if capture else 'a'}{idx}"
         wdir.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, MARKER: "1",
                # (tools/ the top level - the suite's own imports - and the checkout root: a few test modules import
@@ -316,6 +336,7 @@ def run_parallel(jobs: int, results_out: str | None, target: str) -> int:
             list(pool.map(lambda a: one(*a), enumerate(shared)))
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(tmpwork, ignore_errors=True)
     ran, failed, errored, skipped = totals    # (unittest's own counts summed over the modules: the serial run's
                                               #  `Ran N ... skipped=` numbers per module - a parameterized test's
                                               #  skipped subtests count once each there, while the verdict list's
