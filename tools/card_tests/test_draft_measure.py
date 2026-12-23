@@ -22,6 +22,8 @@ what the manager reads off the card before deciding which draft depth a family w
                     the GPU index never read as a busy %), figures over 100 not busy, and the per-card mean
                     over the samples that carry a card;
   ctx_messages    - park_build sized with THIS request's reply cap (the module constant restored after);
+  compare_over_off - each ON arm against the OFF arm's same prompt: the tokens/s speedup, its verify step
+                     time against the plain step's, its draft step time;
   verdict_of      - PASS when every prompt answered with the engine's line and the API's completion_tokens
                     agree, an ON arm offered drafts and the OFF arm offered none; every miss a FAIL naming
                     arm and prompt, the same reason on every arm said once;
@@ -306,6 +308,27 @@ class Reading(unittest.TestCase):
         self.assertEqual(DM.arm_summary(arm("x", 1, 1, [row(f=None)])), "x: draft 1 eff 1: no engine lines")
 
 
+class CompareOverOff(unittest.TestCase):
+    def test_comparison(self):
+        off = arm("off", 0, 0, [row(prompt="code", f=facts(DONE_OFF), completion=30)])
+        d3 = arm("d3", 3, 3, [row(prompt="code", f=facts(DONE_DRAFTED), completion=25)])
+        comp = DM.compare_over_off([off, d3])
+        self.assertEqual(len(comp), 1)
+        c = comp[0]
+        self.assertEqual((c["arm"], c["prompt"]), ("d3", "code"))
+        want = DM.engine_tok_s(facts(DONE_DRAFTED)) / DM.engine_tok_s(facts(DONE_OFF))
+        self.assertAlmostEqual(c["speedup"], round(want, 3), places=3)
+        self.assertEqual(c["verify_ms"], 0.01)                  # the drafted arm's verify step ...
+        self.assertEqual(c["off_verify_ms"], 0.0)               # ... against the plain step's
+        self.assertEqual(c["draft_ms"], 0.0)
+
+    def test_no_off_arm_or_missing_line(self):
+        d3 = arm("d3", 3, 3, [row(prompt="code", f=facts(DONE_DRAFTED), completion=25)])
+        self.assertEqual(DM.compare_over_off([d3]), [])         # no OFF arm: nothing to compare against
+        off = arm("off", 0, 0, [row(prompt="code", f=None)])    # the OFF arm answered without a line
+        self.assertEqual(DM.compare_over_off([off, d3]), [])
+
+
 class MainFlow(unittest.TestCase):
     """main()'s orchestration over a fake run_arm (no server, no engine): the base arms, the sweep sized
     from the shipped arm's learned width, the de-dup against it, results.json and the exit code - the parts
@@ -341,6 +364,7 @@ class MainFlow(unittest.TestCase):
         self.assertTrue(results["verdict"]["ok"], results["verdict"]["line"])
         self.assertEqual(results["learned_max"], 3)
         self.assertEqual([a["label"] for a in results["arms"]], ["off", "shipped", "d1", "d2"])
+        self.assertEqual([c["arm"] for c in results["comparison"]], ["shipped", "d1", "d2"])
 
 
 if __name__ == "__main__":

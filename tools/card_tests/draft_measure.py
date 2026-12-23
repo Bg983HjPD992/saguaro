@@ -37,9 +37,11 @@ busy figures and says so).
 PASS (one line): every arm started, every prompt that fits the config's context answered, and the engine
 answered with a done line whose tokens equal the API's completion_tokens; an ON arm offered drafts, the OFF
 arm offered none.  The tok/s, the acceptance by depth and position, the verify/draft ms per step and the
-busy figures ride along as the evidence - a depth that is correct but SLOWER is still a PASS here: this
-check produces the numbers the manager reads, it does not pick the winner.  results.json under --out holds
-every row (the done lines verbatim included) for the report.
+busy figures ride along as the evidence - and each ON arm is set beside the OFF arm's same prompt (the
+tokens/s speedup, its verify step time against the PLAIN step's, its draft step time): a depth that is
+correct but SLOWER is still a PASS here: this check produces the numbers the manager reads, it does not pick
+the winner.  results.json under --out holds every row (the done lines verbatim included) and the comparison
+for the report.
 """
 from __future__ import annotations
 
@@ -407,6 +409,33 @@ def arm_summary(arm: dict) -> str:
             else f"{head}: {acc:.2f} acc/verify")
 
 
+def compare_over_off(arms: list) -> list:
+    """Per ON arm and prompt: the tokens/s against the OFF arm's same prompt, the verify step time against
+    the PLAIN step's (the OFF arm's verify ms/step - drafting widens the verify rows, so the comparison is
+    the plan's "verify step time vs a plain step"), and the draft step time beside them.  Read off the same
+    done lines; [] when no OFF arm ran (the tool always runs one, so only a failed arm leaves it empty)."""
+    off = next((a for a in arms if a["draft"] == 0), None)
+    if off is None:
+        return []
+    plain = {r["prompt"]: r["facts"] for r in off["rows"] if r.get("facts")}
+    out = []
+    for arm in arms:
+        if arm["draft"] == 0:
+            continue
+        for row in arm["rows"]:
+            f = row.get("facts")
+            p = plain.get(row["prompt"])
+            if not f or not p:
+                continue
+            ts, pts = engine_tok_s(f), engine_tok_s(p)
+            out.append({"arm": arm["label"], "prompt": row["prompt"],
+                        "tok_s": ts, "off_tok_s": pts,
+                        "speedup": round(ts / pts, 3) if (ts and pts) else None,
+                        "verify_ms": f["verify_ms"], "off_verify_ms": p["verify_ms"],
+                        "draft_ms": f["draft_ms"]})
+    return out
+
+
 def verdict_of(arms: list) -> tuple:
     """(ok, the one-line evidence) from the arms' rows.  PASS: every prompt that fits the context answered
     with the engine's done line, the API's completion_tokens equal the line's tokens, an ON arm offered
@@ -508,11 +537,22 @@ def main(argv: list) -> int:
         for label, draft in sweep:
             run(label, draft)
 
+        comparison = compare_over_off(arms)
+        by_arm = {}
+        for c in comparison:
+            by_arm.setdefault(c["arm"], []).append(c)
+        for label, cs in by_arm.items():
+            parts = [f"{c['prompt']} "
+                     + (f"{c['speedup']:.2f}x" if c["speedup"] is not None else "?")
+                     + f" tok/s (verify {c['verify_ms']:.2f} vs {c['off_verify_ms']:.2f} plain ms/step, "
+                     + f"draft {c['draft_ms']:.2f} ms/step)" for c in cs]
+            print(f"draft-measure: {label} vs off: " + "; ".join(parts), flush=True)
+
         ok, line = verdict_of(arms)
         results = {"config": str(a.config), "port": a.port, "out": str(out), "exe": exe, "vendor": vendor,
                    "max_tokens": a.max_tokens, "ctx_tokens": a.ctx_tokens, "depths": a.depths,
                    "shipped": shipped, "learned_max": learned, "arms": arms,
-                   "verdict": {"ok": ok, "line": line}}
+                   "comparison": comparison, "verdict": {"ok": ok, "line": line}}
         out.mkdir(parents=True, exist_ok=True)
         (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
         print(f"draft-measure: results in {out / 'results.json'}", flush=True)
