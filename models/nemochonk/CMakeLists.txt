@@ -356,6 +356,20 @@ if(MAYA_BUILD_TESTS)
       add_test(NAME nemochonk_model_place_fake_test COMMAND nemochonk_model_place_fake_test)
       set_tests_properties(nemochonk_model_place_fake_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
                            LABELS nemochonk)
+      # PLAN-rc2-merge-review item 1: the rollback's replay arm against the snapshot arm's under a TP group
+      # (the begin() rewind's merge resolution reads the member's staged inputs with the member's shapes) -
+      # the two arms over one tp-stages placement, every call's logits and parts bit for bit
+      add_executable(nemochonk_gdp_replay_tp_test tests/gdp_replay_tp_test.cpp ${NEMOCHONK_MODEL_FAKE_SRC})
+      target_compile_definitions(nemochonk_gdp_replay_tp_test PRIVATE NEMOCHONK_MODEL_GPU=1 NEMOCHONK_MODEL_FAKE=1)
+      target_include_directories(nemochonk_gdp_replay_tp_test PRIVATE ${PROJECT_SOURCE_DIR}/src/gpu/fake/compat
+                                 ${PROJECT_SOURCE_DIR}/src/gpu/fake ${PROJECT_SOURCE_DIR}/models
+                                 ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/third_party/ggml)
+      target_link_libraries(nemochonk_gdp_replay_tp_test PRIVATE maya_gpu_fake nemochonk_mtp nemochonk_kernels
+                            nemochonk_moe nemochonk_ref maya_artifact maya_sample maya_mem_planner maya_exec_comm
+                            maya_warnings)
+      add_test(NAME nemochonk_gdp_replay_tp_test COMMAND nemochonk_gdp_replay_tp_test)
+      set_tests_properties(nemochonk_gdp_replay_tp_test PROPERTIES FIXTURES_REQUIRED nemochonk_fixtures
+                           LABELS nemochonk)
     endif()
     # nc-mtp-second-file: the two-file layout on the tiny goldens - the main pack without the MTP block + the
     # MTP block's own GGUF (either name map) give the one-file pack's logits, entries, greedy stream and drafts

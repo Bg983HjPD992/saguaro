@@ -559,6 +559,35 @@ class UpdateOnAFakeInstall(unittest.TestCase):
         self.assertFalse(any("dropped (no 1.4 setting)" in x for x in warns2), warns2)
         self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), baks)
 
+    def test_a_refused_config_is_not_migrated_before_the_manager_fixes_it(self):
+        """(PLAN-rc2-merge-review item 4's "a config that needs two of them at once": a config carrying BOTH the
+        settings block this version refuses to start with (a connection key nothing reads there) AND a renamed env
+        switch.  The refusal check runs before anything is built or changed - and before the env move - so the
+        update stops with rc 1, names the refusal, and leaves the config exactly as it was: the renamed switch
+        still in env, the settings block untouched, no .bak, no move reported.  A partial migration first would
+        leave the config changed for a run that stops.)"""
+        inst = FakeInstall(self.tmp / "prod-refused-and-renamed", models=("glm",))
+        cfg = {"exe": str(inst.exe["glm"]), "gpu": [0], "model_name": "glm",
+               "env": {"SAGUARO_SPEC_PIPE": "1"},
+               "settings": {"host": "0.0.0.0"}}
+        inst.configs["glm"].write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        original = inst.configs["glm"].read_text()
+        import contextlib
+        says, oks, warns = [], [], []
+        with contextlib.ExitStack() as stack:
+            for p in inst.patches([]):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(SG, "say", side_effect=says.append))
+            stack.enter_context(patch.object(SG, "ok", side_effect=oks.append))
+            stack.enter_context(patch.object(SG, "warn", side_effect=warns.append))
+            rc = SG.do_update(inst.args())
+        self.assertEqual(rc, 1)
+        self.assertEqual(inst.configs["glm"].read_text(), original)      # (untouched: no move, no rewrite)
+        self.assertEqual(sorted(inst.root.glob("saguaro-glm.json.bak-*-pre-live-config")), [])
+        self.assertFalse(any("-> settings." in x for x in oks), oks)
+        self.assertTrue(any("does not start with it" in x and "host" in x for x in warns), warns)
+        self.assertTrue(any("the update stopped, no engine was built" in x for x in says), says)
+
     @staticmethod
     def update_said(inst):
         import contextlib
