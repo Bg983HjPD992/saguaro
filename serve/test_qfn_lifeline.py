@@ -99,6 +99,25 @@ class Lifeline(unittest.TestCase):
         self.assertTrue(self.wait_gone(info["child"]), f"the child outlived a killed server ({info['mechanism']})")
         return info["mechanism"]
 
+    @unittest.skipUnless(POSIX, "reads ps")
+    def test_the_ps_token_does_not_follow_the_process_state(self):
+        """ps's state column was in the token: a child recorded as R and found as S was "another process", so the
+        watcher left it running, and the next start did not know it either (macOS)."""
+        from unittest.mock import patch
+        from serve import lifeline
+        from strata_control import procs
+        for mod, read in ((lifeline, lifeline._start_token), (procs, procs.start_token)):
+            def token(line):
+                done = subprocess.CompletedProcess([], 0, stdout=line)
+                with patch.object(mod.subprocess, "run", return_value=done), patch.object(sys, "platform", "darwin"), \
+                        patch.object(procs, "psutil", None), patch.object(procs, "WINDOWS", False):
+                    return read(4321)
+            start = "Wed Dec 23 10:25:49 2026"
+            self.assertEqual(token(f"{start}     R\n"), token(f"{start}     SN+\n"))
+            self.assertNotEqual(token(f"{start}     S\n"), token("Wed Dec 23 10:25:50 2026     S\n"))
+            self.assertFalse(token(f"{start}     Z+\n"))
+            self.assertFalse(token(""))
+
     def test_a_child_ends_when_its_server_is_killed(self):
         self.assertIn(self._killed_parent_takes_the_child(), ("job", "pdeathsig", "watcher"))
 

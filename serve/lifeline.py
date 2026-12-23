@@ -103,7 +103,8 @@ def start_of(p):
         out = subprocess.run(["ps", "-o", "lstart=,stat=", "-p", str(p)], capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:
         return None
-    return None if not out or out.endswith("Z") else "s:" + out
+    *start, state = out.split() or [""]            # (the state changes while it runs: no part of the token)
+    return None if not start or state.startswith("Z") else "s:" + " ".join(start)
 os.set_blocking(0, True)
 data = b""
 while True:
@@ -139,7 +140,8 @@ def _start_token(pid: int) -> str:
                              timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
-    return "" if not out or out.endswith("Z") else "s:" + out
+    *start, state = out.split() or [""]            # (the state - R, S, U - changes while it runs: no part of the token)
+    return "" if not start or state.startswith("Z") else "s:" + " ".join(start)
 
 
 def _watch(child: subprocess.Popen) -> None:

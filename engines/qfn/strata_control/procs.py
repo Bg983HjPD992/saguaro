@@ -75,7 +75,8 @@ def start_token(pid: int) -> str | None:
                              timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
-    return None if not out or out.endswith("Z") else "s:" + out
+    *start, state = out.split() or [""]                # (the state - R, S, U - changes while it runs: no part of the token)
+    return None if not start or state.startswith("Z") else "s:" + " ".join(start)
 
 
 def started_epoch(pid: int) -> float | None:
