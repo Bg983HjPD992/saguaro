@@ -146,14 +146,15 @@ inline int rows_for(int arch, int type, int rows, int n_out) {
     return 0;
 }
 
-// The one switch (the plan's): NEMOCHONK_MMVQ_IL=0 forces the old fixed-geometry kernels everywhere - the
-// tables, the env rows and the tune hook all decline (QFN's per-card switches' shape, mmvq_il_table.hpp:281-297;
-// the family's own NEMOCHONK_GV_STAGE / NEMOCHONK_MMQ idiom, moe_gpu.cu:1106-1112, nc_ops_gpu.cu:146-152).
-// Unset or any other value: the table path.  Read once per process.
+// The one switch (the plan's): unset keeps the old fixed-geometry kernels everywhere - the rc1 path and the
+// switch's off arm (the tables, the env rows and the tune hook all decline; QFN's per-card switches' shape,
+// mmvq_il_table.hpp:281-297; the family's own NEMOCHONK_GV_STAGE / NEMOCHONK_MMQ idiom, moe_gpu.cu:1106-1112,
+// nc_ops_gpu.cu:146-152).  rc2 ships the table path off until the card window measures it: =1 takes it
+// (=0 also declines).  Read once per process.
 inline bool il_on() {
     static const bool on = [] {
         const char* v = std::getenv("NEMOCHONK_MMVQ_IL");
-        return v == nullptr || v[0] != '0';
+        return v != nullptr && v[0] == '1';
     }();
     return on;
 }

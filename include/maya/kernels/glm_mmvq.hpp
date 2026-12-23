@@ -13,8 +13,8 @@
 // kernel takes the shape).  This header decides, per call, which of the three paths a decode GEMV takes:
 //
 //   kOldKernel - the per-row kernel (the fallback: an uncovered type, more rows than the decode window,
-//                or SAGUARO_GLM_MMVQ=0 - the one switch, read in the backend and registered in
-//                serve/env_switches.py);
+//                or the switch off - SAGUARO_GLM_MMVQ unset (the rc2 default, off until measured) or =0;
+//                the one switch is read in the backend and registered in serve/env_switches.py);
 //   kMmvq      - native_mmvq on the caller's q8_1 blocks (the family's plain kernels);
 //   kMmvqIl    - native_mmvq_il on an interleaved copy of the same blocks (native_q8_1_interleave),
 //                the rows-a-warp table's answer for this card.
@@ -144,7 +144,8 @@ inline int rows_for(int cc, int type, int ncols, int64_t n_out) {
 }
 
 /// The route's answer for one GEMV call.  `on` is the SAGUARO_GLM_MMVQ switch's value (the backend reads
-/// it; =0 forces the per-row kernel), `cc` the card's compute capability (0 off CUDA - the HIP build has
+/// it; unset - the rc2 default - or =0 forces the per-row kernel), `cc` the card's compute capability
+/// (0 off CUDA - the HIP build has
 /// no IL kernel, glimmer_linear.cu's device_cc), `rows` the call's row count, `n_in` / `n_out` the shape.
 /// n_in must also be a multiple of the type's block (the library's min_n_in: 256 / 64 / 32) for native
 /// MMVQ's own shape check - a shape that fails it keeps the per-row kernel rather than throwing.
