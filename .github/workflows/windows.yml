@@ -25,11 +25,8 @@ name: windows
 
 # By hand only (Actions tab, or gh workflow run): every push started it and mailed its failures.
 on:
-<<<<<<< HEAD
   push:
     branches: [saguaro/q1-win-ci]
-=======
->>>>>>> saguaro/q1-rc2
   workflow_dispatch:
     inputs:
       only_model_host:
