@@ -85,7 +85,7 @@ public:
 
 // The give-way's holder for the refusal test: rank 7 (the compiled table's expert VRAM cache row,
 // evictable.hpp:33's kBrokerLastRank), giving up to its floor per ask.  A give of 0 is the cache at
-// its floor, which is what stops the relief loop (vmm_grow.hpp:50-52).
+// its floor, which is what stops the relief loop (vmm_grow.hpp:49-50).
 class Giver : public Evictable {
 public:
     explicit Giver(size_t floor_bytes) : left_(floor_bytes) {}
@@ -155,7 +155,7 @@ int main() {
         DeviceArenaConfig d;
         check(d.granule_bytes == kDeviceArenaGranuleBytes && kDeviceArenaGranuleBytes == (2ull << 20),
               "the default granule is 2 MiB (the cards' VMM chunk, vmm.cpp:330-332)");
-        check(d.alignment == 256, "the sub-allocation's alignment is maya DeviceArena's 256 (device.hpp:68)");
+        check(d.alignment == 256, "the sub-allocation's alignment is maya DeviceArena's 256 (device.hpp:67)");
     }
 
     // ---- grow: a reserve backs nothing, an ensure_ahead backs granules and charges them ---------------

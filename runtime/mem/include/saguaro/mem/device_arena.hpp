@@ -27,8 +27,8 @@
 //                 that is exactly what the per-step ask reads.
 //
 // WHAT IS PORTED FROM QFN (the reference; each rule with its file:line):
-//   * vmm.hpp:56-59      reserve once, map and unmap in chunks of the DEVICE's granularity, and neither
-//                        moves - the arena's reserve() + ensure() + address_of().
+//   * vmm.hpp:3-4,56-59  reserve once, unmap in chunks of the DEVICE's granularity, and neither moves
+//                        - the arena's reserve() + ensure() + address_of().
 //   * vmm.hpp:66-68      "Maps chunks [lo, hi) that are not mapped yet ... false: out of memory (what
 //                        was mapped stays mapped)" - ensure()'s partial-backing rule: a refusal leaves
 //                        the granules this call already backed backed (granule_arena.hpp:113-114 says
@@ -36,7 +36,7 @@
 //   * vmm.cpp:239-243    a granule whose access could not be set is unmapped and dropped again, so no
 //                        granule counts as backed without access (commit_run).
 //   * vmm_grow.hpp:44    kVmmReliefRounds = 24 - the relief is asked at most this many times per grow,
-//                        and a relief that answers 0 stops the loop (vmm_grow.hpp:50-52, 66).
+//                        and a relief that answers 0 stops the loop (vmm_grow.hpp:49-50, 66).
 //   * vmm_grow.hpp:46-74 the ORDER: the room is asked for BEFORE the map is retried, the whole
 //                        remaining shortfall at a time, and a card that gave bytes and still refused is
 //                        asked again (round 9's "a card that gave 70 MiB and refused has more to give").
@@ -51,7 +51,7 @@
 //
 // The Ledger (item 2): every granule's backing and every give-back is a note through the Ledger under
 // the arena's Tag (its kind - Owner + conv + dev), so the table's "backed" figure IS what the arena
-// has physically backed and nothing else (host_arena.hpp:257-260's reason for not double-noting an
+// has physically backed and nothing else (host_arena.hpp:257-259's reason for not double-noting an
 // adopted range).  The sub-allocation itself makes no note: it lies inside granules already counted.
 //
 // The Broker (item 2): a grow that does not fit asks the Broker for the whole remaining shortfall
@@ -118,7 +118,7 @@ struct DeviceArenaConfig {
     // The backing granule.  In the vmm shape the driver's own granularity wins (a chunk must be a
     // whole multiple of it); this is the shape's floor and the pointer_table shape's block size.
     size_t granule_bytes = kDeviceArenaGranuleBytes;
-    // A sub-allocation's alignment: 256, maya's own DeviceArena's default (device.hpp:68 - "256 keeps
+    // A sub-allocation's alignment: 256, maya's own DeviceArena's default (device.hpp:67 - "256 keeps
     // every sub-allocation at a sector boundary").
     size_t alignment = 256;
 };
@@ -211,7 +211,7 @@ public:
     // under the claim's tag.  Already-backed granules cost a compare.  A refusal (the card is out)
     // asks the Broker for the whole remaining shortfall and retries - at most the relief's round cap
     // (QFN's kVmmReliefRounds = 24, vmm_grow.hpp:44) and never past a relief that answers 0
-    // (vmm_grow.hpp:50-52) - and then returns false with the numbers in `err`.  WHAT LANDED STAYS
+    // (vmm_grow.hpp:49-50) - and then returns false with the numbers in `err`.  WHAT LANDED STAYS
     // LANDED (vmm.hpp:67): a granule whose map or access failed is dropped again, so no granule counts
     // as backed without access (vmm.cpp:239-243).
     //
