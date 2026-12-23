@@ -1016,12 +1016,13 @@ constexpr size_t kFetchQueueCap = 32;   // pending restores beyond this: the old
 constexpr size_t kFetchReadyCap = 32;   // settled restores kept for a later request: the oldest is dropped
 }
 
-FetchJobPtr SessionDir::submit_fetch(const std::vector<int32_t>& ids, bool cvec, int64_t beat) {
+FetchJobPtr SessionDir::submit_fetch(const std::vector<int32_t>& ids, bool cvec, int64_t beat, bool landed_only) {
     if (ids.empty() || o_.fetch_threads == 0) return nullptr;
     auto job = std::make_shared<FetchJob>();
     job->ids = ids;
     job->cvec = cvec;
     job->beat = beat;
+    job->landed_only = landed_only;
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (stop_) return nullptr;
@@ -1097,7 +1098,8 @@ void SessionDir::fetch_loop() {
         SavedConversation out;
         int64_t tokens = 0;
         bool in_ram = false;
-        const bool ok = fetch_run(job->ids, {}, job->cvec, job->beat, out, tokens, in_ram, "prefetch", false);
+        const bool ok = fetch_run(job->ids, {}, job->cvec, job->beat, out, tokens, in_ram, "prefetch", false,
+                                  job->landed_only);
         {
             std::lock_guard<std::mutex> lk(mu_);
             // settled under the lock, so a take sees the job either in flight (claims it, waits) or settled below
@@ -1176,12 +1178,12 @@ bool SessionDir::prefetch_ids(const std::string& line, std::vector<int32_t>& ids
 
 std::optional<SavedConversation> SessionDir::fetch(const std::vector<int32_t>& ids,
                                                    const std::vector<ConversationImageKey>& imgs, bool cvec,
-                                                   int64_t beat, int64_t& tokens, bool* in_ram) {
+                                                   int64_t beat, int64_t& tokens, bool* in_ram, bool landed_only) {
     if (in_ram) *in_ram = false;
     SavedConversation out;
     int64_t t = 0;
     bool ram = false;
-    if (!fetch_run(ids, imgs, cvec, beat, out, t, ram, "request")) return std::nullopt;
+    if (!fetch_run(ids, imgs, cvec, beat, out, t, ram, "request", true, landed_only)) return std::nullopt;
     tokens = t;
     if (in_ram) *in_ram = ram;
     return out;
@@ -1192,7 +1194,7 @@ std::optional<SavedConversation> SessionDir::fetch(const std::vector<int32_t>& i
 // preload or a running write, the RAM deferral - is exactly what the inline read did.
 bool SessionDir::fetch_run(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& imgs, bool cvec,
                            int64_t beat, SavedConversation& out, int64_t& tokens, bool& in_ram, const char* why,
-                           bool take_back) {
+                           bool take_back, bool landed_only) {
     in_ram = false;
     std::unique_lock<std::mutex> lk(mu_);
     std::vector<std::string> refused;   // files this request's RAM admission turned down (kept, not taken again)
@@ -1201,6 +1203,7 @@ bool SessionDir::fetch_run(const std::vector<int32_t>& ids, const std::vector<Co
         int64_t best_t = beat;
         for (size_t i = 0; i < entries_.size(); ++i) {
             if (std::find(refused.begin(), refused.end(), entries_[i].path) != refused.end()) continue;
+            if (landed_only && entries_[i].state == State::writing) continue;
             const int64_t t = match(entries_[i], ids, imgs, cvec);
             if (t > best_t) { best = i; best_t = t; }
         }

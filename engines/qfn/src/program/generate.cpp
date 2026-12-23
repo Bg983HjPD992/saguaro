@@ -21495,7 +21495,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                 if (turn != strata::core::SessionDir::TurnWait::none) job.reset();   // (its pre-read looked before the save landed)
                 // (the reader pool's pre-read is a text request's - a picture request's file is found by the inline
                 //  fetch below, which matches its pictures' keys)
-                if (!job && !gave_up && sdir->best_tokens(ids, {}, cvec) > beat && sdir->submit_fetch(ids, cvec, beat))
+                if (!job && sdir->best_tokens(ids, {}, cvec) > beat && sdir->submit_fetch(ids, cvec, beat, gave_up))
                     job = sdir->take_fetch_job(ids, cvec);
                 bool in_ram = false;
                 if (job) {
@@ -21508,7 +21508,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                     out.tokens = job->tokens;
                     in_ram = job->in_ram;
                 }
-                if (!out.image && !gave_up) out.image = sdir->fetch(ids, imgs, cvec, beat, out.tokens, &in_ram);
+                if (!out.image) out.image = sdir->fetch(ids, imgs, cvec, beat, out.tokens, &in_ram, gave_up);
                 if (out.image && (out.tokens <= beat || out.image->paused())) {
                     if (in_ram) conversations.put(std::move(*out.image), 0, park_clock());   // (it has no file)
                     out.image.reset();
