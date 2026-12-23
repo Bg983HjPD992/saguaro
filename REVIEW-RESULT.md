@@ -1,213 +1,251 @@
-# REVIEW-RESULT - int-14v (the 1.4.0-rc1 integration: beta.16 + the gate-tool fixes + the PSS docs note) - round 2, at the fix tip
+# REVIEW-RESULT - nc-dense-k-types (NemoChonk's dense weights in Q4_K / Q5_K / Q6_K on the GPU, for the quant menu)
 
-MERGE
+MERGE-WITH-NITS
 
-Read-only review of `git diff 712723e10470ea2191d01a6996e1b2277de982cc..HEAD` (344d46594 - the fix pass's
-tip: the six --no-ff merges including branch 5's re-merge at its tip and the sixth branch's merge, the
-task-paper drops, the CHANGELOG, the corrected REPORT, FIX-REPORT and the nit-N1 follow-up) against
-PLAN-int-14v.md, REPORT-int-14v.md and FIX-REPORT.md. This is the re-review after round 1's FIX-FIRST
-(b33c91da7): every FIX-FIRST ground is fixed and verified first-hand, every plan item is done, and the
-plan's checks were re-run at this tip. The diff is clean - the remaining items are all pre-existing,
-environmental, the standard task-branch state, or the manager's (the GPU runs, the rc1 tag), so the
-verdict is MERGE with no nits. Nothing here is a manager action, a missing tool or a scope decision, so
-no BLOCKED.md is owed.
+Read-only review of `git diff 4bff7e0869d02459d29f806aa16be546893b81da..HEAD` (the step 0 merge `c1208b3647`,
+step 1 `3ce71294fe`, steps 2+3 `748e406b58`, the report `321c7a1d56`; 16 files, +1755/-553, all
+`models/nemochonk/**` plus the report) against PLAN-nc-dense-k-types.md (under the manager's 12-23 READ FIRST
+note, which is binding) and REPORT-nc-dense-k-types.md. 14 of the 16 files are new or carry the K-quant
+additions; `serve/qfn_engine.py` and everything under `engines/` are untouched (0-line diffs). Every plan item
+is done and verified first-hand here; the plan's own checks (the CUDA build, the HIP syntax check) and the
+test modules the plan names were re-run at this tip, CPU / build only, no GPU program, no engine, no
+`nvidia-smi`. Three nits, none a correctness bug, none a missing or deferred item, so the verdict is
+MERGE-WITH-NITS. Nothing here is a manager action, a missing tool or a scope decision the coder cannot fix, so
+no BLOCKED.md is owed. Pushing is the manager's job; the branch's commits are the plan's "push" step's
+satisfaction (REVIEW-BRIEF 12-20).
+
+## What I re-ran first-hand (CPU / build only)
+
+- **CPU build** (`scratch/build-merge-cpu/`, up to date with HEAD, `ninja` rc 0): the plan's test modules, one
+  at a time - `nemochonk_dense_k_types_test` **284 checks, 0 failed**; `nemochonk_mm_kquant_test` **101 / 0**
+  (the K-quant matmuls bit-exact vs ggml-cpu's own generic rows and the MoE library's `dense_mm`, and
+  `mm_row_bytes == moe::row_bytes == ggml_row_size` - the row-stride arithmetic the split's offsets index by);
+  `nemochonk_mm_device_test` **28 / 0** (the device kernels' logic vs the CPU backend, one thread at a time);
+  `nemochonk_dense_test` **345 / 0**, worst rel 4.95e-08; `nemochonk_mm_il_table_test` OK (the base's Q8_0
+  MMVQ table guard, unchanged). All match the report's section 6.1.
+- **The step 1 test's GPU-build arm** - the one the coder's CUDA build did not exercise (theirs was
+  `MAYA_BUILD_TESTS=OFF`, REPORT section 6.2). I reconfigured `scratch/build-cuda` with
+  `-DMAYA_BUILD_TESTS=ON`, built `nemochonk_dense_k_types_test` against `nc_ops_gpu.cu` (the CUDA build's
+  `nemochonk_model` compiles `nc_ops_gpu.cu`, not `nc_ops_cpu.cpp` - CMakeLists.txt:90-94), and ran it with
+  `CUDA_VISIBLE_DEVICES=""`: **284 checks, 0 failed**. So the GPU build's own `mat_supported` (mm_type) is
+  verified off-card to take the six dense types and refuse IQ4_XS - the seam pinned on the card build's side
+  too. Logs: `scratch/review-cfg-cuda-tests.log`, `scratch/review-build-cuda-test.log`; I then restored
+  `MAYA_BUILD_TESTS=OFF` to the documented state.
+- **CUDA sm_75 build** (`scratch/build-cuda/`, nvcc 13.1, `MAYA_NATIVE_EXPERTS=ON` so `maya_mmq` really
+  builds): I deleted and rebuilt the three CUDA objects the diff touches - `mm.cu.o`, `mm_launch.cu.o`,
+  `nc_ops_gpu.cu.o` - rc 0, **zero warnings, zero errors** (`scratch/review-build-cuda2.log`), and the
+  relinked `nemochonk_model_run` resolves the new gate's symbol `maya::prefill::mmq::supported(int)` and
+  carries `mul_mat_q_case<(ggml_type)12/13/14>` (Q4_K / Q5_K / Q6_K) plus the `mmq-instance-q4_k / q5_k /
+  q6_k.cu` objects - the MMQ route exists at runtime, not only at link. `flags.make` carries
+  `-DNEMOCHONK_MMQ=1` on `nc_ops_gpu.cu`'s compile, so the MMQ block compiled, it was not skipped.
+- **HIP syntax check** (the brief's exact command, `--rocm /data/llm/toolchains/rocm-7.1-syntax --ggml
+  /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16`): **rc 0** - app 2/2, engines/qfn 264/264,
+  ggml 56/56, models/ 36/36, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75, tools/ 2/2 clean for
+  gfx1201 (`scratch/review-hip-check.log`), identical to the report's section 6.3. The two toolchain paths
+  appear only as the brief's HIP arguments.
+
+## The merge (step 0) - both sides kept, the base's paths byte-identical
+
+The one code conflict, `models/nemochonk/kernels/mm.cu`, is resolved keeping both sides, as the plan's READ
+FIRST requires. I diffed the merged functions against the base (`4bff7e0869`) directly:
+
+- The base's `mm()` Q8_0 / MMVQ dispatch is preserved byte for byte: the merged `mm()`
+  (`kernels/mm_launch.cu:415`) differs from the base's only by the branch's K-quant branch inserted at the
+  top (`mm_launch.cu:420-436`); every other line is the base's.
+- `mm_q8_multi`, `ffn_dense`, `ffn_relu2_clamp`, the five base kernels (`mm_round_el_kernel`,
+  `mm_round_q8_kernel`, `mm_kernel`, `ffn_relu2_clamp_kernel`) and `mm_dp4a` are **byte-identical** to the
+  base (each diffed clean). The base's MMVQ kernels (`mm_tiled_kernel`, `mm_q8_codes_kernel`,
+  `mm_q8_tiled_kernel`, `mm_q8_gemv_kernel`, `mm_q8_multi_kernel`) moved to `mm_launch.cu` unchanged.
+- The branch's K-quant kernels (`mm_kquant_gemv_kernel`, `mm_kquant_gemm_kernel`, `mm_round_q8k_kernel`) and
+  the Q8_K quantizer + the eight-lane `vec_dot_q{4,5,6}_K_q8_K` rows live in `mm.cu` / `mm_body.inc` over the
+  shared `mm_body.inc`, the dsa / mqa split shape. `mm_body.inc`'s `mm_kquant_row_dot` / `nc_q8_K_block` are
+  the MoE library's `kquant_row_dot` / `q8_K_quant` (`moe/moe.hpp:155,695`) transcribed op for op - I spot-
+  checked both against the library and they match; the branch's prior review (34a2162134) verified the whole
+  transcription and the manager's 12-23 note accepted that reading.
+- The branch's task papers are dropped: `git ls-tree c1208b3647` carries no `PLAN-nc-dense-kquant*` /
+  `REPORT-nc-dense-kquant*` / `BLOCKED` (the branch tip `a00eb7ee9e` carried its REPORT; it left the tree at
+  the merge). `REVIEW-RESULT.md` keeps the base's record net (the diff is net-zero on it; the branch's
+  FIX-FIRST review stays in history at 34a2162134).
+
+## Feature OFF / byte-identity (the brief's first check)
+
+The new MMQ gate is equivalent to the old one for every type that loaded before this run, so the Q8_0 / F32 /
+BF16 paths are byte-identical:
+
+- `matmul`'s gate went from `m.type == moe::kTypeQ8_0` to `maya::prefill::mmq::supported((int) m.type)`
+  (`nc_ops_gpu.cu:210`). `supported()` (src/prefill/moe_mmq.cu:97) is true for Q8_0 (8) - the same type the
+  old hardcoded `kGgmlQ8_0 = 8` quantized with - and false for F32 (0) and BF16 (30), which therefore skip the
+  MMQ block and take `k::mm` exactly as before. `mmq_prepare` now passes the weight's type to `quantize()` and
+  `mmq_run` sets `Product.type = m.type` (`nc_ops_gpu.cu:174,180`); for Q8_0 both see 8, the value they always
+  saw. This is the DS4 dense pattern verbatim (`src/ds4/ds4_iq.cu`'s `mmq_gate_up` / `mmq_down` quantize with
+  the weight's type and set `p.type` to it).
+- `matmul_multi`'s shared-quantization fast path stays Q8_0-only (its `same` gate, `nc_ops_gpu.cu:240`,
+  requires every output Q8_0), so its `mmq_prepare` call sees type 8 as before; a K-quant group's outputs take
+  the per-output `matmul`, each through the MMQ route (the report's open question Q2 - correct, the
+  activations re-quantized per output).
+- The K-quant activation layout is type-correct: `quantize()`'s type reaches `mmq_get_q8_1_ds_layout`
+  (pinned mmq.cuh:84), which gives Q4_K / Q5_K the DS4 layout and Q6_K the D4 layout - llama.cpp's own pairing
+  with `mul_mat_q_case<Q4_K / Q5_K / Q6_K>`, all of which `Context::run`'s dispatch carries
+  (src/prefill/moe_mmq.cu:150-152). The `q8_bytes` activation buffer is sized in `block_q8_1_mmq` blocks, a
+  union whose DS-layout variants are all the same size, so the buffer is type-independent and never overrun.
+- The MMQ row gate is unchanged (`rows >= 9`, `in % 256 == 0`, `nc_ops_gpu.cu:161`), so K-quant decode (rows
+  == 1) and any ragged-cols product keep step 0's exact GEMV / GEMM; `in % 256 == 0` also makes
+  `Context::run`'s `bpr = w_cols / 256` exact for the K-quants.
+- With the switch off (`NEMOCHONK_MMQ=0` at runtime, or the CUDA-only compile switch undefined on HIP),
+  `mmq_prepare` returns null and step 0's exact GEMV / GEMM runs - the A/B arm, one env var away.
+
+## The paths (step 3) - each read against nc_model.cpp, no gap found
+
+I verified the report's section 5 path-by-path against the code:
+
+- **Solo decode + prompt chunks**: the `mat` lambda's `ops::mat_supported` gate (`nc_model.cpp:353`) to
+  `matmul` - the routing table the report's section 2 gives.
+- **The head**: the same `mat` lambda, or `head_split_on`'s split; `head_split_on`
+  (`nc_model.cpp:1648`) is `dev::on_device() && ops::mat_supported(type) && !getenv("NEMOCHONK_HEAD_ONE")` -
+  its type part is `mat_supported`'s. The split's per-stage rows are indexed by `moe::row_bytes`
+  (`nc_model.cpp:428-440`), a row (vocab) split that lands each part's rows on whole 256-value blocks; each
+  part runs `ops::matmul` (`nc_model.cpp:1657,1682,1688`), so a K-quant head takes the new route.
+- **The MTP drafter**: the block's `nextn.eh_proj` resolves through the same `mat` lambda
+  (`nc_model.cpp:498`); an MTP block takes `fs = -1` (`nc_model.cpp:509`'s `b.mtp ? -1 : ...`), so it never
+  pair-splits.
+- **The token embedding rows**: host-side `moe::decode_row` (`nc_model.cpp:674`) behind the
+  `type_supported || F16` gate (`nc_model.cpp:420`); the MoE library carries the K-quants
+  (`moe_types.hpp:45`), and `dense_k_types_test` pins the gate + a zero-block decode per type.
+- **The tensor-parallel split**: the grouped GEMV takes Q8_0 rows only (`nc_model.cpp:386`'s
+  `info(n).type != moe::kTypeQ8_0 -> nullptr`), so the K-quants refuse the split and run the stage's card alone
+  through `mat` (`mat_or`'s false arm, `nc_model.cpp:524-527`, and the forward's else arm `matmul_multi`,
+  `nc_model.cpp:808-812`). That is the plan's "a split must land on them or refuse the split, not the file" -
+  the refuse arm, the same single-card arm BF16 / F32 dense always took. No split in the tree cuts the `in`
+  dimension (the split and the head split both cut rows), so the 256-value-block alignment the plan names is
+  never at risk; `shape_only` (`nc_model.cpp:400`) is a shape descriptor with no type gate.
+- **CUDA and HIP both**: CUDA carries both routes (MMQ for the prompt chunks, `k::mm` for the rest); HIP
+  carries `k::mm` everywhere - `NEMOCHONK_MMQ` is CUDA-only (CMakeLists.txt:108 ties it to `MAYA_ENABLE_CUDA`),
+  so on a HIP card every K-quant row count takes step 0's GEMV / GEMM, which the HIP check compiles clean for
+  gfx1201 (the step 2+3 diff is wholly inside `#if NEMOCHONK_MMQ`, invisible to the HIP compile).
+
+The K-quant shared-memory staging the launchers size (`in_dim + in_dim / 256 * 4` bytes,
+`mm_launch.cu:424`) never opts in past the 48 KB default - the prior review's O1 - but for NemoChonk Nano it is
+moot: E = 6144 (V = 131072 x E = 6144 = 805,306,368 = the head/embd Q8_0 byte figure at
+ref/gguf-headers-nemochonk.md:17), so the dense `in_dim` is at most 6144 and the staging is ~6.2 KB, far under
+48 KB. Not a defect for this family.
 
 ## Findings
 
 ### FIX-FIRST
 
-None. Round 1's three FIX-FIRST findings, each re-verified at this tip:
-
-1. **The sixth branch `saguaro/q1-contributing-settings` (round 1 finding 1) - FIXED.** Merged --no-ff at
-   its tip fb0fad6a5: 1e103aa6f (`git merge-base --is-ancestor saguaro/q1-contributing-settings HEAD`:
-   yes), its REPORT paper dropped at 6c39935b2 (the task-paper rule; the branch carries no
-   REVIEW-RESULT.md - verified via git ls-tree). The CHANGELOG decision (no bullet - a contributor-facing
-   doc rewrite is neither the plan's one named user-visible item nor a gate-tool fix) is disclosed in the
-   merge commit, REPORT-int-14v.md section 2 and FIX-REPORT.md; the plan's bullet list stays exactly one
-   user-visible bullet + the one internal line, as written.
-2. **Branch 5 merged at a stale tip (round 1 finding 2) - FIXED.** Re-merged --no-ff at the branch tip
-   359f32ee1: 8711278c5; 7fc505513 is now an ancestor of HEAD (verified). Its three pieces are in HEAD and
-   in the code: the timing guard's lock-first read (`GATERUN.clocks_verdict(facts["clocks_lock"], ...)`,
-   tools/p3_exit.py:719), the this-run's-file measured dump with GATE_START (tools/p3_exit.py:251-286,
-   GATE_START at :286; the old `ls -t | head -1` is gone from the code), and the REFUSE-tail block
-   (tools/p3_exit.py:1015-1021). The REVIEW-RESULT.md add/add conflict kept HEAD's integration review (the
-   branch's is a task paper and leaves the tree; its substance - nit N1 - is folded per finding 3, its
-   observations O1/O2/L1 are recorded in the report's row 5 and sections 5-6). tools/p3_exit.py and
-   tools/test_p3_exit.py auto-merged with both behaviours kept - verified in the code (HEAD's arena-na
-   FAIL-dependency wording and the host-alias here-check comment, plus the branch's lock-first guard /
-   this-run's dump / REFUSE tail). The branch's REPORT paper dropped at 9ec33ee49.
-3. **The plan's nit rule for branch 5 (round 1 finding 3) - FIXED.** N1 was the only nit any branch
-   carried. The follow-up 03b46ebb7 floors the event-reason CSV form at cards like the -q path does
-   (tools/gate/run.py:531-532 - fewer rows than cards cannot vouch for every card: unknown, the live-clock
-   fallback decides), pinned at both ends in tools/gate/test_gate_run.py: the unit floor
-   (test_clocks_lock_state_reads_the_shapes, :512 - one "Active" row for cards=2 and cards=4 unknown, two
-   rows for cards=2 vouch) and the end-to-end (test_the_event_reason_reading_vouches_only_when_active,
-   :490 - a lone "Active" row on the 2-card fake config refuses unknown, never "clocks: locked"). PERF-6
-   preserved: the floor only ever turns a would-be vouch into unknown, never the reverse. tools.gate.
-   test_gate_run re-run here: 83 OK.
+None. Every numbered plan item is done (the table below); no test changed from "answered" to "refused/fails";
+no assertion is weakened (every test in the diff is new, and `tests/device/cuda_runtime.h`'s added
+`__shfl_xor_sync` stub is purely additive for the new device test - it does not touch the dsa / mqa device
+tests' behaviour); no correctness bug found.
 
 ### Nits
 
-None. Round 1's report nit (the stale branch-3/5 REVIEW-RESULT claims) was corrected in a99b54f1f and
-verified in the corrected report: row 3 now carries the round-2 re-review ed413097c (MERGE, no new nits)
-and the FIX-REPORT paper 1ec0c0b8e as task papers, row 5 carries the re-merge and the N1 fix, and the
-provenance note matches the branch refs.
+- **N1 - REPORT section 3's third seam reason is factually wrong, and it matters for the manager's Q1.**
+  REPORT:65 says the types job "does not carry IQ4_XS: the MoE library has no `kTypeIQ4_XS`, the mm library no
+  MmWeight for it, **and MMQ's `supported()` does not take it**." The first two are true; the third is not.
+  `maya::prefill::mmq::supported()` - the very gate section 4 names - **does** take IQ4_XS
+  (src/prefill/moe_mmq.cu:100, `case GGML_TYPE_IQ4_XS:`), its dispatch carries `mul_mat_q_case<IQ4_XS>`
+  (src/prefill/moe_mmq.cu:145), and `mmq_get_q8_1_ds_layout` gives IQ4_XS the D4 activation layout
+  (pinned mmq.cuh:94-96). The seam holds - but via the mm library's `mat_supported` gate: `mm_type`
+  (`nc_ops_gpu.cu:115-124`) has no IQ4_XS arm, so the `mat` lambda throws at bind
+  (`nc_model.cpp:353-355`, "ggml type 23 has no dense matmul on this backend") before any MMQ call, and
+  `dense_k_types_test` pins that refusal on every test. The behaviour is correct and pinned either way; the
+  inaccuracy is in the report's account of why. For the manager's Q1 (carry IQ4_XS or leave the seam) the
+  accurate picture is cheaper than section 3 implies: an IQ4_XS carry would need the mm library's exact route
+  (an `MmWeight` arm + `mm_type` + a `kquant_row_dot` case + the MoE `kType`), but the MMQ prompt route would
+  come for free - the library already carries IQ4_XS end to end. The coder cannot fix this alone (it is a
+  report-accuracy correction plus the manager's Q1 scope call), so it is a nit here, not a FIX-FIRST ground;
+  the manager should read it before deciding Q1.
+- **N2 - the step 1 test's contract carries F32 but no fixture tensor exercises it.**
+  `dense_k_types_test.cpp:71-74`'s `dense_taken()` includes `moe::kTypeF32`, but no entry in
+  `dense_k_types_fixture.hpp` is F32, so `CHECK(ops::mat_supported(d.type) == want)` never runs with F32 - a
+  regression that dropped F32 from `mm_type` would not turn this test red. F32 is a pre-existing accepted type
+  (the base's `mm_type` maps it, unchanged by this run) and is covered by `nemochonk_dense_test`, so this is a
+  fixture-coverage gap, not a behaviour gap. One F32 fixture entry would close it, but the coder cannot know
+  which file's `mat` tensor is F32 without the published headers (see I1 / I2), so it is left as a nit.
+- **N3 - `kernels/mm_device.hpp` has no trailing newline at EOF** (`mm_device.hpp:31`). Cosmetic.
 
 ### INFO (no action asked)
 
-- I1 (carried) tools/test_repo_tidy is red at this tip solely on the three tracked task papers
-  (REPORT-int-14v.md, REVIEW-RESULT.md, FIX-REPORT.md) - the repo's standard task-branch state; they drop
-  at the manager's merge (re-run here, log scratch/review-repo-tidy.log).
-- I2 The tools suite re-run at this tip (log scratch/review-tools-suite.log): Ran 4436, FAILED
-  (failures=4, errors=1, skipped=86). Every failure is outside the diff or environmental: the known base
-  pair test_rename_upstream.RealTree x2 (pre-existing - the rename residue it lists touches none of the
-  diff's files); test_repo_tidy (I1); `test_setup_dash.Start.test_a_start_runs_the_engine_on_the_screen`
-  (the pre-existing host-state error the fix pass diagnosed - the test reads the machine's real card-hold
-  folder, zero diff 712723e10..HEAD across every file in the traceback, the module errors identically run
-  alone; the hold folders are outside this worktree and were not touched; the follow-up is the manager's,
-  REPORT section 6 Q4); and `test_setup_dash.IdleScreen.test_ready_and_quiet_slows_the_timers_and_lays_out_
-  rarely` - NEW against the fix pass's run of the SAME tip (theirs failures=3), a load-induced flake, not
-  a regression: it passes run alone at this tip (45 tests, only the Start error above), the same code
-  passed in the fix pass's run, the assertion is wall-clock dependent (a 1.6 s pilot pause against the
-  quiet-counter's ~1 s idle transition, tools/setup_tui.py:62,209 - DRAIN_S 0.05 vs IDLE_DRAIN_S 0.25,
-  the 0.05 != 0.25 it reported is the app simply not having gone quiet in the pause window under the
-  suite's load), and the diff touches none of the traceback's files (setup_tui.py, setup.py, saguaro.py,
-  test_setup_dash.py). The suite's other "FAIL:" text lines are echoed generated-script output inside
-  passing tests, as the report says.
-- I3 (carried) The plan's premise "all are tools/docs; no engine change" (PLAN-int-14v.md:3) did not
-  hold: p3-exit-arena-na carries one engine line - the serve-setup INFO `kv_host_arena=%d`
-  (engines/qfn/src/program/generate.cpp:18370, once at serve setup, inside the pregrow-wiring block) -
-  disclosed by the report and verified (round 1's I3; the HIP check compiles engines/qfn 264/264 clean
-  with it).
-- I4 (carried) The "D-061" citation is loose (no record in the tree; the underlying fact - the arena off
-  by default - is verified in layer.cpp's host_arena_on). Left as INFO by the fix pass; nothing asked.
-- I5 The CHANGELOG's "Fixed since beta.16" block (CHANGELOG.md:208-216, top of the 1.4.0-beta prerelease
-  section's lists) matches the house pattern (676571cc9's "Fixed since beta.7" went in the same place)
-  with the plan's exact shape: one user-visible bullet (the PSS/smaps note, GitHub #33) + one internal
-  "Release gate tools: ..." line. VERSION has no diff (stays 1.4.0-beta.16, verified).
-- I6 No CUDA build: the plan names none (its Checks line names the tools suite, the serve modules
-  touched, tools/check_env_ban.py and test_repo_tidy), and the diff's only C++ change (generate.cpp's
-  INFO line) compiles clean under the HIP syntax check. The HIP check was run first-hand here and never
-  deferred (the table below).
-
-## Verified first-hand (evidence, this review)
-
-- The merge structure: six true --no-ff merges (each has 2 parents) in the plan's order - b06186136
-  (docs-pss-stall @24ead632b), 974e1ed94 (p3-exit-arena-na @320f53049), 1f02eaf8c (g4-pin-residency
-  @ae0cfea9d), 674ca90ea (gate-host-alias @503817adb), 8711278c5 (gs-clock-under-load @359f32ee1, the
-  re-merge after 891870764's b943c5048), 1e103aa6f (contributing-settings @fb0fad6a5). Five of the six
-  branch refs are ancestors of HEAD; the g4-pin-residency branch sits beyond the merged ae0cfea9d by two
-  task papers only (1ec0c0b8e FIX-REPORT, ed413097c the round-2 review - MERGE, no new nits; verified via
-  git show --stat), nothing to fold.
-- Both conflicts resolved in favour of both behaviours: 674ca90ea's run_host docstring carries HEAD's
-  arena-na FAIL-dependency wording AND the branch's host_is_here here-check comment (tools/p3_exit.py:936-
-  944, `ssh = ssh or RG.ssh_run` auto-merged); 8711278c5's p3_exit.py/test_p3_exit.py auto-merge keeps
-  both sides (verified in the code, finding 2 above).
-- The clock layering (tools/gate/run.py:509-674): the driver's lock reading answers first
-  (clocks_lock_state, every shape the plan names plus the event-reason CSV with N1's cards floor), the
-  live CSV is the fallback, both silent -> unknown -> the refusal names BOTH readings and the fix
-  (:665-669); clocks_verdict layers them with the source named (:620-633); the timing guard uses the same
-  verdict (tools/p3_exit.py:719). PERF-6 preserved: unknown still refuses, no fabricated lock, and the
-  N1 floor only ever withholds a vouch.
-- arena_off's four signals (tools/p3_exit.py:781-822): the engine's report, then the step facts'
-  presence, then the config's two arms (env SAGUARO_KV_HOST_ARENA first char "1" / memory_mode
-  dedicated - matching layer.cpp:1348-1355's host_arena_on and generate.cpp:3434's dedicated read), then
-  the hard rule stands on any missing or erroneous signal; the N/A row carries the reason and
-  host_verdict counts N/A as settled (tools/p3_exit.py:884-894). The config-hash probe matches the
-  gate's own result naming (tools/gate/run.py:284 sha256-16 vs the dump's hashlib probe,
-  tools/p3_exit.py:257-259).
-- The tests really exercise the change: the dependency graph is one edge, gs -> everything, pinned in
-  both directions (a g1 FAIL leaves the independent checks running, a gs FAIL voids all with the reason);
-  arena_off pinned by ArenaNotApplicable incl. the probe run against fake configs; the measured dump
-  pinned by MeasuredDump against real bash (stale never rides, this run's does, a refused run dumps
-  nothing); the residency pin pinned via the script's real heredocs (tools/test_card_tools.py); the host
-  alias pinned with gethostname/subprocess faked. No test changed from answered to refused; the one
-  replaced test (FAIL-stops-run) is strictly stronger; the one narrowed assertion ("nvidia-smi" ->
-  "--query-gpu=memory.used") is directed with compensating new assertions (the branch review's O1 - no
-  re-litigation owed).
-- Feature-OFF paths unchanged: with the lock reading silent (the test seam's default (None, "")) the
-  live-clock fallback is the unchanged old path; cardrun.test_config's pin_residency defaults OFF so
-  every other step's config path is unchanged; host_is_here keeps the tools' name among the aliases and
-  falls back to (host,) for unknown hosts, so ssh_run's here-check is the old one for every name but the
-  aliases.
-- serve/qfn_engine.py: zero diff; no serve/ path in the diff at all (git diff --name-only), so the
-  report's "no serve module touched" is verified. No generated file touched.
-- No locks or threads introduced (the lock runner is a sequential subprocess with a 30 s timeout,
-  tools/gate/run.py:604-617; collect_facts' new read is one more sequential ssh); no nested lock
-  acquisition anywhere in the diff; the new prints are flush=True single-process line prints.
-- No secrets in the diff (the api_key hits are the test copy dropping the key and a fixture's dummy);
-  no new out-of-repo runtime paths (the /opt/... and /tmp/... strings in the diff are test-fixture data
-  or the pre-existing /tmp/paul.hold convention).
-- Commit hygiene: no Co-Authored-By / Claude-Session / Assisted-by trailers in 712723e10..HEAD (grepped);
-  author Ken Sanislo only; named-path commits, never git add -A.
-
-## Checks run here (CPU only, one at a time, sanctioned venv python)
-
-| check | result |
-|---|---|
-| tools suite `python -m unittest discover -s tools -p 'test_*.py'` | Ran 4436, FAILED (failures=4, errors=1, skipped=86) - every failure explained in I2: the known base pair x2, repo_tidy on the tracked papers, the pre-existing host-state Start error, and one load-flake IdleScreen failure that passes alone at this tip; no failure touches anything the diff changed (log scratch/review-tools-suite.log) |
-| serve suite modules touched | NONE - 0 serve/ paths in the diff (verified), so no serve module was run |
-| tools/check_env_ban.py | rc 0 - 3139 reads, all in the allowlist (2282 pairs), matching the report (log scratch/review-check-env-ban.log) |
-| tools.test_repo_tidy | 1 test, red at tip solely on the three tracked task papers (I1; log scratch/review-repo-tidy.log) |
-| HIP syntax check `python tools/hip_syntax_check.py --rocm /data/llm/toolchains/rocm-7.1-syntax --ggml /data/llm/toolchains/llama.cpp-3cf03257 --arch gfx1201 -j 16` | rc 0 - app 2/2, engines/qfn 264/264, ggml 56/56, models/ 35/35, runtime/ 14/14, scratch 6/6, src/ 192/192, tests/ 75/75, tools/ 2/2 clean for gfx1201 (646/646), compile-only, matching the report's record exactly; never deferred (log scratch/review-hip-syntax-check.log) |
-| CUDA build | not run: the plan names none (I6); the diff's only C++ change compiles clean under the HIP check above |
-| fix-relevant modules, one at a time | tools.test_p3_exit 89 OK; tools.gate.test_gate_run 83 OK - both matching the fix pass's counts (logs in the suite log's modules; the two re-run here directly) |
-
-## GPU tests left to the manager
-
-None created by this integration (tools/docs + one engine INFO line; the HIP check is compile-only). The
-branches' own card-side runs stay with the branches' managers, in REPORT-int-14v.md section 5's order:
-
-1. the G4 residency pin's on-card runs (REPORT-g4-pin-residency, in the branch's history);
-2. the gs-clock-under-load clock work: the busy-host gate run on mangonel (a locked card under load - the
-   fix's whole point; expected still REFUSE under load on 620.70.06, passing idle), the locked-card
-   `nvidia-smi -q -d CLOCK` re-probe after an llm-gpu-clocks lock, the llm-gpu-clocks range's semantics
-   (+ SAGUARO_CLOCK_LOCK_CMD wiring if read-only - the manager's production-ops call, the branch review's
-   O2), and p3_exit on mangonel (the ssh PATH for the lock fact, --dry-run, the real --only gs refusal
-   behaviour); plus the note that a driver reload clears the -lgc lock;
-3. p3_exit's arena N/A on a real arena-off engine;
-4. the rc1 tag itself (VERSION bump + gate runs on every host) is the manager's, at tag time - and the
-   CHANGELOG block's placement under a 1.4.0-rc1 heading is theirs to adjust (REPORT section 6 Q3).
-
-Plus the fix pass's Q4 follow-up (the manager's call, not a branch run): tools/test_setup_dash.py's Start
-test isolation flaw - it reads the machine's real card-hold folder, so it errors on any host whose hold
-folder carries an expired/ended hold file (I2); point it at a scratch folder via SAGUARO_HOLD_DIR or
-clean the host's hold folder.
+- **I1 - the fixture's per-tensor assignment is representative, disclosed, and sourced from the plan's own
+  enumeration.** `dense_k_types_fixture.hpp:8-14` discloses that Hugging Face answered 504 for all six files,
+  so within a mixed-type file the per-tensor assignment is representative - it carries every type the file's
+  dense part holds, which is what the per-type acceptance turns on. The source is PLAN-nc-dense-k-types's own
+  enumeration (the binding source); note that three of the four UD files (UD-Q2_K_XL, UD-Q3_K_XL, UD-IQ3_XXS)
+  are not in `ref/gguf-headers-nemochonk.md` at all (its unsloth section carries only UD-Q4_K_XL, UD-IQ2_XXS,
+  UD-Q8_K_XL), so for those three the fixture is purely the plan's enumeration. The acceptance logic is
+  per-type, and the manager's card bind (REPORT section 7.1, the real files) is the definitive check.
+- **I2 - the ref header shows F32 and Q8_0 in UD-IQ2_XXS's dense bucket that the fixture does not enumerate.**
+  `ref/gguf-headers-nemochonk.md:24` gives UD-IQ2_XXS `attn/mixer/dense F32 186,403,388` and
+  `attn/mixer/dense Q8_0 163,774,464`; the fixture's `kUnlothIq2Xxs` carries neither (the ggml-org files show
+  the same ~186 MB F32 in their dense bucket, and their fixture entries carry Q8_0 + BF16 only). The fixture's
+  stated scope is the `mat` lambda's tensors (`dense_k_types_fixture.hpp:4-6`), and the plan's enumeration -
+  the binding source - lists neither F32 nor Q8_0 for these files, so the fixture follows its source. Both
+  types are pre-existing accepted (unchanged by this run), so the acceptance conclusion does not move either
+  way. If those F32 / Q8_0 tensors are in fact `mat` tensors, the fixture is incomplete for those files - the
+  manager's card bind (REPORT section 7.1) settles it on the real files. Noted, not a defect.
+- **I3 - "failing test first" (plan step 1) is subsumed by the manager's reordering.** The READ FIRST note
+  makes the merge step 0, before the loader test (step 1), so the test could not be committed failing against
+  the merged code. On the CPU build the test passes even against the pre-merge base (`nc_ops_cpu.cpp`'s
+  `mat_supported` reaches the K-quants through `moe::type_supported`, `moe_types.hpp:45`, which already carried
+  them); it fails only against the pre-merge GPU build, where `mm_type` refused them. The test pins the
+  contract and the IQ4_XS seam and turns red on any regression that drops K-quant support
+  (`dense_k_types_test.cpp:36`), which is its stated purpose. The reordering is the manager's, so this is not
+  a coder gap.
+- **I4 - the GPU-build arm of the step 1 test was owed and I ran it** (see "What I re-ran" above): the GPU's
+  `mat_supported` is verified off-card to take the six dense types and refuse IQ4_XS, 284/0 with cards hidden.
+  The coder's CUDA build (`MAYA_BUILD_TESTS=OFF`) did not exercise it; the manager's card-host
+  `ctest -L nemochonk` (REPORT section 7.5) would, and needs no card for this test (it is all pure predicates).
+- **I5 - the MMQ route is tensor-core by default for K-quant prompts** (REPORT Q3): the plan's "behind the
+  same switch Q8_0 uses" puts the route on by default, so a K-quant UD file's prompt products run on int8
+  tensor cores with the exact GEMM one env var away (`NEMOCHONK_MMQ=0`). The on-card A/B + the logits bar are
+  owed (REPORT section 7.2); if the measurement argues for exact-by-default on K-quants, flipping it is a
+  one-line gate change (`nc_ops_gpu.cu:210`). The manager's call, routed as the report's open question.
+- **I6 - step 3's verification is documentation-only and rides `748e406b58`.** Step 3 found no code gap beyond
+  step 2's route, so its commit carries only the `nc_ops_gpu.cu` change (+11/-9, verified wholly inside
+  `#if NEMOCHONK_MMQ`); the path verification is the report's section 5, which I re-read against
+  `nc_model.cpp` (above). The plan's "commit per step" applies to steps that produce a change; step 3 produced
+  none. Disclosed in the report's section 9.
+- **I7 - the IQ4_XS seam is the plan's own conditional, satisfied.** Plan step 2: "IQ4_XS if the types job has
+  it, else leave the seam." The merged types job carries no IQ4_XS in the mm library (no `MmWeight`, no
+  `mm_type` arm), so the coder left the seam and pinned the refusal on every test - exactly the plan's
+  wording. UD-IQ2_XXS's dense part does not fully load on a card until a future types job carries IQ4_XS; the
+  refusal is by name at bind, the seam where the test pins it. Whether the quant menu ships UD-IQ2_XXS without
+  that one layer loading is the manager's Q1 (see N1 for the accurate cost).
+- **I8 - no second set of K-quant kernels was written**, as the plan's READ FIRST forbids: the MMQ route
+  reuses the `maya_mmq` library's existing K-quant kernels (llama.cpp's mmq.cuh, which DS4 and QFN already run);
+  the exact route is the step 0 merge's, untouched. The transcription in `mm_body.inc` is of the MoE library's
+  own pinned `kquant_row_dot` / `q8_K_quant`, which `moe_ggml_test` pins against ggml itself.
 
 ## Plan conformance
 
-| # | Plan item | Status |
-|---|-----------|--------|
-| 1 | --no-ff merge saguaro/q1-docs-pss-stall | done - b06186136 (papers dropped 846f6cd65); its review is MERGE with two informational notes, nothing to fix |
-| 2 | --no-ff merge saguaro/q1-p3-exit-arena-na | done - 974e1ed94 (paper dropped 001aef5ab); the branch carries no REVIEW-RESULT.md (verified via git ls-tree) |
-| 3 | --no-ff merge saguaro/q1-g4-pin-residency | done - 1f02eaf8c (paper dropped 53d90fa25); round-1 nits were folded ON the branch (22590a705, ae0cfea9d); the branch's later commits are task papers only (1ec0c0b8e, ed413097c the round-2 review: MERGE, no new nits - verified), nothing to fold |
-| 4 | --no-ff merge saguaro/q1-gate-host-alias | done - 674ca90ea (the run_host docstring conflict resolved keeping both behaviours - verified; paper dropped f9445a7d0); no REVIEW-RESULT.md (verified) |
-| 5 | --no-ff merge saguaro/q1-gs-clock-under-load | done - first merge 891870764 (b943c5048), re-merged at the tip 359f32ee1 in 8711278c5 (7fc505513 now in HEAD - is-ancestor verified, its three pieces in the code); paper dropped 9ec33ee49 |
-| 6 | --no-ff merge saguaro/q1-contributing-settings | done - 1e103aa6f (fb0fad6a5 tip, is-ancestor verified; the CHANGELOG no-bullet decision disclosed); paper dropped 6c39935b2 |
-| 7 | each branch's REVIEW-RESULT.md nits: small ones fixed in a follow-up commit, the rest listed | done - branch 5's N1 was the only nit any branch carried, fixed in 03b46ebb7 (floor + both pins, verified); branch 1's review MERGE with two informational notes; branch 3's round-2 review MERGE, no new nits; branches 2, 4, 6 carry no REVIEW-RESULT.md (verified via git ls-tree); nothing left to list |
-| 8 | CHANGELOG 1.4.0 "Fixed since beta.16": one bullet per user-visible item (the PSS/smaps note) + at most one internal "release gate tools: ..." line | done - 9cf7ef517 (I5); the block's rc1 placement is the manager's (Q3) |
-| 9 | VERSION stays 1.4.0-beta.16 | done - no VERSION diff (verified) |
-| 10 | checks: tools suite, failures vs the base only | done - re-run here (I2): the known base pair + the tracked-papers repo_tidy + the pre-existing host-state error + one load flake; no failure touches the diff |
-| 11 | checks: serve suite modules touched | done - none touched (0 serve/ paths in the diff, verified) |
-| 12 | checks: tools/check_env_ban.py | done - re-run here rc 0 (3139/2282) |
-| 13 | checks: test_repo_tidy | done - red solely on the tracked task papers (I1, the standard task-branch state, papers drop at the merge) |
-| 14 | CPU only | done - every run here CPU-only; the HIP check compile-only; no GPU/engine/nvidia-smi |
-| 15 | Commit; REPORT-int-14v.md (merges, conflicts, checks, nits left) | done - 8d7a8f8c2, corrected in a99b54f1f (the branch-6 row, the branch-5 re-merge row, the stale branch-3/5 claims, the nit-rule record, the fix-tip checks); the fix pass's account in FIX-REPORT.md (344d46594) |
+| # | Plan item (PLAN-nc-dense-k-types.md, under the manager's 12-23 READ FIRST) | Status |
+|---|---|---|
+| 0 | Merge `saguaro/q1-nc-dense-kquant-gpu`; resolve the one `mm.cu` conflict keeping both sides; drop its task papers | done (`c1208b3647`) - both sides kept, the base's Q8_0 / MMVQ dispatch byte-identical (diffed), task papers absent from the tree |
+| 1 | A no-card loader-level test over the six files' dense name + type lists, asking every type test the GPU build uses (`mat_supported`, `type_supported`, the embedding reader, split()/shape_only, the MTP layer, the head), runs without a card | done (`3ce71294fe`) - `dense_k_types_fixture.hpp` + `dense_k_types_test.cpp` + CMake; 284/0 on the CPU build and (my run) on the GPU build with cards hidden; the split()/shape_only/MTP/head paths reduce to the predicates asked (verified against `nc_model.cpp`, INFO I3) |
+| 2 | GPU matmul for Q4_K / Q5_K / Q6_K (IQ4_XS if the types job has it, else leave the seam); port, do not invent; simplest correct route for all row counts first, then the MMQ route behind the same switch Q8_0 uses; Q8_0 / BF16 / F32 byte-identical | done (`c1208b3647` the exact GEMV / GEMM for all row counts; `748e406b58` the MMQ route behind `NEMOCHONK_MMQ`; the IQ4_XS seam left + pinned, the plan's conditional; byte-identity verified above and N1's accurate seam account noted) |
+| 3 | Every path a mat takes: solo decode, prompt chunks, tensor-parallel split (refuse the split, not the file), the MTP drafter, the head, the token embedding rows; CUDA and HIP both | done (`748e406b58` + the report's section 5, re-read against `nc_model.cpp` above; no gap found; HIP takes `k::mm`, syntax check clean) |
+| 4 | Parity tests GPU vs CPU per type (device tests, built here, NOT run - the manager runs them on a card) and CPU tests for the split arithmetic; CUDA build of the nemochonk targets + the HIP syntax check | done - `mm_device_test` built + run off-card 28/0, the card parity owed (REPORT section 7.5); `mm_kquant_test` 101/0 pins the row-stride arithmetic; the CUDA build and the HIP check re-run here rc 0 (above) |
+| - | Commit per step; REPORT-nc-dense-k-types.md: which files load now, the route per type and row count, the card tests owed with their commands | done (`c1208b3647`, `3ce71294fe`, `748e406b58`, `321c7a1d56`; the report's section 2 table and section 7 commands; step 3's verification rides `748e406b58`, INFO I6) |
+| RM | Manager READ FIRST: merge first, then do only what the branch did not already cover (the no-card loader test, the paths it did not cover, speed only where the branch is per-row for prompt chunks and an MMQ route is a small step); do not write a second set of K-quant kernels | done - the branch's prompt-chunk path is per-row (`mm_kquant_gemm_kernel`, one block a row) and the MMQ route was a small step (+11/-9), so the speed work is in; no second set of kernels (INFO I8) |
 
-Rules checked: PERF-6 (spec.lock:136 - the clock check's layered reading still refuses unknown and never
-fabricates a lock: both readings silent -> the refusal naming both, tools/gate/run.py:665-669, and N1's
-floor only withholds a vouch, pinned by test_gate_run's 83) and PERF-9 (spec.lock:139 - the arena-off
-N/A keeps the hard rule whenever the arena is on or any signal is absent or erroneous,
-tools/p3_exit.py:781-822's four signals, pinned by ArenaNotApplicable); plans/arch-next/SPEC-saguaro.md
-and ref/SPEC-saguaro.md absent from this worktree (verified), ids from spec.lock per house precedent.
+Rules checked: none touched (plans/arch-next/SPEC-saguaro.md is absent - the whole `plans/` tree is not in this
+worktree; no runtime / engine / spec surface in the diff).
 
-REVIEW-RESULT.md the only file written and committed (named-path add -f past the shared info/exclude that
-names it, the house pattern); no code/plan/config/test/fixture/generated file edited; no BLOCKED.md (no
-FIX-FIRST ground here, round 1's all fixed); no GPU/engine/nvidia-smi/CUDA/HIP test binary (the HIP check
-is compile-only); the two /data/llm/toolchains paths appear only as the brief's HIP command's tool
-arguments; no path outside the worktree read, listed or written (the card-hold folders the I2 Start error
-points at were not touched); scratch/ for every log (review-tools-suite.log, review-check-env-ban.log,
-review-repo-tidy.log, review-hip-syntax-check.log, review-p3exit.diff, review-layerpause.diff,
-review-test-p3exit.diff); relative paths only; no cd, no git stash, no pkill -f/pgrep -f; no sub-agents;
-no questions asked; no Co-Authored-By/Claude-Session/Assisted-by lines; no git add -A; nothing pushed (the
-manager's).
+## Conformance / compliance notes
+
+- CPU / build only throughout this review: no GPU program run, no engine, no `nvidia-smi` / NVML; the only
+  `/data` paths are the brief's HIP-check arguments and `/usr/local/cuda-13.1/bin/nvcc`; every log is under
+  `scratch/` (`review-build-cuda.log`, `review-build-cuda2.log`, `review-build-cuda-test.log`,
+  `review-cfg-cuda-tests.log`, `review-cfg-cuda-tests-off.log`, `review-hip-check.log`).
+- Stayed inside the worktree, relative paths only; no `cd`, no `git stash`, no `pkill -f` / `pgrep -f`; no
+  sub-agents; no questions asked - every step carried through. The plan's test modules were run one at a time.
+- `serve/qfn_engine.py` and `engines/` untouched (0-line diffs); no generated file changed. No secrets; the
+  only absolute paths in the diff are the brief's HIP arguments in the report.
+- No locks, threads or library stdout added by the diff; the K-quant kernels use block-level `__syncthreads()`
+  only; the per-device `mmq_dev_[16]` table is the base's existing pattern.
+- `REVIEW-RESULT.md` (this file, overwriting the prior review's tracked file, the house pattern) is the only
+  file written; no code edited; committed with a named-path add (never `git add -A`), no Co-Authored-By /
+  Claude-Session / Assisted-by lines; no push (the manager's job). `tools/review_lint.py` run on this file:
+  see the commit's check - the verdict line, the Plan conformance table (no row says missing or deferred) and
+  the rules-checked line are all present.
