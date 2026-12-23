@@ -151,10 +151,10 @@ a smaller prompt chunk that leaves more VRAM to the experts (32.5).
 - **VRAM reserve held for the whole run (#1026):** with `--reserve-gb` given, what a start and its requests allocate
   after the plan is measured and kept free beside the reserve from the next start on (the pack's `vram-late.txt`);
   `SAGUARO_HY4_LATE_MB=<MiB>` fixes the figure (`0`: the reserve alone), `SAGUARO_HY4_LATE_FILE` names another file.
-- **Elastic K/V (G3/G4): context not in use costs nothing.** The KV-streaming rows in pinned RAM register a granule
+- **Elastic K/V: context not in use costs nothing.** The KV-streaming rows in pinned RAM register a granule
   (one `SAGUARO_HY4_KV_HOST_STEP` step of positions, 32768 by default) only when a conversation writes into it - a start
   pins 0 MiB, and its INFO line says so ("the rows' pin grows with use ... up to X GB"); the whole-context rows in
-  VRAM and (since G4) the indexer's pooled keys - a row a group of `kpool` positions - are reservations backed by
+  VRAM and the indexer's pooled keys - a row a group of `kpool` positions - are reservations backed by
   doubling regions as the conversation reaches those positions. What a start *charges* - and so how many experts
   land in VRAM - is one such step of rows and pools, not `--max-context`: 131072 and 1048576 configure and answer
   the same; a conversation deeper than the step pays from the RAM (the pin) and from the VRAM the run keeps free,
@@ -170,9 +170,9 @@ a smaller prompt chunk that leaves more VRAM to the experts (32.5).
   every position as before. The experts in VRAM change between answers only, as with `SAGUARO_HY4_HOT`, so one answer runs on
   one placement - but an expert that moves between the VRAM and the CPU lane changes the answers' last bits, so
   answers can differ from the same requests with the switch off.
-- **Elastic K/V on AMD (G12).** Both halves work on HIP too. The host rows: a driver that *refuses the promise*
+- **Elastic K/V on AMD.** Both halves work on HIP too. The host rows: a driver that *refuses the promise*
   (`CanUseHostPointerForRegisteredMem`, which every ROCm so far does) still gets the arena when a probe proves a
-  registered page keeps its host address - the same gate GLM's cache has since P125w, and the line
+  registered page keeps its host address - the same gate GLM's cache has, and the line
   `NOTE the host-pointer attribute is refused here, but a registered page answers with its own address: the rows'
   pin grows with use` says when the probe carried it. The VRAM rows and the pooled keys ride ROCm's own virtual
   memory API (`hipMemAddressReserve` / `hipMemCreate` / `hipMemMap`), found at the configure like saguaro-ik2's
@@ -180,12 +180,12 @@ a smaller prompt chunk that leaves more VRAM to the experts (32.5).
   management - the rows and pools stay one whole-context allocation, the plan charges the context (so the experts
   do move with the ceiling there), and the engine says which of the two it is exactly once at the load:
   `NOTE elastic KV rows off: this ROCm has no hipMemCreate / hipMemMap - ...` or
-  `NOTE elastic KV rows off: HIP0: no virtual memory management - ...`. **G15:** the 12-01 sweep's RX 9070 XT
+  `NOTE elastic KV rows off: HIP0: no virtual memory management - ...`. An RX 9070 XT
   refused a grow under 1 MiB ("cannot back 0 MiB more of layer 0's cache at position 6144") - the card reports a
   4 KiB minimum granularity and RDNA 4's driver wants the 2 MiB steps every proven AMD user asks in (QFN's chunks,
   ik2's units), so a grow's allocations now round to 2 MiB at least (a whole number of the reported minimum) and a
   refused grow quotes the driver's answer and the card's free memory instead of guessing "the VRAM is full".
-  **G16:** the 12-02 re-check passed 6144 and refused layer 0 at position 8191 - the second grow's
+  A re-check passed 6144 and refused layer 0 at position 8191 - the second grow's
   `hipMemSetAccess` answered invalid argument for a range starting mid-reservation, flush against the first
   allocation, where the card had accepted every grant that starts at the reservation's own base (and QFN proves
   one grant may cover several whole allocations on this driver) - so a grow now grants access to the whole
