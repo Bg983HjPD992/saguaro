@@ -42,7 +42,7 @@ OPS_DOCS = ["docs/USING.md", "docs/SETUP.md", "docs/TUNING.md", "docs/TROUBLESHO
             "docs/MONITOR.md", "docs/SPEEDS.md", "docs/BENCHMARKS.md"]
 YAML_DOCS = [".github/workflows/tests.yml", ".github/workflows/macos.yml",
              ".github/workflows/windows.yml"]
-NOTE_DOCS = ["DESIGN-qwen4-dflash2.md", "DESIGN-qwen4-dflash2-metal.md",
+NOTE_DOCS = ["docs/design/DESIGN-qwen4-dflash2.md", "docs/design/DESIGN-qwen4-dflash2-metal.md",
              "docs/design/burst-edit.md", "docs/design/kv-vram-elastic.md"]
 # determinism: what the windows compute must not depend on timing (PCIe share probes, adaptive expert moves, CPU share),
 # nor on how the prompt is split.  --batch is pinned to 1: since 1.3.7 the solo decode loop is gone and --serve answers

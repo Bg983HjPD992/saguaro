@@ -302,9 +302,6 @@ EXC_TEXT = [
     # test_setup_find_models.py's docstring says the older maya-<model>.json name on purpose (the C122
     # pattern above).  The exception list, not a reword - the way every entry above does it.  Kept,
     # reported by --check
-    ("INT-136-LIST.md", re.compile(r"(?i)strata")),
-    ("ROADMAP-polystrata.md", re.compile(r"(?i)strata")),
-    ("ROADMAP-qwen38-27b.md", re.compile(r"(?i)strata")),
     ("docs/RELEASE-CHECKS.md", re.compile(r"strata::")),
     ("docs/SETTINGS.md", re.compile(r"STRATA_QWEN4_DRAFT_HEAD2")),
     ("docs/design/arch14/D-cpu-dispatch.md", re.compile(r"(?i)strata")),
@@ -334,8 +331,8 @@ EXC_TEXT = [
     # include/strata, so every one of these texts is correct as it stands and a strata->maya pass would make
     # them false (the card test's HEADER would stop resolving).  The exception list, not a reword - the way
     # every entry above does it.  Kept, reported by --check
-    ("DESIGN-qwen4-dflash2.md", re.compile(r"(?i)strata")),
-    ("DESIGN-qwen4-dflash2-metal.md", re.compile(r"(?i)strata")),
+    ("docs/design/DESIGN-qwen4-dflash2.md", re.compile(r"(?i)strata")),
+    ("docs/design/DESIGN-qwen4-dflash2-metal.md", re.compile(r"(?i)strata")),
     ("docs/design/arch14/D-handshake.md", re.compile(r"(?i)strata")),
     ("include/maya/kernels/q8_1_finite.hpp", re.compile(r"strata/kernels/q8_1_finite\.hpp")),
     ("include/maya/platform/host_ram.hpp", re.compile(r"strata::core::host_available_memory")),
