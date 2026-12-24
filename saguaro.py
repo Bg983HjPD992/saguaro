@@ -258,7 +258,7 @@ DS4_BY_HAND = ("gguf-q4",)
 # Q6_K or MXFP8; read from the SSD as every quant's).  --ds4-quant names one; as UD-Q4_K_XL, the list shows one only on
 # a PC that has it set up - but for DS4_UD_LISTED, which the list always shows
 DS4_UD = ("gguf-iq1_s", "gguf-iq1_m", "gguf-iq2_xxs", "gguf-q2_k_xl", "gguf-iq3_xxs", "gguf-iq3_s", "gguf-q3_k_xl")
-DS4_UD_LISTED = ("gguf-iq1_m", "gguf-iq3_s")   # (UD-IQ3_S: close to Q8's quality; listed between Maya-S and the Q8, the owner, v1.1.43; UD-IQ1_M before UD-IQ3_S, v1.1.44)
+DS4_UD_LISTED = ("gguf-iq1_m", "gguf-iq3_s")   # (the UD sizes the list showed before 1.4)
 # the quant menu's first screen (PLAN-ds4-1017-unsloth, 12-23): unsloth's UD sizes the setup offers on every PC, smallest
 # first; the Maya sizes, the EXL3 quants and the abliterated ones move under one "more published files" entry, and a
 # chosen-by-hand one (UD-Q4_K_XL, UD-Q3_K_XL) is listed only where it is installed.  The default is the one this PC's
@@ -2207,7 +2207,7 @@ def check_pc(a, family: str = "glm", gguf: bool = False, ds4_quant: str = "exl3"
     if ds4 and not gguf and S.ARM:
         # the EXL3 quant's expert kernels are x86 (AVX2/AVX-512): this CPU has neither
         fail(f"{DS4}'s EXL3 quants need the x86 expert kernels (AVX2/AVX-512), which this ARM CPU does not have",
-             f"set up one of the Maya GGUF quants instead: {ME} --setup --model deepseek-maya-s (or deepseek-maya-xs)")
+             f"set up one of the GGUF quants instead: {ME} --setup --model {DS4} --ds4-quant gguf-iq2_xxs (or gguf-iq1_s)")
     if not (WIN or sys.platform.startswith("linux")):
         fail("Saguaro runs on Linux and Windows (and on Apple Silicon: --backend metal)",
              "the engine needs an NVIDIA GPU and CUDA")
@@ -17292,12 +17292,12 @@ def main() -> int:
                                         "used); it must be writable - the pack (Inkling: the tokenizer folder) is "
                                         "written inside it")
     ap.add_argument("--ds4-quant", choices=list(DS4_QUANTS) + [DS4_ABL_ALIAS] + list(ERNIE_QUANTS) + [ERNIE_ALIAS],
-                    help=f"{DS4}'s files: maya-s = a GGUF quant (the experts in 2-3 bits; the default once "
-                         "published; maya-m: 3.4 bits, once published; maya-xs: ~1.6 bits, with its own "
-                         "2-bit drafter: the whole model in a 128 GB PC's memory), gguf-q8 = unsloth's UD-Q8_K_XL GGUF, gguf-q4 = its UD-Q4_K_XL "
+                    help=f"{DS4}'s files: gguf-iq2_xxs = unsloth's UD-IQ2_XXS GGUF (the default where VRAM + RAM hold its "
+                         "166 GB, else gguf-iq1_s, 123 GB); maya-s = Project Maya's GGUF (the experts in 2-3 bits), "
+                         "maya-xs = its ~1.6-bit one, with its own 2-bit drafter; gguf-q8 = unsloth's UD-Q8_K_XL GGUF, gguf-q4 = its UD-Q4_K_XL "
                          "(dense weights Q8_0: less VRAM; chosen by hand only, not in the setup's list), gguf-iq1_s / gguf-iq1_m / "
-                         "gguf-iq2_xxs / gguf-q2_k_xl / gguf-iq3_xxs / gguf-iq3_s / gguf-q3_k_xl = its smaller UD quants (experts "
-                         "1.6-3.5 bits; chosen by hand too), exl3 = LibertAIDAI's EXL3 quant at 2.9 bits, exl3-3.5 = its "
+                         "gguf-q2_k_xl / gguf-iq3_xxs / gguf-iq3_s / gguf-q3_k_xl = its other UD quants (experts "
+                         "1.6-3.5 bits; the last one chosen by hand only), exl3 = LibertAIDAI's EXL3 quant at 2.9 bits, exl3-3.5 = its "
                          "3.5-bit quant (closer to the original; ~280 GB of VRAM + RAM; both V100 or newer, or AMD); "
                          "abliterated-128g / abliterated-256g = orcarouter's abliterated model (its refusals removed) "
                          "as its Mix-128G / Mix-256G GGUF (~114 / ~236 GB of VRAM + RAM, with the Maya quants' Q6_K n-gram "
