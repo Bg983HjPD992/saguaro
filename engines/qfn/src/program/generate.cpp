@@ -24027,11 +24027,23 @@ vs.d_skip_usage = gs.d_skip_usage;
             }
             return any;
         };
+        // An answer runs: the GPU worked since the last tick and a slot is at it (without slots: the GPU alone says it).
+        // Only then does macOS hold the arena's pages and its available share mean anything (unified_drain.hpp).
+        bool urunning = false;
+        double ustep_s = 0.0;
+        auto urunning_look = [&] {
+            double dec = 0.0, pre = 0.0;
+            strata::metal_engine::window_step_facts(&dec, &pre, nullptr);
+            urunning = dec + pre != ustep_s &&
+                       (bs.empty() || std::any_of(bs.begin(), bs.end(), [](const BSlot& b) { return b.active || b.reading; }));
+            ustep_s = dec + pre;
+        };
         if (unified_drain_on) {   // (SAGUARO_METAL_UNIFIED_DRAIN=0: no drain - ubroker is not made either)
             saguaro::mem::UnifiedGiveDrain::Ops dop;
             dop.give = [ub = ubroker.get()](size_t want) {
                 return ub->external_pressure(saguaro::mem::Where::unified, 0, want);
             };
+            dop.held = [](size_t) { return strata::core::give_idle_host_ram().total(); };
             dop.regrow = [ub = ubroker.get(), &uregrow_limit](size_t limit) {
                 uregrow_limit = (uint64_t) limit;   // (the Broker's room for this offer: the cap's, within the limit)
                 ub->regrow();
@@ -24044,6 +24056,9 @@ vs.d_skip_usage = gs.d_skip_usage;
                 const int l = saguaro::mem::mac_pressure_state().level;
                 return l >= 4 ? 2 : l >= 2 ? 1 : 0;
             };
+            dop.now_ms = [] { return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(); };
+            dop.phys = saguaro::mem::mac_phys_bytes();
+            dop.running = [&urunning] { return urunning; };
             dop.idle_kv = [&uidle_kv] { return uidle_kv(nullptr); };
             dop.kv_yield = [&]() -> uint64_t {
                 int keep = -1;
@@ -24095,6 +24110,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         };
         auto foreign_unified_tick = [&]() {
             if (udrain == nullptr) return;
+            urunning_look();
             std::vector<saguaro::mem::PressureRequest> reqs;
             {
                 std::lock_guard<std::mutex> lk(fp_mu);
@@ -24110,7 +24126,6 @@ vs.d_skip_usage = gs.d_skip_usage;
             // the queue as one decision (the P3 exit's backlog: the asks a long prompt read queued ran all at once,
             // 7 gives in 30 ms) - run_batch: the asks before the last CLEAR stale (REVIEW N3), the gives after it
             // ONE give; then the armed regrow's retry (the CLEAR's regrow is no longer one attempt)
-            if (!reqs.empty() && reqs.back().want > 0) (void) strata::core::give_idle_host_ram();   // before the arena
             if (!reqs.empty()) (void) udrain->run_batch(reqs);
             (void) udrain->tick(std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
         };
