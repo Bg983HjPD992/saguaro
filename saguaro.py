@@ -258,7 +258,14 @@ DS4_BY_HAND = ("gguf-q4",)
 # Q6_K or MXFP8; read from the SSD as every quant's).  --ds4-quant names one; as UD-Q4_K_XL, the list shows one only on
 # a PC that has it set up - but for DS4_UD_LISTED, which the list always shows
 DS4_UD = ("gguf-iq1_s", "gguf-iq1_m", "gguf-iq2_xxs", "gguf-q2_k_xl", "gguf-iq3_xxs", "gguf-iq3_s", "gguf-q3_k_xl")
-DS4_UD_LISTED = ("gguf-iq1_m", "gguf-iq3_s")   # (UD-IQ3_S: close to Q8's quality; listed between Maya-S and the Q8, the owner, v1.1.43; UD-IQ1_M before UD-IQ3_S, v1.1.44)
+DS4_UD_LISTED = ("gguf-iq1_m", "gguf-iq3_s")   # (the UD sizes the list showed before 1.4)
+# the quant menu's first screen (PLAN-ds4-1017-unsloth, 12-23): unsloth's UD sizes the setup offers on every PC, smallest
+# first; the Maya sizes, the EXL3 quants and the abliterated ones move under one "more published files" entry, and a
+# chosen-by-hand one (UD-Q4_K_XL, UD-Q3_K_XL) is listed only where it is installed.  The default is the one this PC's
+# VRAM + RAM hold (ds4_default_quant), where Maya-S was the default before.
+DS4_FIRST_SCREEN = ("gguf-iq1_s", "gguf-iq1_m", "gguf-iq2_xxs", "gguf-q2_k_xl", "gguf-iq3_xxs", "gguf-q8")
+DS4_MORE_LISTED = ("gguf-iq3_s",)              # (still offered, under "more published files": close to Q8's quality)
+DS4_BY_HAND_REST = ("gguf-q3_k_xl",)           # (with DS4_BY_HAND: listed only where it is set up)
 # ... and orcarouter's abliterated model (its refusals removed from the weights) as GGUFs (download_gguf.json's
 # "abliterated": Mix-128G and Mix-256G, the experts in other low-bit types layer by layer; a gated repo, so its download
 # sends the user's Hugging Face token), in <models>/DeepSeek-V4.1-Flash-1017-abliterated-GGUF/<version>, served under a
@@ -2213,7 +2220,7 @@ def check_pc(a, family: str = "glm", gguf: bool = False, ds4_quant: str = "exl3"
     if ds4 and not gguf and S.ARM:
         # the EXL3 quant's expert kernels are x86 (AVX2/AVX-512): this CPU has neither
         fail(f"{DS4}'s EXL3 quants need the x86 expert kernels (AVX2/AVX-512), which this ARM CPU does not have",
-             f"set up one of the Maya GGUF quants instead: {ME} --setup --model deepseek-maya-s (or deepseek-maya-xs)")
+             f"set up one of the GGUF quants instead: {ME} --setup --model {DS4} --ds4-quant gguf-iq2_xxs (or gguf-iq1_s)")
     if not (WIN or sys.platform.startswith("linux")):
         fail("Saguaro runs on Linux and Windows (and on Apple Silicon: --backend metal)",
              "the engine needs an NVIDIA GPU and CUDA")
@@ -9954,8 +9961,11 @@ def ds4_drafter_step(a, d: Path, quant: str | None = None, model: str = DS4) -> 
     """The DSpark drafter in d (beside the GGUFs' folders, shared by both): downloaded when it is not there, then made
     the GGUF path's formats (tools/ds4/drafter_pack.py: dspark.bin) - its three shards are removed after that.  A quant
     with its own drafter (ds4_quant_drafter) gets that one instead, and SAGUARO_DS4_DRAFTER=<name> (ds4_alt_drafter)
-    wins over both while the cards compare drafters.  1214 (model): unsloth's dflash GGUF instead, converted by
-    drafter_pack_gguf.py (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs without it."""
+    wins over both while the cards compare drafters.  unsloth's GGUFs (gguf-*, the UD sizes and UD-Q8 / UD-Q4) take
+    DeepSeek's own checkpoint's drafter (ds4_drafter_model), never the Maya repo's shared one (PLAN-ds4-1017-unsloth
+    step 3); the Maya quants and a quant-less call keep the Maya repo's.  1214 (model): unsloth's dflash GGUF instead,
+    converted by drafter_pack_gguf.py (ds4_1214_drafter_step).  False: not there (not downloaded): the model runs
+    without it."""
     if model == DS4_1214:
         return ds4_1214_drafter_step(a, d)
     alt = ds4_alt_drafter()
@@ -9977,8 +9987,10 @@ def ds4_drafter_step(a, d: Path, quant: str | None = None, model: str = DS4) -> 
     if (d / "dspark.bin").is_file() and (d / "dspark.json").is_file():
         ok(f"the DSpark drafter: {d / 'dspark.bin'}")
         return True
-    mm = ds4_maya_drafter_model()
-    if mm is not None:                                  # (Saguaro's: ready to use, nothing to convert)
+    # unsloth's GGUFs (gguf-*): DeepSeek's own checkpoint's drafter below, never the Maya repo's shared one
+    # (PLAN-ds4-1017-unsloth step 3); the Maya quants and a quant-less call keep the Maya repo's.
+    mm = None if (quant or "").startswith("gguf-") else ds4_maya_drafter_model()
+    if mm is not None:                                  # (the Maya repo's: ready to use, nothing to convert)
         want = [d / n for n in mm["files"]]
         if any(file_incomplete(mm, f) for f in want) and not offer_download(a, "the DSpark drafter", d, want, mm):
             warn("the DSpark drafter was not downloaded: the model runs without it")
@@ -10103,7 +10115,11 @@ def ds4_vision_step(a, pc: dict, d: Path, mmproj: bool = False, model: str = DS4
 
 
 def choose_ds4_quant(a, prev: dict) -> str:
-    """--ds4-quant, else the one set up before, else asked (the GGUF at Q8 recommended)."""
+    """--ds4-quant, else the one set up before, else asked - the 12-22 menu's shape (PLAN-ds4-1017-unsloth, via
+    _menu_screen / choose_nemochonk_pack): unsloth's UD sizes on the first screen, the Maya sizes, the EXL3 quants and
+    the abliterated ones under one "more published files" entry (picked and downloaded as before, never the default,
+    never "recommended", never taken by -y unless asked by name); the default is the UD size this PC's VRAM + RAM hold
+    (ds4_default_quant), where Maya-S was.  Each entry: its name, size and memory - no steering, no warning."""
     if getattr(a, "ds4_quant", None):
         return ds4_abl_recommended(getattr(a, "backend", None) == "hip") if a.ds4_quant == DS4_ABL_ALIAS else a.ds4_quant
     hip = getattr(a, "backend", None) == "hip"
@@ -10118,22 +10134,30 @@ def choose_ds4_quant(a, prev: dict) -> str:
         ccs = []
     exl3_ok = hip or not ccs or max(ccs) >= DS4_MIN_CC
     before = (prev.get("installer") or {}).get("ds4_quant")
-    keys = maya + list(DS4_ABL) + list(DS4_UD_LISTED) + [
-        k for k in DS4_QUANTS if k not in DS4_MAYA + DS4_ABL + DS4_UD_LISTED and (exl3_ok or k not in DS4_EXL3)
-                                   and (k not in DS4_BY_HAND + DS4_UD or k == before)]   # (a chosen-by-hand one: only where it is installed)
-    abl = ds4_abl_recommended(hip)
-    default = before if before in keys else maya[0] if maya else DS4_DEFAULT_QUANT
-    gb = {k: ds4_gguf_model(k)["download_gb"] for k in maya + [k for k in DS4_ABL + DS4_UD if k in keys]}
+    # the first screen: unsloth's UD sizes (DS4_FIRST_SCREEN); the rest under "more published files" - the Maya sizes,
+    # the EXL3 quants (where they run), the abliterated ones, UD-IQ3_S, and a chosen-by-hand one (UD-Q4_K_XL,
+    # UD-Q3_K_XL) only where it is installed.  The quant set up before stays on the first screen when it is one of the
+    # rest, so a re-run (and -y) keeps it instead of moving to a UD default (PLAN step 4: a re-run changes nothing).
+    first = list(DS4_FIRST_SCREEN)
+    more = (maya + [k for k in DS4_EXL3 if exl3_ok] + list(DS4_ABL) + list(DS4_MORE_LISTED) +
+            [k for k in DS4_BY_HAND + DS4_BY_HAND_REST if k == before])
+    if before in more:
+        first = first + [before]
+        more = [k for k in more if k != before]
+    offered = first + more
+    want = before if before in first else ds4_default_quant(hip)
+    gb = {k: ds4_gguf_model(k)["download_gb"] for k in offered
+          if k in DS4_MAYA + DS4_ABL + DS4_UD + ("gguf-q8", "gguf-q4")}
     for k in DS4_ABL + ("maya-xs",):   # (as the other entries: the whole download, Saguaro's n-gram tables with it)
         if k in gb:
             gb[k] += ds4_abl_engram_gb()
-    gb.update({"gguf-q8": 508, "gguf-q4": 501, "exl3": 414})
+    gb.update({k: v for k, v in {"gguf-q8": 508, "gguf-q4": 501, "exl3": 414}.items() if k in offered})
     for k in ("gguf-q8", "gguf-q4") + DS4_UD:   # (unsloth's: its table shard left out, Saguaro's Q6_K tables instead)
         t = ds4_own_table(k)
-        if t and k in keys:
+        if t and k in offered:
             mk = ds4_gguf_model(k)
             gb[k] = mk["download_gb"] - mk["files"].get(t, 0) / 1e9 + ds4_abl_engram_gb()
-    if "exl3-3.5" in keys:
+    if "exl3-3.5" in offered:
         gb["exl3-3.5"] = ds4_model("exl3-3.5")["download_gb"]
     about = {"maya-s": "GGUF quant: experts in 2-3 bits, the most of it in memory",
              "maya-m": "GGUF quant: experts in 3.4 bits, closer to the original",
@@ -10163,16 +10187,21 @@ def choose_ds4_quant(a, prev: dict) -> str:
     about["gguf-iq3_s"] = ("unsloth's UD-IQ3_S: close to Q8's quality (KLD 0.061 vs Q8's 0.047; Maya-S 0.119), about 262 GB of "
                            "VRAM + RAM plus the 161 GB n-gram tables read from the SSD; for PCs with about 270 GB or more of "
                            "VRAM + RAM - below that it reads experts from the disk and gets slow")
-    label = {k: (Q.shown("deepseek", k, gb.get(k)), about[k]) for k in DS4_QUANTS}
-    pick = choose(f"Which files of {DS4}?", ["The GGUFs run on any NVIDIA GPU from Pascal 6.1 on (Tesla P40 / GTX 10)",
-                                             " and on AMD, whatever the memory: the experts that do not",
-                                             "fit in VRAM are read from RAM and "
-                                             "the SSD. The EXL3 quants need the same GPU or AMD, and "
-                                             "~230 / ~280 GB of VRAM + RAM:"],
-                  [(label[k][0], "recommended" if k == keys[0] else
-                    "abliterated: fits this PC" if k == abl else None, label[k][1]) for k in keys],
-                  keys.index(default), a.yes or a.check)
-    return keys[pick]
+    shown = {k: Q.shown("deepseek", k) for k in offered}
+    while True:
+        options, keys, default = _menu_screen(first, more, None, want, shown, about,
+                                              lambda p: gb[p], lambda p: None, "drafter")
+        pick = keys[choose(f"Which files of {DS4}?",
+                           ["The GGUFs run on any NVIDIA GPU from Pascal 6.1 on (Tesla P40 / GTX 10)",
+                            " and on AMD, whatever the memory: the experts that do not",
+                            "fit in VRAM are read from RAM and "
+                            "the SSD. The EXL3 quants need the same GPU or AMD, and "
+                            "~230 / ~280 GB of VRAM + RAM:"],
+                           options, default, a.yes or a.check)]
+        if pick == "more":
+            first, more = more, []                            # the rest become the screen (the menu's last entry)
+            continue
+        return pick
 
 
 def ds4_memory_gb(quant: str, model: str = DS4) -> float:
@@ -10198,6 +10227,21 @@ def ds4_abl_recommended(hip: bool = False) -> str:
         vram = 0.0
     fit = [k for k in DS4_ABL if vram + total >= ds4_memory_gb(k)]
     return max(fit, key=ds4_memory_gb) if fit else min(DS4_ABL, key=ds4_memory_gb)
+
+
+def ds4_default_quant(hip: bool = False) -> str:
+    """The DeepSeek quant the setup defaults to (PLAN-ds4-1017-unsloth): the unsloth UD size this PC's VRAM + RAM hold -
+    the same fit code as ds4_abl_recommended / ernie_recommended (the larger that fits, else the smaller).  UD-IQ2_XXS
+    (166 GB) is the standard default, where Maya-S (186 GB) was; UD-IQ1_S (123 GB) where a small PC would take Maya-XS
+    (121 GB).  The first screen's larger sizes (UD-Q2_K_XL and up) are offered, not defaulted to."""
+    total, _ = mem_gb()
+    try:
+        vram = sum(g["vram_gb"] for g in (S.amd_gpus() if hip else S.gpus()))
+    except Exception:  # noqa: BLE001 - no GPU tools
+        vram = 0.0
+    defaults = ("gguf-iq1_s", "gguf-iq2_xxs")
+    fit = [k for k in defaults if vram + total >= ds4_memory_gb(k)]
+    return max(fit, key=ds4_memory_gb) if fit else min(defaults, key=ds4_memory_gb)
 
 
 def ds4_tier_files(my: dict, tier: str) -> dict:
@@ -17340,12 +17384,12 @@ def main() -> int:
                                         "used); it must be writable - the pack (Inkling: the tokenizer folder) is "
                                         "written inside it")
     ap.add_argument("--ds4-quant", choices=list(DS4_QUANTS) + [DS4_ABL_ALIAS] + list(ERNIE_QUANTS) + [ERNIE_ALIAS],
-                    help=f"{DS4}'s files: maya-s = a GGUF quant (the experts in 2-3 bits; the default once "
-                         "published; maya-m: 3.4 bits, once published; maya-xs: ~1.6 bits, with its own "
-                         "2-bit drafter: the whole model in a 128 GB PC's memory), gguf-q8 = unsloth's UD-Q8_K_XL GGUF, gguf-q4 = its UD-Q4_K_XL "
+                    help=f"{DS4}'s files: gguf-iq2_xxs = unsloth's UD-IQ2_XXS GGUF (the default where VRAM + RAM hold its "
+                         "166 GB, else gguf-iq1_s, 123 GB); maya-s = Project Maya's GGUF (the experts in 2-3 bits), "
+                         "maya-xs = its ~1.6-bit one, with its own 2-bit drafter; gguf-q8 = unsloth's UD-Q8_K_XL GGUF, gguf-q4 = its UD-Q4_K_XL "
                          "(dense weights Q8_0: less VRAM; chosen by hand only, not in the setup's list), gguf-iq1_s / gguf-iq1_m / "
-                         "gguf-iq2_xxs / gguf-q2_k_xl / gguf-iq3_xxs / gguf-iq3_s / gguf-q3_k_xl = its smaller UD quants (experts "
-                         "1.6-3.5 bits; chosen by hand too), exl3 = LibertAIDAI's EXL3 quant at 2.9 bits, exl3-3.5 = its "
+                         "gguf-q2_k_xl / gguf-iq3_xxs / gguf-iq3_s / gguf-q3_k_xl = its other UD quants (experts "
+                         "1.6-3.5 bits; the last one chosen by hand only), exl3 = LibertAIDAI's EXL3 quant at 2.9 bits, exl3-3.5 = its "
                          "3.5-bit quant (closer to the original; ~280 GB of VRAM + RAM; both V100 or newer, or AMD); "
                          "abliterated-128g / abliterated-256g = orcarouter's abliterated model (its refusals removed) "
                          "as its Mix-128G / Mix-256G GGUF (~114 / ~236 GB of VRAM + RAM, with the Maya quants' Q6_K n-gram "

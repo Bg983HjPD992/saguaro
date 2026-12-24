@@ -323,7 +323,7 @@ class OldConfigs(unittest.TestCase):
         rows.clear()
         with patch.object(maya, "choose", pick), patch.object(maya.S, "gpus", return_value=[]):
             self.assertEqual(maya.choose_ds4_quant(args(), ds4), "maya-xs")
-        self.assertTrue(any(r.startswith("DeepSeek V4.1 · Maya-XS (") for r in rows), rows)
+        self.assertTrue(any(r.startswith("DeepSeek V4.1 · Maya-XS") for r in rows), rows)
 
     def test_the_screens_card(self):
         """The setup's screen shows what runs model first (server_command's "label"); without one as before."""

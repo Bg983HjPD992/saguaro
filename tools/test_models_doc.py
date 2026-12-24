@@ -44,9 +44,12 @@ def glm_name(key):
 
 
 def ds4_keys():
-    """The files choose_ds4_quant lists on a PC that runs the EXL3 quants (NVIDIA V100 on, or AMD)."""
+    """The files choose_ds4_quant lists on a PC that runs the EXL3 quants (NVIDIA V100 on, or AMD): the first
+    screen's unsloth UD sizes, then - under "more published files" - the Maya sizes, the EXL3 quants, the abliterated
+    ones and UD-IQ3_S (the 12-22 menu, PLAN-ds4-1017-unsloth)."""
     maya_pub = [k for k in maya.DS4_MAYA if maya.ds4_maya_published(k)]
-    return maya_pub + list(maya.DS4_ABL) + list(maya.DS4_UD_LISTED) + ["gguf-q8", "exl3", "exl3-3.5"]
+    return list(maya.DS4_FIRST_SCREEN) + maya_pub + list(maya.DS4_EXL3) + list(maya.DS4_ABL) + \
+        list(maya.DS4_MORE_LISTED)
 
 
 # each offered quant, as docs/MODELS.md names it; a key with no name here fails the test, so a quant added to the
@@ -55,6 +58,8 @@ DOC_NAMES = {
     ("deepseek", "maya-s"): "Maya-S", ("deepseek", "maya-xs"): "Maya-XS",
     ("deepseek", "abliterated-128g"): "Mix-128G", ("deepseek", "abliterated-256g"): "Mix-256G",
     ("deepseek", "gguf-q8"): "UD-Q8_K_XL", ("deepseek", "gguf-iq1_m"): "UD-IQ1_M",
+    ("deepseek", "gguf-iq1_s"): "UD-IQ1_S", ("deepseek", "gguf-iq2_xxs"): "UD-IQ2_XXS",
+    ("deepseek", "gguf-q2_k_xl"): "UD-Q2_K_XL", ("deepseek", "gguf-iq3_xxs"): "UD-IQ3_XXS",
     ("deepseek", "gguf-iq3_s"): "UD-IQ3_S", ("deepseek", "exl3"): "EXL3 2.9",
     ("deepseek", "exl3-3.5"): "EXL3 3.5",
     ("minimax", "exl3"): "EXL3 3.5", ("minimax", "gguf-xs"): "Maya-XS", ("minimax", "gguf-s"): "Maya-S",
@@ -134,8 +139,8 @@ class ModelsDoc(unittest.TestCase):
                 if family == "glm":
                     self.assertNotIn(key, maya.MODELS_BY_HAND, key)
                 elif family == "deepseek":
-                    self.assertTrue(key in maya.DS4_MAYA + maya.DS4_ABL + tuple(maya.DS4_UD_LISTED) +
-                                    ("gguf-q8", "exl3", "exl3-3.5"), f"{key} is not a listed DeepSeek quant")
+                    self.assertTrue(key in maya.DS4_FIRST_SCREEN + maya.DS4_MAYA + tuple(maya.DS4_EXL3) +
+                                    maya.DS4_ABL + maya.DS4_MORE_LISTED, f"{key} is not a listed DeepSeek quant")
         self.assertNotIn("EXL3-sc_4.10bpw", [k for _, k in OFFERED["glm"]])   # (still by hand only)
 
     def test_context_menus_are_the_setups(self):
