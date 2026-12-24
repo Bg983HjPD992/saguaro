@@ -225,6 +225,40 @@ int main() {
         std::printf("host-guarantee L2: %llu cells from the RAM, %llu under a 6000 MiB cap\n",
                     (unsigned long long) ram_cells, (unsigned long long) capped);
     }
+    {   // 8. fix-host-grow-need (ref/paul-0421.log): the refusal pair's pace, and the pump's hold marker
+        // A held slot's grow is refused and retried every pump tick - on the gate's log the "grows by" /
+        // "may not grow" pair printed ~900 times in a second.  The pair is said once when the wait begins
+        // (the gate starts at 0), then at most every 10 s while the refusals go on; a grow that makes it
+        // resets the gate, so the next wait says its pair at once.
+        RefusalPair g;
+        check(g.due(0), "the first refusal says its pair at once");
+        g.say(1000);
+        check(!g.due(1000 + kRefusalPairMs - 1), "the refusals go on: silent inside the 10 s");
+        check(g.due(1000 + kRefusalPairMs), "and at most every 10 s after that");
+        g.say(1000 + kRefusalPairMs);
+        check(!g.due(1000 + 2 * kRefusalPairMs - 1), "still at most every 10 s");
+        // a partial layer growth: layer 0's copy is backed already (its step pins nothing), layer 1's is refused, and the
+        // slot retries every 500 ms - the zero-byte success must not open the gate again
+        RefusalPair p;
+        int said = 0;
+        for (int64_t t = 1; t < 60000; t += 500) {
+            p.grew(0);
+            if (p.due(t)) { p.say(t); ++said; }
+        }
+        check(said == 6, "a layer that pinned nothing ends no wait: 6 pairs in 60 s, not one a retry");
+        g.grew(16 * MI);
+        check(g.due(5000), "a grow that made it: the next wait says its pair at once");
+        // the pump's hold marker: the verifier's refusal words (verify.cpp's host_grow_rows / host_grow_solo)
+        check(refused_grow("verify: slot 1's host copy is not backed for the window's rows (cell 131073; the ring "
+                           "recorded the bound failure)"),
+              "the batch refusal is the hold's marker");
+        check(refused_grow("verify: a host copy is not backed for the window's rows (cell 9; the ring recorded "
+                           "the bound failure)"),
+              "the solo refusal carries it too");
+        check(!refused_grow("verify: batch launch: out of memory"), "a VRAM short is not it (vram_short's)");
+        check(!refused_grow("verify: the window runs past the context"), "nothing else matches");
+        check(!refused_grow(""), "and an empty error does not");
+    }
     (void) MI;
     std::printf("host_grow_room_test: %d checks passed\n", checks);
     return 0;

@@ -17,11 +17,37 @@
 #include <atomic>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace strata::core::host_grow {
 
 inline constexpr uint64_t kGiB = 1ull << 30;
 inline constexpr uint64_t kReserveFloorBytes = 4ull * kGiB;   // D-019: max(4 GiB, 10 %)
+
+/// fix-host-grow-need: is `e` the K/V host copy's grow being refused inside a launch - verify.cpp's
+/// host_grow_rows / host_grow_solo ("a host copy is not backed for the window's rows")?  Such a refusal is
+/// a memory shortfall like any other (CTX-1, D-053): the pump holds the slot's requests (BWAIT memory, the
+/// window retries at the hold's pace) - it never ends the engine the way it did on 1.4.0-rc2's Paul gate
+/// (ref/paul-0421.log: ERR, the engine stopped, the answer lost).  The marker is the refusal's own words -
+/// both sites carry them, and a change to either fails this match (and host_grow_room_test) on purpose.
+inline bool refused_grow(const std::string& e) {
+    return e.find("host copy is not backed") != std::string::npos;
+}
+
+/// fix-host-grow-need: the pace of the grow's refusal pair - the "the host copy grows by ... / the host copy
+/// may not grow ..." lines (layer.cpp's host_make_room).  ref/paul-0421.log: a held slot's grow is refused and
+/// retried every pump tick - the pair printed ~900 times in a second around one slot's wait.  The pair is said
+/// once when the wait begins (the gate's `last` is 0: never said, or reset by a grow that made it) and at most
+/// every kRefusalPairMs while the refusals go on.  Pure: the caller keeps the stamp (and the lock around it).
+inline constexpr int64_t kRefusalPairMs = 10000;
+struct RefusalPair {
+    int64_t last = 0;   ///< ms (steady) of the last say; 0: never - the next refusal says its pair at once
+    bool due(int64_t now_ms) const { return last == 0 || now_ms - last >= kRefusalPairMs; }
+    void say(int64_t now_ms) { last = now_ms; }
+    /// A grow succeeded and pinned `bytes`: the next wait says its pair at once.  A step that pinned nothing (its
+    /// copy was backed already, while a later layer's is still refused) ends no wait.
+    void grew(uint64_t bytes) { if (bytes > 0) last = 0; }
+};
 
 /// D-019's host reserve for a machine whose RAM limit (min(MemTotal, cgroup)) is `limit`.
 inline uint64_t reserve_bytes(uint64_t limit) { return std::max(kReserveFloorBytes, limit / 10); }
