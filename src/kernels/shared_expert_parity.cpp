@@ -14,11 +14,11 @@
 //   2. THE SCALAR GATE.  `ffn_gate_inp_shexp` is (n_embd,) and yields ONE value per token; the two rival
 //      readings are a per-dimension elementwise gate and a per-expert gate.  The elementwise reading is
 //      checked the same way - it is computed and required to differ.
-#include "maya/kernels/bf16_bits.hpp"
-#include "maya/kernels/f16_bits.hpp"
-#include "maya/kernels/quantize_act.hpp"
-#include "maya/kernels/s_gemv.hpp"
-#include "maya/kernels/shared_expert.hpp"
+#include "saguaro/kernels/bf16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
+#include "saguaro/kernels/quantize_act.hpp"
+#include "saguaro/kernels/s_gemv.hpp"
+#include "saguaro/kernels/shared_expert.hpp"
 
 #include <cuda_runtime.h>
 

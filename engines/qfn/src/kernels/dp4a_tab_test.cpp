@@ -21,8 +21,8 @@
 //      capacity check and the kernel parameter agree.
 //
 // Nothing here touches a device: the header is host/device by construction and every entry point is STRATA_HD.
-#include "strata/kernels/dp4a_mmq.hpp"
-#include "strata/prefill/moe_mmq.hpp"   // mmq::WeightTab and kGatherGroupMax: the table the prompt path passes
+#include "saguaro_qfn/kernels/dp4a_mmq.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"   // mmq::WeightTab and kGatherGroupMax: the table the prompt path passes
 
 #include <cstdint>
 #include <cstdio>

@@ -1,17 +1,17 @@
-// src/prefill/kernels.cu - see include/strata/prefill/kernels.hpp.
+// src/prefill/kernels.cu - see include/saguaro_qfn/prefill/kernels.hpp.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/prefill/kernels.hpp"
-#include "strata/prefill/gdn_chunk.hpp"
-#include "strata/prefill/gdn_chunk_sm75.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
-#include "strata/kernels/router_top10.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/core/image_arch.hpp"
-#include "strata/core/sm75_series.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/prefill/kernels.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk_sm75.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/image_arch.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -900,7 +900,7 @@ bool gdn_keyhead_ok() {
 // walks the super-block's chunks per (value head, 16 columns): the state slice in registers, the products as small
 // register-tiled matmuls from shared memory.  Every exponent is <= 0 (gates are negative), so nothing overflows.
 // SAGUARO_GDN_CHUNKED=1 takes prompt chunks of this many tokens and more: kGdnChunkedMin moved to
-// strata/prefill/gdn_chunk_sm75.hpp unchanged (name, value 128, the RTX 5090 bench behind it) so the CPU gate
+// saguaro_qfn/prefill/gdn_chunk_sm75.hpp unchanged (name, value 128, the RTX 5090 bench behind it) so the CPU gate
 // test tests/prefill/gdn_chunk_sm75_gate_test.cpp reads the one definition both chunked forces dispatch on.
 constexpr int GCH = 32;            // tokens per chunk (the prep's solve is a lane per token)
 constexpr int GSB = 2048;          // tokens per super-block: the prep's scratch is GSB / GCH chunks of T, P and gamma
@@ -2568,7 +2568,7 @@ bool gr_upmix(const uint16_t* lo16, const uint16_t* w_up, const float* R, const 
     if (T <= 0 || cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) { cudaGetLastError(); return false; }
     if (ok_dev[dev] == 0) {
         int major = 0;
-        // The kernel's code (cp.async, bf16 mma) is sm_80+ and the kernel is empty below it (strata/core/
+        // The kernel's code (cp.async, bf16 mma) is sm_80+ and the kernel is empty below it (saguaro_qfn/core/
         // image_arch.hpp): a build whose newest code is older JIT-compiles its PTX on this card, whose copy of this
         // kernel writes nothing and the upmix result is garbage.  The function's PTX / binary versions say which
         // image the device runs; without sm_80 code the caller's non-upmix path runs.

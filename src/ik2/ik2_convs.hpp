@@ -9,7 +9,7 @@
 // and conv_write is split into the pure write_conv_file (usable off-thread: it polls a cancel flag
 // between blocks) and the serve-thread commit (cv.file, dirty = false).  Above them sits the table
 // itself: the parked conversations, the folder's scan and trim, and - where SAGUARO_IK2_SLOT_BG is on -
-// the background writer (include/maya/program/bg_writer.hpp, bl10) that takes a conversation out of host
+// the background writer (include/saguaro/program/bg_writer.hpp, bl10) that takes a conversation out of host
 // memory: trim_parked() submits the LRU one to it (the entry becomes 'writing', no longer counted against
 // SAGUARO_IK2_KEEP / SAGUARO_IK2_KEEP_GB, so the trim moves on) and drain() applies the result when the
 // serve thread gets to it - the success path as today (points, the payload cleared, loaded = false, "went
@@ -20,10 +20,10 @@
 // The folder file (kConvMagic, the head then the snapshots and the rows) is byte for byte what ik2_main.cu
 // wrote before: the same fields in the same order, the same temporary name and rename.
 
-#include "maya/program/bg_writer.hpp"
-#include "maya/program/exit_save.hpp"
-#include "maya/program/restore.hpp"
-#include "maya/program/session_cap.hpp"
+#include "saguaro/program/bg_writer.hpp"
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/restore.hpp"
+#include "saguaro/program/session_cap.hpp"
 
 #include <algorithm>
 #include <atomic>

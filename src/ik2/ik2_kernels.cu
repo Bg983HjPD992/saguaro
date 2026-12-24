@@ -11,7 +11,7 @@
 #ifndef MAYA_USE_HIP
 #include <cuda_fp8.h>   // (AMD: the FP8 conversions are the portable ones below)
 #else
-#include "maya/kernels/rdna_wmma.hpp"   // (AMD: the matrix cores - ik2_rdna.inc)
+#include "saguaro/kernels/rdna_wmma.hpp"   // (AMD: the matrix cores - ik2_rdna.inc)
 
 #include <string>
 #include <type_traits>

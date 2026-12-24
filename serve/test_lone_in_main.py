@@ -370,7 +370,7 @@ namespace strata { namespace platform {
 void protocol_printf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 } }
 struct O { int batch = 2; };
-namespace strata { namespace serve {   // the parse's seat moved to include/strata/serve/admission_parse.hpp; the
+namespace strata { namespace serve {   // the parse's seat moved to include/saguaro_qfn/serve/admission_parse.hpp; the
 struct AdmReq { std::string bias_err; };   // fixture stubs it there, as the base fixture's local lambda stubbed it here
 struct AdmissionParseState {};
 bool adm_parse(const AdmissionParseState&, const std::string& l, AdmReq& r) {

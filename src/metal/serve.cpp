@@ -13,7 +13,7 @@
 #include "spec.hpp"
 #include "glm_prefix_snapshot.hpp"
 #include "slot_index.hpp"
-#include "../../include/maya/platform/env_switch.hpp"   // (header only; maya-metal's include path is src/metal)
+#include "../../include/saguaro/platform/env_switch.hpp"   // (header only; maya-metal's include path is src/metal)
 
 #include <algorithm>
 #include <atomic>

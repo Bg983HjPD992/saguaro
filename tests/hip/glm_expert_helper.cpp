@@ -1,5 +1,5 @@
 // Helper ownership/replacement and weighted sums against the primary GPU.
-#include "maya/core/remote_experts.hpp"
+#include "saguaro/core/remote_experts.hpp"
 #include <hip/hip_runtime.h>
 #include <hip/hip_fp16.h>
 #define GGML_COMMON_DECL_CPP

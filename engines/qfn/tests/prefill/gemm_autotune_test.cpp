@@ -4,7 +4,7 @@
 // (exact shape, nearest token bucket - the shipped hipBLASLt table's rule), the variant token parser, the
 // table's home (beside the expert profile, and in the config's var dir under --session-dir), and the sweep's
 // shape list.
-#include "strata/prefill/gemm_autotune.hpp"
+#include "saguaro_qfn/prefill/gemm_autotune.hpp"
 
 #include <chrono>
 #include <cstdio>

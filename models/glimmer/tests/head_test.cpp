@@ -10,9 +10,9 @@
 // the runtime's own (saguaro::sample), over a real LogitsWindow built on what the head wrote.
 #include "glimmer/kernels/head.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
-#include "maya/artifact/dequant.hpp"
+#include "saguaro/artifact/dequant.hpp"
 
 #include "saguaro/sample/sampler.hpp"
 

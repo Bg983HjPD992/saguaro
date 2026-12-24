@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import settings_schema as SS  # noqa: E402
 
 ENGINE = ROOT / "engines" / "qfn"
-READER_HPP = ENGINE / "include" / "strata" / "core" / "settings_file.hpp"
+READER_HPP = ENGINE / "include" / "saguaro_qfn" / "core" / "settings_file.hpp"
 CXX = {".cpp", ".hpp", ".h", ".cu", ".cuh", ".mm", ".metal"}
 
 # Every Python function that touches a config's "settings" block, and what it is to the table: "reader" - the keys it

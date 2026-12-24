@@ -1,6 +1,6 @@
 // tests/glm_tc_decode_parity_test.cu - the split-K decode's TC path against its warp path on the one
 // FP16-precision ring input (PLAN-gl-tc-decode-parity-test): both kernel bodies of
-// include/maya/kernels/glimmer_decode_body.cuh launched direct over the same views - the TC path's
+// include/saguaro/kernels/glimmer_decode_body.cuh launched direct over the same views - the TC path's
 // two passes with the GQA group as the M = 16 tile, the warp path's register streaming - each
 // path's partials merged with the shared policy's glm_splitk_merge_row and the two outputs
 // compared.  This is the check that was missing when 2ffaaaf4f fixed the TC path's partials (it
@@ -32,8 +32,8 @@
 // card too, so the whole test is the manager's card batch's (a T4's).  Synthetic data, no fixtures,
 // no model; the INT4-g32 format stays family-local (the family's decode runs the same two bodies
 // with Meta's loader - models/glimmer/kernels/glm_attn.cu).
-#include "maya/kernels/glimmer_decode_body.cuh"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/glimmer_decode_body.cuh"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

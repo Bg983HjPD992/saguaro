@@ -14,12 +14,12 @@
 //   2. THE SCALAR GATE.  `ffn_gate_inp_shexp` is (n_embd,) and yields ONE value per token; the two rival
 //      readings are a per-dimension elementwise gate and a per-expert gate.  The elementwise reading is
 //      checked the same way - it is computed and required to differ.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s_gemv.hpp"
-#include "strata/kernels/shared_expert.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s_gemv.hpp"
+#include "saguaro_qfn/kernels/shared_expert.hpp"
 
 #include <cuda_runtime.h>
 

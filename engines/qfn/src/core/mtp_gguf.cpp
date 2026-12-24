@@ -1,7 +1,7 @@
-// src/core/mtp_gguf.cpp - see include/strata/core/mtp_gguf.hpp.
-#include "strata/core/mtp_gguf.hpp"
+// src/core/mtp_gguf.cpp - see include/saguaro_qfn/core/mtp_gguf.hpp.
+#include "saguaro_qfn/core/mtp_gguf.hpp"
 
-#include "strata/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
 
 #include <algorithm>
 #include <cmath>

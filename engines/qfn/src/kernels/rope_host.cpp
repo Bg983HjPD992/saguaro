@@ -2,8 +2,8 @@
 // process's rope config, the content-table switch and the float64 angle-table builders, moved verbatim out of the
 // .cu.  Backend-neutral: CUDA, HIP and the later Metal build share this file; the rotation kernel and its launch
 // stay in rope.cu.
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/rope_scaling.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/rope_scaling.hpp"
 
 #include <cmath>
 #include <cstddef>

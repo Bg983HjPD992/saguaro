@@ -5,7 +5,7 @@
 // No GPU: the rule is the pure predicate native_mmvq_il consults.  The card half of the pin is mmvq_il_parity's
 // one-copy case (the decline's outputs and its counter, per Q8_0 shape) and q8_one_copy_parity (the planes'
 // other readers).
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cstdio>
 #include <initializer_list>

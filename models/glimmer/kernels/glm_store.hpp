@@ -21,7 +21,7 @@
 #pragma once
 
 #include "glimmer/kernels/glm_kv_fmt.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <algorithm>
 #include <cstdint>

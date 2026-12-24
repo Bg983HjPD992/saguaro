@@ -1,7 +1,7 @@
-// src/prefill/moe_mmq.cu - see include/strata/prefill/moe_mmq.hpp.  llama.cpp's MMQ (ggml-cuda, MIT) is compiled
+// src/prefill/moe_mmq.cu - see include/saguaro_qfn/prefill/moe_mmq.hpp.  llama.cpp's MMQ (ggml-cuda, MIT) is compiled
 // from the pinned llama.cpp checkout the build already takes ggml from; src/prefill/ggml_cuda_host.cu supplies the
 // few host symbols of ggml-cuda.cu it references.
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "common.cuh"
 #include "mmq.cuh"
@@ -10,9 +10,9 @@
 #include "moe_mmq_tab.hpp"   // declarations only: the tab kernels live in the per-type mmq-tab-*.cu TUs
 #endif
 
-#include "strata/prefill/mmq_kq_abi.hpp"
+#include "saguaro_qfn/prefill/mmq_kq_abi.hpp"
 #if !defined(GGML_USE_HIP)
-#include "strata/kernels/dp4a_mmq.hpp"   // the Pascal dp4a tiles (SAGUARO_MMQ_DP4A=1): CUDA-only, the HIP build excludes them
+#include "saguaro_qfn/kernels/dp4a_mmq.hpp"   // the Pascal dp4a tiles (SAGUARO_MMQ_DP4A=1): CUDA-only, the HIP build excludes them
 #endif
 
 #include <algorithm>

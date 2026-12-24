@@ -2,11 +2,11 @@
 // @rule ERR-12
 // @rule PLAT-5
 // p3-plan-at-load (1.4 P3 item 1; CTX-3, CTX-3a, MEM-4, ERR-12): the load-time plan's glue - the pure
-// half of include/strata/core/load_plan.hpp: the verdict (valid / over-allocated / physically infeasible,
+// half of include/saguaro_qfn/core/load_plan.hpp: the verdict (valid / over-allocated / physically infeasible,
 // Ken 12-16: over-allocation is NEVER refused), the ERR-12 and warning lines, the named-overhead
 // constants and the fact parsers.  Pure arithmetic - no GPU, no allocation (the kv_ctx_guarantee_test
 // pattern); the probes and the demand extraction live in generate.cpp and need a card or a pack.
-#include "strata/core/load_plan.hpp"
+#include "saguaro_qfn/core/load_plan.hpp"
 
 #include <cstdio>
 #include <cstdlib>

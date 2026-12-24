@@ -1,6 +1,6 @@
-// The idle gate (include/maya/platform/idle_gate.hpp, #685): an idle engine's service threads sleep on it after a long
+// The idle gate (include/saguaro/platform/idle_gate.hpp, #685): an idle engine's service threads sleep on it after a long
 // quiet, and a line read from the engine's input wakes them at once.  Host code only: threads and a clock, no GPU.
-#include "maya/platform/idle_gate.hpp"
+#include "saguaro/platform/idle_gate.hpp"
 
 #include <atomic>
 #include <chrono>

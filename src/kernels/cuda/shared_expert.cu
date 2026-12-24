@@ -18,14 +18,14 @@
 // The legacy canonical projections use their explicit Q8_0/Q8_K activation images. The optional native
 // BF16 path affects only the scalar gate: it reads the original F32 input and uses pinned CUDA MMVF plus
 // an FP32 sigmoid. Native projection overrides independently select CUDA Q8_1 MMVQ and FP32 SwiGLU.
-#include "maya/kernels/shared_expert.hpp"
-#include "maya/kernels/bf16_gemv.hpp"
-#include "maya/kernels/bf16_bits.hpp"
-#include "maya/kernels/f16_bits.hpp"
-#include "maya/kernels/quantize_act.hpp"
-#include "maya/kernels/s2_gemv_q8.hpp"
-#include "maya/kernels/s_gemv.hpp"
-#include "maya/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/shared_expert.hpp"
+#include "saguaro/kernels/bf16_gemv.hpp"
+#include "saguaro/kernels/bf16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
+#include "saguaro/kernels/quantize_act.hpp"
+#include "saguaro/kernels/s2_gemv_q8.hpp"
+#include "saguaro/kernels/s_gemv.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

@@ -1,4 +1,4 @@
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cstring>
 // src/kernels/qsa_select_bench.cpp - the prompt path's QSA selection (qsa_select.hpp) timed per stage, block scores
 // (the warp kernel and the fast one: tensor cores, or the FP32 tiled kernel on CUDA below sm_80) and top-k, for a batch of consecutive queries at a given context, and
@@ -13,8 +13,8 @@
 // SAGUARO_SELECT_SM75=1, sm_60 SAGUARO_SELECT_SM60 (=force on another card), else SAGUARO_SELECT_SIMT=1.
 // capacity_cells (the engine's --max-context): the score buffers and the top-k dispatch follow the CAPACITY
 // (max_blocks = capacity / 4 + 2), the work follows the context. Default: capacity = context (max_blocks = ctx / 4 + 1).
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
 
 #include <cuda_runtime.h>
 

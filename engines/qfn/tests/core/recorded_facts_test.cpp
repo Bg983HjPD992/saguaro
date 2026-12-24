@@ -1,6 +1,6 @@
 // @rule CTX-3
 // @rule ERR-12
-// gate-plan-precheck (Ken 12-19): the recorded facts - include/strata/core/recorded_facts.hpp's JSON,
+// gate-plan-precheck (Ken 12-19): the recorded facts - include/saguaro_qfn/core/recorded_facts.hpp's JSON,
 // the shape the engine's --dump-facts writes from the real probe and --facts feeds to --plan in the
 // probe's place.  The plan's test, on a CPU: "the planner with a facts file equals the probed answer"
 // - the probe itself needs the driver (a CUDA context; the manager's card host), so this pins the half
@@ -8,7 +8,7 @@
 // answers byte-for-byte what it answers over the same facts built by hand (the production fixtures'
 // numbers: mangonel's 4x T4 16 x 1M - the beta.8 gate's over-allocated case - Paul's 2 x 512K valid,
 // and the Mac's unified pool).
-#include "strata/core/recorded_facts.hpp"
+#include "saguaro_qfn/core/recorded_facts.hpp"
 
 #include <cstdio>
 #include <cstdlib>

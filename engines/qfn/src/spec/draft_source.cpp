@@ -1,5 +1,5 @@
-// src/spec/draft_source.cpp - see include/strata/spec/draft_source.hpp.
-#include "strata/spec/draft_source.hpp"
+// src/spec/draft_source.cpp - see include/saguaro_qfn/spec/draft_source.hpp.
+#include "saguaro_qfn/spec/draft_source.hpp"
 
 #include <vector>
 

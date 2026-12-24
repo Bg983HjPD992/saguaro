@@ -1,11 +1,11 @@
-// tests/core/host_sampler_test.cpp - the fast host sampler (include/strata/kernels/host_sampler.hpp's RowSampler) against
+// tests/core/host_sampler_test.cpp - the fast host sampler (include/saguaro_qfn/kernels/host_sampler.hpp's RowSampler) against
 // the kernels' mirror (mirror_select / mirror_pick, which src/kernels/sampler_parity.cpp pins to the CUDA kernels).
 // CPU only.  Random rows with penalties (repeats, -1 padding, ids outside the vocabulary), logit_bias (with -inf bans),
 // NaN, +-inf, exact ties, top_k 0..80, top_p, min_p, temperatures, greedy and Gumbel: the top_k list must be the
 // mirror's entry for entry (bitwise), and the pick the mirror's.  Also the batch slot's penalty window
 // (verify.cpp's sample_rows / metal_sample_rows): each row's window against the plain definition, the mirror and the
 // solo decode at the same position.  --bench: one row at the engine's vocabulary.
-#include "strata/kernels/host_sampler.hpp"
+#include "saguaro_qfn/kernels/host_sampler.hpp"
 
 #include <chrono>
 #include <cmath>

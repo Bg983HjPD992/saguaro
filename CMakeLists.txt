@@ -475,12 +475,12 @@ endif()
 # of the MAYA_BUILD_TESTS guard so P3's load links it without tests.  The engines' own readers stay as they
 # are until each engine's switch-over job (P8 item 3 switches nothing); the parity test in
 # runtime/artifact/tests/ pins QfnSource's bytes against the engine's current reader.  GgufSource's adapter
-# is the only piece that sees the engine's headers (strata/artifact/gguf_reader.hpp), and it sees them
+# is the only piece that sees the engine's headers (saguaro_qfn/artifact/gguf_reader.hpp), and it sees them
 # behind a pimpl in its .cpp, so the PUBLIC include path stays free of engines/qfn.
 add_library(saguaro_artifact STATIC runtime/artifact/src/source.cpp runtime/artifact/src/gguf_source.cpp
                                                        runtime/artifact/src/qfn_source.cpp)
 target_include_directories(saguaro_artifact PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime/artifact/include)
-# GgufSource wraps the engine's GGUF reader (strata/artifact/gguf_reader.hpp) behind a pimpl, so only this
+# GgufSource wraps the engine's GGUF reader (saguaro_qfn/artifact/gguf_reader.hpp) behind a pimpl, so only this
 # library's own translation units see engines/qfn - the PUBLIC include path stays free of it.
 target_include_directories(saguaro_artifact PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engines/qfn/include)
 target_link_libraries(saguaro_artifact PUBLIC maya_warnings)
@@ -501,7 +501,7 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME exl3_hip_scalar_policy_test COMMAND exl3_hip_scalar_policy_test)
   add_executable(ds4_path_policy_test tests/ds4_path_policy_test.cpp)
   add_test(NAME ds4_path_policy_test COMMAND ds4_path_policy_test)
-  # shared-mode-134 S3: the RAM give-back rule every engine shares (include/maya/platform/give_back.hpp; no GPU)
+  # shared-mode-134 S3: the RAM give-back rule every engine shares (include/saguaro/platform/give_back.hpp; no GPU)
   add_executable(give_back_policy_test tests/give_back_policy_test.cpp)
   target_include_directories(give_back_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   add_test(NAME give_back_policy_test COMMAND give_back_policy_test)
@@ -677,7 +677,7 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(sample_chain_test PRIVATE maya_sample)
   add_test(NAME sample_chain_test COMMAND sample_chain_test)
   # p8-one-sampler: the speculative-acceptance step - saguaro::sample against the engine's own twin
-  # (engines/qfn/include/strata/core/spec_prob.hpp) bit for bit over a 20000-case battery, the point-mass /
+  # (engines/qfn/include/saguaro_qfn/core/spec_prob.hpp) bit for bit over a 20000-case battery, the point-mass /
   # prefix / method rules, and the distribution-invariance chi-square at temperatures {0, 0.6, 1.0, 1.5}
   # against two adversarial drafters (no GPU, no CUDA)
   add_executable(sample_accept_test runtime/sample/tests/sample_accept_test.cpp)
@@ -743,7 +743,7 @@ if(MAYA_BUILD_TESTS)
   # maya-ds4 --serve's watchdog: it fires on a request that stopped moving, never on a long one still moving (#539)
   add_executable(ds4_watchdog_test tests/ds4_watchdog_test.cpp)
   add_test(NAME ds4_watchdog_test COMMAND ds4_watchdog_test)
-  # the shared background save writer for the src/ engines (include/maya/program/bg_writer.hpp, bl10): QFN's
+  # the shared background save writer for the src/ engines (include/saguaro/program/bg_writer.hpp, bl10): QFN's
   # SessionDir writer's rules engine-neutral - the delay, claim/urge/wait, the held-bytes cap, flush_until +
   # drop_queued, drain_done (host code only, no GPU, no CUDA - as the tests above)
   add_executable(bg_writer_test tests/bg_writer_test.cpp)
@@ -752,7 +752,7 @@ if(MAYA_BUILD_TESTS)
   find_package(Threads REQUIRED)
   target_link_libraries(bg_writer_test PRIVATE Threads::Threads)
   add_test(NAME bg_writer_test COMMAND bg_writer_test)
-  # the batch stall detector's policy and state (include/maya/program/stall_watch.hpp, PLAN-nhs-other-engines):
+  # the batch stall detector's policy and state (include/saguaro/program/stall_watch.hpp, PLAN-nhs-other-engines):
   # the no-hard-stalls rule's port from QFN (saguaro/q1-no-hard-stalls) - the bar's parsing, the one-line-per-stall
   # decision, the watch's arm/latch/reset (host code only, no GPU, no CUDA - as the tests above)
   add_executable(stall_watch_test tests/stall_watch_test.cpp)
@@ -798,7 +798,7 @@ if(MAYA_BUILD_TESTS)
   target_include_directories(ds4_arch_defaults_test PRIVATE include)
   target_link_libraries(ds4_arch_defaults_test PRIVATE maya_warnings)
   add_test(NAME ds4_arch_defaults_test COMMAND ds4_arch_defaults_test)
-  # saved conversations' disk reads off the serve thread, one helper for every engine (include/maya/program/restore.hpp;
+  # saved conversations' disk reads off the serve thread, one helper for every engine (include/saguaro/program/restore.hpp;
   # no GPU: the reads are file reads and the reader is handed in)
   add_executable(restore_test tests/restore_test.cpp)
   target_include_directories(restore_test PRIVATE include)
@@ -806,25 +806,25 @@ if(MAYA_BUILD_TESTS)
   add_test(NAME restore_test COMMAND restore_test)
   set_tests_properties(restore_test PROPERTIES TIMEOUT 120)
   # the exit save's estimate/budget and the start's .tmp cleanup, one helper for every engine
-  # (include/maya/program/exit_save.hpp; no GPU)
+  # (include/saguaro/program/exit_save.hpp; no GPU)
   add_executable(exit_save_test tests/exit_save_test.cpp)
   target_include_directories(exit_save_test PRIVATE include)
   target_link_libraries(exit_save_test PRIVATE maya_warnings)
   add_test(NAME exit_save_test COMMAND exit_save_test)
   # PLAN-p1-stdout-swap: the engine's stdout carries only protocol lines - the swap (the real stdout's dup for the
-  # writer, fd 1 onto stderr), the writer bypassing stdio, the pre-init fallback (include/maya/platform/protocol_out.hpp):
+  # writer, fd 1 onto stderr), the writer bypassing stdio, the pre-init fallback (include/saguaro/platform/protocol_out.hpp):
   # an engine-like harness prints junk to stdout and the protocol stream stays clean (no GPU)
   add_executable(stdout_swap_test tests/stdout_swap_test.cpp)
   target_include_directories(stdout_swap_test PRIVATE include)
   target_link_libraries(stdout_swap_test PRIVATE maya_warnings)
   add_test(NAME stdout_swap_test COMMAND stdout_swap_test)
-  # the saved-conversation folder's cap, one policy for every engine (include/maya/program/session_cap.hpp, QFN's
+  # the saved-conversation folder's cap, one policy for every engine (include/saguaro/program/session_cap.hpp, QFN's
   # session_dir policy; no GPU: real files measured through the stat and disk seams)
   add_executable(session_cap_test tests/session_cap_test.cpp)
   target_include_directories(session_cap_test PRIVATE include)
   target_link_libraries(session_cap_test PRIVATE maya_warnings)
   add_test(NAME session_cap_test COMMAND session_cap_test)
-  # PF1: the equal prompt chunks every engine reads in, against QFN's own rule (include/maya/program/prompt_chunks.hpp)
+  # PF1: the equal prompt chunks every engine reads in, against QFN's own rule (include/saguaro/program/prompt_chunks.hpp)
   add_executable(prompt_chunks_test tests/prompt_chunks_test.cpp)
   target_include_directories(prompt_chunks_test PRIVATE include engines/qfn/include)
   target_link_libraries(prompt_chunks_test PRIVATE maya_warnings)
@@ -853,18 +853,18 @@ if(MAYA_BUILD_TESTS)
   target_link_libraries(mm3_serve_wire_test PRIVATE maya_warnings)
   add_test(NAME mm3_serve_wire_test COMMAND mm3_serve_wire_test)
   # PLAN-pa10: the shared read beat the six non-QFN engines print from inside their chunk loops
-  # (include/maya/program/read_beat.hpp): the line's format, the ~four-a-second rate limit per rid, the done=
+  # (include/saguaro/program/read_beat.hpp): the line's format, the ~four-a-second rate limit per rid, the done=
   # belt - host only, no GPU, no CUDA
   add_executable(read_beat_test tests/read_beat_test.cpp)
-  target_include_directories(read_beat_test PRIVATE include)   # (read_beat.hpp's maya/platform/protocol_out.hpp - p1-stdout-swap's include; the test's own ../include/... path does not put `include` on the search path)
+  target_include_directories(read_beat_test PRIVATE include)   # (read_beat.hpp's saguaro/platform/protocol_out.hpp - p1-stdout-swap's include; the test's own ../include/... path does not put `include` on the search path)
   target_link_libraries(read_beat_test PRIVATE maya_warnings)
   add_test(NAME read_beat_test COMMAND read_beat_test)
   # int-134: the read beat WITHIN a chunk - the engines' layer passes tick, the read's scope beats (no GPU)
   add_executable(read_layers_test tests/read_layers_test.cpp)
-  target_include_directories(read_layers_test PRIVATE include)   # (read_layers.hpp -> read_beat.hpp -> maya/platform/protocol_out.hpp, as read_beat_test's)
+  target_include_directories(read_layers_test PRIVATE include)   # (read_layers.hpp -> read_beat.hpp -> saguaro/platform/protocol_out.hpp, as read_beat_test's)
   target_link_libraries(read_layers_test PRIVATE maya_warnings Threads::Threads)
   add_test(NAME read_layers_test COMMAND read_layers_test)
-  # GLM's verify-window commit rule (include/maya/core/glm_verify_commit.hpp; no GPU - tests.yml builds it too)
+  # GLM's verify-window commit rule (include/saguaro/core/glm_verify_commit.hpp; no GPU - tests.yml builds it too)
   add_executable(glm_verify_commit_test tests/glm_verify_commit_test.cpp)
   target_include_directories(glm_verify_commit_test PRIVATE include)
   target_link_libraries(glm_verify_commit_test PRIVATE maya_warnings)
@@ -894,7 +894,7 @@ if(MAYA_BUILD_TESTS)
    target_include_directories(mm3_state_gate_test PRIVATE src/mm3)
    add_test(NAME mm3_state_gate_test COMMAND mm3_state_gate_test)
    # bl1 (GLM: a long prompt read BESIDE running answers also under --kv-streaming): the beside-read gate's decision
-   # core - a part's truth table and the split's walk (include/maya/core/glm_beside_stream.hpp; no GPU)
+   # core - a part's truth table and the split's walk (include/saguaro/core/glm_beside_stream.hpp; no GPU)
    add_executable(glm_beside_stream_test tests/glm_beside_stream_test.cpp)
    target_include_directories(glm_beside_stream_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
    add_test(NAME glm_beside_stream_test COMMAND glm_beside_stream_test)
@@ -903,7 +903,7 @@ if(MAYA_BUILD_TESTS)
   add_executable(ik2_tier_test tests/ik2_tier_test.cpp)
   add_test(NAME ik2_tier_test COMMAND ik2_tier_test)
   # saguaro-ik2's slot saves under --parallel: which slot conversation SAGUARO_IK2_SLOT_DIR saves before its slot
-  # is overwritten (include/maya/program/slot_persist.hpp, QFN's slot_persist rule ported; no GPU)
+  # is overwritten (include/saguaro/program/slot_persist.hpp, QFN's slot_persist rule ported; no GPU)
   add_executable(ik2_slot_persist_test tests/ik2_slot_persist_test.cpp)
   target_include_directories(ik2_slot_persist_test PRIVATE include)
   add_test(NAME ik2_slot_persist_test COMMAND ik2_slot_persist_test)
@@ -1024,7 +1024,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/hipblaslt_table_list_test.cpp")
   target_link_libraries(hipblaslt_table_list_test PRIVATE maya_warnings)
   add_test(NAME hipblaslt_table_list_test COMMAND hipblaslt_table_list_test)
 endif()
-# the engine's start-up line of the GLM settings set in the environment (include/maya/platform/env_report.hpp; host
+# the engine's start-up line of the GLM settings set in the environment (include/saguaro/platform/env_report.hpp; host
 # code only, so a build without the suite builds it by name)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/env_report_test.cpp")
   add_executable(env_report_test EXCLUDE_FROM_ALL tests/env_report_test.cpp)
@@ -1032,7 +1032,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/env_report_test.cpp")
   target_link_libraries(env_report_test PRIVATE maya_warnings)
   add_test(NAME env_report_test COMMAND env_report_test)
 endif()
-# the NO_* on/off switches (include/maya/platform/env_switch.hpp, #860: =0 / off / false / no is off); host code only
+# the NO_* on/off switches (include/saguaro/platform/env_switch.hpp, #860: =0 / off / false / no is off); host code only
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/env_switch_test.cpp")
   add_executable(env_switch_test EXCLUDE_FROM_ALL tests/env_switch_test.cpp)
   target_include_directories(env_switch_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -1041,7 +1041,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/env_switch_test.cpp")
 endif()
 
 # ---- idle_gate_test --------------------------------------------------------
-# The gate an idle engine's service threads sleep on, and a request's line wakes (maya/platform/idle_gate.hpp):
+# The gate an idle engine's service threads sleep on, and a request's line wakes (saguaro/platform/idle_gate.hpp):
 # host code only, like env_report_test above.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/idle_gate_test.cpp")
   add_executable(idle_gate_test EXCLUDE_FROM_ALL tests/idle_gate_test.cpp)
@@ -1055,7 +1055,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/idle_gate_test.cpp")
 endif()
 
 # ---- glm_live_pf_test ------------------------------------------------------
-# The SAGUARO_GLM_IDLE_PREFETCH pass's rules (include/maya/core/glm_live_pf.hpp): the link's credit bucket and the
+# The SAGUARO_GLM_IDLE_PREFETCH pass's rules (include/saguaro/core/glm_live_pf.hpp): the link's credit bucket and the
 # idle pass's free-slot hands (host code only, like idle_gate_test above; PLAN-x8-glm-prefetch).
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/glm_live_pf_test.cpp")
   add_executable(glm_live_pf_test EXCLUDE_FROM_ALL tests/glm_live_pf_test.cpp)
@@ -1065,7 +1065,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/glm_live_pf_test.cpp")
 endif()
 
 # ---- granule_arena_test --------------------------------------------------
-# The lazy pinned host arena (include/maya/core/granule_arena.hpp): a reserved range whose granules
+# The lazy pinned host arena (include/saguaro/core/granule_arena.hpp): a reserved range whose granules
 # cudaHostRegister on first write and give the pages back on release - the bookkeeping, with a recording
 # fake for the driver's pin (host code only, like idle_gate_test above; PLAN-p125g).
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/granule_arena_test.cpp")
@@ -1394,7 +1394,7 @@ int main() {
   endforeach()
 
   # the CPU lane's cal file's format and parse (glm_cal: cal_vals / cal_parse / cal_put), with and without the prompt
-  # row's " row <ms>" field: CPU only, header-only (maya/core/glm_cal.hpp), no engine and no GPU linked
+  # row's " row <ms>" field: CPU only, header-only (saguaro/core/glm_cal.hpp), no engine and no GPU linked
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/core/glm_cal_test.cpp")
     enable_testing()
     add_executable(glm_cal_test tests/core/glm_cal_test.cpp)
@@ -1425,7 +1425,7 @@ int main() {
 
   # DeepSeek-V4.1-Flash (EXL3, tools/ds4/pack.py; or a GGUF, tools/ds4/pack_gguf.py): its own engine over the kernel
   # libraries (src/ds4)
-  # (CUDA, or HIP through include/maya/hip_compat as the GLM engine; Linux and Windows)
+  # (CUDA, or HIP through include/saguaro/hip_compat as the GLM engine; Linux and Windows)
   # NVIDIA Pascal (sm_61) is a second-class tier since 1.2.8 (P3), like saguaro-glm's: the target builds for the
   # archs the PC names with no filter of its own, and every sm_70+ instruction in the sources it compiles sits in
   # a guard a Pascal pass does not compile (ds4_iq.cu / ds4_gguf.cu trap in their WMMA kernels below sm_70, the
@@ -1586,7 +1586,7 @@ int main() {
     # bit for bit - host code only, no GPU, no model, no ggml.  -ffp-contract=off pins the roundings (the device pins
     # the same steps with __fmul_rn / fmaf)
     add_executable(ds4_q6k_mmv_test tests/ds4_q6k_mmv_test.cpp)
-    # (ds4_q6k_mmv.hpp reaches maya/kernels/f16_bits.hpp by an angle-include: the test links no target whose PUBLIC
+    # (ds4_q6k_mmv.hpp reaches saguaro/kernels/f16_bits.hpp by an angle-include: the test links no target whose PUBLIC
     #  include would supply it, so add include/ itself)
     target_include_directories(ds4_q6k_mmv_test PRIVATE include)
     if(NOT MSVC AND NOT _maya_clang_cl)
@@ -1671,7 +1671,7 @@ int main() {
     set(_mm3_gguf_sources src/mm3/mm3_gguf.cu src/mm3/mm3_gv.cu src/ds4/ds4_iq.cu src/ds4/ds4_lt.cu)   # (ds4_lt: mm3_gguf.cu's AMD GEMMs)
     set(_mm3_gguf_cpu_sources src/mm3/mm3_cpu_gg.cpp src/ds4/ds4_iq_cpu.cpp src/ds4/ds4_gguf_cpu.cpp)
     # (AMD (HIP) builds the same engine: the EXL3 kernels' HIP paths as the shared exl3.cu's, tensor parallel over
-    #  peer copies, the DSpark draft and the vision tower through hipBLAS - include/maya/hip_compat)
+    #  peer copies, the DSpark draft and the vision tower through hipBLAS - include/saguaro/hip_compat)
     set(_mm3_nv_sources src/mm3/mm3_exl3.cu src/mm3/mm3_dspark.cu src/mm3/mm3_vision.cu src/mm3/mm3_tp.cu)
     add_executable(maya-mm3 src/mm3/mm3_main.cpp src/mm3/mm3_model.cu src/mm3/mm3_kernels.cu src/mm3/mm3_cpu.cpp
                             src/mm3/mm3_host.cpp ${_mm3_nv_sources} ${_mm3_gguf_sources} ${_mm3_gguf_cpu_sources})
@@ -1748,8 +1748,8 @@ int main() {
       # the CPU lane kernels' build: a hash of their sources (the engine remembers per PC whether its 4-bit expert
       # copies pay, by this too)
       file(GLOB _hy4_lane_src src/hy4/hy4_lane.cpp src/hy4/hy4_lane.hpp src/hy4/ds4/ds4_iq_cpu.* src/ds4/ds4_iq512_kern.inc
-           src/kernels/cpu/iq*.cpp src/kernels/cpu/iq*.inc include/maya/kernels/cpu/iq*.hpp
-           include/maya/kernels/cpu/iq*.inc)
+           src/kernels/cpu/iq*.cpp src/kernels/cpu/iq*.inc include/saguaro/kernels/cpu/iq*.hpp
+           include/saguaro/kernels/cpu/iq*.inc)
       list(SORT _hy4_lane_src)
       set(_hy4_lane_sum "")
       foreach(_f IN LISTS _hy4_lane_src)
@@ -1949,7 +1949,7 @@ int main() {
       maya_cuda_embed_ptx(_ik2_archs _ik2_archs)
     endif()
   endif()
-  # (AMD: HIP through include/maya/hip_compat as the other engines - Linux and Windows (Windows: it builds there, not yet run with a graphics card); RDNA's prompt attention and experts on its matrix cores, the prompt's GEMMs on
+  # (AMD: HIP through include/saguaro/hip_compat as the other engines - Linux and Windows (Windows: it builds there, not yet run with a graphics card); RDNA's prompt attention and experts on its matrix cores, the prompt's GEMMs on
   #  hipBLASLt; no offload path there: ik2_off_test is NVIDIA's)
   set(_ik2_hip OFF)
   if(MAYA_ENABLE_HIP)
@@ -2121,7 +2121,7 @@ int main() {
   # attn_flash trapping in a Pascal device pass (never launched there: attn_tc_on / attn_flash want major >= 7, the
   # windows take attn2_kernel's F32 sums and the prompt path its two GEMMs) and its TP wait spinning without
   # __nanosleep; an sm_61 build needs a CUDA older than 13, which dropped Pascal), AMD
-  # (HIP, through include/maya/hip_compat as saguaro-hy4 / saguaro-ds4; the tensor-core MLA decode
+  # (HIP, through include/saguaro/hip_compat as saguaro-hy4 / saguaro-ds4; the tensor-core MLA decode
   # kernel is CUDA's, AMD's decode attention is glmd::mla_dec) on Linux and Windows.  Windows: built by default,
   # NVIDIA with MSVC + CUDA and AMD with the HIP SDK (ROCm's clang for the host code too, and its ROCm root and
   # device-library flags, as the setup hands them to the whole build - saguaro.py's compile_engine_hip), as saguaro-hy4 -
@@ -2766,7 +2766,7 @@ if(MAYA_BUILD_TESTS)
   # Declaration set: no device carve (untouched address space, the fake records nothing) and no pinned staging (the
   # pair left null, the fake records nothing); left unset (the default, what CUDA/HIP never change): the plan is the
   # one it always was - a routed device carve and the two pinned staging buffers.  Drives the SAME code the host
-  # runs (strata/core/host_residency.hpp).  No GPU, no CUDA toolkit (the gpu_fake_test pattern).
+  # runs (saguaro_qfn/core/host_residency.hpp).  No GPU, no CUDA toolkit (the gpu_fake_test pattern).
   add_executable(mu7_host_residency_test tests/mu7_host_residency_test.cpp)
   target_include_directories(mu7_host_residency_test PRIVATE
     src/gpu/fake/compat src/gpu/fake engines/qfn/include runtime/mem/include)

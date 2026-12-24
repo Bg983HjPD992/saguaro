@@ -1,7 +1,7 @@
 // src/core/graph.cpp - P2.S5: the GraphRegistry implementation.
-#include "maya/core/graph.hpp"
+#include "saguaro/core/graph.hpp"
 
-#include "maya/platform/cpu_relax.hpp"
+#include "saguaro/platform/cpu_relax.hpp"
 
 #include <chrono>
 #include <cstdio>

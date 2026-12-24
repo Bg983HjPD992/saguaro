@@ -1,7 +1,7 @@
 // src/core/glm_fast_path.cu - the glm5-next FAST decode path (Glm5Model members).
 //
 // The same model as Glm5Model::step_layers (the correctness-first reference, SAGUARO_GLM_SLOW=1), run
-// as ~11 fused launches per layer (maya/kernels/glm_fast.hpp) on a private non-blocking stream per
+// as ~11 fused launches per layer (saguaro/kernels/glm_fast.hpp) on a private non-blocking stream per
 // device, with NO host synchronisation inside a token except where an expert is missing:
 //
 //   * every weight pointer is resolved once at load (no string lookups per layer per token);
@@ -17,28 +17,28 @@
 // resident experts are excluded, and every other layer's slots are untouched.
 #include "glm_fast_state.hpp"
 #include "glm_slot_writer.hpp"   // (the background slot writer's queue: host code, tested without CUDA)
-#include "maya/program/bg_writer.hpp"   // (turn_save_delay_s: SAGUARO_TURN_SAVE_DELAY_S, QFN's switch - the write-
+#include "saguaro/program/bg_writer.hpp"   // (turn_save_delay_s: SAGUARO_TURN_SAVE_DELAY_S, QFN's switch - the write-
                                         //  behind delay of a slot's file, 120 s by default)
 #include "vram_late.hpp"   // (#1026: the reserve held for the whole run)
-#include "maya/core/expert_cache.hpp"
-#include "maya/core/glm_cal.hpp"
-#include "maya/core/glm_live_pf.hpp"   // (X8: the idle-link prefetch's credit and hand rules, host-only)
-#include "maya/core/glm_model.hpp"
-#include "maya/core/glm_numa_diag.hpp"   // (#1169's sibling: the numa-balancing note; the glm-dsa includes are ours to keep out)
-#include "maya/core/glm_residency_report.hpp"   // S3 (a): residency priced in experts, beside the pool line
-#include "maya/core/glm_lane_report.hpp"        // S3 (b): the realized CPU/PCIe split, SAGUARO_GLM_LANE_INFO
-#include "maya/core/glm_cold_quant_plan.hpp"    // S3 (c): the cold-quant residency plan, SAGUARO_GLM_COLD_QUANT
-#include "maya/core/glm_win_merge.hpp"          // S3 (d): the merged window rows, SAGUARO_GLM_MTP_LANE
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/kernels/cpu/native_expert.hpp"
-#include "maya/kernels/cpu/kq_avx512.hpp"
-#include "maya/kernels/cpu/exl3_cpu.hpp"
-#include "maya/kernels/cpu/exl3_ref.hpp"
-#include "maya/platform/env_switch.hpp"
-#include "maya/platform/give_back.hpp"
-#include "maya/platform/host_ram.hpp"
-#include "maya/platform/idle_gate.hpp"
+#include "saguaro/core/expert_cache.hpp"
+#include "saguaro/core/glm_cal.hpp"
+#include "saguaro/core/glm_live_pf.hpp"   // (X8: the idle-link prefetch's credit and hand rules, host-only)
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/core/glm_numa_diag.hpp"   // (#1169's sibling: the numa-balancing note; the glm-dsa includes are ours to keep out)
+#include "saguaro/core/glm_residency_report.hpp"   // S3 (a): residency priced in experts, beside the pool line
+#include "saguaro/core/glm_lane_report.hpp"        // S3 (b): the realized CPU/PCIe split, SAGUARO_GLM_LANE_INFO
+#include "saguaro/core/glm_cold_quant_plan.hpp"    // S3 (c): the cold-quant residency plan, SAGUARO_GLM_COLD_QUANT
+#include "saguaro/core/glm_win_merge.hpp"          // S3 (d): the merged window rows, SAGUARO_GLM_MTP_LANE
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/kq_avx512.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/exl3_ref.hpp"
+#include "saguaro/platform/env_switch.hpp"
+#include "saguaro/platform/give_back.hpp"
+#include "saguaro/platform/host_ram.hpp"
+#include "saguaro/platform/idle_gate.hpp"
 
 #include "ggml.h"
 
@@ -86,8 +86,8 @@ static inline int nvtxRangePop() { return 0; }
 #else
 #include <dxgi1_4.h>
 #endif
-#include "maya/platform/commit.hpp"
-#include "maya/platform/dedicated.hpp"
+#include "saguaro/platform/commit.hpp"
+#include "saguaro/platform/dedicated.hpp"
 #endif
 #ifdef __linux__
 #include <sched.h>
@@ -97,7 +97,7 @@ static inline int nvtxRangePop() { return 0; }
 
 namespace gf = maya::kernels::glmf;
 
-// (the cal file's format and parse live in maya/core/glm_cal.hpp, so the CPU-only test holds them to the file)
+// (the cal file's format and parse live in saguaro/core/glm_cal.hpp, so the CPU-only test holds them to the file)
 using maya::core::cal_parse;
 using maya::core::cal_put;
 using maya::core::cal_vals;
@@ -1120,7 +1120,7 @@ static int64_t pin_room(int64_t limit, int device) {
 }
 
 // kv-priority (Ken 12-07, RULE memory: context-wins-over-caches): the expert RAM tier's on-demand give for a
-// growing conversation's K/V.  The hook (maya/core/kv_relief.hpp, QFN's set_host_relief ported -
+// growing conversation's K/V.  The hook (saguaro/core/kv_relief.hpp, QFN's set_host_relief ported -
 // engines/qfn/src/core/layer.cpp:1673) is registered by the serve loop (src/program/generate.cpp) and asked at
 // the latent cache's granule pin (glm_model.cu's kv_pin - the seam QFN's host_make_room sits at,
 // engines/qfn/src/core/layer.cpp:1135): a pin the driver refuses takes from the evictable consumers before the
@@ -6245,7 +6245,7 @@ void Glm5Model::fast_service() {
     // SAGUARO_GLM_SERVICE_DEEP_S (60; 0 = never) of quiet - a server nobody is talking to - it sleeps on the idle gate
     // for SAGUARO_GLM_SERVICE_DEEP_MS (100) at a time, ~10 wakeups a second instead of 500 (a core's worth of timer
     // interrupts a GPU on a quiet machine, issue #685); the thread that reads the engine's input pokes the gate at
-    // each line, so the next request's first route finds the thread awake (maya/platform/idle_gate.hpp)
+    // each line, so the next request's first route finds the thread awake (saguaro/platform/idle_gate.hpp)
     static const int kIdleMs = [] {
         const char* v = getenv("SAGUARO_GLM_SERVICE_IDLE_MS");
         return v ? std::max(0, std::atoi(v)) : 200;

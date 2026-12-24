@@ -13,8 +13,8 @@
 // Compiled with -msse4.2 -mavx -mno-avx2 -mno-fma -mno-f16c (CMakeLists.txt, the iq_avx1.cpp pattern) and called
 // only behind cpu_avx1_ok() && !cpu_avx2_ok(), so no CPU that lacks those features can reach it - and no CPU that
 // has AVX2 changes what it runs.
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 
 #include <immintrin.h>
 

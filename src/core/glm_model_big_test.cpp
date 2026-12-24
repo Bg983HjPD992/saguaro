@@ -16,7 +16,7 @@
 //
 // Fixtures: the GGUF is generated into the build tree by glm_model_big_gen; the expectation
 // (vocab, T) float32 dump is committed at data/glm5-big-dumps/.
-#include "maya/core/glm_model.hpp"
+#include "saguaro/core/glm_model.hpp"
 
 #include <algorithm>
 #include <cmath>

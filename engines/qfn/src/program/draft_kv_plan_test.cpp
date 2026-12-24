@@ -5,7 +5,7 @@
 //   3. a layer split: the default stays the drafter's own pass, silently; with the variable on the batched pass is
 //      tried, unless the pack has no GGUF-form token table, which is reported instead;
 //   4. no draft layer: nothing is tried and nothing is said.
-#include "strata/program/draft_kv_plan.hpp"
+#include "saguaro_qfn/program/draft_kv_plan.hpp"
 
 #include <cstdio>
 #include <initializer_list>

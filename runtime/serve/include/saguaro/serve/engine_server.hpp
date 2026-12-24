@@ -1,7 +1,7 @@
 // runtime/serve/include/saguaro/serve/engine_server.hpp - the engine side of wire 3 for the model host
 // (ref/ARCH-saguaro.md 1 and 2.1: serve/'s EngineServer - codec, handshake, command queue, event writer; D-006).
 //
-// The protocol fd pair: frames in on fd 0, frames out on the protocol fd (include/maya/platform/protocol_out.hpp:
+// The protocol fd pair: frames in on fd 0, frames out on the protocol fd (include/saguaro/platform/protocol_out.hpp:
 // fd 1 is dup'd for the frames and pointed at stderr, so stray output from linked code cannot corrupt a frame).
 // The codec is runtime/wire's generated one (wire_gen.hpp, from wire/schema.toml); the handshake is
 // runtime/wire/handshake.hpp's two stages.

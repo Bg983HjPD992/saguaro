@@ -451,7 +451,7 @@ class Hy4KvBytesToken(unittest.TestCase):
                                     "(long long) m.kv_bytes_token());")
         fixture = r'''
 #include <cstdio>
-#include <maya/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 struct FakeModel {
     long long max_ctx() const { return 131072; }
     bool has_mtp() const { return false; }
@@ -554,9 +554,9 @@ class LingPauseWords(unittest.TestCase):
         #  and the multi loop's two: the admitted read's restore and its cut read's keep)
         self.assertIn("ling pause: read cut; the conversation stands at its %zu-of-%zu restore point\\n", LING_SRC)
         self.assertIn("ling pause: answer cut at %d written tokens; the conversation stands at %zu\\n", LING_SRC)
-        # the shared fatal handler (include/maya/platform/fatal_trace.hpp): installed at main's start, as the
+        # the shared fatal handler (include/saguaro/platform/fatal_trace.hpp): installed at main's start, as the
         # pattern at src/ds4/ds4_main.cpp:4575 - before the model loads, the serve loop's own SIGINT/SIGTERM stay
-        self.assertIn('#include "maya/platform/fatal_trace.hpp"', LING_SRC)
+        self.assertIn('#include "saguaro/platform/fatal_trace.hpp"', LING_SRC)
         body = LING_SRC.split("int main(int argc, char** argv) {", 1)[1]
         self.assertLess(body.index("maya::platform::install_fatal_trace();"), body.index("for (int i = 1"))
 

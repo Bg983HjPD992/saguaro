@@ -1,7 +1,7 @@
-// The host-side rules of several conversations drafting at once (SAGUARO_GLM_MULTI_MTP, maya/core/mtp_rows.hpp): a
+// The host-side rules of several conversations drafting at once (SAGUARO_GLM_MULTI_MTP, saguaro/core/mtp_rows.hpp): a
 // window's rows from its drafts, budget and room; a group cut to its row cap; the kept rows of a window, with stops,
 // forced tokens and the last row; the head's argmax-or-sampler rule.  CPU only.
-#include "maya/core/mtp_rows.hpp"
+#include "saguaro/core/mtp_rows.hpp"
 
 #include <cstdio>
 #include <vector>

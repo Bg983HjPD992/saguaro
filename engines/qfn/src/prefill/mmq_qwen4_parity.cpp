@@ -7,9 +7,9 @@
 // The activations are exact in q8_1 (x = q * 2^-6, a +-127 in every 32 values, |sum q| <= 2048), so the reference - the
 // float64 sum of ggml's to_float(weights) times x - is the product the format's integer dot computes; the bound is 1e-6
 // of sum |w x| per output (float32 accumulation).  T 7 (a part tile), 64, 300 (several tiles).
-#include "strata/core/mem_route.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

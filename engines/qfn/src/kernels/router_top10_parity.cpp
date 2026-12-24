@@ -9,8 +9,8 @@
 // logit distributions including ties (where the "smallest index wins" rule is the only thing that decides) and
 // near-ties (where a float difference decides).  It also asserts that the 2**-14 CLAMP CANNOT TRIGGER for this
 // model's geometry - see below - so the absence of a clamp test is a proven fact rather than an omission.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/router_top10.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
 
 #include <cuda_runtime.h>
 

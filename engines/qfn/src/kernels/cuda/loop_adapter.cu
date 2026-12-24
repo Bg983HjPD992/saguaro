@@ -1,8 +1,8 @@
 // src/kernels/cuda/loop_adapter.cu - Looped Qwen3.8-Flash-Next (qwen4_exp) safetensors loader & CUDA kernels.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/loop_adapter.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/f16_bits.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
 
 #include <cublas_v2.h>
 #include <cuda_fp16.h>

@@ -18,7 +18,7 @@
 // All arithmetic f32 with precise expf (the glm_ffn accuracy contract: __expf's argument-scaled ulp
 // error is visible from |x| ~ 10); the parity harness holds the kernels to ref/glm.py's f64 at f32
 // tolerance.
-#include "maya/kernels/glm_dsa.hpp"
+#include "saguaro/kernels/glm_dsa.hpp"
 
 #include <cuda_runtime.h>
 

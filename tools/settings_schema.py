@@ -687,7 +687,7 @@ def qfn_settings_args(cfg, config_path) -> list:
     engine gets the config's PATH, never the values (the settings are config-file only - CFG-1 - and a path on
     argv is not the value; force_config is withdrawn - Ken 12-17, UPDATE 1, D-041): --settings-file <absolute
     path of the model config>, and the engine reads only the "settings" block itself
-    (engines/qfn/include/strata/core/settings_file.hpp).  A config without the block is valid (every 1.3.10
+    (engines/qfn/include/saguaro_qfn/core/settings_file.hpp).  A config without the block is valid (every 1.3.10
     config passes) and still carries the flag - the engine's reader defaults the block, so the feature-off path
     is the behaviour it has always had."""
     problems = validate_config(cfg)

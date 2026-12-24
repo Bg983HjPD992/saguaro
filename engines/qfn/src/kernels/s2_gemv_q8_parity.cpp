@@ -9,10 +9,10 @@
 //      fixed without being fixed.
 //   3. The measured size of that difference is reported, so the number in the state file is one this test
 //      produces rather than one quoted from elsewhere.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s_gemv.hpp"
-#include "strata/kernels/s2_gemv_q8.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s_gemv.hpp"
+#include "saguaro_qfn/kernels/s2_gemv_q8.hpp"
 
 #include <cuda_runtime.h>
 

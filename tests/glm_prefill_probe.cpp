@@ -1,5 +1,5 @@
 // Real-pack prefill/decode comparison. Requires the pack, GPU and a CSV of prompt IDs.
-#include "maya/core/glm_model.hpp"
+#include "saguaro/core/glm_model.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

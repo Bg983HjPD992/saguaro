@@ -3,7 +3,7 @@
 // (binding_selftest_core.hpp - the same loop tools/bench/vmm_remap_bench.cu, P2.5, adopts) and saguaro::mem::
 // binding_probe, which the engine's load calls once per device (engines/qfn/src/program/generate.cpp).
 //
-// This is the one runtime/mem source that reaches the engine's VMM (strata/core/vmm.hpp, pulled in by the shared
+// This is the one runtime/mem source that reaches the engine's VMM (saguaro_qfn/core/vmm.hpp, pulled in by the shared
 // core): the probe's whole job is to exercise the real map/unmap path, so the dependency is deliberate and confined
 // to this translation unit. The engine links it beside vmm.cpp (engines/qfn/CMakeLists.txt adds it to strata_engine);
 // the gpu::fake test compiles it against the fake's compat shim (src/gpu/fake/compat first on the include path), so

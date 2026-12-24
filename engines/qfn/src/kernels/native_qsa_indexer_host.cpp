@@ -3,7 +3,7 @@
 // out of the .cu.  Backend-neutral: CUDA, HIP and the later Metal build share this file.  The kernels and their
 // launches stay in native_qsa_indexer.cu; the engine's host code reads the switch through
 // native_qsa_indexer_enabled() as before.
-#include "strata/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
 
 #include <atomic>
 

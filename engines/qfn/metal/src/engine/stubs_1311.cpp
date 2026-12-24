@@ -9,9 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
 
 namespace strata::kernels {
 void* hc_p40_pack(const void*, int, bool) { return nullptr; }

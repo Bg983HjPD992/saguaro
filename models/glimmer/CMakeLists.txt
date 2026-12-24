@@ -34,7 +34,7 @@ if(MAYA_ENABLE_HIP)
   target_link_libraries(glimmer_kernels PRIVATE maya_hip_runtime)
 endif()
 
-# GL0.4-shared: the dense linear layers and norms live in the shared lane - include/maya/kernels/
+# GL0.4-shared: the dense linear layers and norms live in the shared lane - include/saguaro/kernels/
 # glimmer_linear.hpp + glimmer_linear_body.inc, src/kernels/cpu/glimmer_linear.cpp,
 # src/kernels/cuda/glimmer_linear.cu (Q15: "what both need goes in the shared registry, not the family";
 # DESIGN-glimmer-shared's registry mechanics: "models/glimmer links it through its own target, never the
@@ -207,7 +207,7 @@ if(MAYA_BUILD_TESTS)
   set_tests_properties(glimmer_linear_test PROPERTIES LABELS glimmer)
 
   # PLAN-gl-speed-mmvq step 2's two parity tests.  The route test is the decision's pure half (the decode GEMV
-  # route onto native_mmvq / IL: include/maya/kernels/glm_mmvq.hpp's route / rows_for / mmvq_type_covered), so
+  # route onto native_mmvq / IL: include/saguaro/kernels/glm_mmvq.hpp's route / rows_for / mmvq_type_covered), so
   # it needs no device and runs in every build under the glimmer label.  The device test is the kernels' half -
   # the IL output is bitwise native_mmvq's - which only a card can show: it is built on a GPU build, labelled
   # glimmer-device (never the CPU ctest's glimmer label), and run on the manager's cards (T4 / P40), not here.

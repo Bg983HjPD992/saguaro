@@ -1,7 +1,7 @@
-// src/kernels/cuda/kv_q8.cu - see include/strata/kernels/kv_q8.hpp.
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
+// src/kernels/cuda/kv_q8.cu - see include/saguaro_qfn/kernels/kv_q8.hpp.
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
 
 #include <cuda_runtime.h>
 

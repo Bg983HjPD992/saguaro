@@ -23,13 +23,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include "maya/kernels/native_mmvq.hpp"
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/kernels/glm_mmvq.hpp"   // the IL family's rows-a-warp tables (the Glimmer route's copy)
+#include "saguaro/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/glm_mmvq.hpp"   // the IL family's rows-a-warp tables (the Glimmer route's copy)
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #include <cstdint>
 #include <limits>
@@ -1145,7 +1145,7 @@ void small_f32(const void* weights, const float* x, void* scratch_q8_1,
 // Transcribed from engines/qfn/src/kernels/cuda/native_mmvq.cu's IL section (the Il* structs at
 // :1573-1706, native_mmvq_il_kernel at :1724-1775, launch_il / launch_il_rows at :1777-1808, the
 // interleave kernel at :1812-1822) and its q8_1_il.cuh's readers, for the Glimmer decode route
-// (include/maya/kernels/glm_mmvq.hpp, src/kernels/cuda/glimmer_linear.cu's gemv_q / qkv_gate).  The
+// (include/saguaro/kernels/glm_mmvq.hpp, src/kernels/cuda/glimmer_linear.cu's gemv_q / qkv_gate).  The
 // QFN engine keeps its own copy; this is the shared lane's (the plan: "QFN IS THE REFERENCE ... port
 // that call shape").  Same rules as QFN's:
 //

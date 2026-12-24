@@ -1,5 +1,5 @@
 """tools/check_hip_compat.py - every CUDA runtime / cuBLAS name the AMD (HIP) build compiles must have a mapping in
-include/maya/hip_compat/*.h.  The HIP build compiles the same CUDA-shaped sources with those headers forced in
+include/saguaro/hip_compat/*.h.  The HIP build compiles the same CUDA-shaped sources with those headers forced in
 (cmake/hip_backend.cmake), so a CUDA call added without its mapping breaks every AMD build - v1.0.21 did, with three
 device queries from #44 (fixed in v1.0.22 by #52).  No ROCm or GPU is needed: it reads the sources.
 
@@ -102,13 +102,13 @@ def in_fake_layer(repo: Path, f: Path) -> bool:
 
 def unmapped(repo: Path) -> list:
     """[(file, line, name)] for every name the HIP build compiles without a mapping."""
-    compat = repo / "include" / "maya" / "hip_compat"
+    compat = repo / "include" / "saguaro" / "hip_compat"
     have = mapped_names(compat)
     found = []
     for top in ("src", "include", "tests"):
         for pat in SOURCES:
             for f in sorted((repo / top).rglob(pat)):
-                # (include/maya/sycl_compat is the Intel build's own layer: the HIP build never compiles it)
+                # (include/saguaro/sycl_compat is the Intel build's own layer: the HIP build never compiles it)
                 if compat in f.parents or compat.parent / "sycl_compat" in f.parents:
                     continue
                 if in_fake_layer(repo, f):
@@ -226,9 +226,9 @@ def ptx_in_hip(repo: Path) -> list:
 
 
 def missing_headers(repo: Path) -> list:
-    """[(file, line, header)] for each CUDA header an AMD device pass includes that include/maya/hip_compat/ lacks
+    """[(file, line, header)] for each CUDA header an AMD device pass includes that include/saguaro/hip_compat/ lacks
     (the engines' sources, as ptx_in_hip)"""
-    compat = repo / "include" / "maya" / "hip_compat"
+    compat = repo / "include" / "saguaro" / "hip_compat"
     have = {h.name for h in compat.glob("*")}
     found = set()
     for top in ("src", "include"):
@@ -413,7 +413,7 @@ def _includes(path: Path):
 def _resolve(repo: Path, quote: str, inc: str, from_dir: Path):
     """the repo file an #include names, or None (a system header, or one this tree does not carry).
     Quoted: the includer's directory first, then the tree's include roots (the house writes
-    #include "maya/kernels/exl3.hpp" from src/kernels/cuda/ - root-relative, quoted)."""
+    #include "saguaro/kernels/exl3.hpp" from src/kernels/cuda/ - root-relative, quoted)."""
     p = Path(inc)
     if p.is_absolute():
         return None
@@ -523,7 +523,7 @@ def _dangling_file(repo: Path, path: Path, hcache: dict):
 def dangling_decls(repo: Path) -> list:
     """[(file, line, name)] for each name a file's HIP build compiles that its own CUDA-only regions declare
     alone - a member / function a guard hides from the AMD build (the graphs port's class of break)"""
-    compat = repo / "include" / "maya" / "hip_compat"
+    compat = repo / "include" / "saguaro" / "hip_compat"
     found = []
     hcache = {}
     for top in ("src", "include", "tests"):
@@ -544,13 +544,13 @@ def main() -> int:
     repo = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
     bad = unmapped(repo)
     for f, no, name in bad:
-        print(f"{f}:{no}: {name} has no mapping in include/maya/hip_compat/ (the AMD build will not compile)")
+        print(f"{f}:{no}: {name} has no mapping in include/saguaro/hip_compat/ (the AMD build will not compile)")
     ptx = ptx_in_hip(repo)
     for f, no in ptx:
         print(f"{f}:{no}: inline PTX the HIP build compiles - guard it with #if !defined(MAYA_USE_HIP)")
     hdr = missing_headers(repo)
     for f, no, h in hdr:
-        print(f"{f}:{no}: <{h}> is not in include/maya/hip_compat/ (the AMD build will not find it)")
+        print(f"{f}:{no}: <{h}> is not in include/saguaro/hip_compat/ (the AMD build will not find it)")
     ar = void_arith(repo)
     for f, no in ar:
         print(f"{f}:{no}: arithmetic on a void* (hipDeviceptr_t is one) - ROCm's clang refuses it; walk the bytes "

@@ -9,9 +9,9 @@
 //      fixed without being fixed.
 //   3. The measured size of that difference is reported, so the number in the state file is one this test
 //      produces rather than one quoted from elsewhere.
-#include "maya/kernels/quantize_act.hpp"
-#include "maya/kernels/s_gemv.hpp"
-#include "maya/kernels/s2_gemv_q8.hpp"
+#include "saguaro/kernels/quantize_act.hpp"
+#include "saguaro/kernels/s_gemv.hpp"
+#include "saguaro/kernels/s2_gemv_q8.hpp"
 
 #include <cuda_runtime.h>
 

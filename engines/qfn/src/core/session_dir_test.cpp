@@ -1,8 +1,8 @@
-// CPU-only tests for --session-dir (include/strata/core/session_dir.hpp): write-behind, supersede, claim, caps,
+// CPU-only tests for --session-dir (include/saguaro_qfn/core/session_dir.hpp): write-behind, supersede, claim, caps,
 // fetch, preload, foreign files.  Built with -DSAGUARO_BUILD_CONVERSATION_TESTS=ON; no CUDA, no model.
-#include "strata/core/session_dir.hpp"
-#include "strata/core/conversation_memory.hpp"
-#include "strata/core/progress.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
+#include "saguaro_qfn/core/conversation_memory.hpp"
+#include "saguaro_qfn/core/progress.hpp"
 
 #include <algorithm>
 #include <array>

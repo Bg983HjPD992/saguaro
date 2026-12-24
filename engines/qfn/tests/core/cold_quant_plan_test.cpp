@@ -1,7 +1,7 @@
-// S3 (c): the cold-quant residency plan (include/strata/core/cold_quant_plan.hpp) - hot experts keep the
+// S3 (c): the cold-quant residency plan (include/saguaro_qfn/core/cold_quant_plan.hpp) - hot experts keep the
 // pack's quant; when the budget is full the coldest taken resident is downgraded (it stays, smaller) to buy
 // the next one, and the plan never spends more KL than it is given. Header-only, CPU.
-#include "strata/core/cold_quant_plan.hpp"
+#include "saguaro_qfn/core/cold_quant_plan.hpp"
 
 #include <cstdio>
 #include <cstdlib>

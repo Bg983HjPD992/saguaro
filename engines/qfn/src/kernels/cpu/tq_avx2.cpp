@@ -10,7 +10,7 @@
 // Measured on Zen 5 (cycles per block, one token, AVX2): ~48 with this scheme; computing the states with byte
 // shuffles instead (VPSHUFB / VPSRLVD per 8 states) and moving them to GPRs or through memory was slower (60-80),
 // and ggml-cpu's AVX2 vec_dot for these types (agentionai llama.cpp, the same state table) takes about 2.3x as long.
-#include "strata/kernels/cpu/tq_cpu.hpp"
+#include "saguaro_qfn/kernels/cpu/tq_cpu.hpp"
 
 #include "tq_states.hpp"
 

@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <cuda_runtime.h>
 
-#include "maya/kernels/sampler.hpp"
+#include "saguaro/kernels/sampler.hpp"
 #include "ds4_logprobs.hpp"
 
 #include <vector>

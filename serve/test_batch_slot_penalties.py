@@ -43,10 +43,10 @@ class BatchSlotPenalties(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.verify = (ROOT / "engines/qfn/src/core/verify.cpp").read_text(encoding="utf-8")
-        cls.hpp = (ROOT / "engines/qfn/include/strata/core/verify.hpp").read_text(encoding="utf-8")
+        cls.hpp = (ROOT / "engines/qfn/include/saguaro_qfn/core/verify.hpp").read_text(encoding="utf-8")
         cls.gen = (ROOT / "engines/qfn/src/program/generate.cpp").read_text(encoding="utf-8")
-        # (int-14l: p4-unit-15 moved the admission parse to strata/serve/admission_parse.hpp)
-        cls.adm = (ROOT / "engines/qfn/include/strata/serve/admission_parse.hpp").read_text(encoding="utf-8")
+        # (int-14l: p4-unit-15 moved the admission parse to saguaro_qfn/serve/admission_parse.hpp)
+        cls.adm = (ROOT / "engines/qfn/include/saguaro_qfn/serve/admission_parse.hpp").read_text(encoding="utf-8")
 
     def test_sample_rows_counts_the_slots_own_window(self):
         """pin: the batch path no longer passes penalty_last_n = 0 - each row counts the slot's window, capped at

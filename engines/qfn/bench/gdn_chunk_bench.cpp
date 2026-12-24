@@ -7,8 +7,8 @@
 // relative difference it saw so a silent divergence cannot hide behind a speedup.
 //
 //   usage: gdn_chunk_bench [T ...]        (default 1024 4096 8192)
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/kernels.hpp"
 
 #include <cuda_runtime.h>
 

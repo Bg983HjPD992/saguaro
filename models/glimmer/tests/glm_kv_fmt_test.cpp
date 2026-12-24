@@ -6,7 +6,7 @@
 // the formula - the span rule, the /15, the 2^-24 floor, the rtne clamp, the nibble order, the metadata
 // placement - is re-derived here from the spec's text.
 #include "glimmer/kernels/glm_kv_fmt.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <cmath>
 #include <cstdint>

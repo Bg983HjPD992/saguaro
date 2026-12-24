@@ -29,7 +29,7 @@
 //         engines/qfn/src/core/session_log.cpp engines/qfn/src/core/conversation_file.cpp
 //         -o scratch/stop_save_backlog_test        (-Wno-missing-field-initializers: conversation_file.cpp's own)
 //     TMPDIR=scratch scratch/stop_save_backlog_test
-#include "strata/core/session_dir.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
 
 #include <atomic>
 #include <chrono>

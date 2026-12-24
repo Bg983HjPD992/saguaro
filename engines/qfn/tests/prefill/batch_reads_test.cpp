@@ -1,6 +1,6 @@
 // SAGUARO_BATCH_READS: how the prompt path's queue worker picks the prompts of one shared chunk and how many tokens each
 // gets (Prefill::plan_batch / batch_shares).  CPU only: no device is touched.
-#include "strata/prefill/prefill.hpp"
+#include "saguaro_qfn/prefill/prefill.hpp"
 
 #include <cstdio>
 #include <deque>

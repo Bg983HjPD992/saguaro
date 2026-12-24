@@ -5,14 +5,14 @@
 // experts' GEMMs of the prompt path take FP16 rows (an NVFP4 weight is exact in FP16).  docs/INKLING2.md has the model.
 //
 // Layouts: rows of tokens; a token's heads back to back ([T][H][D]); the K / V caches by position, [ctx][Hkv][D] F32.
-// CUDA, and AMD (HIP, Linux) through include/maya/hip_compat.
+// CUDA, and AMD (HIP, Linux) through include/saguaro/hip_compat.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <cuda_runtime.h>
 
-#include "maya/gpu_kernel.h"   // (MAYA_SHARED / MAYA_LAUNCH: a block's shared arrays and the launches)
+#include "saguaro/gpu_kernel.h"   // (MAYA_SHARED / MAYA_LAUNCH: a block's shared arrays and the launches)
 
 namespace ik2::k {
 

@@ -6,7 +6,7 @@
 //          -> kMIX (each role part: MixHdr, rows of the expert's own type, the MACaQ scales after the up part).
 #pragma once
 
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 #include "strata_pack.hpp"
 
 #include <map>

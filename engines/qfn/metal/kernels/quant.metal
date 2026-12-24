@@ -631,7 +631,7 @@ static inline float lane_sum(float v) {
 }
 
 // ---- Gyro: the block Hadamard rotation of the activations ------------------------------------------------------------
-// Hadamard-folded experts (docs/GYRO.md, include/strata/kernels/cpu/hadamard.hpp) take y = H (s * x) per block of 128
+// Hadamard-folded experts (docs/GYRO.md, include/saguaro_qfn/kernels/cpu/hadamard.hpp) take y = H (s * x) per block of 128
 // values (the normalized Sylvester-Walsh-Hadamard matrix, s = a +/-1 sign vector of the width) in place of x: the gate/up
 // input and the down input.  One thread per value, 128 threads a block, grid (width / 128, rows).  The butterflies run in
 // the CPU's order (len = 1, 2, 4, ...; lower element a + c, upper a - c), so the rotated floats are the CPU's and the

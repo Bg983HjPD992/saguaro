@@ -1,7 +1,7 @@
-// src/kernels/cuda/kv_q8.cu - see include/maya/kernels/kv_q8.hpp.
-#include "maya/kernels/kv_q8.hpp"
-#include "maya/kernels/f16_bits.hpp"
-#include "maya/kernels/q8_1_finite.hpp"
+// src/kernels/cuda/kv_q8.cu - see include/saguaro/kernels/kv_q8.hpp.
+#include "saguaro/kernels/kv_q8.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
 
 #include <cuda_runtime.h>
 

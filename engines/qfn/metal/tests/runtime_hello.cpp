@@ -5,9 +5,9 @@
 //      is live (each replay reads the buffers' current contents, as a CUDA graph does)
 //   3. host_device_pointer: a kernel writes a mapped host buffer that the host reads without a copy
 //   4. the cost of replaying a 1,000-dispatch window
-#include "strata/core/graph.hpp"
-#include "strata/gpu/metal.hpp"
-#include "strata/gpu/runtime.hpp"
+#include "saguaro_qfn/core/graph.hpp"
+#include "saguaro_qfn/gpu/metal.hpp"
+#include "saguaro_qfn/gpu/runtime.hpp"
 
 #include <chrono>
 #include <cstdio>

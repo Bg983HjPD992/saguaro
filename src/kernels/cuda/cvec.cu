@@ -1,5 +1,5 @@
-// src/kernels/cuda/cvec.cu - see include/maya/kernels/cvec.hpp.
-#include "maya/kernels/cvec.hpp"
+// src/kernels/cuda/cvec.cu - see include/saguaro/kernels/cvec.hpp.
+#include "saguaro/kernels/cvec.hpp"
 
 #include <cuda_runtime.h>
 

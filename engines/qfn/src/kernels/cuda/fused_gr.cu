@@ -1,17 +1,17 @@
-// src/kernels/cuda/fused_gr.cu - see include/strata/kernels/fused_gr.hpp.
+// src/kernels/cuda/fused_gr.cu - see include/saguaro_qfn/kernels/fused_gr.hpp.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: hc_p40 (was SAGUARO_HC_P40)
-#include "strata/core/kernel_geo.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/sm120_series.hpp"
-#include "strata/kernels/q8_1_finite.hpp"   // #606: q8_1_ds
-#include "strata/core/geometry.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: hc_p40 (was SAGUARO_HC_P40)
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/sm120_series.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"   // #606: q8_1_ds
+#include "saguaro_qfn/core/geometry.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 #include "s26_tsum.cuh"
 #include "q8_warp_load.cuh"
 

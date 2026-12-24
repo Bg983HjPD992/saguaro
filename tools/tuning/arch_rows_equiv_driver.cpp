@@ -23,8 +23,8 @@
 //
 // The driver calls only the *_default_env lookups - never the apply* functions (they set the
 // environment and print) - so it has no side effects beyond stdout.
-#include "strata/core/nv_defaults.hpp"
-#include "strata/core/arch_defaults.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
+#include "saguaro_qfn/core/arch_defaults.hpp"
 #include "ds4_arch_defaults.hpp"
 
 #include <cstdio>

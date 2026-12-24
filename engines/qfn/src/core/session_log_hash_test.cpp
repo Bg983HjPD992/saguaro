@@ -12,7 +12,7 @@
 // compared against the file's bytes instead of hashed - equal, it keeps the file's hash and stays where it is -
 // so a re-read turn hashes only what is new or moved (not the recaptured cells the file holds) and an unchanged
 // turn hashes nothing.  CPU only.
-#include "strata/core/session_log.hpp"
+#include "saguaro_qfn/core/session_log.hpp"
 
 #include <chrono>
 #include <cstdio>

@@ -11,7 +11,7 @@
 //   split  (Qwen4ChatEncoder.encode): the header + tools turn AND the client's system turn are two leading
 //     system turns, so the root moves past both, to the boundary that opens the user turn, and the client's
 //     system prompt is covered by the root instead of being re-read by every new chat.
-#include "strata/program/root_boundary.hpp"
+#include "saguaro_qfn/program/root_boundary.hpp"
 
 #include <cstdint>
 #include <cstdio>

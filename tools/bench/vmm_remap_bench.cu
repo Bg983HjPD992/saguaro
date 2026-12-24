@@ -1,6 +1,6 @@
 // tools/bench/vmm_remap_bench.cu - the P2.5 remap-binding micro-benchmark (ref/ARCH-saguaro.md section 20, risk
 // R3; ref/CARD-TESTS.md CB0).  One source for CUDA and HIP: a CUDA build includes <cuda.h> + <cuda_runtime.h>,
-// a HIP build (-DMAYA_USE_HIP=1, include/maya on the path) goes through include/maya/hip_compat/cuda_runtime.h,
+// a HIP build (-DMAYA_USE_HIP=1, include/saguaro on the path) goes through include/saguaro/hip_compat/cuda_runtime.h,
 // which maps every cuda* name below; the virtual-memory layer itself is the engines' proven shape (src/ling/
 // ling_vmm.hpp, src/ik2/ik2_vmm.hpp): driver entry points resolved by name on CUDA (no libcuda link), ROCm's
 // own hipMem* API on HIP, one allocation per granule with the handle held until the release, the reservation
@@ -49,12 +49,12 @@
 //
 //   nvcc  -O3 -std=c++20 -arch=sm_75 -pthread -Iengines/qfn/include -Iruntime/mem/include \
 //         -o vmm_remap_bench tools/bench/vmm_remap_bench.cu engines/qfn/src/core/vmm.cpp   (mangonel)
-//   hipcc -O3 -std=c++20 --offload-arch=gfx1201 -DMAYA_USE_HIP=1 -DSAGUARO_USE_HIP=1 -Iinclude/maya \
-//         -Iinclude/maya/hip_compat -Iengines/qfn/include -Iruntime/mem/include -pthread \
+//   hipcc -O3 -std=c++20 --offload-arch=gfx1201 -DMAYA_USE_HIP=1 -DSAGUARO_USE_HIP=1 -Iinclude/saguaro \
+//         -Iinclude/saguaro/hip_compat -Iengines/qfn/include -Iruntime/mem/include -pthread \
 //         -o vmm_remap_bench tools/bench/vmm_remap_bench.cu engines/qfn/src/core/vmm.cpp    (mortar)
 
 #if defined(MAYA_USE_HIP)
-#include "hip_compat/cuda_runtime.h"   // -Iinclude/maya: the AMD build's shim (maps every cuda* name used here)
+#include "hip_compat/cuda_runtime.h"   // -Iinclude/saguaro: the AMD build's shim (maps every cuda* name used here)
 #else
 #include <cuda.h>
 #include <cuda_runtime.h>

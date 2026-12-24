@@ -43,21 +43,21 @@
 #include "ds4_serve_wire.hpp"
 #include "ds4_sfx_skip.hpp"
 #include "ds4_watchdog.hpp"
-#include "maya/platform/saguaro_env.hpp"
+#include "saguaro/platform/saguaro_env.hpp"
 using maya::platform::saguaro_env;
-#include "maya/core/vram_mark.hpp"
-#include "maya/platform/idle_gate.hpp"
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/restore.hpp"
-#include "maya/program/session_cap.hpp"
-#include "maya/program/bg_writer.hpp"
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
-#include "maya/program/vram_live.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/read_layers.hpp"
-#include "maya/spec/draft_policy.hpp"
-#include "maya/spec/suffix_drafter.hpp"
+#include "saguaro/core/vram_mark.hpp"
+#include "saguaro/platform/idle_gate.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/restore.hpp"
+#include "saguaro/program/session_cap.hpp"
+#include "saguaro/program/bg_writer.hpp"
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/program/vram_live.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/read_layers.hpp"
+#include "saguaro/spec/draft_policy.hpp"
+#include "saguaro/spec/suffix_drafter.hpp"
 
 #include <cuda_profiler_api.h>
 
@@ -421,7 +421,7 @@ float dspark_cum_default() {
 
 // Prompt lookup beside DSpark (the suffix drafter: the tokens that followed an earlier repeat of the context - code
 // edits, quoted text, a list that comes back): a round whose lookup proposal starts with DSpark's first draft verifies
-// the lookup's tokens instead where the draft policy (maya/spec/draft_policy.hpp) expects more committed tokens a
+// the lookup's tokens instead where the draft policy (saguaro/spec/draft_policy.hpp) expects more committed tokens a
 // millisecond from them - from this PC's round times by window size and the lookup drafts' acceptance, both measured
 // as it decodes - so a lookup window may run past DSpark's block, up to verify_max().  Only which drafts are verified
 // changes: verify() keeps a draft the drafter did not draw with probability p(d) (q a point at it), so every token is
@@ -486,7 +486,7 @@ RoundLog& round_log() {
 
 // DS4_DRAFT_COST=1 (SAGUARO_DS4_DRAFT_COST): DSpark's window by what a verified row costs on this PC, in place of the
 // fixed cut on the product of the confidences (SAGUARO_DS4_DSPARK_CUM) - the cost-aware window of
-// maya/spec/draft_policy.hpp.  Under the floor on each draft's own confidence (dspark_conf), a request alone verifies
+// saguaro/spec/draft_policy.hpp.  Under the floor on each draft's own confidence (dspark_conf), a request alone verifies
 // the drafts that commit the most tokens a millisecond at the measured round time of its window's rows; with
 // --parallel the windows of a step are planned together at the measured time of a step of that many requests by its
 // rows in all, so a request's extra rows are charged for the time they add to the others' tokens too, and a request
@@ -1018,7 +1018,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // PLAN-vram-live: DS4_ELASTIC_CONV: the conversations take the pool's backed room and the coldest expert slots as
     // they grow and give them back when they end - the Monitor's map follows: a card whose bookkeeping moved re-prints
     // its VRAM lines (dirty a card at most every SAGUARO_VRAM_REPORT_S s, every card every 60 s; the beat thread is
-    // outside every request's path, like the watchdog above; maya/program/vram_live.hpp).
+    // outside every request's path, like the watchdog above; saguaro/program/vram_live.hpp).
     if (maya::program::vram_report_s() > 0) {
         static maya::program::VramLive vram_live;   // (the beat thread below owns it for the process)
         maya::program::VramLive::beat([&m, print_vram_lines] {
@@ -1038,7 +1038,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // not match its file, or unused for SAGUARO_DS4_SLOT_DAYS (7) days, is removed at start.  SAGUARO_DS4_SLOT_CAP (4) is
     // the conversations kept in RAM; past it the least recently used is written to the folder and read back from there
     // (RAM first, the folder past the cap), and the engine's end writes the ones in RAM to the folder, so the next run
-    // reads on from them.  (bl11: the folder write goes to a background writer - include/maya/program/bg_writer.hpp,
+    // reads on from them.  (bl11: the folder write goes to a background writer - include/saguaro/program/bg_writer.hpp,
     // one per engine - not the serve thread: the slot keeps its RAM copy, counted in RAM until the write's result is
     // drained at the top of each request and after each slot_put; a slot whose write is in flight is never
     // resubmitted, and a take or a drop claims its key first so a conversation taken back is never written.
@@ -1176,7 +1176,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
     // what is in them.  Every change to the RAM slots publishes here, so the beat re-prints on a park or a drop.
     // (bl11: a writing slot's copy still counts - the writer holds it until its result is drained)
     const auto slot_publish = [&]() { m.set_parked_bytes(slot_table.ram_bytes()); };
-    // saved conversations' disk reads off the serve thread (maya/program/restore.hpp, QFN's SessionDir read
+    // saved conversations' disk reads off the serve thread (saguaro/program/restore.hpp, QFN's SessionDir read
     // ported): a request waits for its own read, the others go on; slot_load's copy into the model stays here
     maya::restore::Restores restores;
     const auto slot_drop = [&](size_t i) {

@@ -14,7 +14,7 @@
 //   1. mtpw_front / mtpw_back: the rows through the parts and the head (a group's front can run while another
 //      group's back does: the split's GPUs work on different groups, as with the plain batched rows);
 //   2. mtpw_picks: the picks; the host keeps each window's rows up to the first draft that differs from what was
-//      written before it (maya/core/mtp_rows.hpp) - the kept rows' picks are the tokens written;
+//      written before it (saguaro/core/mtp_rows.hpp) - the kept rows' picks are the tokens written;
 //   3. mtpw_commit: where a window kept fewer rows than it had, every part's recurrent states (KDA S and conv
 //      history) go back to the copy taken before the window and the kept rows are replayed from their inputs (kept
 //      by the forward pass); the positions become the window's start + kept rows.  The DSA caches' rows past that are
@@ -33,8 +33,8 @@
 // NextN cache rows' embeddings (last part); on the last part the rows' trunk hidden states and a draft chain's state.
 #include "glm_rows_state.hpp"
 
-#include "maya/core/mtp_rows.hpp"
-#include "maya/kernels/sampler.hpp"
+#include "saguaro/core/mtp_rows.hpp"
+#include "saguaro/kernels/sampler.hpp"
 
 #include "ggml.h"
 

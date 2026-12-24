@@ -1,15 +1,15 @@
-// src/prefill/gemm.cu - see include/strata/prefill/gemm.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_settings.hpp"   // env-reads-1313-settings: prefill_mmq_skip / sm61_dense_mmq / sm61_dense_mmq_skip read the store
-#include "strata/prefill/gemm.hpp"
-#include "strata/prefill/gemm_autotune.hpp"
-#include "strata/kernels/dequant_bf16.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/program/repeatable.hpp"
-#include "strata/prefill/mmq_dense_skip.hpp"
+// src/prefill/gemm.cu - see include/saguaro_qfn/prefill/gemm.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // env-reads-1313-settings: prefill_mmq_skip / sm61_dense_mmq / sm61_dense_mmq_skip read the store
+#include "saguaro_qfn/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/gemm_autotune.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/program/repeatable.hpp"
+#include "saguaro_qfn/prefill/mmq_dense_skip.hpp"
 #if defined(SAGUARO_PREFILL_MMQ) && (defined(__HIPCC__) || defined(SAGUARO_PRE75_BUILD))
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 #endif
 
 #ifdef SAGUARO_USE_HIP

@@ -18,10 +18,10 @@
 // It also checks the STATE LAYOUT, which is the one place these kernels intentionally differ from the
 // reference: (S, h_v, S) with j fastest instead of (S, S, h_v).  A layout mix-up is silent, so the state is
 // filled with a value that encodes its own coordinates.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/gdn.hpp"
-#include "strata/kernels/fused_gdn.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/gdn.hpp"
+#include "saguaro_qfn/kernels/fused_gdn.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>
 

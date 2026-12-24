@@ -7,7 +7,7 @@
 // clean-room implementation inspired by BasinKV (Zellige AI, Apache-2.0) and OasisKV (Xiao, Cho,
 // et al., arXiv:2608.08097, 2026).  The one rename this port makes beyond the header: upstream's
 // STRATA_USE_HIP guard is this tree's SAGUARO_USE_HIP (cmake/hip_backend.cmake defines it).
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "basinkv.hpp"
 
 #include <cuda_fp16.h>

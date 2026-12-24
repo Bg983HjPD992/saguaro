@@ -2,8 +2,8 @@
 // kernels, from the engine's own folder - once, for the first model format that asks for it (moe_mmq.cu's supported()),
 // which the engine does before it sizes the expert cache (src/program/generate.cpp).  Without the library, or with an
 // interface of another version, the K-quants keep the FP16 prompt path and the engine says so once.
-#include "strata/prefill/mmq_kq_abi.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/prefill/mmq_kq_abi.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include <cuda_runtime.h>
 

@@ -1,5 +1,5 @@
 // The elastic slot sessions' arithmetic (slot_sizing.hpp): layout at chunk boundaries, units and chunks per context.
-#include "strata/core/slot_sizing.hpp"
+#include "saguaro_qfn/core/slot_sizing.hpp"
 
 #include <cstdio>
 

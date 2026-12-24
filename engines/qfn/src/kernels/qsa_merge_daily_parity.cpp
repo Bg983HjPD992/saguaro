@@ -24,11 +24,11 @@
 //
 //   qsa_merge_daily_parity [--device N]           the sweep; exit 0 when every case is bit-identical (77: no GPU)
 //   qsa_merge_daily_parity [--device N] --bench   plus each merge's time per call at target/drafter caps2051/32768
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
 
 #include <cuda_runtime.h>
 

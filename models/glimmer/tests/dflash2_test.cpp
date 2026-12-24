@@ -7,7 +7,7 @@
 // dflash2_fixture_test.cpp, GL0.7's steps 2-4.
 #include "glimmer/kernels/dflash2.hpp"
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <cstdio>

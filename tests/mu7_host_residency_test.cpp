@@ -1,6 +1,6 @@
 // tests/mu7_host_residency_test.cpp - MU-7 (ref/DESIGN-metal-unify.md P4 item 4; ref/PLAN-migration.md P4 item 4):
 // the shared host's "weights mapped, own residency" branches, driven on gpu::fake.  No GPU, no card: the fake IS
-// the device, and the test runs the SAME code the host runs - strata/core/host_residency.hpp's carve_session_state
+// the device, and the test runs the SAME code the host runs - saguaro_qfn/core/host_residency.hpp's carve_session_state
 // and alloc_weight_upload_staging - so what is checked here is what generate.cpp / weights.cpp call.
 //
 //   The declaration SET  (spec.weights_mapped_own_residency = true):  no device carve (the session-state carve
@@ -19,8 +19,8 @@
 
 #include "gpu_fake.hpp"
 
-#include "strata/core/host_residency.hpp"   // the branches under test (carve_session_state, alloc_weight_upload_staging)
-#include "strata/core/model_spec.hpp"       // ModelSpec: the declaration's seat
+#include "saguaro_qfn/core/host_residency.hpp"   // the branches under test (carve_session_state, alloc_weight_upload_staging)
+#include "saguaro_qfn/core/model_spec.hpp"       // ModelSpec: the declaration's seat
 
 #include <cstdio>
 #include <cstdlib>

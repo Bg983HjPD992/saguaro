@@ -14,8 +14,8 @@
 // the pre-fix grow (cudaFree) blocking, --grow an unreserved grow, --lazy a first-use module load under
 // CUDA_MODULE_LOADING=LAZY blocking (the engine loads every module at start; T4, CUDA 13.1).
 // Exit 0 pass, 1 fail, 77 skip (a card whose BF16 products take no conversion buffer).
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 
 #include <cuda_runtime.h>
 

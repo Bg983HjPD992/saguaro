@@ -5,7 +5,7 @@
 //   2. the regression that matters: a fake read of many pieces with a VLEND arriving mid-read - with this rule the
 //      VLENT lands within ONE piece of the arrival and the step runs once; with the old rule (a read owns CUDA0 until
 //      it ends, its settles never reaching the step) the VLENT never lands during the read at all.
-#include "strata/program/vlen_preempt.hpp"
+#include "saguaro_qfn/program/vlen_preempt.hpp"
 
 #include <cstdio>
 

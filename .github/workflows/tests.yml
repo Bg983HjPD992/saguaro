@@ -38,7 +38,7 @@ jobs:
       # here (the report of coverage and the pending list goes to the run log)
       - name: Spec trace - rule coverage and spec.lock (CPU only)
         run: '"$RUNNER_TEMP/venv/bin/python" tools/spec/trace.py --check'
-      - name: The AMD build's CUDA names all mapped (include/maya/hip_compat)
+      - name: The AMD build's CUDA names all mapped (include/saguaro/hip_compat)
         run: '"$RUNNER_TEMP/venv/bin/python" tools/check_hip_compat.py'
       # (the Pascal tier's other half of the same reading: no runner can build CUDA for sm_61, so 1.2.5's unguarded
       #  __nanosleep in saguaro-ik2 reaches a release - tools/check_pre75.py reads the sources instead)

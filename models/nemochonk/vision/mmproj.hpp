@@ -4,7 +4,7 @@
 // (Pixtral, 30 layers) 1.67 B, 3.34 GB BF16, separate mmproj GGUF"; section 7's N1.7 lists ggml-org's mmproj as one
 // of setup's published primaries).  It is a CLIP file: general.architecture "clip", the vision encoder's geometry
 // under clip.vision.*, and the tower's tensors under vision_encoder.* / patch_merger.* / vision_language_adapter.*.
-// This header reads it with the tree's own GGUF reader (maya/artifact/gguf_reader.hpp - the one the family's loader
+// This header reads it with the tree's own GGUF reader (saguaro/artifact/gguf_reader.hpp - the one the family's loader
 // uses, mmap, no ggml dependency) and fills pixtral.hpp's Weights.
 //
 // WHAT IS READ AS PUBLISHED, NOTHING RE-QUANTISED.  Only the two types the file carries are accepted: F32 and
@@ -22,7 +22,7 @@
 // The sidecar expert index and the trunk's two name maps are N0.2's, not this file's.
 #pragma once
 
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 #include "nemochonk/vision/pixtral.hpp"
 
 #include <cstring>

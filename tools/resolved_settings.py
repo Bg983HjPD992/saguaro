@@ -57,8 +57,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 DRIVER_SRC = r"""
 // resolved_settings.py's dump driver: the tree's own lookups, one arch, three tables.
-#include "strata/core/nv_defaults.hpp"
-#include "strata/core/arch_defaults.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
+#include "saguaro_qfn/core/arch_defaults.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -217,7 +217,7 @@ def _shim_keys(tree: Path) -> list[str]:
     """The old-form shim's keys (settings_file.hpp's legacy_env_settings), empty when the tree has no
     shim.  The names are built at runtime ("SAGUARO_" + upper), so the parse looks for the quoted keys
     the shim's own reads name."""
-    header = tree / "engines/qfn/include/strata/core/settings_file.hpp"
+    header = tree / "engines/qfn/include/saguaro_qfn/core/settings_file.hpp"
     if not header.is_file():
         return []
     text = header.read_text(encoding="utf-8", errors="replace")

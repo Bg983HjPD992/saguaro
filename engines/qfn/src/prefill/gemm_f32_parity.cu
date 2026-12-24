@@ -11,9 +11,9 @@
 // to 8192, every T of 7000-7100 and around the powers of two, 8192; --quick: every 251st T; --full: every T.
 // --bench prints both times for a few T.  Exit 0: every output bitwise equal (or the route is not built here: not
 // the experimental CUDA 12 engine).
-#include "strata/core/mem_route.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

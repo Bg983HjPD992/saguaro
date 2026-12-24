@@ -9,10 +9,10 @@
 // list names for a text request.
 //
 // Pure decisions on plain figures: no device, no engine, no environment.
-#include "strata/program/admit_pics.hpp"
+#include "saguaro_qfn/program/admit_pics.hpp"
 
-#include "strata/core/conversation_cache.hpp"   // strata::core::ConversationImageKey (a picture: its place, its key)
-#include "strata/program/admit_reuse.hpp"       // the slot admission's own decision, on both rules
+#include "saguaro_qfn/core/conversation_cache.hpp"   // strata::core::ConversationImageKey (a picture: its place, its key)
+#include "saguaro_qfn/program/admit_reuse.hpp"       // the slot admission's own decision, on both rules
 
 #include <cstdio>
 #include <cstdlib>

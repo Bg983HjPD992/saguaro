@@ -1,13 +1,13 @@
-// src/kernels/cuda/qsa_select.cu - see include/strata/kernels/qsa_select.hpp.
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: scores_p40.cuh / topk_p40.cuh read the store (global scope: the .cuh files are included inside namespaces)
-#include "strata/core/emulate.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/kernel_geo.hpp"
+// src/kernels/cuda/qsa_select.cu - see include/saguaro_qfn/kernels/qsa_select.hpp.
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: scores_p40.cuh / topk_p40.cuh read the store (global scope: the .cuh files are included inside namespaces)
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 #include <cstdlib>
 #include <cstring>
-#include "strata/kernels/qsa_select.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/core/image_arch.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/image_arch.hpp"
 
 #include <cuda_runtime.h>
 #if !defined(__HIPCC__)
@@ -15,7 +15,7 @@
 #endif
 // SAGUARO_IDX_FP16: the stored keys are widened with f16_bits.hpp's exact converter - this file carries no
 // cuda_fp16.h under HIP, and the tree's converter is the one round 193's wrong-bits finding blessed.
-#include "strata/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -2551,7 +2551,7 @@ bool qsa_block_scores_tc(const float* pooled, const float* dead, const float* q_
             return block_scores_simt(pooled, dead, q_idx, steps, nq, max_blocks, reach, scores, (cudaStream_t) stream,
                                      false);
         }
-        // The loaded image must be built for sm_80+ (strata/core/image_arch.hpp): a build whose newest code is
+        // The loaded image must be built for sm_80+ (saguaro_qfn/core/image_arch.hpp): a build whose newest code is
         // older JIT-compiles its PTX on this card, whose copy of this kernel is a trap (the __CUDA_ARCH__ < 800
         // body) - "unspecified launch failure" before the first token (RTX 3070 / sm_86, Windows).  The function's
         // PTX / binary versions say which image the device runs; without sm_80 code the caller's warp kernel scores.

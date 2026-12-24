@@ -1,6 +1,6 @@
 // CPU-only task partition parity. Optional real expert: pool_tasks_test GU_TYPE DOWN_TYPE BLOB_FILE
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 #include "ggml.h"
 
 #include <algorithm>

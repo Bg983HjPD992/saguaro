@@ -1,9 +1,9 @@
-// tests/glm_lookup_test.cpp - SAGUARO_GLM_LOOKUP (include/maya/core/glm_lookup.hpp): the lookup's history with
+// tests/glm_lookup_test.cpp - SAGUARO_GLM_LOOKUP (include/saguaro/core/glm_lookup.hpp): the lookup's history with
 // pictures, the index kept across requests, the choice between the drafter's block and the lookup's run, and
 // decode_dflash's round rule replayed on the host (a draft stands only when it is the token the model picks): the
 // same tokens with and without the lookup, fewer rounds where the answer repeats the prompt.  No GPU.
 //   g++ -std=c++17 -O2 -Iinclude tests/glm_lookup_test.cpp src/spec/suffix_drafter.cpp -o glm_lookup_test
-#include "maya/core/glm_lookup.hpp"
+#include "saguaro/core/glm_lookup.hpp"
 
 #include <cstdio>
 #include <cstring>

@@ -1,4 +1,4 @@
-// src/kernels/cuda/exl3.cu - the EXL3 device kernels (the format: include/maya/kernels/exl3.hpp).
+// src/kernels/cuda/exl3.cu - the EXL3 device kernels (the format: include/saguaro/kernels/exl3.hpp).
 //
 // The codebooks and the trellis window arithmetic follow exllamav3 (MIT, turboderp - exllamav3_ext/quant/
 // codebook.cuh, exl3_dq.cuh, hadamard_inner.cuh), and so does decoding a tile straight into tensor-core fragments
@@ -17,7 +17,7 @@
 // NVIDIA GPUs before sm_80 (V100, T4, RTX 20) decode with v1.1.8's kernels instead (exl3_legacy.cu, use_legacy
 // below): this file's CUDA-core fallback was slower there (a V100 with EXL3-3.05bpw: decode 4.9 -> 4.4 tok/s).  The
 // prompt path below is this file's on every GPU.
-#include "maya/kernels/exl3.hpp"
+#include "saguaro/kernels/exl3.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -27,7 +27,7 @@
 #if defined(MAYA_USE_HIP)
 #include "exl3_hip_scalar.hpp"
 #endif
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #include <algorithm>
 #include <atomic>

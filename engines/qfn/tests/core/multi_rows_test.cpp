@@ -1,6 +1,6 @@
-// S3 (d): counting the multi-token CPU-lane jobs (include/strata/core/multi_rows.hpp) - the 2+-row steps'
+// S3 (d): counting the multi-token CPU-lane jobs (include/saguaro_qfn/core/multi_rows.hpp) - the 2+-row steps'
 // blob reads saved. Header-only, CPU.
-#include "strata/core/multi_rows.hpp"
+#include "saguaro_qfn/core/multi_rows.hpp"
 
 #include <cstdio>
 #include <cstdlib>

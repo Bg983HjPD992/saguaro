@@ -1,8 +1,8 @@
 """tools/check_win_macros.py - the Windows build must compile: no identifier may be a Windows SDK macro word.
 
 GitHub #31 (v1.3.13): the Windows CUDA 12.8 / sm_61 / clang-cl build stopped on six errors - `far`
-(engines/qfn/include/strata/core/read_backing.hpp) and `small`
-(engines/qfn/include/strata/program/admit_first.hpp): windef.h defines `far` / `near`, rpcndr.h defines
+(engines/qfn/include/saguaro_qfn/core/read_backing.hpp) and `small`
+(engines/qfn/include/saguaro_qfn/program/admit_first.hpp): windef.h defines `far` / `near`, rpcndr.h defines
 `#define small char`, and a Windows TU that has seen windows.h before those headers replaces every use of the
 macro word with the macro's body - `size_t far = 0` becomes `size_t = 0`.  The identifiers are renamed
 (1.3.14 / 1.4); this check is the guard so the collision cannot come back.

@@ -19,7 +19,7 @@
 // kernel-vs-spec question (qsa_prompt_attn_parity carries that on the card, A/B-ing SAGUARO_PA_Q4_PREFETCH;
 // this test's baseline is the gather that ships today).
 
-#include "strata/kernels/q4_win.hpp"
+#include "saguaro_qfn/kernels/q4_win.hpp"
 
 #include <cstdint>
 #include <cstdio>

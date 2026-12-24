@@ -2,7 +2,7 @@
 // since K1 (SAGUARO_SM75_STACK=0 turns it off), sm_61's holds the two measured Pascal rows, the staged / decode-once
 // expert family and issue #16's grouped dp4a expert kernel (its off switch is SAGUARO_SM61_DEFAULTS=0;
 // tools/card_tests/p40_sweep.sh fills the rest).
-#include "strata/core/nv_defaults.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
 
 #include <cstdio>
 #include <cstdlib>

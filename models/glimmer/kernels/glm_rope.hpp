@@ -20,7 +20,7 @@
 // every geometry this tree carries (64 tiny, 128 real), so a warp's lanes take pairs lane, lane+32, ...
 #pragma once
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <cstdint>

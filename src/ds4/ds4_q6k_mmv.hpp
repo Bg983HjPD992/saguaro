@@ -18,7 +18,7 @@
 // inside the matrix's allocation.
 #pragma once
 
-#include <maya/kernels/f16_bits.hpp>   // (f32_from_f16: the F16 block scale to F32, host and device, exact)
+#include <saguaro/kernels/f16_bits.hpp>   // (f32_from_f16: the F16 block scale to F32, host and device, exact)
 
 #include <cmath>
 #include <cstdint>

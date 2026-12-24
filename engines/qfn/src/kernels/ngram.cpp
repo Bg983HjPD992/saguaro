@@ -1,12 +1,12 @@
 // src/kernels/ngram.cpp - P2.S4: the PLE n-gram hash and the IQ4_NL table read.
 //
-// See include/strata/kernels/ngram.hpp for the semantics, the rival readings, and the note on MADV_RANDOM.
-#include "strata/kernels/ngram.hpp"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/artifact/dequant.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/ngram/ple_reader.hpp"
-#include "strata/platform/memory.hpp"
+// See include/saguaro_qfn/kernels/ngram.hpp for the semantics, the rival readings, and the note on MADV_RANDOM.
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/artifact/dequant.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/ngram/ple_reader.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
 
 #include <cerrno>
 #include <cmath>

@@ -21,7 +21,7 @@ The trees, wider than tools/check_env_ban.py's C++ half on purpose - the tree ca
          STRATA_* are build options (-DSTRATA_X=...), not env reads, and out of scope.
 
 Read shapes (C++), per literal occurrence, in this order:
-  R1  saguaro_env("X")                       reads SAGUARO_X (include/maya/platform/saguaro_env.hpp; a short
+  R1  saguaro_env("X")                       reads SAGUARO_X (include/saguaro/platform/saguaro_env.hpp; a short
                                              name, so it is a name generator, not a literal match)
   R2  (std::)?getenv("SAGUARO_X")
   R3  (std::)?getenv(("SAGUARO_X" + expr).c_str())   a built name: the per-device suffix's base
@@ -275,13 +275,13 @@ NONREADS = {
     ("engines/qfn/src/core/nv_defaults.cpp", "SAGUARO_SM60_PERF"):
         "load-line message naming the off switch (:129); the read is off() at :57",
     # reason strings: the log line names the switch that keeps a mode off
-    ("engines/qfn/include/strata/program/batch_read.hpp", "SAGUARO_PREFILL_HELP"):
+    ("engines/qfn/include/saguaro_qfn/program/batch_read.hpp", "SAGUARO_PREFILL_HELP"):
         "reason string (concurrent_read_off names the switch; the read is generate.cpp:15905's env_on)",
-    ("engines/qfn/include/strata/program/batch_read.hpp", "SAGUARO_SPLIT_MTP_BATCH"):
+    ("engines/qfn/include/saguaro_qfn/program/batch_read.hpp", "SAGUARO_SPLIT_MTP_BATCH"):
         "reason string (the read is generate.cpp:15906's env_on)",
-    ("engines/qfn/include/strata/program/batch_read.hpp", "SAGUARO_FS_SLOTS"):
+    ("engines/qfn/include/saguaro_qfn/program/batch_read.hpp", "SAGUARO_FS_SLOTS"):
         "reason string (the read is generate.cpp:15907's env_on)",
-    ("engines/qfn/include/strata/program/short_reads.hpp", "SAGUARO_RAM_ADAPT"):
+    ("engines/qfn/include/saguaro_qfn/program/short_reads.hpp", "SAGUARO_RAM_ADAPT"):
         "reason string (lazy_off names the switch)",
     ("engines/qfn/src/program/generate.cpp", "SAGUARO_SSD_GBPS"):
         "a why-string (:2176), not a read",
@@ -319,9 +319,9 @@ NONREADS = {
     ("src/program/generate.cpp", "SAGUARO_GLM_SLOT_GB"):
         "Folder Options' log name (:1600); the read is the getenv at :1453",
     # message strings naming a setting (the reads are the getenvs cited)
-    ("include/maya/program/exit_save.hpp", "SAGUARO_EXIT_SAVE_S"):
+    ("include/saguaro/program/exit_save.hpp", "SAGUARO_EXIT_SAVE_S"):
         "a message string naming the override (:100); the read is the getenv at :86",
-    ("include/maya/program/session_cap.hpp", "SAGUARO_SESSION_KEEP_FREE_GB"):
+    ("include/saguaro/program/session_cap.hpp", "SAGUARO_SESSION_KEEP_FREE_GB"):
         "a message string naming the knob (:56); the read is the getenv at :157",
     ("tests/env_report_test.cpp", "SAGUARO_GLM_RAM_GB"):
         "a fixture string in an expect() case (:41); the name is the report's prefix test, not a read here",
@@ -394,7 +394,7 @@ MS_NONREADS = {
     ("tools/test_rename_upstream.py", "MAYA_QFN_NEW_THING"): "a synthetic C++ fixture source string",
     ("src/prefill/hipblaslt_tuning.hpp", "MAYA_HIPBLASLT_TUNING_V1"):
         "a tuning file's format magic (:47), not an env name",
-    ("engines/qfn/include/strata/prefill/gemm_autotune.hpp", "STRATA_GEMM_AUTOTUNE_V1"):
+    ("engines/qfn/include/saguaro_qfn/prefill/gemm_autotune.hpp", "STRATA_GEMM_AUTOTUNE_V1"):
         "a tuning table's format magic (:79), not an env name",
     ("engines/qfn/src/prefill/hipblaslt_tuning.hpp", "STRATA_HIPBLASLT_TUNING_V1"):
         "a tuning file's format magic (:53), not an env name",

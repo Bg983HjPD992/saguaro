@@ -16,7 +16,7 @@
 // a += b * c into an FMA where this mirror does not): src/kernels/sm61_expert_grp_parity.cpp is the device's
 // own bitwise gate against the per-entry kernels.
 //
-// Every product is also checked against an fp64 oracle - strata's own dequantizers (strata/artifact/
+// Every product is also checked against an fp64 oracle - strata's own dequantizers (saguaro_qfn/artifact/
 // dequant.hpp, transcribed from ggml) for the weights, the activations' int8 codes times their block scale
 // (strata::fp16_to_fp32, the same conversion the device's __low2float / __half2float perform) - within 1e-4 of
 // the SUM OF THE ABSOLUTE TERMS (the device chain's fp32 roundings scale with that, not with the signed sum,
@@ -46,7 +46,7 @@
 #define GGML_COMMON_IMPL_CPP
 #include "ggml-common.h"
 
-#include "strata/artifact/dequant.hpp"
+#include "saguaro_qfn/artifact/dequant.hpp"
 
 namespace {
 

@@ -5,7 +5,7 @@
 // Teacher-forces token ids 1..n (streaming, one forward per token) through the pack-backed
 // runner and writes the (T, vocab) float32 logits.  The cross-check is llama.cpp on the same
 // GGUF (llm_logits_dump) - docs/GLM5-FLASH.md §9.
-#include "maya/core/glm_model.hpp"
+#include "saguaro/core/glm_model.hpp"
 
 #include <algorithm>
 #include <chrono>

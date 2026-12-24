@@ -4,7 +4,7 @@ non-QFN engines, replayed per engine through the rate code.
 QFN prints RHB beats several times a second during a prompt read and the server turns them into the live
 per-second read rate; GLM, DS4/ERNIE, MM3, Hy4, IK2 and Ling printed progress only per chunk (or not at all), so
 the web graph showed bursts for them.  Each engine's chunk loop now prints the same beat (the shared helper,
-include/maya/program/read_beat.hpp), and serve/server.py's StrataEngine parses it (_rhb) into Service._note_hb.
+include/saguaro/program/read_beat.hpp), and serve/server.py's StrataEngine parses it (_rhb) into Service._note_hb.
 
 A synthetic beat stream per engine - the exact line shapes that engine's wiring prints (the mid-run callback's
 pos0=-1 chunk=0, the chunk loop's named unit) - driven through the REAL driver parse (StrataEngine's RHB branches

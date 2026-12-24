@@ -1,7 +1,7 @@
 // src/kernels/cpu/glimmer_prefill.cpp - the shared attention-PREFILL kernels' CPU backend (GL0.3b): the
 // same API and the same mask / view contract as src/kernels/cuda/glimmer_prefill.cu, run as plain host
 // loops.  This is the backend the parity tests run and the one a build without CUDA / HIP gets; the API's
-// contracts live in include/maya/kernels/glimmer_prefill.hpp.
+// contracts live in include/saguaro/kernels/glimmer_prefill.hpp.
 //
 // The op order is tools/glimmer/ref.py's, which the tiny goldens hold (the 1e-5 bar): the score is the f64
 // dot of the f32 q and the record's value (read per the format, glm_kv_load) times the f32 scale
@@ -12,7 +12,7 @@
 // p - k < window (llama_hparams::is_masked_swa); window == 0 is the global layers' causal-only case.
 // The valid range is therefore [k_lo, p] with k_lo = window > 0 ? max(0, p - window + 1) : 0, which always
 // contains p itself - a prefill query is never empty.
-#include "maya/kernels/glimmer_prefill.hpp"
+#include "saguaro/kernels/glimmer_prefill.hpp"
 
 #include <cmath>
 #include <cstring>

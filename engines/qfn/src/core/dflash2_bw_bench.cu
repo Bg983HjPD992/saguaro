@@ -1,5 +1,5 @@
 // read-bandwidth probe: sum of a 256 MB buffer with float4 loads, a few launch shapes
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <cstdio>
 #include <cuda_runtime.h>
 __global__ void rd(const float4* __restrict__ p, size_t n, float* out) {

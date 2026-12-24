@@ -1,7 +1,7 @@
 // bench/micro/park_copy_bench.cpp - X3 (12-03): the QFN conversation RESTORE's host copy, reproduced off the
 // engine: one parked image of `--layers` K/V states, each part split into the engine's 16 MiB segments
 // (ConversationBuffer), copied into contiguous pinned-pool stand-ins through the engine's own worker
-// (strata/core/host_copy.hpp).  No CUDA, no GPU: the restore's host side is std::memcpy on threads.
+// (saguaro_qfn/core/host_copy.hpp).  No CUDA, no GPU: the restore's host side is std::memcpy on threads.
 //
 // Scenarios (all move the same bytes):
 //   single      - one memcpy per segment job: the engine's fallback for a part under the threaded threshold
@@ -9,10 +9,10 @@
 //   batch-layer - SAGUARO_RESTORE_BATCH's shape: one threaded call per layer over all five parts
 //   batch-all   - one threaded call for the whole image (the upper bound the batch is reaching for)
 // plus a thread sweep, a cold (first-touch) vs warm pair, and the NUMA placement of the parked side.
-#include "strata/core/host_copy.hpp"
-#include "strata/core/conversation_buffer.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/platform/numa_cpus.hpp"
+#include "saguaro_qfn/core/host_copy.hpp"
+#include "saguaro_qfn/core/conversation_buffer.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <sched.h>
 

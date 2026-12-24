@@ -1,6 +1,6 @@
-// CPU-only tests for the appending session file (include/strata/core/session_log.hpp): round trips, appends that
+// CPU-only tests for the appending session file (include/saguaro_qfn/core/session_log.hpp): round trips, appends that
 // write only what changed, rewinds, a save that died half-way, damaged files, limits, compaction, the old format.
-#include "strata/core/session_log.hpp"
+#include "saguaro_qfn/core/session_log.hpp"
 
 #include <cstdio>
 #include <cstdlib>

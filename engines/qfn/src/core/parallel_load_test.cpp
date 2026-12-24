@@ -1,8 +1,8 @@
 // SAGUARO_PARALLEL_LOAD's GGUF reader against the reference one (CPU only, synthetic shards): every byte of the arena
 // the same, with one unpinned group and with the layers split over two NUMA groups, a role in a second shard included.
-#include "strata/core/expert_source.hpp"
-#include "strata/core/pinned.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"
+#include "saguaro_qfn/core/pinned.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
 
 #include <chrono>
 #include <cstdio>

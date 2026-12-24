@@ -1,7 +1,7 @@
 // Numerical parity for the CUDA intrinsics supplied by the HIP compatibility layer.
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <hip/hip_runtime.h>
-#include "intrinsics.hpp"   // (Saguaro's shared include/maya/hip_compat, on the HIP include path)
+#include "intrinsics.hpp"   // (Saguaro's shared include/saguaro/hip_compat, on the HIP include path)
 
 #include <cstdint>
 #include <cstdio>

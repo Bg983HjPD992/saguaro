@@ -1072,7 +1072,7 @@ class ExpertRamGiveback(unittest.TestCase):
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
-#include "strata/core/host_grow_room.hpp"
+#include "saguaro_qfn/core/host_grow_room.hpp"
 struct HostMemoryReading { uint64_t available = 0; uint64_t limit = 0; };
 static std::optional<uint64_t> g_avail;
 static std::optional<uint64_t> g_after;   // what the reading says after the give-way (unset: the give subtracted)
@@ -1916,7 +1916,7 @@ class MayaOwnReadFields(unittest.TestCase):
         fixture = r'''
 #include <cstdio>
 #include <vector>
-#include <maya/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 struct Req { long long rid = 7; std::vector<int> ids{1, 2, 3, 4, 5}; };
 int main() {
     {   // (the --parallel loop's rid-tagged line)

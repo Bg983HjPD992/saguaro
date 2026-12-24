@@ -1,14 +1,14 @@
-// src/kernels/cuda/iq_kernels.cu - see include/maya/kernels/iq_kernels.hpp.
+// src/kernels/cuda/iq_kernels.cu - see include/saguaro/kernels/iq_kernels.hpp.
 //
 // The dot products (vec_dot_*_q8_1), the dequantizers and the q8_1 quantizer are transcribed from llama.cpp
 // (ggml/src/ggml-cuda/vecdotq.cuh, dequantize.cuh, quantize.cu at the commit in third_party/ggml/VERSION.txt;
 // MIT license, third_party/ggml/LICENSE).  The block structs and codebook grids come from its ggml-common.h,
 // included unchanged.
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA

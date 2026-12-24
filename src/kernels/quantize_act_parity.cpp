@@ -11,8 +11,8 @@
 //     d16 = fp16(d32)                           (stored, and used to DEQUANTIZE)
 //     q   = clip(rint(x / (double)d32), -128, 127)
 //     round trip = q * d16
-#include "maya/kernels/quantize_act.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/quantize_act.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

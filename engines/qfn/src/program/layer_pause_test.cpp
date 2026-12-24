@@ -1,4 +1,4 @@
-#include "strata/program/layer_pause.hpp"
+#include "saguaro_qfn/program/layer_pause.hpp"
 
 #include <cstdio>
 #include <cstdint>

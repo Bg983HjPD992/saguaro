@@ -1,5 +1,5 @@
-// src/kernels/cpu/hadamard.cpp - see include/strata/kernels/cpu/hadamard.hpp.
-#include "strata/kernels/cpu/hadamard.hpp"
+// src/kernels/cpu/hadamard.cpp - see include/saguaro_qfn/kernels/cpu/hadamard.hpp.
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
 
 #include <cmath>
 #include <cstdlib>

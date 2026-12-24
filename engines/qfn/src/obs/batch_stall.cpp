@@ -1,14 +1,14 @@
 // src/obs/batch_stall.cpp - the batch stall report and the adaptive-tier readers (P4 item 1's ninth unit,
 // PLAN-p4-unit-9; the map's R08 + R21's obs half): generate.cpp's anonymous-namespace region moved here
-// (include/strata/obs/batch_stall.hpp).  Host only: no model, no GPU, no device call - the clock reads, the env
+// (include/saguaro_qfn/obs/batch_stall.hpp).  Host only: no model, no GPU, no device call - the clock reads, the env
 // reads and the stdio are the whole of it.  The bodies are the moved ones, verbatim (REPORT-p4-unit-9.md's verbatim
 // check); the BatchStallWatch / BatchStallPhase structs and their comments are in the header.
 
-#include "strata/obs/batch_stall.hpp"
+#include "saguaro_qfn/obs/batch_stall.hpp"
 
-#include "strata/core/progress.hpp"           // strata::core::Progress, progress(), progress_now_ms(), diag_*_fn() (stall_report)
-#include "strata/platform/host_telemetry.hpp" // strata::platform::stage_text / disk_wait_threads / mem_sample (stall_report)
-#include "strata/program/repeatable.hpp"      // strata::program::repeatable() (adapt_lag, adapt_overlap)
+#include "saguaro_qfn/core/progress.hpp"           // strata::core::Progress, progress(), progress_now_ms(), diag_*_fn() (stall_report)
+#include "saguaro_qfn/platform/host_telemetry.hpp" // strata::platform::stage_text / disk_wait_threads / mem_sample (stall_report)
+#include "saguaro_qfn/program/repeatable.hpp"      // strata::program::repeatable() (adapt_lag, adapt_overlap)
 
 #if defined(_WIN32)
 #include <windows.h>   // stall_report's MiniDumpWriteDump thread-stack arm
@@ -106,7 +106,7 @@ int adapt_lag() {
 /// SAGUARO_ADAPT_OVERLAP=1: the adaptive tier's copies land while the next decode window already runs.  The window
 /// sees the swapped-in experts as resident from its first layer, exactly as after #463's wait (so the tokens are the same
 /// ones); what changes is only when the bytes arrive: the copies go in layer order and the verify window holds a layer's
-/// plan back until that layer's copies have landed (AdaptGate in strata/core/verify.hpp).  The ~10 ms a 96-swap round
+/// plan back until that layer's copies have landed (AdaptGate in saguaro_qfn/core/verify.hpp).  The ~10 ms a 96-swap round
 /// took at the next window's start (PCIe 3.0 x16, Q2_0) is then hidden behind the window.  Opt-in on every backend
 /// (=1 turns it on); the startup log names the state, and why when it cannot run.
 bool adapt_overlap() {

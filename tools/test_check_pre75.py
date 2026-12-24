@@ -201,7 +201,7 @@ class CheckPre75(unittest.TestCase):
 
     def test_the_sm60_pass_flags_a_raw_dp4a(self):
         """GP100 (cc 6.0) has no __dp4a: the sm_60 world flags a raw call, the sm_61 world and STRATA_DP4A do not"""
-        src = ("#include \"strata/kernels/dp4a.hpp\"\n"
+        src = ("#include \"saguaro_qfn/kernels/dp4a.hpp\"\n"
                "__device__ int f(int a, int b) {\n"
                "    int s = STRATA_DP4A(a, b, 0);          // the house form: fine\n"
                "#if __CUDA_ARCH__ >= 610\n"
@@ -217,7 +217,7 @@ class CheckPre75(unittest.TestCase):
         qfn = {f for f, worlds in files.items() if C.WORLD_QFN in worlds}
         self.assertTrue(qfn)
         self.assertEqual({f for f in qfn if C.WORLD_QFN60 not in files[f]}, set())
-        hdr = "engines/qfn/include/strata/kernels/dp4a.hpp"
+        hdr = "engines/qfn/include/saguaro_qfn/kernels/dp4a.hpp"
         self.assertEqual(C.offenders(hdr, (REPO / hdr).read_text(), C.WORLD_QFN60), [])
 
 

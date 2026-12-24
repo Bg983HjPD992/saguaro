@@ -1,8 +1,8 @@
-// src/prefill/moe_mmq.cu - see include/maya/prefill/moe_mmq.hpp.  llama.cpp's MMQ (ggml-cuda, MIT) is compiled
+// src/prefill/moe_mmq.cu - see include/saguaro/prefill/moe_mmq.hpp.  llama.cpp's MMQ (ggml-cuda, MIT) is compiled
 // from the pinned llama.cpp checkout the build already takes ggml from; src/prefill/ggml_cuda_host.cu supplies the
 // few host symbols of ggml-cuda.cu it references.
-#include "maya/prefill/moe_mmq.hpp"
-#include "maya/prefill/failure.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
+#include "saguaro/prefill/failure.hpp"
 
 #include "common.cuh"
 #include "convert.cuh"
@@ -17,7 +17,7 @@ namespace maya::prefill::mmq {
 namespace {
 
 // A failed launch (an allocation, most of the time) ends this request, not the process: the reason is thrown and
-// the caller turns it into an error for the request (include/maya/prefill/failure.hpp).
+// the caller turns it into an error for the request (include/saguaro/prefill/failure.hpp).
 void ck(cudaError_t e, const char* what) {
     if (e != cudaSuccess) {
         std::fprintf(stderr, "prefill mmq: %s: %s\n", what, cudaGetErrorString(e));

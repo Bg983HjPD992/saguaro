@@ -1,9 +1,9 @@
-// include/maya/platform/host_ram.hpp: MemAvailable under the cgroup limits - v2 memory.max - memory.current (with
+// include/saguaro/platform/host_ram.hpp: MemAvailable under the cgroup limits - v2 memory.max - memory.current (with
 // the file-cache credit when asked), v1 memory.limit_in_bytes - memory.usage_in_bytes, the tightest ancestor
 // winning - on fixture directories standing in for /proc/meminfo, /proc/self/cgroup and /sys/fs/cgroup.
 // CPU only, no GPU.  The engines/qfn tree has its own copy of this rule (tests/core/memory_guard_test.cpp);
 // this is the src/ engines' helper's.
-#include "maya/platform/host_ram.hpp"
+#include "saguaro/platform/host_ram.hpp"
 
 #if !defined(__linux__)
 

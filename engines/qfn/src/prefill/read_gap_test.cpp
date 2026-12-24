@@ -1,7 +1,7 @@
-// read_gap_test: SAGUARO_READ_GAP_LOG's summary math (include/strata/prefill/read_gap.hpp) on synthetic
+// read_gap_test: SAGUARO_READ_GAP_LOG's summary math (include/saguaro_qfn/prefill/read_gap.hpp) on synthetic
 // between-chunk timings - the p90 rule, the totals / means / shares, the parts-sums-to-gap accounting, the
 // locked collector and the one line per read.  Pure, no GPU.
-#include "strata/prefill/read_gap.hpp"
+#include "saguaro_qfn/prefill/read_gap.hpp"
 
 #include <cmath>
 #include <cstdio>

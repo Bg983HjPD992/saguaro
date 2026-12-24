@@ -11,12 +11,12 @@
 
 #include "read_run.hpp"
 
-#include "strata/core/mtp.hpp"            // strata::core::MtpDrafter (the drafter's device / idle / kv_restore / set_prompt_len / kv_state)
-#include "strata/core/on_device.hpp"      // strata::core::OnDevice (the per-stage device wraps)
-#include "strata/core/session.hpp"        // strata::core::session_zero / SessionState
-#include "strata/prefill/prefill.hpp"     // strata::prefill::Prefill (run's methods, log_plan, the batch-reads statics)
-#include "strata/program/read_stop.hpp"   // strata::program::read_stop (before_run / run_end)
-#include "strata/program/repeatable.hpp"  // strata::program::repeatable (br_max's bl33 gate)
+#include "saguaro_qfn/core/mtp.hpp"            // strata::core::MtpDrafter (the drafter's device / idle / kv_restore / set_prompt_len / kv_state)
+#include "saguaro_qfn/core/on_device.hpp"      // strata::core::OnDevice (the per-stage device wraps)
+#include "saguaro_qfn/core/session.hpp"        // strata::core::session_zero / SessionState
+#include "saguaro_qfn/prefill/prefill.hpp"     // strata::prefill::Prefill (run's methods, log_plan, the batch-reads statics)
+#include "saguaro_qfn/program/read_stop.hpp"   // strata::program::read_stop (before_run / run_end)
+#include "saguaro_qfn/program/repeatable.hpp"  // strata::program::repeatable (br_max's bl33 gate)
 
 #include <algorithm>   // std::min / std::max (run's chunked test, br_chunk / br_dec_windows's clamps)
 #include <atomic>      // std::memory_order (adm_stop's loads)

@@ -1,7 +1,7 @@
-// S3 (a): the residency breakdown (include/strata/core/residency_report.hpp) - every kept-out region priced in
+// S3 (a): the residency breakdown (include/saguaro_qfn/core/residency_report.hpp) - every kept-out region priced in
 // expert slots, the session's context state named, the uniform-slot slack named, the freed-GiB slope.
 // Header-only, CPU.
-#include "strata/core/residency_report.hpp"
+#include "saguaro_qfn/core/residency_report.hpp"
 
 #include <cstdio>
 #include <cstdlib>

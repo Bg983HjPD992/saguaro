@@ -1,9 +1,9 @@
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/grid_pad.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/grid_pad.hpp"
 #include "s26_tsum.cuh"
-#include "strata/kernels/bf16_bits.hpp"
-#include "strata/kernels/pdl.hpp"
-#include "strata/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
+#include "saguaro_qfn/kernels/bf16_bits.hpp"
+#include "saguaro_qfn/kernels/pdl.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
 
 #include <cuda_runtime.h>
 #include <cstdlib>

@@ -1,7 +1,7 @@
 // src/ik2/ik2_rdna.inc - saguaro-ik2's kernels for AMD's matrix cores (RDNA 3 / 3.5 gfx11, RDNA 4 gfx12, wave32), the
 // paths where the CUDA kernels' mma.sync has no AMD instruction to map to (ik2_kernels.cu includes this inside
 // ik2::k; the interface is in ik2_kernels.cuh).  The products: maya::kernels::wmma_f16 (16 x 16 x 16, F16 in, F32
-// sums; include/maya/kernels/rdna_wmma.hpp).  Every sum runs in a fixed order, so a GPU's answers repeat; they are
+// sums; include/saguaro/kernels/rdna_wmma.hpp).  Every sum runs in a fixed order, so a GPU's answers repeat; they are
 // not the CUDA kernels' bits (another order of the same sums).
 //
 // The prompt's routed experts: a layer's experts over a chunk in three launches, straight from their blocks (NVFP4 or

@@ -1,9 +1,9 @@
-// src/kernels/cuda/dflash2.cu - the small kernels of the DFlash2 drafter.  See include/strata/kernels/dflash2.hpp.
-#include "strata/kernels/dflash2.hpp"
+// src/kernels/cuda/dflash2.cu - the small kernels of the DFlash2 drafter.  See include/saguaro_qfn/kernels/dflash2.hpp.
+#include "saguaro_qfn/kernels/dflash2.hpp"
 
-#include "strata/core/df2_pack_gate.hpp"
-#include "strata/kernels/df2_head_q4.hpp"
-#include "strata/kernels/dp4a.hpp"
+#include "saguaro_qfn/core/df2_pack_gate.hpp"
+#include "saguaro_qfn/kernels/df2_head_q4.hpp"
+#include "saguaro_qfn/kernels/dp4a.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -1003,7 +1003,7 @@ void df2_tap_rows(const float* R, float* out, int64_t out_stride, int64_t n_embd
     check("tap_rows");
 }
 
-// ---- SAGUARO_DF2_HEAD_Q4: the gathered draft head re-quantized to Q4_0 (include/strata/kernels/df2_head_q4.hpp)
+// ---- SAGUARO_DF2_HEAD_Q4: the gathered draft head re-quantized to Q4_0 (include/saguaro_qfn/kernels/df2_head_q4.hpp)
 // One thread per 32-value group: the group is de-quantized from the head's format and written as one Q4_0 block.
 // Runs once at bind (core/dflash2.cpp); the arithmetic is the header's, which df2_head_q4_test pins against ggml.
 __global__ void head_q4_kernel(const uint8_t* __restrict__ src, int src_type, int64_t total, df2_q4_block* __restrict__ out) {

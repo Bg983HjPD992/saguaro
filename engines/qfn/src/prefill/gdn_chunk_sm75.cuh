@@ -4,7 +4,7 @@
 // their S, HK, HV, C, VPK, GCH, GDV, GTP, kChunkPrepSmem and gdn_chunk_prep_kernel's math.
 //
 // The host-side rules - which compute capability takes these kernels and which prompt lengths ask for them -
-// live in include/strata/prefill/gdn_chunk_sm75.hpp, ONE definition for the gate below, the dispatch in
+// live in include/saguaro_qfn/prefill/gdn_chunk_sm75.hpp, ONE definition for the gate below, the dispatch in
 // kernels.cu and the CPU test tests/prefill/gdn_chunk_sm75_gate_test.cpp (the G14 gdn_chunk.hpp precedent).
 //
 // The same math as gdn_rec_chunked (chunks of GCH = 32 tokens, T = (I + A)^-1, D = T Y, o = e^g Q S0 + P D,
@@ -25,8 +25,8 @@
 // next chunk's rows are not loaded ahead.  T4, T = 8192, one layer: prep 1.8 ms + scan 8.5 ms against
 // gdn_rec_kh_kernel's 17-18 ms (strata's gdn_t_bench; the shipped timing harness is gdn_rec_parity --bench).
 
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/gdn_chunk_sm75.hpp"   // the host rules: kGdnChunkedMin, the cc gate, the take rule
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk_sm75.hpp"   // the host rules: kGdnChunkedMin, the cc gate, the take rule
 
 #if !defined(__HIPCC__)
 constexpr int GT_NSL = 2;                                     // 16-column slices per scan block

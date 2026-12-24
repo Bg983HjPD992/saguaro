@@ -6,9 +6,9 @@
 // CPU reference (int8 x the fp16 scale widened); the planes read back and unpacked vs the GGUF blocks.
 //
 //     build/q8_one_copy_parity          exit 0: every case bitwise equal; 77: not a CUDA build with the Pascal path
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/dequant_bf16.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

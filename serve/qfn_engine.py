@@ -4352,7 +4352,7 @@ def machine_tuning_args(cfg: dict, args: list[str]) -> list[str]:
                                        say=lambda line: print(line, flush=True))
 
 def repeatable_env_on(value) -> bool:
-    """The engine's SAGUARO_REPEATABLE switch rule (strata/program/repeatable.hpp's repeatable_env): set and non-zero
+    """The engine's SAGUARO_REPEATABLE switch rule (saguaro_qfn/program/repeatable.hpp's repeatable_env): set and non-zero
     - a leading integer as C's atoi reads it, anything else 0 (off).  serve reads the switch the same way the engine
     does, so it knows the mode the engine will run and keeps the settings the engine refuses beside the mode out of
     the args (repeatable_sanitize)."""

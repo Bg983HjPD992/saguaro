@@ -11,7 +11,7 @@
 // Unlike the reference's 2560/640 experts, GLM uses E=4096, FF=2048. IQ2_S and
 // IQ3_XXS down matrices also use the 256-value block addressing of the GU decoder.
 // Only populated 64-row tiles are enumerated from Maya's existing expert bounds.
-#include "maya/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
 
 #include "common.cuh"
 

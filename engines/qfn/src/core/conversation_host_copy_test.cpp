@@ -1,8 +1,8 @@
-// src/core/conversation_host_copy_test.cpp - the threaded host memcpy worker (strata/core/host_copy.hpp), CPU only:
+// src/core/conversation_host_copy_test.cpp - the threaded host memcpy worker (saguaro_qfn/core/host_copy.hpp), CPU only:
 // the bytes a park/restore K/V copy moves, job split, thread count, and two callers at once (X3, 12-03).
-#include "strata/core/host_copy.hpp"
-#include "strata/core/conversation_buffer.hpp"
-#include "strata/core/progress.hpp"
+#include "saguaro_qfn/core/host_copy.hpp"
+#include "saguaro_qfn/core/conversation_buffer.hpp"
+#include "saguaro_qfn/core/progress.hpp"
 
 #include <algorithm>
 #include <chrono>

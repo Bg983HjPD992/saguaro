@@ -2,7 +2,7 @@
 // GGUF, single or split (PLAN-migration P8 item 3; ref/ARCH-saguaro.md section 11's GgufSource).
 //
 // It WRAPS the reader the QFN engine already uses for GGUF - strata::GgufModel / strata::GgufFile in
-// engines/qfn/include/strata/artifact/gguf_reader.hpp (mmap, multi-shard via gguf_split_paths, the split-key
+// engines/qfn/include/saguaro_qfn/artifact/gguf_reader.hpp (mmap, multi-shard via gguf_split_paths, the split-key
 // validation) - and adds no parsing of its own: the tensor list, the offsets and the bytes are the wrapped
 // reader's.  The wrap sits behind a pimpl so this header, and every consumer that includes it, needs nothing
 // from engines/qfn on its include path; the engine's headers are seen only by gguf_source.cpp.

@@ -211,12 +211,12 @@ class PaulsRc3Sequence(unittest.TestCase):
 
 
 class EngineSourcePins(unittest.TestCase):
-    """The engine half (engines/qfn/src/program/generate.cpp + include/strata/program/vram_park_pick.hpp)."""
+    """The engine half (engines/qfn/src/program/generate.cpp + include/saguaro_qfn/program/vram_park_pick.hpp)."""
 
     @classmethod
     def setUpClass(cls):
         cls.src = (ROOT / "engines/qfn/src/program/generate.cpp").read_text(encoding="utf-8")
-        cls.hpp = (ROOT / "engines/qfn/include/strata/program/vram_park_pick.hpp").read_text(encoding="utf-8")
+        cls.hpp = (ROOT / "engines/qfn/include/saguaro_qfn/program/vram_park_pick.hpp").read_text(encoding="utf-8")
         cls.cmake = (ROOT / "engines/qfn/CMakeLists.txt").read_text(encoding="utf-8")
         cls.body = cls.src.split("vram_reclaim = [&](size_t k, int keep) -> int {")[1].split("struct RamReclaimScope")[0]
 

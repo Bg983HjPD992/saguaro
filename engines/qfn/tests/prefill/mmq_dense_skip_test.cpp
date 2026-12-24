@@ -1,8 +1,8 @@
 // SAGUARO_SM61_DENSE_MMQ_SKIP / SAGUARO_PREFILL_MMQ_SKIP: the class exclusion that keeps a tensor's class on the
 // prompt's FP16 route instead of the int8 MMQ (the review's KL arms).  The rule is header-only
-// (include/strata/prefill/mmq_dense_skip.hpp): a comma-separated list of tensor classes, matched against a tensor's
+// (include/saguaro_qfn/prefill/mmq_dense_skip.hpp): a comma-separated list of tensor classes, matched against a tensor's
 // role.  CPU only: no device, no model, no CUDA - a plain C++ compiler builds and runs this.
-#include "strata/prefill/mmq_dense_skip.hpp"
+#include "saguaro_qfn/prefill/mmq_dense_skip.hpp"
 
 #include <cstdio>
 #include <string>

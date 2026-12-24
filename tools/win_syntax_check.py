@@ -15,7 +15,7 @@ Windows SDK headers `xwin splat` writes.
 Modes: host C++ of the CUDA build (default); --cu adds the .cu files' host side (clang's CUDA mode, --cuda-host-only;
 clang-CUDA rejects a few device constructs nvcc takes - the same files fail with a Linux target too, so read a failure
 against that); --hip: the AMD build's host side, every file as HIP with the shims each project forces in
-(engines/qfn: cmake/hip_backend.cmake's three -includes; the top project: include/maya/hip_compat/cuda_runtime.h,
+(engines/qfn: cmake/hip_backend.cmake's three -includes; the top project: include/saguaro/hip_compat/cuda_runtime.h,
 tools/hip_syntax_check.py's defines - MAYA_NATIVE_EXPERTS among them - and its third_party/ggml include).  Files: the
 sources of --targets (ninja -t inputs; the default is the database's project's engine targets - saguaro-qfn + its kq
 libraries for engines/qfn's build, the top project's maya / maya-ds4 / maya-mm3 / maya-hy4 / saguaro-ling /
@@ -48,7 +48,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 QFN = REPO / "engines" / "qfn"
-COMPAT = REPO / "include" / "maya" / "hip_compat"
+COMPAT = REPO / "include" / "saguaro" / "hip_compat"
 QFN_TARGETS = ("saguaro-qfn", "saguaro_kq", "saguaro_kq_tab")
 # the top project's engine targets (CMakeLists.txt: maya's program is named saguaro-glm, the target keeps its old
 # one - ninja -t inputs takes both a target's name and its output).  saguaro-ik2 is among them since win2-ik2: its
@@ -181,8 +181,8 @@ def hip_flags(f: str, arch: str, rocm: Path) -> list:
                 out += [f"-I{COMPAT}"]
             return out
         out += ["-DSAGUARO_USE_HIP=1", f"-I{COMPAT}", f"-I{QFN / 'include'}"]
-        for h in (REPO / "engines/qfn/include/strata/hip_qfn_pre.h", COMPAT / "cuda_runtime.h",
-                  REPO / "engines/qfn/include/strata/hip_qfn_post.h"):
+        for h in (REPO / "engines/qfn/include/saguaro_qfn/hip_qfn_pre.h", COMPAT / "cuda_runtime.h",
+                  REPO / "engines/qfn/include/saguaro_qfn/hip_qfn_post.h"):
             out += ["-include", str(h)]
         return out
     if r in MAYA_HIP_GGML or "/strata-ggml-cuda/" in f:   # (ggml-cuda's own sources, copied into the build dir)

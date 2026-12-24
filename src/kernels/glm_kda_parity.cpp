@@ -19,7 +19,7 @@
 //
 // The positive comparison holds the f32 kernels to ref/glm.py's f64 loop at f32 tolerance, over two
 // geometries (the synthetic model's, and the real model's head_dim with fewer heads).
-#include "maya/kernels/glm_kda.hpp"
+#include "saguaro/kernels/glm_kda.hpp"
 
 #include <cuda_runtime.h>
 

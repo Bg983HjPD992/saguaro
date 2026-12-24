@@ -13,11 +13,11 @@
 // question - a turn checkpoint is not a prefix of the next new chat ("0 reused" on every chat).  A system
 // prompt under the message boundary's 8,192-token floor had no other checkpoint covering it.  The fix: the
 // root at the end of the run of leading system turns, which IS a prefix of the next new chat.
-#include "strata/program/admit_reuse.hpp"
-#include "strata/program/batch_read.hpp"
-#include "strata/program/conv_cache.hpp"
-#include "strata/program/message_boundary.hpp"
-#include "strata/program/root_boundary.hpp"
+#include "saguaro_qfn/program/admit_reuse.hpp"
+#include "saguaro_qfn/program/batch_read.hpp"
+#include "saguaro_qfn/program/conv_cache.hpp"
+#include "saguaro_qfn/program/message_boundary.hpp"
+#include "saguaro_qfn/program/root_boundary.hpp"
 
 #include <cstdint>
 #include <cstdio>

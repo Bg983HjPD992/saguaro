@@ -11,9 +11,9 @@
 // materialised.
 //
 // BITWISE against the unfused pipeline, for the same reasons as `s_gemv_pair.cu`: each row is
-// accumulated by the SAME row function the standalone kernel uses (`strata/kernels/s_rowdev.cuh`), and
+// accumulated by the SAME row function the standalone kernel uses (`saguaro_qfn/kernels/s_rowdev.cuh`), and
 // the conv step and the SiLU are the standalone kernels' own expressions (`gdn.cu`'s
-// `gdn_conv_kernel`, `elementwise.cu`'s `silu_kernel`), shared through `strata/kernels/gdn_conv_dev.cuh`
+// `gdn_conv_kernel`, `elementwise.cu`'s `silu_kernel`), shared through `saguaro_qfn/kernels/gdn_conv_dev.cuh`
 // - the standalone kernels are untouched and remain the reference.  A float store/load is lossless, so
 // computing the conv from the register value is what the three-kernel pipeline computed from memory.
 // `fusions_parity` checks this bitwise (the output AND the slid conv state, across steps); the CPU test
@@ -26,10 +26,10 @@
 //     not failing, so the unfused sequence runs and reports any real problem in its own words.
 // The batch/verify path has its own conv (`verify_kernels.cu`) and its own fusion (`SAGUARO_FUSE_CONVAB`)
 // and is not touched by this file.
-#include "strata/kernels/gdn_conv_fuse.hpp"
+#include "saguaro_qfn/kernels/gdn_conv_fuse.hpp"
 
-#include "strata/kernels/gdn_conv_dev.cuh"
-#include "strata/kernels/s_rowdev.cuh"
+#include "saguaro_qfn/kernels/gdn_conv_dev.cuh"
+#include "saguaro_qfn/kernels/s_rowdev.cuh"
 
 #include <cuda_runtime.h>
 

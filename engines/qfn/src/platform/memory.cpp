@@ -1,5 +1,5 @@
-// src/platform/memory.cpp - see include/strata/platform/memory.hpp.
-#include "strata/platform/memory.hpp"
+// src/platform/memory.cpp - see include/saguaro_qfn/platform/memory.hpp.
+#include "saguaro_qfn/platform/memory.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN

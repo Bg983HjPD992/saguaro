@@ -3,11 +3,11 @@
 // weights (cold), as one graph, per-layer microseconds.  Bench only (no parity: the kernels are the engine's own).
 //
 //     build/router_chain_bench [T=2] [reps=20]
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>
 

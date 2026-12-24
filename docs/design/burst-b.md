@@ -3,7 +3,7 @@
 Burst editing, step B. Step A (branch `saguaro/q1-burst-a`, merged into this branch's base) put the
 *trigger* in: the suffix drafter's forward cursor re-locks onto unchanged text past an edit, and
 `DraftPolicy` counts a streak of back-to-back full lookup windows (`burst_active()`,
-`engines/qfn/include/strata/spec/draft_policy.hpp:81-91`). Step B is the *width*: let a copy burst verify a window far
+`engines/qfn/include/saguaro_qfn/spec/draft_policy.hpp:81-91`). Step B is the *width*: let a copy burst verify a window far
 wider than today's `kVerifyMaxT = 8` rows — up to 64 — without paying for it on ordinary text.
 
 This document is the investigation the plan asks for plus the design. It is design only: no code is
@@ -19,8 +19,8 @@ Sources and their limits:
   again in the report's open questions.
 - Base: `saguaro/dev` with `saguaro/q1-burst-a` merged (this branch).
 - Model shape throughout: Qwen4-35B-A3B as shipped — `qwen4_35b_a3b()`
-  (`engines/qfn/include/strata/core/geometry.hpp:86-106`) and the kernels' compile-time
-  `geo::Shape<true>` (`engines/qfn/include/strata/core/kernel_geo.hpp:14-41`): `n_embd 2048`,
+  (`engines/qfn/include/saguaro_qfn/core/geometry.hpp:86-106`) and the kernels' compile-time
+  `geo::Shape<true>` (`engines/qfn/include/saguaro_qfn/core/kernel_geo.hpp:14-41`): `n_embd 2048`,
   `n_layers 40`, `qsa_interval 4` → **10 QSA (attention) layers, 30 GDN layers**, `n_head 16`,
   `n_head_kv 2` (G = 8 query heads per KV head, `kernel_geo.hpp:19,28`), `head_dim 256`, indexer
   4 × 128 with `idx_top_k 2048` / `idx_block 4` (the defaults; Qwen4 does not override them),
@@ -75,7 +75,7 @@ Two clarifications so the answer is not over-read:
   tiled GEMM over (query-row × block) that stages the pooled keys in shared memory and reuses them
   across the queries in a tile (`block_scores_simt_kernel`, `engines/qfn/src/kernels/cuda/qsa_select.cu:734-779`;
   the warp/tensor-core scorers beside it). It reads the *pooled indexer keys*
-  (`idx_pooled`, `(max_cells/idx_block + 2, idx_dim)` fp32, `engines/qfn/include/strata/core/layer.hpp:269`), **not** the
+  (`idx_pooled`, `(max_cells/idx_block + 2, idx_dim)` fp32, `engines/qfn/include/saguaro_qfn/core/layer.hpp:269`), **not** the
   K/V cache, and it already shares those reads across the queries it tiles. The per-row problem is
   specific to the attention kernel's K/V reads.
 - The CUDA pre-sm_75 kernel (`attn_chunk_kernel_pre75`), the Turing INT8 `attn_chunk_q8_v3_kernel`
@@ -91,7 +91,7 @@ Read off the code, no card. QSA is **sparse**: a query attends only to its selec
 selection width saturates.
 
 - Selection width per row: `qsa_selection_width(n_kv, s) = min(n_kv, idx_top_k + idx_block - 1)
-  = min(n_kv, 2051)` (`engines/qfn/include/strata/kernels/qsa.hpp:133-136`; Qwen4's `idx_top_k 2048`
+  = min(n_kv, 2051)` (`engines/qfn/include/saguaro_qfn/kernels/qsa.hpp:133-136`; Qwen4's `idx_top_k 2048`
   / `idx_block 4` are the `geometry.hpp:46-47` defaults, which `qsa_real_shapes()` at `qsa.hpp:109-117`
   mirrors). At 100K context (`n_kv = 100000 ≥ 2051`) every row selects **2051 cells**. The kernel
   reads `n_ids = step[kStepWidth] = 2051` cells per row (`qsa_decode_attn.cu:172`, `:176`).
@@ -141,7 +141,7 @@ scale with context (25,002 pooled keys at 100K) and with the queries a tile cove
 The window's rows are already carried as `T = max_t` throughout the verifier
 (`verify.cpp:873`, `MT = max_t_` at `:1278`), and the graphs are already captured per window size
 (`capture(int T)`, `verify.cpp:2748`). The ceiling is `kVerifyMaxT = 8`
-(`engines/qfn/include/strata/kernels/verify_kernels.hpp:21`), enforced at
+(`engines/qfn/include/saguaro_qfn/kernels/verify_kernels.hpp:21`), enforced at
 `verify.cpp:837` and baked into a set of ≤8-row kernels and fixed-size arrays. Widening to 64 means
 lifting that ceiling and giving every ≤8-row piece a wide-window form. The pieces, in dependency
 order:
@@ -152,7 +152,7 @@ The window's dense projections (GDN qkv/gate/out, attention q/k/v/out, the route
 expert) run as multi-column MMVQ over the window's rows: `native_mmvq(..., ncols = n)` and friends
 (`verify.cpp:1589-1606`, the `nm`/`mm` lambdas). MMVQ's multi-column kernels cover **ncols 2..8**
 only (`engines/qfn/src/kernels/cuda/native_mmvq.cu:823`; the contract at
-`engines/qfn/include/strata/kernels/native_mmvq.hpp:15-19`), and the *exact* multi-column layout is
+`engines/qfn/include/saguaro_qfn/kernels/native_mmvq.hpp:15-19`), and the *exact* multi-column layout is
 per-column bitwise equal to a single-column call (`native_mmvq.hpp:29-34`,
 `native_mmvq_set_multi_exact`, default on).
 
@@ -195,7 +195,7 @@ buffers `z_`/`y_` (`T × ZV`), and `commit_` (`2 + T`, `:1025`). Raising `max_t`
   (`2 + T`), so it sizes with `max_t`.
 
 The CPU-side row-range kernels are the other ≤8 constraint: the CPU expert applies up to `MAXT = 8`
-tokens routed to one expert (`engines/qfn/include/strata/kernels/cpu/expert.hpp:137-160`,
+tokens routed to one expert (`engines/qfn/include/saguaro_qfn/kernels/cpu/expert.hpp:137-160`,
 `pool.hpp:62-65`, `:378-379`). A 64-row window routes up to 64 tokens per expert, so the CPU expert
 path must chunk into ≤8-row groups (same pattern as §3.1) or raise `MAXT`. The GPU expert kernels
 that read `kVerifyMaxT` (`s2_expert_grouped.cu`, `iq_kernels.cu`) need the same review.
@@ -204,7 +204,7 @@ that read `kVerifyMaxT` (`s2_expert_grouped.cu`, `iq_kernels.cu`) need the same 
 
 The split-K partials buffer is laid out `[split][row][slot]` with **`kPartK = 8` slots**, explicitly
 tied to the window cap: "a window holds at most kVerifyMaxT (8) rows"
-(`engines/qfn/include/strata/kernels/splitk.hpp:41-43`), scratch sized
+(`engines/qfn/include/saguaro_qfn/kernels/splitk.hpp:41-43`), scratch sized
 `kMaxSplits × rows × kPartK` (`splitk.hpp:166`, carved at `verify.cpp:1046-1049`). The a/b split
 kernel carries `T ≤ 8` per-token accumulator chains (`ref_gdn_ab_partial`'s `lane[l][8]`,
 `splitk.hpp:123-153`; `splitk.cu` beside it). For T=64 either raise `kPartK` to 64 and the
@@ -217,7 +217,7 @@ concern.
 ### 3.4 graphs per (T, layout)
 
 Window graphs are captured per (doorbell variant, window size): `cudaGraphExec_t exec_[2][9]` and
-`exec_nr_[2][9]` (`engines/qfn/include/strata/core/verify.hpp:678-679`) — the second index is the
+`exec_nr_[2][9]` (`engines/qfn/include/saguaro_qfn/core/verify.hpp:678-679`) — the second index is the
 window size `0..8` — captured by `capture(int T)` (`verify.cpp:2748`, `record_window` at `:1271`) and
 launched at `:3311`/`:3434`. Batch windows key their graphs by full row layout
 (`exec_bm_`, `bkey`, `verify.hpp:451-470`) with an LRU (`batch_graph_limit_`, `:454`) and a measured
@@ -234,7 +234,7 @@ behaviour, `verify.cpp:3283-3295`) is cheaper and should stay the default.
 
 ### 3.5 DraftPolicy to 64
 
-`DraftPolicy::kMaxT = 8` (`engines/qfn/include/strata/spec/draft_policy.hpp:25`) caps the cost tables
+`DraftPolicy::kMaxT = 8` (`engines/qfn/include/saguaro_qfn/spec/draft_policy.hpp:25`) caps the cost tables
 (`cost_`, `cost_n_`, `last_`, `mtp_tok_`, `mtp_n_` are `[kMaxT + 1]`, `:100-110`) and the constructor
 clamps `max_t_` to it (`draft_policy.cpp:29-30`). The engine caps the window at 8 in three places:
 `o.spec = std::min(o.spec + 2, 8)` (`generate.cpp:4021`), the lookup-chain cap
@@ -247,7 +247,7 @@ the `kShape[]` prior needs entries past 8 or must scale from measured widths (`d
 `kShape` or falling back to the scaling is the work), the three engine caps above lift to 64, and
 `Verifier::init`'s check follows `kVerifyMaxT`. The suffix drafter already proposes up to
 `max_match = 64` (`SuffixDrafter sfx(..., 64, ...)`, `generate.cpp:14578`;
-`engines/qfn/include/strata/spec/suffix_drafter.hpp:23`), so the *proposal* side needs no change — only the policy's and
+`engines/qfn/include/saguaro_qfn/spec/suffix_drafter.hpp:23`), so the *proposal* side needs no change — only the policy's and
 the verifier's acceptance of it. The policy still only chooses which drafts to verify; the output is
 unchanged for any window size (`draft_policy.hpp:13-15`).
 

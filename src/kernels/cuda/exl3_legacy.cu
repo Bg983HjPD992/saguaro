@@ -17,11 +17,11 @@
 //     blocks: the partial sums go to a per-stream scratch and the LAST block of an output block adds them up in
 //     split order (deterministic) and runs the output rotation.
 #if !defined(MAYA_USE_HIP)   // (AMD runs exl3.cu's kernels; EXL3 does not run there anyway)
-#include "maya/kernels/exl3.hpp"
+#include "saguaro/kernels/exl3.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include "maya/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
+#include "saguaro/kernels/dp4a.hpp"   // sm_60: __dp4a -> the vmad fallback
 
 #include <algorithm>
 #include <atomic>

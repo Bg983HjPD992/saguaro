@@ -17,10 +17,10 @@
 // junk before each call, so a read of a block that was not written shows up as a difference.
 //
 //   qsa_pattn_parity [--device N]     exit 0: every case is bit-identical; 77: no GPU or a build without the kernels
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/qsa_pattn.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/qsa_pattn.hpp"
 
 #include <cuda_runtime.h>
 

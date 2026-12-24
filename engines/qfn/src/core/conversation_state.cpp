@@ -1,17 +1,17 @@
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/conversation_snapshot.hpp"
-#include "strata/kernels/f16_bits.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/conversation_snapshot.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
 #include "conversation_checked.hpp"
 #include "conversation_copy.hpp"
-#include "strata/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
 
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 #endif
 
 namespace strata::core {

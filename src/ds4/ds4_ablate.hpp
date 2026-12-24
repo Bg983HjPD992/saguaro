@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-#include "maya/artifact/gguf_reader.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
 
 namespace maya::ds4::ablate {
 

@@ -13,15 +13,15 @@
 #include <cstdint>
 #include <memory>
 
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/yarn_step.hpp"
-#include "strata/prefill/gemm.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/yarn_step.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 namespace strata::metal_engine {
 void missing(const char* name);

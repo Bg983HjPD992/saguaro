@@ -1,4 +1,4 @@
-// src/kernels/cuda/qsa_pattn.cu - see include/strata/kernels/qsa_pattn.hpp.
+// src/kernels/cuda/qsa_pattn.cu - see include/saguaro_qfn/kernels/qsa_pattn.hpp.
 //
 // Every value below is computed by the operation the production path uses, on the same operands, in the same order:
 //   - score of (cell, head): each lane l's partial k8[0] * q[8l] + ... + k8[7] * q[8l + 7] with k8[e] = (float) code * sc,
@@ -12,10 +12,10 @@
 // qsa_pattn_parity compares the outputs with qsa_decode_attn_batch's byte for byte on synthetic selections.
 // Only the default variant of the contributor's PR (#3943) is kept: ps_score_x_kernel + ps_value_d4_kernel.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/qsa_pattn.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/core/geometry.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/qsa_pattn.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/core/geometry.hpp"
 
 #include <cuda_runtime.h>
 

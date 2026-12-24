@@ -182,10 +182,10 @@ class Qwen4GivesWay(unittest.TestCase):
 #include <cstdlib>
 #include <deque>
 #include <string>
-#include <strata/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro_qfn/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 std::atomic<int> want_yield{-1};
 static int stopped = -1;
-namespace strata { namespace serve {   // bstop's seat moved to include/strata/serve/admission_parse.hpp; the
+namespace strata { namespace serve {   // bstop's seat moved to include/saguaro_qfn/serve/admission_parse.hpp; the
 struct AdmissionParseState {};         // fixture stubs it there, as the base fixture's local stub stubbed it here
 inline void adm_bstop(const AdmissionParseState&, int b) { stopped = b; }
 } }

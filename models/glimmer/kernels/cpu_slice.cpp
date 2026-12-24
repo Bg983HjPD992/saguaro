@@ -10,7 +10,7 @@
 // multiply-add and the scalar tier's `acc += w * x` stays two roundings, like the vectors' mul-then-add.
 #include "glimmer/kernels/cpu_slice.hpp"
 
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 // gl0-4-shared moved the linear body's detail to maya::kernels::detail; the slice's detail:: calls
 // stay as the job wrote them.

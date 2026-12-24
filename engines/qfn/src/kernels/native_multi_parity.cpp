@@ -12,11 +12,11 @@
 //     zeroed + moe_hit_add + native_moe_combine_multi) and the same host replay, from both sources: the fused
 //     path's zeroed VRAM parts, and the zero-copy one's mapped pinned block whose hit rows hold NaN the kernel
 //     must never read: memcmp.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/native_moe.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/router_top10.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
 
 #include <cuda_runtime.h>
 

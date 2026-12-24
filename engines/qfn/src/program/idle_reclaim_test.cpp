@@ -1,7 +1,7 @@
 // idle_reclaim.hpp: qe1 - when an idle --batch slot gives its VRAM back under pressure (SAGUARO_ELASTIC_IDLE_FAST_S).
 // The last section is the qe1 x qe4 shape: the VRAM give-way's park bar (SAGUARO_VRAM_GIVEWAY_PARK_S) at 0.
-#include "strata/program/idle_reclaim.hpp"
-#include "strata/program/slot_idle.hpp"
+#include "saguaro_qfn/program/idle_reclaim.hpp"
+#include "saguaro_qfn/program/slot_idle.hpp"
 
 #include <cstdio>
 

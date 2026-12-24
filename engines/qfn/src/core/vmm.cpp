@@ -1,7 +1,7 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/vmm.hpp"
-#include "strata/core/window_guard.hpp"
-#include "strata/core/vmm_exit.hpp"   // P124e round 9 (manager card): do not call a torn-down runtime at exit
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/vmm.hpp"
+#include "saguaro_qfn/core/window_guard.hpp"
+#include "saguaro_qfn/core/vmm_exit.hpp"   // P124e round 9 (manager card): do not call a torn-down runtime at exit
 
 #if !defined(SAGUARO_USE_HIP) && !defined(SAGUARO_HIP_GFX906) && !defined(SAGUARO_GPU_METAL)
 #include <cuda.h>

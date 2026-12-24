@@ -1,4 +1,4 @@
-// src/kernels/cuda/glm_batch.cu - see include/maya/kernels/glm_batch.hpp.
+// src/kernels/cuda/glm_batch.cu - see include/saguaro/kernels/glm_batch.hpp.
 //
 // Every kernel here is the batched twin of a one-token kernel in glm_fast.cu with the same per-token arithmetic
 // (same operation order where the order is observable), so a prompt read in chunks leaves the state the token path
@@ -35,8 +35,8 @@
 #pragma pop_macro("__shfl_sync")
 #endif
 #endif
-#include "maya/kernels/glm_batch.hpp"
-#include "maya/kernels/q8_1_finite.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
+#include "saguaro/kernels/q8_1_finite.hpp"
 #include "dsa_topk.cuh"
 #include "glm_lat8.cuh"
 

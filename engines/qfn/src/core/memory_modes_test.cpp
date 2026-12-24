@@ -1,7 +1,7 @@
 // @rule MEM-11
 // @rule CTX-7
 // memory_modes_test.cpp - p3-memory-modes (1.4 P3 item 8; MEM-11, MEM-9 off in dedicated, D-008;
-// UPDATE D-041): the memory modes' glue (strata/core/memory_modes.hpp) - the pure half.  The plan's
+// UPDATE D-041): the memory modes' glue (saguaro_qfn/core/memory_modes.hpp) - the pure half.  The plan's
 // step-4 tests that live here: "forced -> shared" (the pin's verdict, reworked for UPDATE D-041: a
 // failed pin CONTINUES shared, loudly - there is no force_config and no stop) and "retag-only give"
 // (the dedicated own give-way moves locked chunks by Ledger::retag, never by unpinning - ARCH 5.7's
@@ -9,9 +9,9 @@
 // load_plan_test pattern: paul's box, the Qwen4-35B-A3B demand), the VRAM-backed == plan check and
 // the lines.  Everything on CPU against the fake backend - no GPU, no CUDA, no engine (the
 // ledger_test / load_plan_test pattern).
-#include "strata/core/memory_modes.hpp"
+#include "saguaro_qfn/core/memory_modes.hpp"
 
-#include "strata/core/load_plan.hpp"   // (the named-overhead constant the demand carries - the fixtures' figure)
+#include "saguaro_qfn/core/load_plan.hpp"   // (the named-overhead constant the demand carries - the fixtures' figure)
 #include "saguaro/mem/host_arena.hpp"
 
 #include <cstdio>

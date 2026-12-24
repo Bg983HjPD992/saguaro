@@ -1,6 +1,6 @@
 // src/kernels/cpu/native_split_test.cpp - GLM's split-base expert rows (a GGUF's own gate/up/down tensors, the CPU
 // expert lane) against the contiguous [gate|up|down] blob path, and GLM's clamped SwiGLU.  Synthetic, CPU only.
-#include "maya/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
 
 #include "ggml.h"
 

@@ -2,8 +2,8 @@
 // native-path switches and their accessors and the block's scratch sizing, moved verbatim out of the .cu.
 // Backend-neutral: CUDA, HIP and the later Metal build share this file.  The kernels, the launch wrappers and
 // their dispatch stay in ple.cu; their reads of the switches go through the accessors below as before.
-#include "strata/kernels/ngram.hpp"   // NG_HC_DIM, NG_N_EMBD, NG_HC
-#include "strata/kernels/ple.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"   // NG_HC_DIM, NG_N_EMBD, NG_HC
+#include "saguaro_qfn/kernels/ple.hpp"
 
 #include <cstdint>
 

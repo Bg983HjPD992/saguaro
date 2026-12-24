@@ -1,6 +1,6 @@
 // GitHub #36: what a state a slot holds owes a picture request before the request may go on from it
-// (include/strata/program/admit_pics.hpp), and the slot admission's own decision built on it
-// (include/strata/program/admit_reuse.hpp).
+// (include/saguaro_qfn/program/admit_pics.hpp), and the slot admission's own decision built on it
+// (include/saguaro_qfn/program/admit_reuse.hpp).
 //
 // The case it was written for: with SAGUARO_SLOT_ADMIT (the default) a conversation with a picture was read again
 // from the checkpoint before its first picture on every turn, even for an identical request - 15,270 tokens, 0
@@ -10,10 +10,10 @@
 // different pictures of the same size are the same tokens, so "same tokens" is not "same picture".
 //
 // Every case is a pure decision on plain figures - no device, no engine, no environment.
-#include "strata/program/admit_pics.hpp"
+#include "saguaro_qfn/program/admit_pics.hpp"
 
-#include "strata/core/conversation_cache.hpp"   // strata::core::ConversationImageKey (a picture: its place, its key)
-#include "strata/program/admit_reuse.hpp"       // the slot admission's own decision, built on the rules below
+#include "saguaro_qfn/core/conversation_cache.hpp"   // strata::core::ConversationImageKey (a picture: its place, its key)
+#include "saguaro_qfn/program/admit_reuse.hpp"       // the slot admission's own decision, built on the rules below
 
 #include <cstdio>
 #include <cstdlib>

@@ -1,8 +1,8 @@
-// tests/read_layers_test.cpp - include/maya/program/read_layers.hpp (int-134 card smoke: the non-QFN engines' read
+// tests/read_layers_test.cpp - include/saguaro/program/read_layers.hpp (int-134 card smoke: the non-QFN engines' read
 // beats moved only at chunk ends).  Host only: an engine's prompt layer loop is simulated by tick() calls, the Beats
 // scope turns them into RHB lines (captured through a pipe on fd 1); the lines must move WITHIN a chunk, never walk
 // back, and nothing is printed with no read installed.
-#include "../include/maya/program/read_layers.hpp"
+#include "../include/saguaro/program/read_layers.hpp"
 
 #include <unistd.h>
 

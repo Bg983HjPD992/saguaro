@@ -1,7 +1,7 @@
 // Exact multi-row BF16/F32 GEMV checks against independent single-row calls.
 // Run with SAGUARO_MMVF_ROWS=1; synthetic data, no model or private prompts.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
 #include <cuda_runtime.h>
 #include <cstdint>
 #include <cstdio>

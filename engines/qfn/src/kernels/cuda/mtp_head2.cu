@@ -1,5 +1,5 @@
 // src/kernels/cuda/mtp_head2.cu - the MTP drafter's guesses from a 2-bit copy of the output matrix
-// (SAGUARO_MTP_HEAD2).  See include/strata/kernels/mtp_head2.hpp.
+// (SAGUARO_MTP_HEAD2).  See include/saguaro_qfn/kernels/mtp_head2.hpp.
 //
 // Ported from PolyStrata's engine/src/poly/qwen4.cu - the q4_head2_* kernels of their opt-in
 // STRATA_QWEN4_DRAFT_HEAD2=1 (commit ef3f90eab; MIT License, Copyright (c) the PolyStrata contributors -
@@ -10,7 +10,7 @@
 // scales go through __ushort_as_half() / __half_as_ushort() as upstream's do, and the shuffles carry their
 // explicit width 32 (hip_compat's STRATA_SHFL_W passes it through, so the wave64 gfx906 build keeps wave32
 // semantics).
-#include "strata/kernels/mtp_head2.hpp"
+#include "saguaro_qfn/kernels/mtp_head2.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

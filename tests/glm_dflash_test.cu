@@ -8,9 +8,9 @@
 // the context K / V, the block's 5 layers with their grouped convolutions, the non-causal windowed attention, the
 // final norm, the head's top-k, the selector's gate and greedy walk.  It checks the mask rows' final hidden states
 // (cosine), the candidate sets and the picks, which the GPU's q8_1 activations may only perturb where two scores tie.
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/core/glm_dflash.hpp"
-#include "maya/core/glm_model.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/core/glm_dflash.hpp"
+#include "saguaro/core/glm_model.hpp"
 
 #include "ggml.h"
 

@@ -13,8 +13,8 @@
 // Both kernels put ONE BLOCK per token over the vocabulary: `sampler_greedy_kernel` is the plain argmax,
 // `sampler_kernel` runs the sampled chain as `top_k` block-argmax rounds followed by the top_p / temperature /
 // draw chain (its header says why the selection must be parallel and why the tie rule keeps the semantics).
-#include "maya/kernels/sampler.hpp"
-#include "maya/kernels/logprobs.hpp"
+#include "saguaro/kernels/sampler.hpp"
+#include "saguaro/kernels/logprobs.hpp"
 
 #include <cuda_runtime.h>
 

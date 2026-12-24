@@ -5,7 +5,7 @@
 // Three things are checked here:
 //
 // 1. THE TWIN: saguaro::sample's acceptance math against the engine's own host helpers
-//    (engines/qfn/include/strata/core/spec_prob.hpp - spec_pick, spec_sample, spec_verify_row), bit for bit
+//    (engines/qfn/include/saguaro_qfn/core/spec_prob.hpp - spec_pick, spec_sample, spec_verify_row), bit for bit
 //    over a large randomized battery: point-mass rows, list rows, drafts inside and outside the list, p and
 //    q agreeing, the residual's zero clamp.  The engine's twin stays the pin until P7 moves the engine onto
 //    the runtime; this test is what makes that move safe.
@@ -26,7 +26,7 @@
 #include "saguaro/sample/chain.hpp"
 #include "saguaro/sample/rng.hpp"
 #include "saguaro/sample/types.hpp"
-#include "strata/core/spec_prob.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
 
 #include <cmath>
 #include <cstdio>

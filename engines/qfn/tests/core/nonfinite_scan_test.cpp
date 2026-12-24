@@ -1,7 +1,7 @@
-// The non-finite output guard's host half (include/strata/core/nonfinite.hpp, #879): the device kernel's per-row
+// The non-finite output guard's host half (include/saguaro_qfn/core/nonfinite.hpp, #879): the device kernel's per-row
 // flags read into the row mask, the first flagged row, and that row's position - the reading Verifier::note_nonfinite
 // runs after a window's own sync.  Header-only, CPU, no device.
-#include "strata/core/nonfinite.hpp"
+#include "saguaro_qfn/core/nonfinite.hpp"
 
 #include <cstdint>
 #include <cstdio>

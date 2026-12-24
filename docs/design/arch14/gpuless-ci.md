@@ -9,7 +9,7 @@ Engines named below are the binaries: `saguaro-glm` (GLM-5.3-Flash, CMake target
 (DeepSeek), `saguaro-hy4` (Hy4-Flash), `saguaro-mm3` (MiniMax), `saguaro-ik2` (Inkling-2),
 `saguaro-ling` (Ling-3.2), `saguaro-qfn` (Qwen3.8-Flash-Next / Qwen4, `engines/qfn`), `maya-metal`
 (Apple Silicon GLM), `saguaro-ik2-metal` (Inkling-2-Mini, `src/ik2/metal`). "shared" = the server,
-installer and the common layers (`include/maya/{core,platform,program}`, `src/{artifact,spec,prefill,
+installer and the common layers (`include/saguaro/{core,platform,program}`, `src/{artifact,spec,prefill,
 kernels/cpu,program}`, `serve/`, `tools/`).
 
 ## 1. What runs where today

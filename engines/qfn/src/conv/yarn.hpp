@@ -39,9 +39,9 @@
 
 #include "checkpoint.hpp"   // strata::conv::ConvCheckpoint - unit 10's alias, and the CUDA-typed surface this bundle rides on
 
-#include "strata/core/layout.hpp"   // strata::core::qsa_shapes (the move's shapes come from the geometry)
-#include "strata/core/layer.hpp"    // strata::core::QsaState / qsa_rope_move / qsa_rope_yarn_spare_scale
-#include "strata/core/session.hpp"  // strata::core::SessionState (the sessions the move re-rotates)
+#include "saguaro_qfn/core/layout.hpp"   // strata::core::qsa_shapes (the move's shapes come from the geometry)
+#include "saguaro_qfn/core/layer.hpp"    // strata::core::QsaState / qsa_rope_move / qsa_rope_yarn_spare_scale
+#include "saguaro_qfn/core/session.hpp"  // strata::core::SessionState (the sessions the move re-rotates)
 
 #include <chrono>   // std::chrono (the moved line's elapsed-time print)
 #include <cstddef>  // size_t
@@ -54,7 +54,7 @@
 namespace strata::conv {
 
 // yarn_move's clock.  generate.cpp keeps its own `using Clock` for the rest of the file (the shape unit 9's
-// strata/obs/batch_stall.hpp took): the moved body's Clock::now() reads are then the same steady_clock's.
+// saguaro_qfn/obs/batch_stall.hpp took): the moved body's Clock::now() reads are then the same steady_clock's.
 using Clock = std::chrono::steady_clock;
 
 /// The explicit state for the moved YaRN row move: the two main() locals the [&] captured.  Built in main() where

@@ -3,7 +3,7 @@
 //
 // ONE sampler replaces the >= 8 per-engine samplers (DS4, GLM, IK2, HY4, MM3, QFN, ...; they switch in P7).  The
 // parameter block below is field-for-field, in the same order, with the same defaults and the same types as QFN's
-// `strata::kernels::SamplerParams` (engines/qfn/include/strata/kernels/sampler.hpp), which is the reference engine:
+// `strata::kernels::SamplerParams` (engines/qfn/include/saguaro_qfn/kernels/sampler.hpp), which is the reference engine:
 // QFN's header aliases this type, so the CUDA kernels keep their exact struct and every engine moves onto one
 // definition.  Do NOT add, remove, reorder or retype a field here without retuning QFN's bit-identity story -
 // `runtime/sample/tests/recorded_logits.inc` pins the picks the reference math produces.
@@ -21,7 +21,7 @@
 #include <cstdint>
 
 // The device-compilable marker: the runtime's headers are includable from the engines' CUDA/HIP translation
-// units - QFN's strata/kernels/sampler.hpp aliases this type and its kernels call greedy_request from device
+// units - QFN's saguaro_qfn/kernels/sampler.hpp aliases this type and its kernels call greedy_request from device
 // code - and empty everywhere else.  Only the pure functions device code actually needs are marked; chain.hpp's
 // std::vector-using helpers stay host-only BY DESIGN (the device path is the engine's own kernel launch,
 // registered through Sampler::Backend).

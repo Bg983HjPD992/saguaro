@@ -10,10 +10,10 @@
 //   exl3_test --exllamav3 <dir>   the decoders against exllamav3 itself: tools/exl3_exllamav3_fixture.py's random
 //                                 tiles (data/exl3-exllamav3) - the same states and W' bit for bit
 //   exl3_test --expect <dir>      a model's matrices against exllamav3's decode of them (the tool's --model files)
-#include "maya/kernels/cpu/exl3_cpu.hpp"
-#include "maya/kernels/cpu/exl3_ref.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/exl3_ref.hpp"
 #include "mm3_exl3.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

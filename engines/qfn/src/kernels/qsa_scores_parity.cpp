@@ -1,8 +1,8 @@
 // The prompt path's block scores on the thread-per-head kernel (an active-block count) against block_scores_kernel
 // (no count, more than 8 queries), every score of blocks 0..n_bid bitwise; then the time of each.  GPU, synthetic.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_select.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_select.hpp"
 #include <cuda_runtime.h>
 #include <cmath>
 #include <cstdint>

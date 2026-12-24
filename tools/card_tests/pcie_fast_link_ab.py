@@ -8,7 +8,7 @@ refinement line, the INFO line's pcie_frac=, and the DONE line's decode time.
     ./tools/card_tests/pcie_fast_link_ab.py CONFIG --port 8091 [--max-tokens 256] [--pairs 2]
                                     [--out scratch/pcie_fast_link_ab]
 
-What the switch does (engines/qfn, strata/core/pcie_fast_link.hpp): on a discrete card whose MEASURED
+What the switch does (engines/qfn, saguaro_qfn/core/pcie_fast_link.hpp): on a discrete card whose MEASURED
 host->device link is fast (>= 20 GB/s - a PCIe 4.0/5.0 x16 slot), pcie_frac jumps to 1.0: the GPU reads
 every missed expert over the link and the CPU expert pool is never woken for the 1-2 experts the 0.60
 ceiling would have left over - the pool's per-layer dispatch/barrier stall is the cost Strata measured
@@ -51,7 +51,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cardrun                     # noqa: E402
 
-# the rule's gate, mirrored from engines/qfn/include/strata/core/pcie_fast_link.hpp (kPcieFastLinkMinGbps);
+# the rule's gate, mirrored from engines/qfn/include/saguaro_qfn/core/pcie_fast_link.hpp (kPcieFastLinkMinGbps);
 # test_pcie_fast_link_ab.py pins this figure to the header, so the two cannot drift unnoticed
 kPcieFastLinkMinGbps = 20.0
 

@@ -1,5 +1,5 @@
-// src/spec/suffix_drafter.cpp - see include/maya/spec/suffix_drafter.hpp.
-#include "maya/spec/suffix_drafter.hpp"
+// src/spec/suffix_drafter.cpp - see include/saguaro/spec/suffix_drafter.hpp.
+#include "saguaro/spec/suffix_drafter.hpp"
 
 #include <algorithm>
 #include <cstring>

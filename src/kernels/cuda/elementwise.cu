@@ -1,8 +1,8 @@
 // src/kernels/cuda/elementwise.cu - P2.S5's glue kernels.  See the header for why each exists.
-#include "maya/kernels/elementwise.hpp"
+#include "saguaro/kernels/elementwise.hpp"
 
-#include "maya/kernels/bf16_bits.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/bf16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 

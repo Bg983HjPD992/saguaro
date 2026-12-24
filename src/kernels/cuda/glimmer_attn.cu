@@ -22,8 +22,8 @@
 // muse-glimmer graph); the kernel shapes follow the tree's own fattn-vec and attn_p40 precedents
 // (native_flash_attn.cu, attn_p40.cuh).  No llama.cpp source is lifted here, so this file carries no
 // MIT notice (the native_flash_attn.cu rule: a lifted kernel keeps its notice).
-#include "maya/kernels/glimmer_attn.hpp"
-#include "maya/kernels/glimmer_decode_body.cuh"
+#include "saguaro/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_decode_body.cuh"
 
 #include <cuda_runtime.h>
 

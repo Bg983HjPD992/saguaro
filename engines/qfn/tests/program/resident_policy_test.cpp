@@ -1,7 +1,7 @@
-// How much of the host the resident expert tier may claim (include/strata/core/resident_policy.hpp,
+// How much of the host the resident expert tier may claim (include/saguaro_qfn/core/resident_policy.hpp,
 // PLAN-p124x): the margin, the runtime beside the tier, and the cap generate.cpp cuts an over-big
 // --resident-budget-gib to.  Header-only rule, no GPU.
-#include "strata/core/resident_policy.hpp"
+#include "saguaro_qfn/core/resident_policy.hpp"
 
 #include <cstdio>
 #include <cstdlib>

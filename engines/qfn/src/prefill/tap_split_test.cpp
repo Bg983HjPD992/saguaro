@@ -1,6 +1,6 @@
 // tap_split_test: which stage of a layer split captures which DFlash2 / DMTP tap row
-// (include/strata/prefill/tap_split.hpp).  Pure, no GPU - the plan's CPU-side unit test of the per-stage slot mapping.
-#include "strata/prefill/tap_split.hpp"
+// (include/saguaro_qfn/prefill/tap_split.hpp).  Pure, no GPU - the plan's CPU-side unit test of the per-stage slot mapping.
+#include "saguaro_qfn/prefill/tap_split.hpp"
 
 #include <cstdio>
 #include <vector>

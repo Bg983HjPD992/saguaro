@@ -8,7 +8,7 @@
 //   host    parked: every part's bytes in host memory, the device regions given back;
 //   file    saved under the session dir (the header + the parts' bytes), nothing in memory.
 //
-// The identity is QFN's continuation rule (engines/qfn/include/strata/program/conv_identity.hpp:99-145,
+// The identity is QFN's continuation rule (engines/qfn/include/saguaro_qfn/program/conv_identity.hpp:99-145,
 // Table::find - a request continues a conversation iff its prompt starts with exactly that conversation's
 // history; the longest match wins, a tie goes to the request's hint, then the newest; the hint is never the
 // match), over two histories per record, since the host keeps no per-position state of its own:
@@ -30,7 +30,7 @@
 // [0, used) prefix (run by run for a part of several runs, StatePart::blocks). A fixed part is moved whole.
 //
 // THE WINDOW (StoreConfig::window_cells; QFN's KV streaming - --kv-resident's newest cells on the card, the
-// rest on the host, engines/qfn/src/program/generate.cpp plan_demand + include/strata/core/kv_host_growth.hpp):
+// rest on the host, engines/qfn/src/program/generate.cpp plan_demand + include/saguaro_qfn/core/kv_host_growth.hpp):
 // a per-cell Tier::both part keeps at most window_cells positions in its VRAM region; past them the oldest
 // cells move to its host region ([0, split)), which grows in host_step_cells steps by doubling - context not
 // in use costs nothing. The slide keeps [need - window / 2, need) on the card (the family's PartArena::ensure

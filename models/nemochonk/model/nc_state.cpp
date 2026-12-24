@@ -22,7 +22,7 @@ namespace nemochonk::model {
 
 namespace {
 // The tiered host regions' reserve / commit / release (N1.4's host tier; the house pattern - maya's
-// include/maya/core/granule_arena.hpp and qfn's address_range.hpp, the same four calls).  A
+// include/saguaro/core/granule_arena.hpp and qfn's address_range.hpp, the same four calls).  A
 // reserved range costs nothing - address space only (VirtualAlloc MEM_RESERVE, the MAP_NORESERVE mmap's Windows
 // arm) - and the rows a spill is about to write are committed before it writes them (MEM_COMMIT: zeroed pages,
 // as a fresh anonymous mapping's - a position not yet written reads as zero on either arm); MEM_RELEASE ends the

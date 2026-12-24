@@ -28,7 +28,7 @@
 // native_mmvq's kernels (native_mmvq_il declines and runs them), so those cells compare native_mmvq against
 // itself - the decline is checked too.  On a card with no IL table (neither sm_61 nor sm_75) every cell
 // declines; the test then reports zero IL cells and passes (the IL kernels are CUDA-only and table-gated).
-#include "maya/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

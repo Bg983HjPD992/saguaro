@@ -1,14 +1,14 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/remote_experts.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/device.hpp"   // primary_device() (SAGUARO_PRIMARY_DEVICE)
-#include "strata/core/remote_expert_opt.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/remote_experts.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/device.hpp"   // primary_device() (SAGUARO_PRIMARY_DEVICE)
+#include "saguaro_qfn/core/remote_expert_opt.hpp"
 
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
 
 #include <algorithm>
 #include <chrono>

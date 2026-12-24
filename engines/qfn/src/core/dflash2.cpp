@@ -1,18 +1,18 @@
-// src/core/dflash2.cpp - see include/strata/core/dflash2.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/dflash2.hpp"
-#include "strata/core/df2_pack_gate.hpp"
-#include "strata/core/compiled_geo.hpp"
-#include "strata/core/devnotes.hpp"
+// src/core/dflash2.cpp - see include/saguaro_qfn/core/dflash2.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/dflash2.hpp"
+#include "saguaro_qfn/core/df2_pack_gate.hpp"
+#include "saguaro_qfn/core/compiled_geo.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
 
-#include "strata/core/native_head.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/weights.hpp"
-#include "strata/kernels/dflash2.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/weights.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <algorithm>
 #include <chrono>

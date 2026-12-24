@@ -1,5 +1,5 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/host_graph_launch.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/host_graph_launch.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>

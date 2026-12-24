@@ -8,8 +8,8 @@
 // Synthetic weights of the right format (valid scales), random activations of row-varying magnitude.  Per product:
 // the median of 25 runs, and the rate in int8-equivalent TOPS (2 x rows x out x in).  Default R: 12 (a 600-token
 // chunk: 600 x 10 / 512), 160 (8K), 626 (32K).
-#include "strata/core/mem_route.hpp"
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

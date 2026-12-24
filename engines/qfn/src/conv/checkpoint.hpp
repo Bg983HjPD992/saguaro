@@ -45,12 +45,12 @@
 // generate.cpp uses for it; see the note above)
 #include "../core/conversation_copy.hpp"   // strata::core::conversation_detail::narrow_sync (ConvStreams::run's wait)
 
-#include "strata/core/capture_lock.hpp"          // strata::core::device_sync / device_sync_override / device_sync_override_arg
-#include "strata/core/conversation_cache.hpp"    // strata::core::ConversationCheckpoint / ConversationImageKey
-#include "strata/core/conversation_snapshot.hpp" // strata::core::ConversationStateSizes / conversation_session_sizes / conversation_checkpoint_save / conversation_checkpoint_restore
-#include "strata/kernels/cpu/pool.hpp"           // strata::kernels::cpu::pin_current_thread (JobThread's placement)
-#include "strata/platform/aux_cpus.hpp"          // strata::aux_cpus::note_owned_thread / pin_current_thread
-#include "strata/platform/thread_name.hpp"       // strata::platform::name_this_thread
+#include "saguaro_qfn/core/capture_lock.hpp"          // strata::core::device_sync / device_sync_override / device_sync_override_arg
+#include "saguaro_qfn/core/conversation_cache.hpp"    // strata::core::ConversationCheckpoint / ConversationImageKey
+#include "saguaro_qfn/core/conversation_snapshot.hpp" // strata::core::ConversationStateSizes / conversation_session_sizes / conversation_checkpoint_save / conversation_checkpoint_restore
+#include "saguaro_qfn/kernels/cpu/pool.hpp"           // strata::kernels::cpu::pin_current_thread (JobThread's placement)
+#include "saguaro_qfn/platform/aux_cpus.hpp"          // strata::aux_cpus::note_owned_thread / pin_current_thread
+#include "saguaro_qfn/platform/thread_name.hpp"       // strata::platform::name_this_thread
 
 #if defined(_WIN32)
 #ifndef NOMINMAX

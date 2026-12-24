@@ -4,7 +4,7 @@
 // @rule MEM-12
 // @rule MEM-13
 // src/program/vlen_loan_test.cpp - the vision loan as a Broker loan (p3-vision-loan-engine steps 1-2,
-// CPU only): the lend / reclaim glue (include/strata/program/vlen_loan.hpp) over a real Broker with fake
+// CPU only): the lend / reclaim glue (include/saguaro_qfn/program/vlen_loan.hpp) over a real Broker with fake
 // evictables and fake free bytes (the runtime/mem/tests/broker_test.cpp pattern) - no GPU, no CUDA, no
 // engine.  What the glue pins:
 //   1. the loan's words (ARCH 5.8, MEM-12, D-031): the expert VRAM cache (MEM-7 rank 7) lends the vision
@@ -19,7 +19,7 @@
 //      mechanism), the encode never stopped for it, and the one vision.loan_overrun line (vover_line);
 //   6. no loan out: the glue passes the Broker's other outcomes through (granted / needs_pause, never a
 //      wait).
-#include "strata/program/vlen_loan.hpp"
+#include "saguaro_qfn/program/vlen_loan.hpp"
 
 #include <cstdio>
 #include <string>

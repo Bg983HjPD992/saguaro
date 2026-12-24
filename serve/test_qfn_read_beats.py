@@ -152,7 +152,7 @@ class Qwen4LiveReadRate(unittest.TestCase):
 #include <chrono>
 #include <cstdio>
 #include <cstdint>
-#include <strata/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
+#include <saguaro_qfn/platform/protocol_out.hpp>   // (the engine's own writer: before protocol_init() it writes fd 1, the captured stdout)
 using Clock = std::chrono::steady_clock;
 struct FakeProg { long long done() const { return 1234; } };
 struct FakeJob { FakeProg prog; long long resume = 100; double read_ms = 900.0; };

@@ -24,7 +24,7 @@ compile - #if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 700 (the house form), 
 (sm_61) compile; per-arch guards for sm_70 / sm_75 stays (e.g. cp.async behind >= 800) are that build's own affair.
 The engines offered on compute capability 6.0 (Tesla P100: engines/qfn, saguaro-ik2) are read a second time with
 __CUDA_ARCH__ = 600, where a raw __dp4a call (6.1+) is an offender too - engines/qfn goes through STRATA_DP4A
-(include/strata/kernels/dp4a.hpp: the bit-exact VMAD form below 6.1).
+(include/saguaro_qfn/kernels/dp4a.hpp: the bit-exact VMAD form below 6.1).
 Known offenders that stay are listed in EXCEPTIONS with their reason.  No GPU, no CUDA toolkit: it reads the sources.
 """
 from __future__ import annotations
@@ -368,7 +368,7 @@ def main() -> int:
     for rel, no, _name, what in bad:
         if _name == "__dp4a":
             print(f"{rel}:{no}: {what} in what an sm_60 (Tesla P100) CUDA pass compiles - call STRATA_DP4A "
-                  f"(include/strata/kernels/dp4a.hpp) or guard it with __CUDA_ARCH__ >= 610")
+                  f"(include/saguaro_qfn/kernels/dp4a.hpp) or guard it with __CUDA_ARCH__ >= 610")
         else:
             print(f"{rel}:{no}: {what} in what an sm_61 (Pascal) CUDA pass compiles - guard it with "
                   f"#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 700, as src/ik2/ik2_off.cu does")

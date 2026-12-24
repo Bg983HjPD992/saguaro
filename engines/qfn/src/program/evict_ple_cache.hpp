@@ -3,7 +3,7 @@
 // D-002; P3-BREAKDOWN's p3-evict-ple-pagecache line).
 //
 // Two of the give-way table's holders, adapters over the engine's own bytes:
-//   * PleRows (rank ple_rows, Owner::ple): the --ple-io ram table (strata/core/ple_auto.hpp's ram
+//   * PleRows (rank ple_rows, Owner::ple): the --ple-io ram table (saguaro_qfn/core/ple_auto.hpp's ram
 //     arm; generate.cpp's load region ~G:7982-8083) is closed and reopened mapped and locked at
 //     start, every row resident - but a row can also be read from the table file's path on demand
 //     (the mode moves where the bytes are read from, never what they are), so the resident rows

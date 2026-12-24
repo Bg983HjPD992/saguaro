@@ -2,7 +2,7 @@
 // writes instead of with --max-context (G3, ref/REPORT-a1-engine-parity.md's Hy4 gap M: host rows for every position
 // pinned up front, hy4_model.cu's kv_host_rows; the whole-context VRAM rows allocated whole at the load).
 //
-// The host rows of the KV-streaming indexed layers live in a granule arena (maya/core/granule_arena.hpp, the GLM
+// The host rows of the KV-streaming indexed layers live in a granule arena (saguaro/core/granule_arena.hpp, the GLM
 // P125g pattern): the whole context is reserved as address space and a granule is cudaHostRegister'ed the first time
 // a position of it is written - one pin STEP of positions at a time, QFN's SAGUARO_KV_HOST_STEP style (HY4_KV_HOST_STEP
 // sets the cells, 32768 a step by default).  The whole-context VRAM rows (the start without streaming) stay one

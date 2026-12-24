@@ -9,7 +9,7 @@
 //   4. NO TAIL.  Dropping the incomplete tail (select_tail) hides the newest tokens from every query.
 //   5. WRONG ATTENTION SCALE.  1/sqrt(kv_lora) instead of 1/sqrt(qk_nope) - the two are both "head
 //      dims" of this layer and only one is the ggml kq_scale.
-#include "maya/kernels/glm_dsa.hpp"
+#include "saguaro/kernels/glm_dsa.hpp"
 
 #include <cuda_runtime.h>
 

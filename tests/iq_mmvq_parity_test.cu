@@ -9,7 +9,7 @@
 // Every supported IQ format is covered.  The weight blocks and the q8_1 activations are random bytes: the
 // dequantisers are total functions of the bytes, and a NaN propagates identically through both paths, so
 // the bit comparison is still the right check.
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
 #include <cuda_runtime.h>
 #include <cstdio>

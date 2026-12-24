@@ -12,8 +12,8 @@
 //         engines/qfn/src/core/session_log.cpp engines/qfn/src/core/conversation_file.cpp
 //         -o scratch/write_pacer_test        (-Wno-missing-field-initializers: conversation_file.cpp's own)
 //     TMPDIR=scratch scratch/write_pacer_test
-#include "strata/core/session_dir.hpp"
-#include "strata/core/write_pacer.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
+#include "saguaro_qfn/core/write_pacer.hpp"
 
 #include <cstdio>
 #include <cstdlib>

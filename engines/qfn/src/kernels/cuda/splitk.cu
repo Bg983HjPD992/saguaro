@@ -1,5 +1,5 @@
 // src/kernels/cuda/splitk.cu - the inner-dimension (split-K) splits of the wide batched steps, qe7 (the k5
-// QEngine survey's idea 10, SURVEY.md): see include/strata/kernels/splitk.hpp for the policy.
+// QEngine survey's idea 10, SURVEY.md): see include/saguaro_qfn/kernels/splitk.hpp for the policy.
 //
 // Two matrices of a batch window are small enough that one block per output tile leaves the machine waiting
 // on the weight read - the router's projection (n_expert rows over n_embd, the BF16 MMVF of native_bf16.cu)
@@ -17,7 +17,7 @@
 // kVerifyMaxT rows); one output's partials are `rows * kPartK` floats apart, and the reduce kernels walk
 // them with combine_strided.  SAGUARO_ROUTER_SPLITK / SAGUARO_GDNAB_SPLITK (docs/SETTINGS.md) pick the
 // splits; the engine carves the buffer from the verify arena (splitk::splitk_scratch_floats).
-#include "strata/kernels/splitk.hpp"
+#include "saguaro_qfn/kernels/splitk.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

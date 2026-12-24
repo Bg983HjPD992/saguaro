@@ -1,5 +1,5 @@
 // session_opts.hpp: --session-dir-gib's value - "auto" its own, 0 off, else the cap in GiB (>= 1).
-#include "strata/program/session_opts.hpp"
+#include "saguaro_qfn/program/session_opts.hpp"
 
 #include <cstdio>
 

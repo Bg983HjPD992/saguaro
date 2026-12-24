@@ -1,8 +1,8 @@
-// src/kernels/cuda/kv_stream.cu - see include/strata/kernels/kv_stream.hpp.
-#include "strata/kernels/kv_stream.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/split_copy.hpp"
+// src/kernels/cuda/kv_stream.cu - see include/saguaro_qfn/kernels/kv_stream.hpp.
+#include "saguaro_qfn/kernels/kv_stream.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/split_copy.hpp"
 
 #include <cuda_runtime.h>
 

@@ -13,10 +13,10 @@
 // (float32 accumulation; a weight rounded to BF16 - what --compat-bf16 did to the hc projections - is ~4e-3).  The
 // decode-once kernels must also be bitwise equal to the per-entry ones (SAGUARO_OLD_IQ_MMVQ's).
 // CPU (native_gu_rows / native_down_rows at 1..8 tokens): bitwise equal to ggml-cpu's own vec_dot (the reference).
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/cpu/native_expert.hpp"
-#include "strata/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

@@ -15,12 +15,12 @@
 // sandwich cases the family's golden-parity test passes (pre_w null at l_out - the CPU backend's
 // tolerated weightless semantics both sides must keep).  The GPU backend's parity against the same is a
 // card check (REPORT-gl0-4-shared.md); no GPU runs here.
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 // The shared body's detail:: for the fixture generator below (the family's linear_test.cpp includes its
 // body the same way).  The frozen reference carries its own body under glimmer::kernels::detail, and the
 // two bodies' macros are named apart (GLM_LINEAR_DEVICE / GL_DEVICE), so both fit this one TU.
-#include "maya/kernels/glimmer_linear_body.inc"
+#include "saguaro/kernels/glimmer_linear_body.inc"
 
 #include "glimmer_linear_local_ref.hpp"
 

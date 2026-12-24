@@ -190,7 +190,7 @@ How a path is mapped:
 - **An engine's sources.** Each engine's file list is read from `CMakeLists.txt` (the target's sources, the libraries
   it links) and followed through every `#include "..."`. A file in that list touches that engine - so
   `src/hy4/hy4_lane.cpp` touches Hy4 *and* Inkling (maya-ik2's CPU lane is built from it), and a header under
-  `include/maya` touches exactly the engines that include it.
+  `include/saguaro` touches exactly the engines that include it.
 - **An engine's own folder** always touches it: `src/ik2` Inkling, `src/hy4` Hy4, `src/ds4` DeepSeek, `src/mm3`
   MiniMax, and `src/core`, `src/program`, `src/kernels`, `src/prefill`, `src/spec`, `src/ngram`, `src/plan`,
   `src/platform`, `src/artifact` GLM (`saguaro-glm`).

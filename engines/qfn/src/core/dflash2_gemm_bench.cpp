@@ -3,8 +3,8 @@
 //     dflash2_gemm_bench [iters]
 //
 // Weight sets are cycled through 2 GiB of distinct matrices so the L2 cache cannot hold them (the drafter reads each matrix once per round).
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/dflash2.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
 
 #include <cuda_runtime.h>
 

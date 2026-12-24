@@ -11,7 +11,7 @@
 #include "../src/ds4/ds4_gguf_cpu.hpp"
 #include "../src/ds4/ds4_pcie.hpp"
 #include "../src/ds4/ds4_pool.hpp"
-#include "maya/kernels/cpu/native_expert.hpp"   // (--check: whether the exact rows passed their ggml check)
+#include "saguaro/kernels/cpu/native_expert.hpp"   // (--check: whether the exact rows passed their ggml check)
 
 #include "ggml.h"   // (--check: ggml's dequantize_row_* for the reference)
 

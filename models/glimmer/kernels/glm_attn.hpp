@@ -1,6 +1,6 @@
 // models/glimmer/kernels/glm_attn.hpp - the family's attention-decode entries (GL0.3a): the steps the
 // engine runs per decode step per layer on top of the shared kernels (maya::kernels, in
-// include/maya/kernels/glimmer_attn.hpp).  The split of labour is DESIGN-glimmer-shared.md's: the QK
+// include/saguaro/kernels/glimmer_attn.hpp).  The split of labour is DESIGN-glimmer-shared.md's: the QK
 // RMS-norm, the split-K decode's policy and the output gate are SHARED (the family routes to them);
 // this family's are the RoPE (glm_rope.hpp - the local layers' only), the stores and their view
 // resolution (glm_store.hpp - the ring for the local layers, the VRAM-window + host-tier view for the
@@ -24,8 +24,8 @@
 #include "glimmer/kernels/glm_kv_fmt.hpp"
 #include "glimmer/kernels/glm_rope.hpp"
 #include "glimmer/kernels/glm_store.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
-#include "maya/kernels/glimmer_prefill.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_prefill.hpp"
 
 #include <cstdint>
 

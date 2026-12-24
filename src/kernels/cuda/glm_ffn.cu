@@ -1,5 +1,5 @@
 // src/kernels/cuda/glm_ffn.cu - the glm5-next clamped SwiGLU.  See glm_ffn.hpp for the math.
-#include "maya/kernels/glm_ffn.hpp"
+#include "saguaro/kernels/glm_ffn.hpp"
 
 #include <cuda_runtime.h>
 

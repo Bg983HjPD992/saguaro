@@ -88,7 +88,7 @@ RESERVE_GIB = 700 / 1024                              # kept free beside the exp
 RAM_BUFFER_GIB = 4.0                                  # a 32K context's K/V pinned in RAM (0.4 GiB at --kv int8)
 #                                                     #  and read staging
 RAM_SYSTEM_GIB = 8.0                                   # the OS, the server and a working page cache
-# bl30 - the host-RAM plan's rules, the engine's twin: engines/qfn/include/strata/core/host_ram_plan.hpp is
+# bl30 - the host-RAM plan's rules, the engine's twin: engines/qfn/include/saguaro_qfn/core/host_ram_plan.hpp is
 # the shared table of the rules (the two comments must stay in step).  Every host-RAM consumer of a QFN load,
 # planned from the machine in one fixed priority order:
 #   1. the expert RAM tier    --resident-budget-gib: what the setup asked (RAM - RAM_SPARE_GB, never above
@@ -249,7 +249,7 @@ def resident_budget_gib(ram_gb: float, quant: str | None = None) -> int:
 
 
 def host_ram_plan(ram_gb: float, quant: str | None = None, pinned_gib: float = 0.0) -> dict:
-    """bl30: the engine's host-RAM plan (engines/qfn/include/strata/core/host_ram_plan.hpp) in the setup's
+    """bl30: the engine's host-RAM plan (engines/qfn/include/saguaro_qfn/core/host_ram_plan.hpp) in the setup's
     estimate - the same priority order and the same rules (the table above), so setup and engine agree on what
     a load will claim.  The machine's figure is `ram_gb` (the setup reads the total; the engine re-plans from
     MemAvailable at its own start).  The wants: the tier as resident_budget_gib() lays it out, the PLE row

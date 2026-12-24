@@ -7,7 +7,7 @@
 // n_embd) and down (n_embd rows of n_ff) on each thread count given, rows split evenly over a persistent spinning
 // pool (no thread start per expert) - the shape of a CPU miss path beside the PCIe fetches.  GLM_CPU_BENCH_TOKENS=k: each
 // row dotted with k activations (a verify window's tokens sharing the expert): the same DRAM reads, k times the dots.
-#include "maya/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
 
 #include <algorithm>
 #include <atomic>

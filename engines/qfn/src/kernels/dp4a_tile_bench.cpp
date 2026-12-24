@@ -1,5 +1,5 @@
 // src/kernels/dp4a_tile_bench.cpp - CPU-side cost of the Pascal dp4a tile's shared arithmetic
-// (include/strata/kernels/dp4a_mmq.hpp), timed on the routed experts' shapes WITHOUT a GPU.
+// (include/saguaro_qfn/kernels/dp4a_mmq.hpp), timed on the routed experts' shapes WITHOUT a GPU.
 //
 // This is not a prediction of the kernel's wall clock (no memory hierarchy, no tiling here) and the per-block
 // numbers run the header's HOST reference for `dot4` (byte-wise, not the device's one-instruction `__dp4a`), so
@@ -8,7 +8,7 @@
 // per type, which is the read path the sm_61 kernel is bounded by.
 //
 //     build/dp4a_tile_bench [--rows 1536] [--cols 2048] [--toks 32]
-#include "strata/kernels/dp4a_mmq.hpp"
+#include "saguaro_qfn/kernels/dp4a_mmq.hpp"
 
 #include <chrono>
 #include <cstdint>

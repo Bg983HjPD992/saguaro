@@ -8,15 +8,15 @@
 //    native_ple_postops, ple_history_advance and a copy of the history (the commit's snapshot); the results, the final
 //    history and every snapshot, for windows of 2..8 tokens.
 // GPU, synthetic, no model.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_stream.hpp"
-#include "strata/kernels/native_gr_postops.hpp"
-#include "strata/kernels/native_ple_postops.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/ple.hpp"
-#include "strata/kernels/qsa.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_stream.hpp"
+#include "saguaro_qfn/kernels/native_gr_postops.hpp"
+#include "saguaro_qfn/kernels/native_ple_postops.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/ple.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
 
 #include <cuda_runtime.h>
 

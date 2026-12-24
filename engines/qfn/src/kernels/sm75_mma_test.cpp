@@ -1,5 +1,5 @@
 // src/kernels/sm75_mma_test.cpp - the INT8 tensor-core decode experts' arithmetic, pinned on CPU (no CUDA,
-// header-only): include/strata/kernels/sm75_mma.hpp is what the kernel (iq_kernels.cu's sm75_mma_kernel) feeds the
+// header-only): include/saguaro_qfn/kernels/sm75_mma.hpp is what the kernel (iq_kernels.cu's sm75_mma_kernel) feeds the
 // mma and what the float step runs; four independent checks over random blocks, random q8_1 rows (the dp4a tiles'
 // q81_block - the decode quantizer's rules) and full rows at both geometries' widths:
 //
@@ -22,8 +22,8 @@
 //      tools/qfn/kl.py.  The bound: both walks round ~200 times at most, each <= 1 ulp of a partial <= the row's
 //      sum T of |dequantized weight| x |dequantized activation|: 1e-3 T between them, 3e-4 T to the reference (a
 //      mis-scaled or mis-grouped term is O(T/8) - three orders above).
-#include "strata/kernels/sm75_mma.hpp"
-#include "strata/artifact/dequant.hpp"
+#include "saguaro_qfn/kernels/sm75_mma.hpp"
+#include "saguaro_qfn/artifact/dequant.hpp"
 
 #include <cmath>
 #include <cstdint>

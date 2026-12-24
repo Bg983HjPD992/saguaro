@@ -1,6 +1,6 @@
 // Byte parity and event ordering for independent pinned-host expert uploads.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/dma_batch.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/dma_batch.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

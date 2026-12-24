@@ -1,10 +1,10 @@
 // src/turbo/registry_test.cpp - P4 item 1's second unit: the turbo registry moved out of generate.cpp
-// (include/strata/turbo/registry.hpp - the map's R12: the Turbo struct, turbo_key / turbo_repick_on /
+// (include/saguaro_qfn/turbo/registry.hpp - the map's R12: the Turbo struct, turbo_key / turbo_repick_on /
 // turbo_drop_of / turbo_skip_of and the g_turbo_* layout globals).  CPU only: no model, no GPU, no device.
 // The bodies moved verbatim, so the test pins the moved behaviour.
-#include "strata/turbo/registry.hpp"
+#include "saguaro_qfn/turbo/registry.hpp"
 
-#include "strata/program/repeatable.hpp"   // the mode's flag the refusals read (set and restored here)
+#include "saguaro_qfn/program/repeatable.hpp"   // the mode's flag the refusals read (set and restored here)
 
 #include <cstdio>
 #include <string>

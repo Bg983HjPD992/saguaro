@@ -120,14 +120,14 @@
 #include "hy4_conv.hpp"
 #include "mm3_os.hpp"
 #include "mm3_sample.hpp"
-#include "maya/program/prompt_chunks.hpp"
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/exit_save.hpp"
-#include "maya/program/session_cap.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/bg_writer.hpp"
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/session_cap.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/bg_writer.hpp"
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
 
 namespace {
 
@@ -785,7 +785,7 @@ struct Held {
 // (conv::save_on_displace, Model::state_save).  (maya-mm3's SlotStore.)
 // (bl13) A displaced conversation of up to SAGUARO_HY4_SLOT_BG_GB (8 GB, 0: off) is captured to RAM on the serve
 // thread - D2H only, Model::state_save's std::vector overload - and written to the folder by the shared BgWriter's
-// thread (include/maya/program/bg_writer.hpp): the serve thread goes on with the request instead of waiting for the
+// thread (include/saguaro/program/bg_writer.hpp): the serve thread goes on with the request instead of waiting for the
 // disk.  The slot stands in the table with its file being written ('writing'): a read-back of it waits the write
 // out (BgWriter::wait), a drop or a trim of it claims the write first.  A larger conversation is written in line,
 // as before, said once why.  The engine's end (QUIT) gives the queued writes 45 s to land, then goes on without
@@ -1434,7 +1434,7 @@ int serve(hy4::Model& m, const std::vector<int>& eos, int n_draft, float floor0,
         //  a pipelined body is not stopped part way.  Unset, or not pipelined: a chunk a call as before)
         const bool pp_body = body > from && body - from > (size_t) C && m.pipelines((int) (body - from));
         if (pp_body && in.stop.load()) cancel = true;
-        // (PF1: a chunked body in equal chunks, a tail under 1024 tokens kept - maya/program/prompt_chunks.hpp)
+        // (PF1: a chunked body in equal chunks, a tail under 1024 tokens kept - saguaro/program/prompt_chunks.hpp)
         const size_t W = (size_t) std::max<int64_t>(1, maya::program::even_chunk((int64_t) (body - from), C));
         // PLAN-pa10: the live read beat (the RHB line the server parses for QFN) from this chunk loop
         maya::program::ReadBeat read_beat;

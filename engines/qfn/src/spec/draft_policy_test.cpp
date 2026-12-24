@@ -12,8 +12,8 @@
 // burst-b1 adds the wide cap's checks (SAGUARO_BURST_WIDE): the tables reach kVerifyWideMaxT, the unmeasured
 // wide window probes and is priced by its measurements, the streak's "full" is the wide cap.  burst-b2 raises
 // the cap to 64 and adds the AIMD bet's checks (SAGUARO_BURST_BET).
-#include "strata/spec/draft_policy.hpp"
-#include "strata/spec/suffix_drafter.hpp"
+#include "saguaro_qfn/spec/draft_policy.hpp"
+#include "saguaro_qfn/spec/suffix_drafter.hpp"
 
 #include <cmath>
 #include <cstdio>

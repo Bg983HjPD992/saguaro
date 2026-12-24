@@ -1,13 +1,13 @@
 // src/core/weights.cpp - the dense-weight loader.  See the header for the engine-vs-pack distinction.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/host_residency.hpp"   // MU-7: the weight upload's pinned staging, gated on the residency declaration
-#include "strata/core/weights.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/host_residency.hpp"   // MU-7: the weight upload's pinned staging, gated on the residency declaration
+#include "saguaro_qfn/core/weights.hpp"
 #include <vector>
 #include <cmath>
 
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/platform/memory.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
 
 #include <cinttypes>
 #include <cuda_runtime.h>

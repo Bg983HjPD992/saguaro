@@ -17,8 +17,8 @@
 // D2D copy is not attempted (it may fault rather than report); the kernel read is, since that is
 // what the engine relies on.
 
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/elementwise.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
 
 #include <hip/hip_runtime.h>
 

@@ -9,8 +9,8 @@ cd "$src"
 hipcc=${HIPCC:-hipcc}
 flags=(-std=c++20 -O2 -x hip --offload-arch="${HIP_ARCH:-gfx1031}" -DMAYA_USE_HIP=1 -DMAYA_DS4_IQ_ONLY
        -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden
-       -Iinclude/maya/hip_compat -Iinclude -Isrc -Isrc/ds4 -Ithird_party/ggml
-       -include include/maya/hip_compat/cuda_runtime.h)
+       -Iinclude/saguaro/hip_compat -Iinclude -Isrc -Isrc/ds4 -Ithird_party/ggml
+       -include include/saguaro/hip_compat/cuda_runtime.h)
 objs=()
 for f in src/ds4/ds4_ernie_rx.cu src/ds4/ds4_gguf.cu src/ds4/ds4_iq.cu ${EXTRA_SRC:-}; do
     o="$out/$(basename "$f" .cu).o"

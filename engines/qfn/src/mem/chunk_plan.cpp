@@ -1,6 +1,6 @@
 // src/mem/chunk_plan.cpp - the prompt path's chunk plan (P4 item 1's twelfth unit, PLAN-p4-unit-12; the map's R35 -
 // mem/'s now-eligible core, the first map's M14 chunk plan): generate.cpp's main() moved here
-// (include/strata/mem/chunk_plan.hpp).  Not CPU-only: the bodies call strata::prefill::Prefill, whose header
+// (include/saguaro_qfn/mem/chunk_plan.hpp).  Not CPU-only: the bodies call strata::prefill::Prefill, whose header
 // reaches <cuda_runtime.h> (prefill.hpp -> session.hpp - the coupling REPORT-p4-unit-1.md section 2 names), so
 // this TU joins the GPU gate beside strata_prefill and the Metal build compiles it under metal_compat.  The
 // bodies are the moved ones with the capture reads going through the explicit state struct (REPORT-p4-unit-12.md
@@ -8,13 +8,13 @@
 // auto_ceiling) and the three generate.cpp-local readers (mem_sample's available-MiB fallback, drive_read_gbps,
 // g_last_h2d_gbps) are what the struct carries.
 
-#include "strata/mem/chunk_plan.hpp"
+#include "saguaro_qfn/mem/chunk_plan.hpp"
 
-#include "strata/core/conversation_memory.hpp"   // strata::core::sample_host_memory (#2824's host pricing)
-#include "strata/core/expert_cache.hpp"          // ExpertCache's slots()/bytes()/slot_offsets() (the inline ones the bodies call)
-#include "strata/kernels/cpu/expert_layout.hpp"  // strata::kernels::cpu::expert_layout()
-#include "strata/prefill/prefill.hpp"            // strata::prefill::Prefill (the loan prices, the ring's budget)
-#include "strata/program/prefill_plan.hpp"       // strata::program::prefill_plan (the host-aware plan)
+#include "saguaro_qfn/core/conversation_memory.hpp"   // strata::core::sample_host_memory (#2824's host pricing)
+#include "saguaro_qfn/core/expert_cache.hpp"          // ExpertCache's slots()/bytes()/slot_offsets() (the inline ones the bodies call)
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"  // strata::kernels::cpu::expert_layout()
+#include "saguaro_qfn/prefill/prefill.hpp"            // strata::prefill::Prefill (the loan prices, the ring's budget)
+#include "saguaro_qfn/program/prefill_plan.hpp"       // strata::program::prefill_plan (the host-aware plan)
 
 #include <algorithm>    // std::min/std::max
 #include <cstdio>       // std::fprintf/stderr (the two sayings that moved: the gfx12 arm's and the plan's input line)
@@ -229,7 +229,7 @@ int64_t plan_lend(const ChunkPlanState& st, int64_t& chunk) {
 // the model file, and a chunk streams every expert the GPU does not hold once per chunk.  When that file set is bigger
 // than the RAM the OS keeps file pages in, it cycles through the page cache and each chunk reads most of it again
 // (2x RTX 3060, 32 GB, IQ2_XS, 29K prompt: 8192-token chunks read 28-45 GB, 4096 read ~1 GB).  So the auto pick is
-// refined by prefill_plan (include/strata/program/prefill_plan.hpp): the chunk x ring grid at or below the VRAM pick,
+// refined by prefill_plan (include/saguaro_qfn/program/prefill_plan.hpp): the chunk x ring grid at or below the VRAM pick,
 // each priced with the expert bytes its loan displaces without a RAM backup, the RAM left for the page cache, the
 // measured PCIe rate and a drive-speed class, and the least predicted prompt time wins.  A set that fits the page cache
 // keeps today's pick untouched.  Advisory: --prefill N and SAGUARO_PREFILL_RING are the operator's, and

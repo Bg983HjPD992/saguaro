@@ -1,12 +1,12 @@
 // tests/stdout_swap_test.cpp - PLAN-p1-stdout-swap: the engine's stdout carries only protocol lines
-// (include/maya/platform/protocol_out.hpp).  An engine-like harness in one process: fd 1 stands in for the
+// (include/saguaro/platform/protocol_out.hpp).  An engine-like harness in one process: fd 1 stands in for the
 // server's pipe, fd 2 for the engine log.  The harness prints junk to stdout through every stray spelling -
 // printf, puts, fprintf(stdout), fputs(..., stdout), fwrite(..., stdout) - and the protocol lines through the
 // writer; the server's capture must hold exactly the protocol lines, in order, and nothing of the junk, which
 // must have landed on stderr instead.  And before the swap the writer falls back to fd 1, so a line written
 // outside serve mode lands where it always did.  CPU only, no GPU.
 // Build: g++ -std=c++20 -O2 -Iinclude tests/stdout_swap_test.cpp -o stdout_swap_test
-#include "maya/platform/protocol_out.hpp"
+#include "saguaro/platform/protocol_out.hpp"
 
 #include <cstdio>
 #include <cstdlib>

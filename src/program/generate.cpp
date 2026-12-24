@@ -14,36 +14,36 @@
 // AND IT IS PHASE 2, so hit rate is `h = 0` and the number it prints is slow on purpose
 // (`phase-2-correct-engine.md:5-9`).  What it is FOR is the honest tok/s figure and the logit dump.
 
-#include "maya/platform/idle_gate.hpp"
-#include "maya/platform/env_report.hpp"
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/exit_save.hpp"
-#include "maya/program/session_cap.hpp"
-#include "maya/program/vram_live.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/read_layers.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/core/layout.hpp"
-#include "maya/kernels/sampler.hpp"
-#include "maya/kernels/logprobs.hpp"
-#include "maya/core/glm_lookup.hpp"
-#include "maya/core/glm_model.hpp"
-#include "maya/core/kv_relief.hpp"
-#include "maya/core/mtp_rows.hpp"
-#include "maya/core/split_groups.hpp"
-#include "maya/core/prefix_cut.hpp"
-#include "maya/core/prefill_pieces.hpp"
-#include "maya/core/prefill_gaps.hpp"
-#include "maya/core/vram_mark.hpp"
-#include "maya/program/logits_selection.hpp"
-#include "maya/core/progress.hpp"
+#include "saguaro/platform/idle_gate.hpp"
+#include "saguaro/platform/env_report.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/session_cap.hpp"
+#include "saguaro/program/vram_live.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/read_layers.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/core/layout.hpp"
+#include "saguaro/kernels/sampler.hpp"
+#include "saguaro/kernels/logprobs.hpp"
+#include "saguaro/core/glm_lookup.hpp"
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/core/kv_relief.hpp"
+#include "saguaro/core/mtp_rows.hpp"
+#include "saguaro/core/split_groups.hpp"
+#include "saguaro/core/prefix_cut.hpp"
+#include "saguaro/core/prefill_pieces.hpp"
+#include "saguaro/core/prefill_gaps.hpp"
+#include "saguaro/core/vram_mark.hpp"
+#include "saguaro/program/logits_selection.hpp"
+#include "saguaro/core/progress.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX   // gguf_reader.hpp includes windows.h
 #endif
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/program/restore.hpp"   // (a saved conversation's disk read off the serve thread)
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/program/restore.hpp"   // (a saved conversation's disk read off the serve thread)
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
 #if defined(_WIN32)
 #include <functional>
 #include <windows.h>
@@ -309,11 +309,11 @@ struct Options {
     /// The suffix drafter (prompt lookup): when the text being written repeats an earlier stretch of the context (code
     /// edits, quoted input, tool-call JSON) by at least this many tokens, the window may be filled with what followed
     /// it there instead of the MTP's drafts, where the MTP's own first guess agrees and the draft policy expects it to
-    /// pay (maya/spec/draft_policy.hpp).  On by default; 0 = MTP only.
+    /// pay (saguaro/spec/draft_policy.hpp).  On by default; 0 = MTP only.
     int suffix_draft = 3;
     /// The MTP's own window cap (0 = --spec): with --spec 6 --mtp-max-t 4 the long windows come from suffix matches.
     int mtp_max_t = 0;
-    /// A control vector on the residual stream (maya/kernels/cvec.hpp), with llama.cpp's flags: the
+    /// A control vector on the residual stream (saguaro/kernels/cvec.hpp), with llama.cpp's flags: the
     /// `experimental-speed-projection` profile passes `--control-vector-scaled FILE:1.0 --control-vector-layer-range
     /// 4 44 --cvec-mode project --cvec-dir per-layer`.  None by default; --serve switches a loaded one per request.
     std::vector<std::pair<std::string, float>> cvec_files;
@@ -665,7 +665,7 @@ static void set_env(const char* k, const char* v) {
 #endif
 }
 
-// A failure in the request's own work - an allocation, a launch - is thrown (maya/prefill/failure.hpp) and
+// A failure in the request's own work - an allocation, a launch - is thrown (saguaro/prefill/failure.hpp) and
 // caught here: it ends this request with an error, not the process.  The engine lives and the next request runs.
 template <typename F>
 static bool guarded(F&& f, std::string& err) {
@@ -1270,12 +1270,12 @@ static int glm_pack_generate(const Options& o) {
     std::mutex ctl_mu;
     std::map<int, int> ctl;   // rid -> 1 STOP, 2 PAUSE, 3 PAUSE keep
     std::atomic<int> admitting_rid{-1};
-    // SAGUARO_GLM_PREFILL_INTERLEAVE (maya/core/prefill_pieces.hpp): the other requests decode between the pieces of
+    // SAGUARO_GLM_PREFILL_INTERLEAVE (saguaro/core/prefill_pieces.hpp): the other requests decode between the pieces of
     // a prompt being read, so a STOP / PAUSE for the request being admitted stops its read alone (admit_stop) - not
     // stop_req, which every decoding request reads as its own.  Off: stop_req as before (nothing decodes meanwhile)
     static const maya::core::PrefillInterleave interleave =
         maya::core::prefill_interleave_parse(std::getenv("SAGUARO_GLM_PREFILL_INTERLEAVE"));
-    // SAGUARO_GLM_PREFILL_GAPS (maya/core/prefill_gaps.hpp): the other requests decode at the chunk boundaries of a
+    // SAGUARO_GLM_PREFILL_GAPS (saguaro/core/prefill_gaps.hpp): the other requests decode at the chunk boundaries of a
     // prompt being read (one call, its chunks pipelined as without) - like interleave, a STOP for the request being
     // read stops its read alone.  Over interleave when both are set.
     static const maya::core::PrefillGaps read_gaps =
@@ -1439,7 +1439,7 @@ static int glm_pack_generate(const Options& o) {
     std::vector<Slot> slots;
     uint64_t slot_clock = 0, slot_seq = 0;
     bool snap_in_slot = false;   // the model's snapshot is one of the slots, unchanged since
-    // ---- saved conversations' disk reads off the serve thread (maya/program/restore.hpp, QFN's SessionDir read
+    // ---- saved conversations' disk reads off the serve thread (saguaro/program/restore.hpp, QFN's SessionDir read
     // ported): a request waits for its own read, the others go on; the copy into the model stays on this thread.
     // The reader first waits for the slot's background save (SAGUARO_GLM_SLOT_FAST), as slot_load(path) did.
     maya::restore::Restores restores;
@@ -2145,7 +2145,7 @@ static int glm_pack_generate(const Options& o) {
         ckpts[c].used = ++ckpt_clock;
     };
     // kv-priority (Ken 12-07, RULE memory: context-wins-over-caches): the relief a growing conversation's K/V takes
-    // from before its granule pin refuses (glm_model.cu's kv_pin asks; maya/core/kv_relief.hpp, QFN's
+    // from before its granule pin refuses (glm_model.cu's kv_pin asks; saguaro/core/kv_relief.hpp, QFN's
     // set_host_relief ported - engines/qfn/src/program/generate.cpp:7512's callback is the twin).  The walk takes
     // from the EVICTABLE consumers in order of cheapest to refetch first, down to their floors - never by refusing
     // while a cache could still give way:
@@ -3057,7 +3057,7 @@ static int glm_pack_generate(const Options& o) {
         follow_ids.clear();
     }
     // SAGUARO_GLM_MULTI_MTP=<drafts>: the running requests' batched steps carry verify windows - each one's last token
-    // and the NextN block's drafts after it (Glm5Model::mtpw_*, maya/core/mtp_rows.hpp)
+    // and the NextN block's drafts after it (Glm5Model::mtpw_*, saguaro/core/mtp_rows.hpp)
     const bool mtp_rows = multi && model.mtpw_ok();
     if (multi && maya::core::Glm5Model::multi_mtp_setting() > 0 && !mtp_rows)
         std::fprintf(stderr, "glm multi mtp: SAGUARO_GLM_MULTI_MTP is set but not used here - it needs SAGUARO_GLM_SPLIT_ROWS "
@@ -3284,7 +3284,7 @@ static int glm_pack_generate(const Options& o) {
     static const bool multi_spec = env_num("SAGUARO_GLM_MULTI_SPEC", 1) != 0;
     static const int split_rows = maya::core::Glm5Model::split_rows_setting();
     // SAGUARO_GLM_EVEN_GROUPS=1: the split's groups cut evenly from all the running requests, two at least, instead of
-    // k at a time (maya/core/split_groups.hpp): k 4 no longer makes one group - and idle GPUs - at 4 requests or fewer
+    // k at a time (saguaro/core/split_groups.hpp): k 4 no longer makes one group - and idle GPUs - at 4 requests or fewer
     static const bool even_groups = env_num("SAGUARO_GLM_EVEN_GROUPS", 0) != 0;
     // Reuse split-row scheduler buffers; allocating vectors for each decode group defeats part of the batching gain.
     std::vector<Gen*> split_group;
@@ -5453,7 +5453,7 @@ static int glm_pack_generate(const Options& o) {
     // PLAN-vram-live: the elastic contexts back their KV as they grow and the expert pool gives way and takes back
     // (glm_multi.cu), a prompt borrows the pool's tail, VLEND lends it to the encoder - the Monitor's map of a GPU
     // follows: a card whose bookkeeping bytes moved re-prints its `VRAM dev=...` line (dirty at most every
-    // SAGUARO_VRAM_REPORT_S s, every card every 60 s; maya/program/vram_live.hpp). The fingerprint asks no device.
+    // SAGUARO_VRAM_REPORT_S s, every card every 60 s; saguaro/program/vram_live.hpp). The fingerprint asks no device.
     if (model.fast() && maya::program::vram_report_s() > 0) {
         static maya::program::VramLive vram_live;   // (the beat thread below owns it for the process)
         maya::program::VramLive::beat([&model, print_vram] {

@@ -1,6 +1,6 @@
 // src/serve/read_beat.cpp - the seat of the read-beat unit's library (P4 item 1's sixteenth unit,
 // PLAN-p4-unit-16; the map's R72 - serve/'s read-beat): generate.cpp's main() moved the fast lane's read +
-// the decode-turn gate's figures to include/strata/serve/read_beat.hpp.
+// the decode-turn gate's figures to include/saguaro_qfn/serve/read_beat.hpp.
 //
 // The map's C5 rule: the unit's env reads land here - in the .cpp under src/, never in the include/ header
 // (a read that leaves src/ for include/ orphans its NEUTRAL entry in tools/test_repeatable_switches.py -
@@ -23,7 +23,7 @@
 // ../conv/checkpoint.hpp (unit 10, CUDA-typed), so strata_serve joins the GPU gate and the Metal build
 // compiles this seat under metal_compat.
 
-#include "strata/serve/read_beat.hpp"
+#include "saguaro_qfn/serve/read_beat.hpp"
 
 #include <algorithm>   // std::min (br_dec_share's cap - the base's 0.9)
 #include <cstdlib>     // std::getenv/std::atof (br_env_ms - the unit's env reads, the map's C5)

@@ -1,8 +1,8 @@
-// tests/ik2_slot_persist_test.cpp - include/maya/program/slot_persist.hpp: which --parallel slot conversation
+// tests/ik2_slot_persist_test.cpp - include/saguaro/program/slot_persist.hpp: which --parallel slot conversation
 // SAGUARO_IK2_SLOT_DIR saves before its slot is overwritten (the rule QFN's slot_persist_test.cpp pins for
 // --session-dir with --batch, on Inkling 2's vector<int> token lists), and how far a folder's saved conversation
 // continues a request (bl16's read-back join, slot_head_join), no GPU.
-#include "maya/program/slot_persist.hpp"
+#include "saguaro/program/slot_persist.hpp"
 
 #include <cstdint>
 #include <cstdio>

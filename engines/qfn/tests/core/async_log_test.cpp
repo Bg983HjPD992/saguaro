@@ -1,11 +1,11 @@
-// The engine's async log (include/strata/core/async_log.hpp - qe2 idea 9, QEngine's QE_LOG_ASYNC and its issue #32:
+// The engine's async log (include/saguaro_qfn/core/async_log.hpp - qe2 idea 9, QEngine's QE_LOG_ASYNC and its issue #32:
 // a rate-limited journal stalled a tee and the stall ended the process at a slot hand-off).  Two halves, CPU, no
 // device: the bounded line queue on its own (order, the cut of an over-long line, drop-oldest with its count), then
 // the whole --serve path with a pipe standing in for the journal - fd 2 through the pipe into the queue, the two
 // threads carrying it to the real stderr, a reader that stalls (the pipe nobody reads) costing the engine dropped
 // lines instead of a stalled step, the drops said once, the lines' order kept, and the exit paths' bounded flush.
 // POSIX only for the second half (pipe/dup2/poll); the queue itself is pinned everywhere.
-#include "strata/core/async_log.hpp"
+#include "saguaro_qfn/core/async_log.hpp"
 
 #include <atomic>
 #include <chrono>

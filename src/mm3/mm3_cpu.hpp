@@ -1,5 +1,5 @@
 // src/mm3/mm3_cpu.hpp - maya-mm3's CPU lane: a token's routed experts that are not in VRAM, computed on the CPU from
-// host memory while the GPU computes the others (the shared CPU EXL3 kernels, include/maya/kernels/cpu/exl3_cpu.hpp,
+// host memory while the GPU computes the others (the shared CPU EXL3 kernels, include/saguaro/kernels/cpu/exl3_cpu.hpp,
 // with MiniMax-M3.1's swigluoai between gate / up and down).
 #pragma once
 
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "maya/kernels/cpu/exl3_cpu.hpp"
+#include "saguaro/kernels/cpu/exl3_cpu.hpp"
 
 namespace mm3 {
 

@@ -1,4 +1,4 @@
-// src/prefill/gdn_chunk.cu - see include/strata/prefill/gdn_chunk.hpp for the math and the contract.
+// src/prefill/gdn_chunk.cu - see include/saguaro_qfn/prefill/gdn_chunk.hpp for the math and the contract.
 //
 // Three kernels, the same three stages as llama.cpp-v100's gdn-chunk-sm70 (cumsum / kkt / fwd), hand-written
 // plain CUDA - FP32 throughout, no FP16 staging and no tensor cores yet (the TileLang m8n8k4 output of the
@@ -10,9 +10,9 @@
 // registers - the chunk-serial scan of the reference's fwd kernel).  The per-chunk 64x64 matrices A and P are
 // computed once per (chunk, head) by the kkt kernel and read by the four column slices.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_geo.hpp"
-#include "strata/prefill/gdn_chunk.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk.hpp"
 
 #include <cuda_runtime.h>
 #if !defined(__HIPCC__)

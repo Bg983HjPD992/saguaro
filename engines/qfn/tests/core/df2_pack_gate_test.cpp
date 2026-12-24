@@ -1,10 +1,10 @@
 // tests/core/df2_pack_gate_test.cpp - the DFlash2 drafter's pack gate and the block's geometry arithmetic
-// (include/strata/core/df2_pack_gate.hpp): the loader's constraint predicate, conv_stride and the attention's group
+// (include/saguaro_qfn/core/df2_pack_gate.hpp): the loader's constraint predicate, conv_stride and the attention's group
 // mapping, as pure functions with no GPU.  The Flash-Next (32:8 heads, hidden 2560, inter 7680) and the Qwen4-35B-A3B
 // (16:2, 2048, 6144) packs pass; every malformed shape refuses with its own reason; the mapping decodes every group to
 // its (KV head, query head) for both.  The tap_split.hpp / df2_head_q4.hpp pattern: a CPU test pins the logic the card
 // runs, so the loader's gate and the attention's launch are checked without a model or a GPU.
-#include "strata/core/df2_pack_gate.hpp"
+#include "saguaro_qfn/core/df2_pack_gate.hpp"
 
 #include <cstdio>
 #include <string>

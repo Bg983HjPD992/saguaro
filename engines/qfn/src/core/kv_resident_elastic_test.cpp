@@ -1,10 +1,10 @@
-// The elastic KV resident window's arithmetic (include/strata/core/kv_resident_elastic.hpp): the
+// The elastic KV resident window's arithmetic (include/saguaro_qfn/core/kv_resident_elastic.hpp): the
 // start/step/floor/ceiling of the window for a (--kv-resident, --max-context, cap, format) combination,
 // the whole-step grow target and the settle's one-step rule, the chunk counts (the 496-int8-slot chunk),
 // the over-carve's bytes, the giveway band's grow/shrink asks, the tail shrink target, and the coldness
 // order the eviction runs on.  Pure arithmetic - no GPU, no allocation (the slot_sizing_test /
 // kv_host_growth_test pattern).
-#include "strata/core/kv_resident_elastic.hpp"
+#include "saguaro_qfn/core/kv_resident_elastic.hpp"
 
 #include <cstdio>
 #include <cstdlib>

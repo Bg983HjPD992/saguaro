@@ -6,12 +6,12 @@
 // of a real P40 is 49152), the refused launch printed "gdn_chunk kkt: invalid argument" and check() exited
 // the engine.  The fix gates the force on gdn_chunk_path_of(cc, optin), whose ceiling is the card's OWN
 // attribute, and refuses everything it cannot launch.  These are the rules of that gate and the sizes it
-// turns on; the geometry and both tile sizes come from strata/prefill/gdn_chunk.hpp - the one definition the
+// turns on; the geometry and both tile sizes come from saguaro_qfn/prefill/gdn_chunk.hpp - the one definition the
 // kernels, the opt-in, the launches and this test all read (a re-declared copy here would stay green while
 // the real tile drifted).
 #include <cstdio>
 
-#include "strata/prefill/gdn_chunk.hpp"
+#include "saguaro_qfn/prefill/gdn_chunk.hpp"
 
 using strata::prefill::gdn_chunk_path_of;
 using strata::prefill::kGdnChunkKktSmem;

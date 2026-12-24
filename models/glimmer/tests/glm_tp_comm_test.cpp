@@ -21,7 +21,7 @@
 #include "glimmer/kernels/glm_tp.hpp"
 #include "glimmer/kernels/glm_tp_comm.hpp"
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #if defined(_WIN32)
 #include <fcntl.h>   // _O_BINARY: the captured stderr stays byte for byte

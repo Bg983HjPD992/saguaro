@@ -2,7 +2,7 @@
 // item 7): the combine kernel's enabled switch and its accessors, moved verbatim out of the .cu.
 // Backend-neutral: CUDA, HIP and the later Metal build share this file.  The kernels and their launches stay in
 // native_moe.cu; the engine's host code reads the switch through native_moe_combine_enabled() as before.
-#include "strata/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
 
 #include <atomic>
 

@@ -1,8 +1,8 @@
-// src/kernels/cuda/kv_q4.cu - see include/maya/kernels/kv_q4.hpp. Q4_0 KV with Walsh-Hadamard rotation
+// src/kernels/cuda/kv_q4.cu - see include/saguaro/kernels/kv_q4.hpp. Q4_0 KV with Walsh-Hadamard rotation
 // (from PR #21 by code-martin; KV-streaming integration and the deterministic group maximum added on merge).
-#include "maya/kernels/kv_q4.hpp"
-#include "maya/kernels/f16_bits.hpp"
-#include "maya/kernels/kv_stream.hpp"
+#include "saguaro/kernels/kv_q4.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
+#include "saguaro/kernels/kv_stream.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

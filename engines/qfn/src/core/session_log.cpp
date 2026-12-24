@@ -10,7 +10,7 @@
 // commit's end, flushes, then writes the OTHER slot and flushes again; a reader takes the valid slot with the highest
 // seq.  So a save that stops anywhere leaves the previous commit and everything it names intact.
 // Little-endian, like v1.  The hashes detect corruption; they do not authenticate a file.
-#include "strata/core/session_log.hpp"
+#include "saguaro_qfn/core/session_log.hpp"
 
 #include <algorithm>
 #include <atomic>

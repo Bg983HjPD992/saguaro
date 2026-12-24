@@ -1,8 +1,8 @@
 // metal/src/engine/stubs_134.cpp - the 1.3.4 qe batch's CUDA / HIP kernels that shared host code calls; Metal reads their
 // switches as off (verify.cpp, gdn_conv_fuse.hpp), so these are never reached: the fusion declines, the splits stop by name.
 
-#include "strata/kernels/gdn_conv_fuse.hpp"
-#include "strata/kernels/splitk.hpp"
+#include "saguaro_qfn/kernels/gdn_conv_fuse.hpp"
+#include "saguaro_qfn/kernels/splitk.hpp"
 
 namespace strata::metal_engine { void missing(const char* name); }
 

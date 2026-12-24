@@ -1,6 +1,6 @@
-// S3 (b): the GLM lane's realized-split report (include/maya/core/glm_lane_report.hpp) - the plan table read
+// S3 (b): the GLM lane's realized-split report (include/saguaro/core/glm_lane_report.hpp) - the plan table read
 // back and the window's line, with the over/under note against the planned cost.  Header-only, CPU only.
-#include "maya/core/glm_lane_report.hpp"
+#include "saguaro/core/glm_lane_report.hpp"
 
 #include <cstdio>
 #include <cstdlib>

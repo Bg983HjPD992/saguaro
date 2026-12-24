@@ -1,5 +1,5 @@
 // src/kernels/spec_verify_parity.cpp - the GPU verifier of probabilistic draft acceptance (sample_tokens_spec) against
-// the host reference (include/strata/core/spec_prob.hpp), token for token.
+// the host reference (include/saguaro_qfn/core/spec_prob.hpp), token for token.
 //
 // Random logits at three vocabulary sizes (one block, a few blocks, the engine's 248,320), windows of 2..8 rows,
 // chains with top_k / top_p / min_p / temperature and repetition penalties over a per-row history, drafts taken from
@@ -8,9 +8,9 @@
 // ties to the lowest index, top_p's cut in double, min_p in logit space, temperature), the Philox draws of the kernel
 // (u_pick = pos, u_accept = pos | 1<<62, u_resid = pos | 1<<63), and judges every row with spec_verify_row /
 // spec_sample.  Every out[t] must match, accepted or not.  Needs a GPU.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/spec_prob.hpp"
-#include "strata/kernels/sampler.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
 
 #include <cuda_runtime.h>
 

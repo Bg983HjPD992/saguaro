@@ -8,8 +8,8 @@ direction is Ken's (12-06): **binaries + one shared core/platform layer + nothin
 time.**
 
 This is the design for 1.3, the shared platform layer: ONE `platform/` library every engine builds on,
-replacing `maya::platform` (`include/maya/platform` + `src/platform`), its QFN twin (`strata::platform`,
-`engines/qfn/include/strata/platform` + `engines/qfn/src/platform`), `src/ds4/ds4_os.hpp`,
+replacing `maya::platform` (`include/saguaro/platform` + `src/platform`), its QFN twin (`strata::platform`,
+`engines/qfn/include/saguaro_qfn/platform` + `engines/qfn/src/platform`), `src/ds4/ds4_os.hpp`,
 `src/mm3/mm3_os.hpp`, `src/ling/ling_sys.hpp` and the hy4/ik2 VMM helpers. Implementation waits for the 1.4
 plan's approval. The one input this design assumes from 1.1 is the namespace (OQ-6 below): it writes
 `saguaro::platform` as the working name; every sub-library split here is independent of which name 1.1 picks.
@@ -56,8 +56,8 @@ plan's approval. The one input this design assumes from 1.1 is the namespace (OQ
   (`engines/qfn/CMakeLists.txt:520`); the wiring change is to point those at the shared directory (the
   ExternalProject passes the repo root, as it already passes `-DSAGUARO_ISA_FLOOR` and the test flags) and
   delete the twin headers. This is open question OQ-2 below (pass-the-path vs fully header-only).
-- **The twin trees' extras converge with it:** the two `hip_compat` shim sets (`include/maya/hip_compat`,
-  `engines/qfn/include/strata/platform/hip_compat` — the cuBLAS/cuda-name→HIP maps,
+- **The twin trees' extras converge with it:** the two `hip_compat` shim sets (`include/saguaro/hip_compat`,
+  `engines/qfn/include/saguaro_qfn/platform/hip_compat` — the cuBLAS/cuda-name→HIP maps,
   `engines/qfn/CMakeLists.txt:258-262`) become one set, because the layer's `vmm.cpp` is the one place that
   needs both APIs (adjacent to E5's probe unification).
 
@@ -75,9 +75,9 @@ Absorbs:
 
 | today | file:line | note |
 |---|---|---|
-| `lock_resident` / `unlock_resident` | `include/maya/platform/memory.hpp:21,24` + `src/platform/memory.cpp:15,54,61,71` | the base of the twin pair (mlock / working-set minimum + VirtualLock) |
-| the strata superset | `engines/qfn/include/strata/platform/memory.hpp:23,28,31` + `engines/qfn/src/platform/memory.cpp:24,63,106,185,199,219` | **wins**: adds `lock_resident_ranges` (one working-set margin for many regions) and mlock-failure notes naming the RLIMIT_MEMLOCK actually hit (`memlock_limit_text`, memory.cpp:168) |
-| `PinnedArena` twins | `include/maya/core/pinned.hpp:25` + `src/core/pinned.cu` (GLM) vs `engines/qfn/include/strata/core/pinned.hpp:49` + `engines/qfn/src/core/pinned.cu` (QFN) | same name, same job, separate code; strata's adds PadMap (:159) and the UMA no-register flag (`arena_no_register`, SAGUARO_ARENA_PIN_GIB); merge into one |
+| `lock_resident` / `unlock_resident` | `include/saguaro/platform/memory.hpp:21,24` + `src/platform/memory.cpp:15,54,61,71` | the base of the twin pair (mlock / working-set minimum + VirtualLock) |
+| the strata superset | `engines/qfn/include/saguaro_qfn/platform/memory.hpp:23,28,31` + `engines/qfn/src/platform/memory.cpp:24,63,106,185,199,219` | **wins**: adds `lock_resident_ranges` (one working-set margin for many regions) and mlock-failure notes naming the RLIMIT_MEMLOCK actually hit (`memlock_limit_text`, memory.cpp:168) |
+| `PinnedArena` twins | `include/saguaro/core/pinned.hpp:25` + `src/core/pinned.cu` (GLM) vs `engines/qfn/include/saguaro_qfn/core/pinned.hpp:49` + `engines/qfn/src/core/pinned.cu` (QFN) | same name, same job, separate code; strata's adds PadMap (:159) and the UMA no-register flag (`arena_no_register`, SAGUARO_ARENA_PIN_GIB); merge into one |
 | `anon_alloc` / `anon_free` | `src/ds4/ds4_os.hpp:556,617` | mmap/VirtualAlloc(+ExNuma) anonymous RAM, MADV_HUGEPAGE/NOHUGEPAGE switch, mbind MPOL_PREFERRED — THP **on** by default |
 | `alloc_nohuge` / `free_nohuge` | `src/ling/ling_sys.hpp:43,57` | the same with THP **off** (the pinning alignment needs whole 4 KiB pages) — one knob, not two allocators |
 | `huge_alloc` / `huge2m_free` | `src/ds4/ds4_os.hpp:631,653` | the explicit 2 MiB hugetlbfs pool (MAP_HUGETLB + mbind); unique to DS4 — keep-as-policy is open question OQ-3 |
@@ -123,8 +123,8 @@ Absorbs the twin primitives and the drop-mapped family:
 
 | today | file:line | note |
 |---|---|---|
-| `GranuleArena` + its four primitives | `include/maya/core/granule_arena.hpp:61` (open :70, ensure :115, release :145, close :163; reserve_ :175 mmap MAP_NORESERVE, back_ :194, unback_ :205, unmap_ :184; thread-safe gate :49) | the host-side granule pattern (GLM kv_stream, hy4 kv_host_rows, hy4_elastic) |
-| `reserve_range` / `release_range` / `commit_range` / `discard_range` | `engines/qfn/include/strata/platform/address_range.hpp:25,35,46,56` | **the SAME four calls** (its header says so), standalone; QFN layer.cpp's HostPool is the user |
+| `GranuleArena` + its four primitives | `include/saguaro/core/granule_arena.hpp:61` (open :70, ensure :115, release :145, close :163; reserve_ :175 mmap MAP_NORESERVE, back_ :194, unback_ :205, unmap_ :184; thread-safe gate :49) | the host-side granule pattern (GLM kv_stream, hy4 kv_host_rows, hy4_elastic) |
+| `reserve_range` / `release_range` / `commit_range` / `discard_range` | `engines/qfn/include/saguaro_qfn/platform/address_range.hpp:25,35,46,56` | **the SAME four calls** (its header says so), standalone; QFN layer.cpp's HostPool is the user |
 | drop-mapped-pages x4 | mm3 `drop_mapped` `src/mm3/mm3_os.hpp:130` (hardcoded 4096), ling `drop_copied_pages` `src/ling/ling_sys.hpp:71` (sysconf + GetLastError, returns bytes), ds4 `release_copied_cache` `src/ds4/ds4_os.hpp:410` (fd-keyed), strata `discard_range` | three page-size policies + three return rules; ONE source (sysconf/GetSystemInfo), ONE return rule |
 | file mapping + the view cache | ds4 `map_ro` `:313` / `unmap` `:330` / `view_of_fd` `:307` (the only fd→view cache in the tree), mm3 `map_file` `:113`, ling's DirectGgufReader reads | one file-mapping API, the view cache is the one copy |
 | populate / advise | mm3 `populate_mapped` `:153` (MADV_POPULATE_READ / PrefetchVirtualMemory + 1-byte-per-page fallback, stoppable), ds4 `prefetch` `:443` / `prefetch_cold` `:508` / `advise` `:372` | one populate/advise API (the mechanism lives here, the calls land in `misc`'s surface) |
@@ -137,7 +137,7 @@ MEM_COMMIT / MEM_DECOMMIT / MEM_RELEASE; `commit_range` returning false on the c
 meaning (the caller's warning path is host_limits' `commit_verdict`, 3.7).
 
 Growth arithmetic stays engine-side but on one pure shape: `vmm_grow.hpp`'s need/granularity/give-way
-functions (`engines/qfn/include/strata/core/vmm_grow.hpp:34,44,54,84,96` — pure, testable without a card)
+functions (`engines/qfn/include/saguaro_qfn/core/vmm_grow.hpp:34,44,54,84,96` — pure, testable without a card)
 become the layer's `grow` helpers; QFN's `kv_host_growth.hpp`, mm3's `kvh_*` (`src/mm3/mm3_kv_host_growth.hpp:24,33,41,51`)
 and hy4's `host_*` (`src/hy4/hy4_elastic.hpp:31,60,66,73,80`) stay as each engine's policy over them.
 
@@ -145,7 +145,7 @@ and hy4's `host_*` (`src/hy4/hy4_elastic.hpp:31,60,66,73,80`) stay as each engin
 
 ONE wrapper in strata's `vmm.cpp` shape (the inventory's verdict): run-time driver detection (CUDA via
 `cudaGetDriverEntryPoint[ByVersion]`, `engines/qfn/src/core/vmm.cpp:32-34`; HIP detected AT RUN TIME
-`:246-341` — no CMake probe), chunk handles + `take_grown_chunk` (`engines/qfn/include/strata/core/vmm.hpp:29`),
+`:246-341` — no CMake probe), chunk handles + `take_grown_chunk` (`engines/qfn/include/saguaro_qfn/core/vmm.hpp:29`),
 granularity query, and last-driver-error reporting (`vmm_last_error` `:128`/`:330` — the best of the family;
 the no-VMM answer at `:433` is the refusal shape). The seven wrappers become growth policies over it:
 
@@ -244,14 +244,14 @@ Absorbs the RAM/commit/DXGI/macOS/probe family (drift item 12: five readings fam
 | today | file:line | note |
 |---|---|---|
 | `ram_avail` (cgroup walk) | `src/mm3/mm3_os.hpp:42` | MemAvailable AND the tightest cgroup v2 limit on the path to the root — **the Linux one** |
-| give-back rule | `include/maya/platform/give_back.hpp:33,50,60,73,82` | `decide`/`mem_available`/`psi_some10`/`cgroup_room`/`read_now` — pure policy + /proc parsing; its cgroup walk is duplicated by mm3's :42 (one walk) |
+| give-back rule | `include/saguaro/platform/give_back.hpp:33,50,60,73,82` | `decide`/`mem_available`/`psi_some10`/`cgroup_room`/`read_now` — pure policy + /proc parsing; its cgroup walk is duplicated by mm3's :42 (one walk) |
 | `ram_avail` + `commit` | `src/ds4/ds4_os.hpp:747,757-760` | DS4's readings |
 | `total_physical_memory`, `gpu_shared_memory_budget` | `engines/qfn/src/platform/memory.cpp:155/:229, :113` | DXGI NON_LOCAL budget/usage (#243) |
-| `dedicated_bytes` | `include/maya/platform/dedicated.hpp:26` | DXGI dedicated VRAM per adapter LUID — **complementary DXGI readings that live in different trees today** → one `vram_readings` |
-| macOS readings | `engines/qfn/include/strata/platform/mac_memory.hpp:20,51,66,85` | the main tree has none (its Metal engine is separate) |
+| `dedicated_bytes` | `include/saguaro/platform/dedicated.hpp:26` | DXGI dedicated VRAM per adapter LUID — **complementary DXGI readings that live in different trees today** → one `vram_readings` |
+| macOS readings | `engines/qfn/include/saguaro_qfn/platform/mac_memory.hpp:20,51,66,85` | the main tree has none (its Metal engine is separate) |
 | host probes | ling `process_rss_bytes` :99, `systemd_oomd_active` :114, `seek_penalty` :136, `is_rotational_disk` :164 | the unique probes; one family |
-| chunk caps / commit verdicts | `engines/qfn/include/strata/platform/host_limits.hpp:24,29,41` | #1630/#1607 warnings; the main tree's engines carry the same warnings inline |
-| `commit_growth` | `include/maya/platform/commit.hpp:31` | Windows page-file growth room (RegGetValueW, advapi32 loaded at run time) |
+| chunk caps / commit verdicts | `engines/qfn/include/saguaro_qfn/platform/host_limits.hpp:24,29,41` | #1630/#1607 warnings; the main tree's engines carry the same warnings inline |
+| `commit_growth` | `include/saguaro/platform/commit.hpp:31` | Windows page-file growth room (RegGetValueW, advapi32 loaded at run time) |
 
 ONE give-back policy (`decide(Reading, Rule, held, chunk)` — already pure and tested,
 `tests/give_back_policy_test.cpp`), ONE vram_readings (dedicated + shared-budget + usage), ONE set of RAM
@@ -290,7 +290,7 @@ is one lock-file FORMAT + one C++ API, and the Python side agrees on the format 
 
 ### 3.9 `platform::misc`
 
-`saguaro_fatal_trace` / `install_fatal_trace` (`include/maya/platform/fatal_trace.hpp:22,34` — already
+`saguaro_fatal_trace` / `install_fatal_trace` (`include/saguaro/platform/fatal_trace.hpp:22,34` — already
 shared by all six mains; keep as-is), the env family (`env_switch.hpp:11,25`, `env_report.hpp:24`,
 `saguaro_env.hpp:10` — QFN reads env inline today; one family), `IdleGate`/`idle_gate`/`idle_poke`/
 `idle_env` (`idle_gate.hpp:22,54-63`), `read_small`/`read_stdin`/`seek_cur` (`mm3_os.hpp:28,89,104` —
@@ -319,7 +319,7 @@ layer adds no new per-OS mechanism except where noted:
 Notes:
 
 - **Metal engines** consume the same headers: maya-metal via the header-only env_switch/fatal_trace includes
-  (`src/metal/main.cpp:7`, `src/metal/serve.cpp:14` — the `../../include/maya/platform` path hack disappears
+  (`src/metal/main.cpp:7`, `src/metal/serve.cpp:14` — the `../../include/saguaro/platform` path hack disappears
   with the include tree), QFN-metal via its stubs (`engines/qfn/metal/src/engine/stubs.cpp:107-112` already
   includes the strata platform headers). The layer's macOS backends are the strata copy's (direct_file
   F_NOCACHE, mac_memory) + no-op stubs where the tree has none (aux_cpus, numa).
@@ -361,7 +361,7 @@ tests green before the next step starts.
 | 5 | HY4 (`saguaro-hy4`) | the mm3_os cross-include (`hy4_pack.hpp`) → the layer; `hy4_spill` → the spill-file contract; `hy4_model.cu`'s inline VMM → vmm granule policy (**HY4 probe deleted**); hy4_elastic's pure arithmetic stays | pstream/ring arithmetic, the lane logic | hy4_plan/elastic/populate/ring/snap/conv/pstream/tp_summer tests |
 | 6 | IK2 (`saguaro-ik2`) | `ik2_vmm` → vmm (its unit-commit/shrink semantics ARE the layer's commit API — **IK2 probe deleted**); the 135 `cudaHost*` sites → memory (the biggest single pin migration); fatal_trace re-pointed (its only `maya::platform` use today) | the ik2 lane/kernels | ik2_convs/tier/slot_persist/metal_ref/gguf_ik2 tests + the elastic card checks |
 | 7 | Ling (`saguaro-ling`) | `ling_sys.hpp` dissolves: alloc_nohuge/free_nohuge→arena THP-off, drop_copied_pages→arena, DirectGgufReader→direct_file + calibration policy, topology/numa→threads/numa, process_rss/oomd/seek_penalty/rotational→host, host_name→host (**LING probe deleted**) | the LNGP profile / plan_expert_slots / cal-store (`ling_sys.hpp:528-693` — engine policy, per the inventory) | ling_unit/mv_heads/yarn tests (the tests.yml hand-compile steps fold into the ctest job per 1.2) |
-| 8 | cleanup | the old headers die: `include/maya/platform/*`, `engines/qfn/include/strata/platform/*`, `ds4_os.hpp`, `mm3_os.hpp`, `ling_sys.hpp`; the hip_compat sets converge (one); the GPU-less ctest job runs the whole platform suite; the Windows GPU-less run opens via the shims | — | the full CPU lane (root +76, qfn +~119, per 1.2) |
+| 8 | cleanup | the old headers die: `include/saguaro/platform/*`, `engines/qfn/include/saguaro_qfn/platform/*`, `ds4_os.hpp`, `mm3_os.hpp`, `ling_sys.hpp`; the hip_compat sets converge (one); the GPU-less ctest job runs the whole platform suite; the Windows GPU-less run opens via the shims | — | the full CPU lane (root +76, qfn +~119, per 1.2) |
 
 ## 7. Tests
 
@@ -449,7 +449,7 @@ tests are ordinary ctest targets in the existing CPU blocks.
    a shared Python lock helper (today `profiles.py`'s `_lock`, `maya_nightly.py`, `bench/hy4/run.py` each
    roll their own) — in scope for 1.4 or later?
 6. **maya-metal:** the header-only env_switch/fatal_trace includes re-point (`src/metal/main.cpp:7`'s
-   `../../include/maya` path hack disappears with the include tree) — or does the Metal engine get a small
+   `../../include/saguaro` path hack disappears with the include tree) — or does the Metal engine get a small
    platform subset of its own? (Its include path is src/metal today.)
 7. **MSVC** (1.1 / cpu-simd OQ): ds4_os.hpp's Windows paths (VirtualAlloc/VirtualLock/
    GetLogicalProcessorInformationEx/IOCTL_STORAGE_QUERY_PROPERTY) and mm3's `seek_cur` (the MSVC fseeko gap)

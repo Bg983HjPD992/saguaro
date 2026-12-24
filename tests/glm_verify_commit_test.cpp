@@ -1,6 +1,6 @@
 // CPU-only unit test calling the shared production verify-window emission/commit helper
-// (include/maya/core/glm_verify_commit.hpp) used by both Glm5Model::decode_dflash and Glm5Model::decode_spec_pipe.
-#include "maya/core/glm_verify_commit.hpp"
+// (include/saguaro/core/glm_verify_commit.hpp) used by both Glm5Model::decode_dflash and Glm5Model::decode_spec_pipe.
+#include "saguaro/core/glm_verify_commit.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -26,7 +26,7 @@ struct TestState {
     size_t follow_differ = 0;
     std::vector<int32_t> emitted;
 
-    // Matches Glm5Model::forced() in include/maya/core/glm_model.hpp.
+    // Matches Glm5Model::forced() in include/saguaro/core/glm_model.hpp.
     int32_t forced(int32_t sampled) {
         int32_t t = force_tok >= 0 ? force_tok : sampled;
         force_tok = -1;

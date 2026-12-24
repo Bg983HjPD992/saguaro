@@ -30,10 +30,10 @@
 // --perturb: the on arm adds 1 ulp to one output word, which must make the test fail.
 // Exit 0: every output identical; 1: a difference; 77: not a Pascal (compute capability 6.x) card - the kernel PR
 // #23 adds never runs there; 2: error.
-#include "strata/core/geometry_table.hpp"   // select_geometry_for_file, the geometry; gguf_reader.hpp behind it
-#include "strata/core/kernel_settings.hpp"   // env-reads-1313-settings: the arm publishes the gdn_p40 switch
-#include "strata/core/mem_route.hpp"   // MEM-1: the ledger makes the allocations
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/geometry_table.hpp"   // select_geometry_for_file, the geometry; gguf_reader.hpp behind it
+#include "saguaro_qfn/core/kernel_settings.hpp"   // env-reads-1313-settings: the arm publishes the gdn_p40 switch
+#include "saguaro_qfn/core/mem_route.hpp"   // MEM-1: the ledger makes the allocations
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>
 

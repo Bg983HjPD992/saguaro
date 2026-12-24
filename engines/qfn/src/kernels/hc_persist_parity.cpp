@@ -8,8 +8,8 @@
 // once (or on CUDA, where the read is not built) the read reports that it did not run and the test passes as a skip.
 // `--off`: with SAGUARO_HC_PERSIST unset the persistent read must never run (the default path is untouched).
 // GPU, synthetic, no model.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/fused_gr.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
 
 #include <cuda_runtime.h>
 

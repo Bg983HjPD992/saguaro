@@ -5,7 +5,7 @@ The production stop (mangonel 12-19 21:10:43-21:11:45, v1.3.12): the 258K conver
 fired 2 s before the grow finished.  The fix bounds how much RAM ONE qsa_host_grow / qsa_host_trim call pins or
 gives back (SAGUARO_KV_HOST_PIN_STEP_MIB, default 256 MiB); the remainder is the next refit's, so the scheduler's
 own machinery (the read's per-chunk fit, the slot fit's coverage check) interleaves the steps with decode - no new
-thread.  The arithmetic lives in engines/qfn/include/strata/core/kv_host_growth.hpp
+thread.  The arithmetic lives in engines/qfn/include/saguaro_qfn/core/kv_host_growth.hpp
 (kv_host_bounded_grow_pages / kv_host_bounded_trim_pages, unit-tested by kv_host_growth_test) and the wiring in
 engines/qfn/src/core/layer.cpp, pinned here from the source:
 
@@ -22,7 +22,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYER = ROOT / "engines" / "qfn" / "src" / "core" / "layer.cpp"
-HEADER = ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "kv_host_growth.hpp"
+HEADER = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "kv_host_growth.hpp"
 
 
 def _body(text: str, start: str, end: str) -> str:

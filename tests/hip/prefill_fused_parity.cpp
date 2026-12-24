@@ -1,9 +1,9 @@
 // gfx1151 / gfx1100 GLM fused expert validation. Random valid IQ blocks, MMQ and independent
 // FP32 dequantized products; nonzero bounds, empty experts, partial/multiple tiles,
 // permuted source rows, clipping, all-zero input, and two-byte weight alignment.
-#include "maya/prefill/moe_fused_rdna4.hpp"
-#include "maya/prefill/moe_mmq.hpp"
-#include "maya/kernels/glm_batch.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
 #include "ggml.h"
 #include <hip/hip_runtime.h>
 

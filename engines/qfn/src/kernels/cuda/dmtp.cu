@@ -1,5 +1,5 @@
-// src/kernels/cuda/dmtp.cu - the DMTP drafter's own kernels.  See include/strata/kernels/dmtp.hpp.
-#include "strata/kernels/dmtp.hpp"
+// src/kernels/cuda/dmtp.cu - the DMTP drafter's own kernels.  See include/saguaro_qfn/kernels/dmtp.hpp.
+#include "saguaro_qfn/kernels/dmtp.hpp"
 
 #include <cuda_runtime.h>
 

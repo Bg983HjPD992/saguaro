@@ -4,7 +4,7 @@
 // made header-only - the public entries `inline`, the body's GL_DEVICE already static inline under
 // g++ - and the three files' contents under one #pragma once.
 //
-// WHY IT EXISTS.  The five shared rows moved to include/maya/kernels/ + src/kernels/{cpu,cuda}/ (Q15:
+// WHY IT EXISTS.  The five shared rows moved to include/saguaro/kernels/ + src/kernels/{cpu,cuda}/ (Q15:
 // "what both need goes in the shared registry, not the family"); this snapshot is what
 // src/kernels/glimmer_linear_parity.cpp holds the shared CPU backend (maya::kernels,
 // src/kernels/cpu/glimmer_linear.cpp) to, bitwise, entry for entry - the move's pin.  It is a
@@ -15,7 +15,7 @@
 // The ggml MIT notice (D-043) rides in the body below, verbatim.
 #pragma once
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <cstddef>

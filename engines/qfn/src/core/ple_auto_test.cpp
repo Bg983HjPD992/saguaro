@@ -1,4 +1,4 @@
-// src/core/ple_auto_test.cpp - PLAN-ple-disk-stalls item 1: --ple-io auto's decision (include/strata/core/
+// src/core/ple_auto_test.cpp - PLAN-ple-disk-stalls item 1: --ple-io auto's decision (include/saguaro_qfn/core/
 // ple_auto.hpp), the pure half.  The engine's own half (generate.cpp: the facts read at start, the close and
 // reopen, the one log line) needs the model and the card; this module drives the rule with synthetic facts only.
 //
@@ -11,8 +11,8 @@
 // adds the plan's side, the LOCKED table: the review's LOW-1 - a mlocked table's pages are already out of the
 // pin-time reading, so the plan must not count them again (the double count printed an over-committed line on a
 // machine with room); the locked shape's want is the row cache's, and the plan fits.  Run: ./ple_auto_test
-#include "strata/core/ple_auto.hpp"
-#include "strata/core/expert_source.hpp"   // PLAN-ple-auto-oom: the tier's own clamp, the decision counts it with
+#include "saguaro_qfn/core/ple_auto.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"   // PLAN-ple-auto-oom: the tier's own clamp, the decision counts it with
 
 #include <cstdio>
 #include <cstdlib>
@@ -392,7 +392,7 @@ int main() {
 
     // ---- PLAN-ple-auto-hip-lowram: a 32 GB AMD (HIP) box, the stock config ------------------------------
     // The audited shape, pinned.  The HIP build is this same tree under the cuda->hip shim
-    // (Saguaro's shared include/maya/hip_compat: cudaHostAlloc -> hipHostMalloc, cudaHostRegister ->
+    // (Saguaro's shared include/saguaro/hip_compat: cudaHostAlloc -> hipHostMalloc, cudaHostRegister ->
     // hipHostRegister), so the decision's accounting is the platform-agnostic one - identical to CUDA's:
     // the stock config's expert RAM is the ARENA (every expert in one load, mmap + a driver registration,
     // hipHostRegister on HIP), and expert_tier_want - the ONE function the decision counts

@@ -20,8 +20,8 @@
 // Building the table once on the host and passing it in makes the TABLE exactly the reference's values and
 // leaves the kernel a pure rotation, so each half can be checked tightly instead of both halves sharing one
 // loose tolerance.  The engine wants a cached table anyway: it is per (n_rot, theta, position), not per token.
-#include "maya/kernels/rope.hpp"
-#include "maya/kernels/mrope.hpp"
+#include "saguaro/kernels/rope.hpp"
+#include "saguaro/kernels/mrope.hpp"
 
 #include <cuda_runtime.h>
 

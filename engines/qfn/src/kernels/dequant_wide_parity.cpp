@@ -4,8 +4,8 @@
 //
 //     build/dequant_wide_parity [--bench]
 // --bench adds each kernel's time per call on the prompt path's shapes (FP16 out).  Exit 0: every case bitwise equal.
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/dequant_bf16.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/dequant_bf16.hpp"
 
 #include <cuda_runtime.h>
 

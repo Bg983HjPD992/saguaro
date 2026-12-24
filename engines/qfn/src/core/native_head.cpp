@@ -1,10 +1,10 @@
-#include "strata/core/mem_route.hpp"
-#include "strata/core/native_head.hpp"
-#include "strata/core/devnotes.hpp"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/platform/memory.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
 
 #include <cuda_runtime.h>
 #include <climits>

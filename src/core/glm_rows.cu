@@ -29,9 +29,9 @@
 // bit for bit (glm_rows_attn_test compares them).
 #include "glm_rows_state.hpp"
 
-#include "maya/core/mtp_rows.hpp"
-#include "maya/kernels/exl3.hpp"
-#include "maya/kernels/sampler.hpp"
+#include "saguaro/core/mtp_rows.hpp"
+#include "saguaro/kernels/exl3.hpp"
+#include "saguaro/kernels/sampler.hpp"
 
 #include "ggml.h"
 
@@ -81,7 +81,7 @@ int Glm5Model::split_rows_setting() {
 }
 
 // SAGUARO_GLM_ROWS_ELASTIC=1 (off by default): the batched rows' steps and the MULTI_MTP windows back the elastic
-// contexts under the positions their rows write (seq_grow_rows, maya/core/mtp_rows.hpp's back-until rules) - the
+// contexts under the positions their rows write (seq_grow_rows, saguaro/core/mtp_rows.hpp's back-until rules) - the
 // rows bind no sequence and run no fast_layers, so on the elastic state they would otherwise write unbacked
 // address space once a conversation passes what its last token-path step stepped ahead to
 bool Glm5Model::rows_elastic_setting() {

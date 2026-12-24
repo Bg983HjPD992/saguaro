@@ -1,28 +1,28 @@
-// src/kernels/cuda/iq_kernels.cu - see include/strata/kernels/iq_kernels.hpp.
+// src/kernels/cuda/iq_kernels.cu - see include/saguaro_qfn/kernels/iq_kernels.hpp.
 //
 // The dot products (vec_dot_*_q8_1), the dequantizers and the q8_1 quantizer are transcribed from llama.cpp
 // (ggml/src/ggml-cuda/vecdotq.cuh, dequantize.cuh, quantize.cu at the commit in third_party/ggml/VERSION.txt;
 // MIT license, third_party/ggml/LICENSE).  The block structs and codebook grids come from its ggml-common.h,
 // included unchanged.
 #define SAGUARO_KGEO_TU 1   // compiled once per shape: see core/kernel_geo.hpp
-#include "strata/core/mem_route.hpp"
-#include "strata/core/kernel_settings.hpp"   // settings-1311-env-to-toml: expert_p40.cuh's p40_expert_on reads the store (global scope: the .cuh files below are included inside namespaces)
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/core/sm75_series.hpp"
-#include "strata/core/sm120_series.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
-#include "strata/kernels/dp4a.hpp"
-#include "strata/kernels/sm75_mma.hpp"   // the INT8 tensor-core decode experts' shared arithmetic (SAGUARO_SM75_EXPERT_MMA)
-#include "strata/kernels/lane_xor.hpp"
-#include "strata/kernels/q8_1_finite.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/kernel_settings.hpp"   // settings-1311-env-to-toml: expert_p40.cuh's p40_expert_on reads the store (global scope: the .cuh files below are included inside namespaces)
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
+#include "saguaro_qfn/core/sm120_series.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the MALL residency policy's load helpers (nt_w)
+#include "saguaro_qfn/kernels/dp4a.hpp"
+#include "saguaro_qfn/kernels/sm75_mma.hpp"   // the INT8 tensor-core decode experts' shared arithmetic (SAGUARO_SM75_EXPERT_MMA)
+#include "saguaro_qfn/kernels/lane_xor.hpp"
+#include "saguaro_qfn/kernels/q8_1_finite.hpp"
 #include "s26_tsum.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include "strata/kernels/packed_byte.hpp"   // after the runtime header: the int2/uint2 overloads name its vector types
+#include "saguaro_qfn/kernels/packed_byte.hpp"   // after the runtime header: the int2/uint2 overloads name its vector types
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA
@@ -4395,7 +4395,7 @@ bool expdec_down(const NativeExpertLayout& L, int64_t gy, int64_t cap_groups, cu
 // >= 32 / P inside the thread), so every output is the row_dot bits.  P rows a warp in sub-warps of 32 / P lanes.
 // On a HIP build (AMD wave32, gfx11 / gfx12) the family runs as written: Fmt<TY>::dot's __dp4a is the compat layer's
 // signed dot4 - __builtin_amdgcn_sudot4 with both operands signed, the same four signed x signed products accumulated
-// mod 2^32 as __builtin_amdgcn_sdot4 / v_dot4_i32_i8 (include/maya/hip_compat/intrinsics.hpp; its parity against the
+// mod 2^32 as __builtin_amdgcn_sdot4 / v_dot4_i32_i8 (include/saguaro/hip_compat/intrinsics.hpp; its parity against the
 // byte-wise CPU reference is tests/hip/intrinsics.cpp's signed dot4 arm) - and the shuffles / barriers / streaming
 // loads map the same way.  The default stays off on RDNA until the card A/B clears it (SAGUARO_KQL=1..3 switches it
 // on); the bitwise bar against the per-entry kernels is iq_multi_parity's KQL arms, which run on the HIP build too.
@@ -4696,7 +4696,7 @@ void kql_down(int64_t gy, cudaStream_t s, const unsigned long long* grp_ptr, con
 }
 
 // ---------------------------------------------------------------- SAGUARO_SM75_EXPERT_MMA: the INT8 tensor-core decode
-// experts (include/strata/kernels/sm75_mma.hpp's arithmetic).  A group with >= SAGUARO_SM75_EXPERT_MMA_MIN entries
+// experts (include/saguaro_qfn/kernels/sm75_mma.hpp's arithmetic).  A group with >= SAGUARO_SM75_EXPERT_MMA_MIN entries
 // (default 8: MTP --spec 3 over 2-4 chats routes that many rows an expert a step) runs its gate/up and down on
 // m8n8k16 s8.s8.s32 tiles - the weights read as their GGUF blocks' codes, the activations the decode quantizer's own
 // q8_1 blocks, every 32-value chunk accumulated in exact int32, the float scale step the header's.  The float step

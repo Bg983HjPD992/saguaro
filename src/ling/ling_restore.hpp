@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "maya/program/session_cap.hpp"
+#include "saguaro/program/session_cap.hpp"
 
 namespace ling::sys {
 
@@ -277,7 +277,7 @@ inline bool validate_snapshot_against_expect(const RestoreSnapshotData& snap, co
     return true;
 }
 
-// The folder's cap, one policy with every engine (include/maya/program/session_cap.hpp, QFN's): its real use (every
+// The folder's cap, one policy with every engine (include/saguaro/program/session_cap.hpp, QFN's): its real use (every
 // file, allocated blocks) held under `max_bytes` and the disk's free space less the 16 GB floor, room made BEFORE a
 // write - the least recently written .lingrp first.  max_bytes 0: auto (the disk decides); kRestoreCapNone: nothing
 // is written.  The seams are the tests' (a file system whose block report lags or compresses; a disk of a set size).

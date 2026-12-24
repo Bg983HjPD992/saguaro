@@ -1,4 +1,4 @@
-// src/kernels/cpu/nvfp4_avx2.cpp - see include/strata/kernels/cpu/nvfp4_avx2.hpp.
+// src/kernels/cpu/nvfp4_avx2.cpp - see include/saguaro_qfn/kernels/cpu/nvfp4_avx2.hpp.
 //
 // Per 64-value block, once: its E2M1 values in element order as two 32-byte registers (ggml's reordering: sub-block
 // s keeps value j in the low nibble of qs[8 s + j] and value j + 8 in the high one), their magnitudes, and the four
@@ -7,7 +7,7 @@
 // ue4m3(d[s]) * d_q8, and hsum_float_8's order sums the lanes.
 //
 // Needs AVX2, FMA and F16C - what cpu_avx2_ok() checks before anything here is called.
-#include "strata/kernels/cpu/nvfp4_avx2.hpp"
+#include "saguaro_qfn/kernels/cpu/nvfp4_avx2.hpp"
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP

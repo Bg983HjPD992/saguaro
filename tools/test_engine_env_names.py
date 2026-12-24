@@ -55,7 +55,7 @@ class EngineSources(unittest.TestCase):
         if compiler is None:
             self.skipTest("a host C++ compiler is needed")
         fixture = r"""
-#include "maya/platform/saguaro_env.hpp"
+#include "saguaro/platform/saguaro_env.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>

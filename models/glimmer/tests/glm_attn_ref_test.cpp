@@ -11,7 +11,7 @@
 #include "glimmer/ref/fixture.hpp"
 
 #include "glimmer/kernels/glm_attn.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <cmath>
 #include <cstdint>

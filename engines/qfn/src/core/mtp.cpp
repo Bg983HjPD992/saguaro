@@ -1,48 +1,48 @@
-// src/core/mtp.cpp - see include/strata/core/mtp.hpp.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/devnotes.hpp"
-#include "strata/core/emulate.hpp"
-#include "strata/core/mtp.hpp"
-#include "strata/core/mtp_gguf.hpp"
-#include "strata/core/mtp_prefill_elision.hpp"
-#include "strata/core/pin_budget.hpp"
-#include "strata/kernels/qsa_prompt_attn.hpp"
-#include "strata/core/coupled_draft.hpp"
-#include "strata/core/spec_prob.hpp"
-#include "strata/core/verify_method.hpp"   // the temperature table set_draft_sampling reads (the header it used without including)
-#include "strata/core/on_device.hpp"
-#include "strata/core/progress.hpp"
+// src/core/mtp.cpp - see include/saguaro_qfn/core/mtp.hpp.
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
+#include "saguaro_qfn/core/mtp.hpp"
+#include "saguaro_qfn/core/mtp_gguf.hpp"
+#include "saguaro_qfn/core/mtp_prefill_elision.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
+#include "saguaro_qfn/kernels/qsa_prompt_attn.hpp"
+#include "saguaro_qfn/core/coupled_draft.hpp"
+#include "saguaro_qfn/core/spec_prob.hpp"
+#include "saguaro_qfn/core/verify_method.hpp"   // the temperature table set_draft_sampling reads (the header it used without including)
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/progress.hpp"
 
-#include "strata/core/native_head.hpp"
-#include "strata/core/peer_experts.hpp"
-#include "strata/platform/memory.hpp"
-#include "strata/kernels/bf16_gemv.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/fused_gr.hpp"
-#include "strata/kernels/gr.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/kv_q8.hpp"
-#include "strata/kernels/native_moe.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the drafter's weights are the hot set (mark_hot)
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/native_rope.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/mtp_head2.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/kernels/qsa_decode_attn.hpp"
-#include "strata/kernels/quantize_act.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/router_top10.hpp"
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/kernels/sampler.hpp"
-#include "strata/kernels/shared_expert.hpp"
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
+#include "saguaro_qfn/kernels/bf16_gemv.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/fused_gr.hpp"
+#include "saguaro_qfn/kernels/gr.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/kv_q8.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the drafter's weights are the hot set (mark_hot)
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/native_rope.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/mtp_head2.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/kernels/qsa_decode_attn.hpp"
+#include "saguaro_qfn/kernels/quantize_act.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
+#include "saguaro_qfn/kernels/shared_expert.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -65,10 +65,10 @@
 #ifdef SAGUARO_NATIVE_EXPERTS
 #include "ggml.h"   // --mtp-q4: the head rows' and projections' formats, dequantized and requantized at load
 #endif
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 
 #if defined(SAGUARO_GPU_METAL)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 // The Metal backend's MTP drafter (metal/src/engine/window.cpp, beside the decode window it reads): load, prefill and
 // draft hand over to it; bind has nothing to bind there.
 namespace strata::metal_engine {

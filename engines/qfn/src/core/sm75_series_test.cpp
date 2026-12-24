@@ -2,7 +2,7 @@
 // card, off with SAGUARO_SM75_PERF=0, and every own switch still wins in both directions.  No GPU: the card is the
 // (major, minor) pair the callers pass; SAGUARO_EMULATE_CC is exercised through the same code path.  Each scenario
 // re-runs this binary with its own environment (the switches are read-once statics, as in the engine).
-#include "strata/core/sm75_series.hpp"
+#include "saguaro_qfn/core/sm75_series.hpp"
 
 #include <cstdio>
 #include <cstdlib>

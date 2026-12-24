@@ -1,12 +1,12 @@
 // Real PLE IQ3_XXS/IQ4_XS matrix parity: ggml CPU dequantization versus HIP native MMVQ.
 // Usage: hip_ple_iq4 <model-shard-1.gguf> [expected-type-id]
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include <hip/hip_runtime.h>
 
 #include "ggml.h"
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/kernels/f16_bits.hpp"
-#include "strata/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/kernels/f16_bits.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
 
 #include <algorithm>
 #include <cmath>

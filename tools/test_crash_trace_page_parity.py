@@ -2,7 +2,7 @@
 
 Item 21 - a fatal signal prints the engine's stack to its log: QFN's own handler (3b94f71dc,
 engines/qfn/src/program/generate.cpp) and the shared maya::platform::install_fatal_trace()
-(include/maya/platform/fatal_trace.hpp) installed at the top of every engine main - GLM (3b1eea285),
+(include/saguaro/platform/fatal_trace.hpp) installed at the top of every engine main - GLM (3b1eea285),
 DS4 (f2bed8f91, ERNIE-5.5 rides the same engine), MM3 (3c6bd2002), Hy4 (c8ba315f6), IK2 (d5289f86a),
 Ling (8dc04ed26); the compiled Qwen4 runs on the QFN engine.  Linux only, as QFN's is (the header's
 non-Linux install is the documented no-op; the Metal engines are out of scope by that design).
@@ -30,7 +30,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = "include/maya/platform/fatal_trace.hpp"
+HEADER = "include/saguaro/platform/fatal_trace.hpp"
 QFN_MAIN = "engines/qfn/src/program/generate.cpp"
 
 # Every engine binary and the main that builds it (CMakeLists.txt: maya/saguaro-glm :884, maya-ds4 :901,
@@ -73,7 +73,7 @@ class SharedHeader(unittest.TestCase):
         if compiler is None:
             self.skipTest("a host C++ compiler is needed")
         fixture = r"""
-#include "maya/platform/fatal_trace.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
         if compiler is None:
             self.skipTest("a host C++ compiler is needed")
         fixture = r"""
-#include "maya/platform/fatal_trace.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
 #include <csignal>
 #include <cstdio>
 int main() {
@@ -142,7 +142,7 @@ class LineEngines(unittest.TestCase):
         for exe, rel in LINE_ENGINES.items():
             with self.subTest(engine=exe):
                 src = text(rel)
-                self.assertIn('#include "maya/platform/fatal_trace.hpp"', src,
+                self.assertIn('#include "saguaro/platform/fatal_trace.hpp"', src,
                               f"{rel} must include the shared header")
                 head = "\n".join(main_head(rel))
                 self.assertIn("maya::platform::install_fatal_trace();", head,

@@ -5,7 +5,7 @@
     python3 tools/gen_env_switch_table.py --check   (exit 1 while that file is not what the scan gives)
 
 Since 1.3.2 the engines read settings by their SAGUARO_* names only, in two read shapes: saguaro_env("X")
-(include/maya/platform/saguaro_env.hpp: it reads SAGUARO_X, no bare fallback) and std::getenv("SAGUARO_X").  The
+(include/saguaro/platform/saguaro_env.hpp: it reads SAGUARO_X, no bare fallback) and std::getenv("SAGUARO_X").  The
 scan takes both shapes from the engine sources - src/ and engines/, the vendored third_party/ trees out - and
 writes the one set of names serve/server.py's start warning (a config's env under an old name the engine
 ignores: PLAN-cfg-legacy-env-warn) and tools/migrate_env_names.py (renaming those keys) work from.

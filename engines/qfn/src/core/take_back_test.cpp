@@ -10,7 +10,7 @@
 //      slow part - OUTSIDE it): a batch-side thread that fights the worker for that lock never waits over the
 //      plan's ~50 ms bar, and gets the lock throughout the round.  The real source's byte-level path (the
 //      re-read, the flip, the mlock, the registration) is the manager's card test, not this module.
-#include "strata/core/ram_giveback_policy.hpp"
+#include "saguaro_qfn/core/ram_giveback_policy.hpp"
 
 #include <atomic>
 #include <chrono>

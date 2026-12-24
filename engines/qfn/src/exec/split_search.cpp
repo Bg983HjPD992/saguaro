@@ -1,7 +1,7 @@
 // engines/qfn/src/exec/split_search.cpp - P4 item 1's thirteenth unit (PLAN-p4-unit-13; the map's M12, R30): the
 // layer split's search - generate.cpp's main() 628-line split search (the per-stage rooms, the coverage curve's
 // mass, the startability gate, the enumerations and the #1616/#2644 re-searches, the split_at write-back and its
-// two failure returns) - moved here (include/strata/exec/split_search.hpp).  Device-coupled, like the code it
+// two failure returns) - moved here (include/saguaro_qfn/exec/split_search.hpp).  Device-coupled, like the code it
 // moved from: stage_room reads cudaMemGetInfo and the speed loop cudaDeviceGetAttribute (the map's G1 - the
 // on-card split-plan identity after the move - stays the manager's).  The bodies are the moved ones with the
 // capture reads going through the explicit state struct (REPORT-p4-unit-13.md lists every rewritten line); the
@@ -9,22 +9,22 @@
 // reaches through - the stage's dev (the GpuStage barrier the map's section 10 Q1 names: the type stays in
 // generate.cpp until the map's model/+experts/+exec split moves it), add_foreign and probe_pcie_h2d_gbps.
 
-#include "strata/exec/split_search.hpp"
+#include "saguaro_qfn/exec/split_search.hpp"
 
 #include <cuda_runtime.h>   // the search's cudaMemGetInfo / cudaDeviceGetAttribute / cudaGetErrorString / cudaGetLastError (the fake's compat shim off-card, as evict_experts.cpp's)
 
-#include "strata/core/expert_cache.hpp"            // ExpertCache::slot_stride (the native pack's cost)
-#include "strata/core/geometry.hpp"                // ModelGeometry's fields (the state's g)
-#include "strata/core/layer.hpp"                   // the qsa_* reads + QsaState (the gate's chunk_bytes)
-#include "strata/core/layout.hpp"                  // qsa_shapes
-#include "strata/core/native_dense.hpp"            // NativeDense::weight_bytes_for (the carve's dense price)
-#include "strata/core/on_device.hpp"               // OnDevice (stage_room's device scope)
-#include "strata/core/session.hpp"                 // session_bytes (the carve's session price) + SessionState
-#include "strata/core/weights.hpp"                 // WeightTable::pool_bytes (the carve's pack price)
-#include "strata/kernels/cpu/expert_layout.hpp"    // expert_layout (the cost's blob sizes)
-#include "strata/kernels/qsa.hpp"                  // QsaShapes
-#include "strata/prefill/prefill.hpp"              // Prefill::pinned_share / bytes_needed_no_ring (the lend pct + the gate)
-#include "strata/program/split_rules.hpp"          // the split rules (the link scale, the floors, the tiny-stage rule)
+#include "saguaro_qfn/core/expert_cache.hpp"            // ExpertCache::slot_stride (the native pack's cost)
+#include "saguaro_qfn/core/geometry.hpp"                // ModelGeometry's fields (the state's g)
+#include "saguaro_qfn/core/layer.hpp"                   // the qsa_* reads + QsaState (the gate's chunk_bytes)
+#include "saguaro_qfn/core/layout.hpp"                  // qsa_shapes
+#include "saguaro_qfn/core/native_dense.hpp"            // NativeDense::weight_bytes_for (the carve's dense price)
+#include "saguaro_qfn/core/on_device.hpp"               // OnDevice (stage_room's device scope)
+#include "saguaro_qfn/core/session.hpp"                 // session_bytes (the carve's session price) + SessionState
+#include "saguaro_qfn/core/weights.hpp"                 // WeightTable::pool_bytes (the carve's pack price)
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"    // expert_layout (the cost's blob sizes)
+#include "saguaro_qfn/kernels/qsa.hpp"                  // QsaShapes
+#include "saguaro_qfn/prefill/prefill.hpp"              // Prefill::pinned_share / bytes_needed_no_ring (the lend pct + the gate)
+#include "saguaro_qfn/program/split_rules.hpp"          // the split rules (the link scale, the floors, the tiny-stage rule)
 
 #include <algorithm>   // std::max/min/fill/min_element/max_element/clamp
 #include <cmath>       // std::pow/llround

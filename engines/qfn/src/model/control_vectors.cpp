@@ -1,15 +1,15 @@
 // src/model/control_vectors.cpp - the control vector's GGUF loader (P4 item 1's eleventh unit, PLAN-p4-unit-11;
-// the map's M11's leaf, R24): generate.cpp's main() free host function moved here (include/strata/model/
+// the map's M11's leaf, R24): generate.cpp's main() free host function moved here (include/saguaro_qfn/model/
 // control_vectors.hpp).  CPU only: no device read of its own - the host's GGUF file reads and the one
 // strata::kernels::cvec_upload call the moved body carries (the tables' upload, as before) are the whole of it.
 // The body is the moved one with the const Options& parameter's reads going through the explicit CvecState struct
 // (REPORT-p4-unit-11.md lists every rewritten line).
 
-#include "strata/model/control_vectors.hpp"
+#include "saguaro_qfn/model/control_vectors.hpp"
 
-#include "strata/artifact/gguf_reader.hpp"   // strata::GgufFile / MetaValue / TensorInfo: the direction.<l> reads
-#include "strata/core/conversation_file.hpp" // strata::core::SessionIdentityBuilder: the session digest
-#include "strata/kernels/cvec.hpp"           // strata::kernels::cvec_upload: the tables' upload (the one device call)
+#include "saguaro_qfn/artifact/gguf_reader.hpp"   // strata::GgufFile / MetaValue / TensorInfo: the direction.<l> reads
+#include "saguaro_qfn/core/conversation_file.hpp" // strata::core::SessionIdentityBuilder: the session digest
+#include "saguaro_qfn/kernels/cvec.hpp"           // strata::kernels::cvec_upload: the tables' upload (the one device call)
 
 #include <algorithm>   // std::copy (add mode's direction copy)
 #include <cmath>       // std::sqrt (project mode's norm)

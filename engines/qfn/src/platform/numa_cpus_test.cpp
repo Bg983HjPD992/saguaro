@@ -1,5 +1,5 @@
 // numa_cpus.hpp: cpulist parsing (synthetic) and this machine's node CPUs, if it lists any.
-#include "strata/platform/numa_cpus.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <cstdio>
 

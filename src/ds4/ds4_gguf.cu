@@ -1,8 +1,8 @@
 // src/ds4/ds4_gguf.cu - a GGUF's BF16 matrices and MXFP4 experts on the device (see ds4_gguf.cuh).
 #include "ds4_gguf.cuh"
 #include "ds4_pdl.cuh"
-#include "maya/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
-#include "maya/platform/saguaro_env.hpp"
+#include "saguaro/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
+#include "saguaro/platform/saguaro_env.hpp"
 
 #include "ds4_iq.cuh"
 #include "ds4_numerics.cuh"

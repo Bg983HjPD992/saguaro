@@ -43,8 +43,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_CPP = ROOT / "engines" / "qfn" / "src" / "core" / "verify.cpp"
-VERIFY_HPP = ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "verify.hpp"
-MTP_HPP = ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "mtp.hpp"
+VERIFY_HPP = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "verify.hpp"
+MTP_HPP = ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "mtp.hpp"
 GEN_CPP = ROOT / "engines" / "qfn" / "src" / "program" / "generate.cpp"
 
 MAX_T = 8   # strata::kernels::kVerifyMaxT (verify_kernels.hpp:22); st_ms[2][9] and the model's rows follow it

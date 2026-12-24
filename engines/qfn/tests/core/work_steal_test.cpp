@@ -1,12 +1,12 @@
 // Decode work stealing (SAGUARO_DECODE_WORK_STEAL): the gate, the (layer, expert) share and the off-card cost
 // model - no GPU, no model.  The header is arithmetic only; this checks the arithmetic against the numbers the
 // plan's estimate is made of (PLAN-x5): the fleet capture's bandwidths (docs/media/monitor-4xT4.svg) and the
-// geometry of the expert blob (include/strata/core/geometry.hpp: 3 x 2560 x 640 params, UD-Q4_K_XL ~ 3 MiB).
+// geometry of the expert blob (include/saguaro_qfn/core/geometry.hpp: 3 x 2560 x 640 params, UD-Q4_K_XL ~ 3 MiB).
 #include <cmath>
 #include <cstdio>
 #include <string>
 
-#include "strata/core/work_steal.hpp"
+#include "saguaro_qfn/core/work_steal.hpp"
 
 using namespace strata::core::steal;
 

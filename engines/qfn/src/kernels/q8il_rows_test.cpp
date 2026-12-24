@@ -10,7 +10,7 @@
 // guarded partial chunks: bpr % 8 != 0 and bpr < 32).  The dot itself is additionally pinned against a byte-wise
 // scalar reference independent of the header.  No GPU: the manager runs the same arithmetic on the card with
 // mmvq_il_parity (Q8_0 cases, T 1-8, bitwise).
-#include "strata/kernels/q8il.hpp"
+#include "saguaro_qfn/kernels/q8il.hpp"
 
 #include <cstdint>
 #include <cstdio>

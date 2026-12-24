@@ -1,5 +1,5 @@
 // The Glimmer decode route's decision (PLAN-gl-speed-mmvq.md step 2, the fake/CPU-backend half): the pure
-// function src/kernels/cuda/glimmer_linear.cu's gemv_q / qkv_gate take - include/maya/kernels/glm_mmvq.hpp's
+// function src/kernels/cuda/glimmer_linear.cu's gemv_q / qkv_gate take - include/saguaro/kernels/glm_mmvq.hpp's
 // route() / rows_for() / mmvq_type_covered() - pinned here with no card and no device.  The device half of the
 // parity (the routed kernels' own output) is glm_mmvq_device_test's, labelled glimmer-device and run on a card.
 //
@@ -14,13 +14,13 @@
 //     for Q2_0, 32 otherwise) or the call keeps the per-row kernel rather than throwing in native MMVQ's own
 //     shape check;
 //   * the rows-a-warp tables - rows_for()'s answer per (cc, type, ncols, n_out): the sm_75 / sm_61 cells
-//     transcribed from QFN (engines/qfn/include/strata/kernels/mmvq_il_table.hpp), Q8_0 never taking a row,
+//     transcribed from QFN (engines/qfn/include/saguaro_qfn/kernels/mmvq_il_table.hpp), Q8_0 never taking a row,
 //     one column only on sm_61, every other compute capability reading 0 (native_mmvq's kernels);
 //   * the route's consistency with the table - route() answers kMmvqIl exactly when rows >= 2 and the table
 //     has a non-zero cell for this (cc, type, rows, n_out), and kMmvq otherwise (the family's plain kernels).
 //
 // No fixtures, no device: this runs wherever the library does (the CPU ctest's glimmer label includes it).
-#include "maya/kernels/glm_mmvq.hpp"
+#include "saguaro/kernels/glm_mmvq.hpp"
 
 #include <cstdio>
 #include <cstdint>

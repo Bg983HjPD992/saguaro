@@ -5,11 +5,11 @@
 #include "ds4_par_exp.h"
 #include "ds4_pdl.cuh"
 #include "ds4_q6k_mmv.hpp"            // the tuned dense Q6_K mat-vec's arithmetic (X11, SAGUARO_DS4_Q6K_MMV)
-#include "maya/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
+#include "saguaro/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
 #if defined(MAYA_USE_HIP) && !defined(MAYA_DS4_IQ_ONLY)   // (#354; maya-mm3 builds ds4_iq.cu without it)
-#include "maya/prefill/moe_mmq.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
 #if defined(MAYA_USE_HIP)
-#include "maya/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
 #endif
 #include <cstring>
 #include <map>

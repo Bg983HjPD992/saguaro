@@ -145,8 +145,8 @@ def agent_prompt(tok, im_start, im_end):
               {"path": "engines/qfn/src/core/verify.cpp", "start_line": 4180, "end_line": 4340},
               lines(SRC + "/src/core/verify.cpp", 4180, 4340)),
              ("Check how the short-read windows are described.", "read_file",
-              {"path": "engines/qfn/include/strata/program/short_reads.hpp", "start_line": 1, "end_line": 66},
-              lines(SRC + "/include/strata/program/short_reads.hpp", 1, 66)),
+              {"path": "engines/qfn/include/saguaro_qfn/program/short_reads.hpp", "start_line": 1, "end_line": 66},
+              lines(SRC + "/include/saguaro_qfn/program/short_reads.hpp", 1, 66)),
              ("Read the tool from the top.", "read_file",
               {"path": "tools/qfn/kl.py", "start_line": 1, "end_line": 260},
               lines(str(ROOT / "tools" / "qfn" / "kl.py"), 1, 260))]

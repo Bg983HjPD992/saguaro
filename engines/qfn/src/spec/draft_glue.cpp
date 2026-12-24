@@ -1,9 +1,9 @@
-// src/spec/draft_glue.cpp - see include/strata/spec/draft_glue.hpp (P4 item 1's first unit: the spec/ slice moved
+// src/spec/draft_glue.cpp - see include/saguaro_qfn/spec/draft_glue.hpp (P4 item 1's first unit: the spec/ slice moved
 // verbatim out of engines/qfn/src/program/generate.cpp's file scope).
-#include "strata/spec/draft_glue.hpp"
+#include "saguaro_qfn/spec/draft_glue.hpp"
 
-#include "strata/core/compiled_geo.hpp"   // geo::kQwen4, set at load (select_geometry_for_file)
-#include "strata/spec/draft_source.hpp"   // extra_draft_sources()'s registry
+#include "saguaro_qfn/core/compiled_geo.hpp"   // geo::kQwen4, set at load (select_geometry_for_file)
+#include "saguaro_qfn/spec/draft_source.hpp"   // extra_draft_sources()'s registry
 
 #include <algorithm>
 #include <vector>

@@ -12,7 +12,7 @@ pinned as cells arrive), rejecting the config at load with the numbers when the 
 conversation (CTX-3).
 
 The properties below, CPU-only (a fake engine speaking the compiled engine's lines, plus the sources pinned):
-  * the CTX-3 arithmetic (the pure header include/strata/core/kv_ctx_guarantee.hpp, mirrored here): Paul's box -
+  * the CTX-3 arithmetic (the pure header include/saguaro_qfn/core/kv_ctx_guarantee.hpp, mirrored here): Paul's box -
     one holder at 1M fits (~10.31 GiB of K/V against ~16.71 GiB of room); the pair at 1M does not, and the
     figure it gives is the largest the room holds (honest both ways); the manager's card-check contexts (200K,
     400K pairs) fit; the 180268-token conversation's own K/V fits with room to spare; a pinned-whole copy is
@@ -61,7 +61,7 @@ RETRIED_TOKENS = 180293                # ... and its retry
 
 
 def guarantee(max_context, holders, available=PAUL_AVAILABLE, backed_cells=32768, pin_cap=0, known=True):
-    """The mirror of strata::core::guarantee_ctx_at_load (include/strata/core/kv_ctx_guarantee.hpp) - the same
+    """The mirror of strata::core::guarantee_ctx_at_load (include/saguaro_qfn/core/kv_ctx_guarantee.hpp) - the same
     arithmetic, so the figures the C++ test pins and the figures this module pins cannot drift apart."""
     reserved = PER_TOK * max_context * holders
     backed = PER_TOK * backed_cells * holders
@@ -249,7 +249,7 @@ class EngineSourcePins(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.src = (ROOT / "engines/qfn/src/program/generate.cpp").read_text(encoding="utf-8")
-        cls.hdr = (ROOT / "engines/qfn/include/strata/core/kv_ctx_guarantee.hpp").read_text(encoding="utf-8")
+        cls.hdr = (ROOT / "engines/qfn/include/saguaro_qfn/core/kv_ctx_guarantee.hpp").read_text(encoding="utf-8")
         cls.cpp_test = (ROOT / "engines/qfn/src/core/kv_ctx_guarantee_test.cpp").read_text(encoding="utf-8")
         cls.cmake = (ROOT / "engines/qfn/CMakeLists.txt").read_text(encoding="utf-8")
 
@@ -259,7 +259,7 @@ class EngineSourcePins(unittest.TestCase):
         serve thread asks, and free_to_driver's deep branch gives the whole shortfall down to floor 0, quiet or
         not.  The quiet gate was the last path that refused while the cache held (Paul's P40: the 180268-token
         read died with a second conversation decoding, the cache never asked)."""
-        self.assertIn('#include "strata/core/kv_ctx_guarantee.hpp"', self.src)
+        self.assertIn('#include "saguaro_qfn/core/kv_ctx_guarantee.hpp"', self.src)
         self.assertIn("const bool mine = std::this_thread::get_id() == serve_thread;", self.src)
         self.assertIn("free_to_driver(k, (int64_t) ((bytes + G - 1) / G), quiet, mine)", self.src)
         self.assertIn("auto free_to_driver = [&](size_t k, int64_t n, bool may_give, bool deep = false) -> int64_t {",
@@ -313,9 +313,9 @@ class PlanAtLoadPins(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.src = (ROOT / "engines" / "qfn" / "src" / "program" / "generate.cpp").read_text(encoding="utf-8")
-        cls.glue = (ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "load_plan.hpp").read_text(encoding="utf-8")
+        cls.glue = (ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "load_plan.hpp").read_text(encoding="utf-8")
         cls.glue_test = (ROOT / "engines" / "qfn" / "src" / "core" / "load_plan_test.cpp").read_text(encoding="utf-8")
-        cls.native_hdr = (ROOT / "engines" / "qfn" / "include" / "strata" / "core" / "native_dense.hpp").read_text(encoding="utf-8")
+        cls.native_hdr = (ROOT / "engines" / "qfn" / "include" / "saguaro_qfn" / "core" / "native_dense.hpp").read_text(encoding="utf-8")
         cls.cmake = (ROOT / "engines" / "qfn" / "CMakeLists.txt").read_text(encoding="utf-8")
         cls.server = (ROOT / "serve" / "server.py").read_text(encoding="utf-8")
 
@@ -344,7 +344,7 @@ class PlanAtLoadPins(unittest.TestCase):
         Infeasible) stop the load with the one config_invalid line (stderr AND the protocol), exit 1, before the
         weights load.  An over-allocated context is never refused here (Ken 12-16: the gate checks the one
         verdict, and the guarantee point below never returns)."""
-        self.assertIn('#include "strata/core/load_plan.hpp"', self.src)
+        self.assertIn('#include "saguaro_qfn/core/load_plan.hpp"', self.src)
         gate = "if (strata::core::load_verdict(r) == strata::core::LoadVerdict::kPhysicallyInfeasible) {"
         self.assertIn(gate, self.src)
         after_pool = self.src.split("WeightTable::pool_bytes(o.pack, pool_bytes, err,")[1]

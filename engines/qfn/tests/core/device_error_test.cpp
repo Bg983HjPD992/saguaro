@@ -1,12 +1,12 @@
 // @rule LIFE-16
-// P125z: the sticky device-error classifier (include/strata/core/device_error.hpp) - which runtime codes mean
+// P125z: the sticky device-error classifier (include/saguaro_qfn/core/device_error.hpp) - which runtime codes mean
 // the context is POISONED (cudaGetLastError/hipGetLastError keeps returning them and the serve loop must exit)
 // and which are ordinary refusals a serving engine lives through. Pure value checks: no GPU, no device call.
 // The error CODES are asserted as numbers, not names: HIP mirrors CUDA's 700-719 values but not every CUDA
 // name (its 702 is hipErrorLaunchTimeExceed, its 719 doubles as hipErrorExecFailed), and the HIP compat layer
-// (include/maya/hip_compat) maps only the cuda* names the engine uses - so the numbers are the one portable
+// (include/saguaro/hip_compat) maps only the cuda* names the engine uses - so the numbers are the one portable
 // spelling.
-#include "strata/core/device_error.hpp"
+#include "saguaro_qfn/core/device_error.hpp"
 
 #include <cuda_runtime.h>
 

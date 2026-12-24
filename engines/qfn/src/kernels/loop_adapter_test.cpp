@@ -2,9 +2,9 @@
 // its loop cache-key derivation, and the T=1 / T=N conversation-cache and session-file isolation.
 // (Upstream's test also covers the SSD spill tier; this tree has no spill tier - the session-dir v3 tier carries no
 // loop key yet, plan step 2 - so that section is not here.)
-#include "strata/core/conversation_cache.hpp"
-#include "strata/core/conversation_file.hpp"
-#include "strata/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/core/conversation_cache.hpp"
+#include "saguaro_qfn/core/conversation_file.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
 
 #include <cmath>
 #include <cstdint>

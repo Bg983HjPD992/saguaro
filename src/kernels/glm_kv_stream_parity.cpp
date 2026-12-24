@@ -13,9 +13,9 @@
 //   3. after the prompt, the host copy and the staging copy equal the resident cache row for row;
 //   4. no call overflowed, and the counters add up.
 // FP16 rows and INT8 records.
-#include "maya/kernels/glm_batch.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_kv_stream.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_kv_stream.hpp"
 
 #include <cuda_runtime.h>
 

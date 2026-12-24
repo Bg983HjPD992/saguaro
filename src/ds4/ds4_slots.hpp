@@ -1,6 +1,6 @@
 // src/ds4/ds4_slots.hpp - maya-ds4 --serve's conversation slot table and its state rules (bl11: the background
 // saves).  The table was ds4_main.cpp's `struct Slot` + the serve thread's lambdas; bl11 moves the folder write off
-// the serve thread (include/maya/program/bg_writer.hpp, one BgWriter per engine), so the three states a slot goes
+// the serve thread (include/saguaro/program/bg_writer.hpp, one BgWriter per engine), so the three states a slot goes
 // through and the rules around them are lifted here - pure bookkeeping, no I/O, no locks, no CUDA - and their unit
 // test runs on a CPU (tests/ds4_slots_test.cpp).
 //

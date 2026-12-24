@@ -4,11 +4,11 @@
 #include "ds4_iq1_codes.hpp"
 #include "ds4_par_exp.h"
 #include "ds4_pdl.cuh"
-#include "maya/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
+#include "saguaro/kernels/lane_xor.hpp"   // warp sums in registers on RDNA
 #if defined(MAYA_USE_HIP) && !defined(MAYA_DS4_IQ_ONLY)   // (#354; maya-mm3 builds ds4_iq.cu without it)
-#include "maya/prefill/moe_mmq.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
 #if defined(MAYA_USE_HIP)
-#include "maya/prefill/moe_fused_rdna4.hpp"
+#include "saguaro/prefill/moe_fused_rdna4.hpp"
 #endif
 #include <cstring>
 #include <map>

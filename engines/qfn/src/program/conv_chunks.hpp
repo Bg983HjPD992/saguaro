@@ -18,7 +18,7 @@
 #pragma once
 
 #include "saguaro/mem/ledger.hpp"
-#include "strata/core/vmm.hpp"   // VmmChunk (the chunk handle type); the header is declarations only
+#include "saguaro_qfn/core/vmm.hpp"   // VmmChunk (the chunk handle type); the header is declarations only
 
 #include <cstdint>
 #include <functional>
@@ -40,7 +40,7 @@ using strata::core::VmmChunk;
 inline constexpr int kNoSlot = -1;
 
 /// The physical window a row binds its state into.  Production: the slot session's elastic VmmRange
-/// (include/strata/core/vmm.hpp), reached through a thin adapter that forwards to VmmRange::map_range /
+/// (include/saguaro_qfn/core/vmm.hpp), reached through a thin adapter that forwards to VmmRange::map_range /
 /// unmap.  The CPU test: a fake that records the maps and unmaps and stores bytes per chunk handle, no
 /// driver.  bind() maps the conversation's chunks in through map_range's take(); unbind() takes them back
 /// out through unmap().

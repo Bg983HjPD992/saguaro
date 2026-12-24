@@ -1,5 +1,5 @@
 // tests/glm_beside_stream_test.cpp - bl1 (GLM: a long prompt read BESIDE running answers also under
-// --kv-streaming): the beside-read gate's decision core (include/maya/core/glm_beside_stream.hpp) - no GPU.
+// --kv-streaming): the beside-read gate's decision core (include/saguaro/core/glm_beside_stream.hpp) - no GPU.
 //
 // The gate (Glm5Model::prefill_beside_ok) asks whether a prompt arriving while others decode may be read on a
 // thread of its own.  Without --kv-streaming every part is beside-ok; with it the read takes the sequence's own
@@ -10,7 +10,7 @@
 // the default itself (true at the gate) is the engine's, not this file's.
 #include <cstdio>
 
-#include "maya/core/glm_beside_stream.hpp"
+#include "saguaro/core/glm_beside_stream.hpp"
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #expr); return 1; } } while (0)
 

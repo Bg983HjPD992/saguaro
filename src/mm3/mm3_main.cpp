@@ -71,20 +71,20 @@
 #include "mm3_serve_wire.hpp"
 #include "mm3_slots.hpp"
 #include "mm3_vision.hpp"
-#include "maya/program/prompt_chunks.hpp"
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/restore.hpp"
-#include "maya/program/bg_writer.hpp"   // (turn_save_delay_s: SAGUARO_TURN_SAVE_DELAY_S - the write-behind delay
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/restore.hpp"
+#include "saguaro/program/bg_writer.hpp"   // (turn_save_delay_s: SAGUARO_TURN_SAVE_DELAY_S - the write-behind delay
                                         //  of a park's file write, 120 s by default)
-#include "maya/program/exit_save.hpp"
-#include "maya/program/session_cap.hpp"
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
-#include "maya/program/vram_live.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/read_layers.hpp"
-#include "maya/spec/draft_policy.hpp"
-#include "maya/spec/suffix_drafter.hpp"
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/session_cap.hpp"
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/program/vram_live.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/read_layers.hpp"
+#include "saguaro/spec/draft_policy.hpp"
+#include "saguaro/spec/suffix_drafter.hpp"
 #if defined(_WIN32)
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")
@@ -375,7 +375,7 @@ void serve_header(mm3::Model& m, bool spec_on, const std::string& kv_fmt) {
     // PLAN-vram-live: SAGUARO_MM3_ELASTIC maps a conversation's index keys as it grows and the coldest resident
     // experts give their slots (ctx_take) and take them back (ctx_give), and a prompt's read borrows gather slots -
     // the Monitor's map follows: a card whose bookkeeping moved re-prints its VRAM lines (dirty a card at most every
-    // SAGUARO_VRAM_REPORT_S s, every card every 60 s; maya/program/vram_live.hpp). The first print is seconds away,
+    // SAGUARO_VRAM_REPORT_S s, every card every 60 s; saguaro/program/vram_live.hpp). The first print is seconds away,
     // READY is already out; the beat thread is outside every request's path.
     if (maya::program::vram_report_s() > 0) {
         static maya::program::VramLive vram_live;   // (the beat thread below owns it for the process)
@@ -413,10 +413,10 @@ void serve_header(mm3::Model& m, bool spec_on, const std::string& kv_fmt) {
     if (const int short_mib = m.late_check(true); short_mib > 0) maya::platform::protocol_printf("INFO reserve_short=%d\n", short_mib);
 }
 
-// Prompt lookup (--suffix-draft N, maya-ds4's): the suffix drafter (maya/spec/suffix_drafter.hpp) proposes the tokens
+// Prompt lookup (--suffix-draft N, maya-ds4's): the suffix drafter (saguaro/spec/suffix_drafter.hpp) proposes the tokens
 // that followed an earlier repeat of the context - a file edit, a tool call's arguments, quoted text - and a round
 // whose proposal starts with DSpark's first draft verifies the lookup's tokens instead where the draft policy
-// (maya/spec/draft_policy.hpp) expects more committed tokens a millisecond from them, from this PC's round times by
+// (saguaro/spec/draft_policy.hpp) expects more committed tokens a millisecond from them, from this PC's round times by
 // window size and the lookup drafts' acceptance, both measured as it decodes; a lookup window may run past DSpark's
 // block, up to 16 tokens (the decode window's most).  A proposal the policy trusts (a long match whose windows measured
 // hold) is verified alone, the draft not made that round (the draft's context comes from the target's forwards, so it
@@ -495,7 +495,7 @@ struct SlotStore {
     mm3::ParkQueue queue;
     long long park_next = 1;
     bool park_on = false;
-    // saved conversations' disk reads off the serve thread (maya/program/restore.hpp, QFN's SessionDir read
+    // saved conversations' disk reads off the serve thread (saguaro/program/restore.hpp, QFN's SessionDir read
     // ported): a request waits for its own read, the others go on; state_load's copy stays on the serve thread
     maya::restore::Restores restores;
     static uint64_t fnv(const std::vector<int>& t) {
@@ -1114,7 +1114,7 @@ int serve(mm3::Model& m, const std::vector<int>& eos, int chunk, bool spec_on, f
         //  groups - and reports each chunk done; else calls of `chunk` tokens)
         const bool whole = m.pipelined();
         const int C = std::max(1, m.chunk() > 0 ? m.chunk() : chunk);   // (the model's: prefill-tune.txt applies there)
-        // (PF1: equal chunks of the read, a light tail kept - maya/program/prompt_chunks.hpp)
+        // (PF1: equal chunks of the read, a light tail kept - saguaro/program/prompt_chunks.hpp)
         const int W = (int) std::max<int64_t>(1, maya::program::even_chunk((int64_t) (r.ids.size() - from), C));
         auto pp_line = [&](size_t done) {
             const double ms = now() * 1e3 - t0;

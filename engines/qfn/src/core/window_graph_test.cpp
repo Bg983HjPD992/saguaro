@@ -1,9 +1,9 @@
-// window_zero_doorbell (include/strata/core/window_graph.hpp): CPU only (#9342, Strata PR 9342).
+// window_zero_doorbell (include/saguaro_qfn/core/window_graph.hpp): CPU only (#9342, Strata PR 9342).
 // The pipelined window's graph variant is decided once at launch and served by the stored decision: a residency
 // change between launch and service (a prompt borrowing expert slots, a VRAM shrink, a swap) must not flip the
 // in-flight window to the other variant's service.  The stored-decision shape is pl_launch's fl_ar_ /
 // batch_launch_rows' b_ar_; the decision itself is this helper (Verifier::ar_on()).
-#include "strata/core/window_graph.hpp"
+#include "saguaro_qfn/core/window_graph.hpp"
 
 #include <cstdio>
 #include <cstdlib>

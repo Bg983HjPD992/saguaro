@@ -2,7 +2,7 @@
 #
 # The engine sources that write straight to stdout and are grandfathered: the tests, the parity tools,
 # the benches, the Mac engines and the CLI tools beside the engines - not the served engines' mains,
-# which go through the protocol writer (include/maya/platform/protocol_out.hpp) and must stay off this
+# which go through the protocol writer (include/saguaro/platform/protocol_out.hpp) and must stay off this
 # list.  One entry per line:  <path> <count> expires:<YYYY-MM-DD>  # <reason>
 #
 # The ratchet: a file's count may go down, never up - a new stdout write in a listed file fails the

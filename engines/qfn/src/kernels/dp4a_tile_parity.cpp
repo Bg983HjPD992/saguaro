@@ -1,12 +1,12 @@
 // src/kernels/dp4a_tile_parity.cpp - the Pascal dp4a tiles' arithmetic, pinned on CPU (no CUDA, header-only).
 //
-// include/strata/kernels/dp4a_mmq.hpp computes one K-quant weight block against a token's q8_1 blocks with word
+// include/saguaro_qfn/kernels/dp4a_mmq.hpp computes one K-quant weight block against a token's q8_1 blocks with word
 // operations (nibbles gathered with shifts and masks, 5th-bit planes with per-byte spreads, products through the
 // dp4a reference in int32).  Word tricks and GGUF layouts fail silently and multiply, so two independent checks
 // run over random blocks and random activation rows:
 //
 //   1. STRUCTURE: every value's decoded code and FP32 scale, computed from the block by this test's own scalar
-//      formulas, reproduces `include/strata/artifact/dequant.hpp`'s float output EXACTLY - that is the dequantizer
+//      formulas, reproduces `include/saguaro_qfn/artifact/dequant.hpp`'s float output EXACTLY - that is the dequantizer
 //      that loads the model, so agreeing with it block for block IS agreeing with the GGUF.  This is what pins the
 //      K-quant value-to-byte orders (the Q4_K/Q5_K one-nibble-per-byte groups, Q5_K's bit-g-of-byte-(v%32) plane,
 //      Q6_K's strided halves with `d` last, Q5_1's non-interleaved bit plane).
@@ -21,8 +21,8 @@
 // the adversarial regimes the rules were written for: every-code-zero blocks, values quantizing EXACTLY onto the
 // .5 boundary, and an amax whose amax/127 is an fp16 SUBNORMAL (where the engine's other fp16 copies flush to zero
 // - f16_bits.hpp's comment says why that is a 100% relative error).
-#include "strata/kernels/dp4a_mmq.hpp"
-#include "strata/artifact/dequant.hpp"
+#include "saguaro_qfn/kernels/dp4a_mmq.hpp"
+#include "saguaro_qfn/artifact/dequant.hpp"
 
 #include <cmath>
 #include <cstdint>

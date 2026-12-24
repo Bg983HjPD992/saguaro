@@ -40,7 +40,7 @@
 //   g++ -std=c++20 -O2 -Wall -Wextra -I engines/qfn/include
 //       engines/qfn/src/kernels/router_pick_parity.cpp -o router_pick_parity && ./router_pick_parity
 // Exit 0: every row bitwise identical between the two shapes; 1: any difference.
-#include "strata/kernels/native_router_pick.hpp"
+#include "saguaro_qfn/kernels/native_router_pick.hpp"
 
 #include <algorithm>
 #include <cmath>

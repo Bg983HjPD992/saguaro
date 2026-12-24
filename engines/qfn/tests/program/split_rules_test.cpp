@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <vector>
 
-#include "strata/program/split_rules.hpp"
+#include "saguaro_qfn/program/split_rules.hpp"
 
 using namespace strata::program::split_rules;
 

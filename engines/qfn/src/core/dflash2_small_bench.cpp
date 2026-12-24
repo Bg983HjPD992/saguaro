@@ -1,8 +1,8 @@
 // src/core/dflash2_small_bench.cpp - time of each of the drafter's small kernels, back to back (graph-free), on dummy data.
 //
 //     dflash2_small_bench [iters]
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/dflash2.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
 
 #include <cuda_runtime.h>
 

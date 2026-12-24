@@ -1,4 +1,4 @@
-#include "strata/core/batch_telemetry.hpp"
+#include "saguaro_qfn/core/batch_telemetry.hpp"
 
 #include <chrono>
 #include <cstdio>

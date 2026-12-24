@@ -1,5 +1,5 @@
-// pick_window_victim (include/strata/core/window_evict.hpp): CPU only (#3702).
-#include "strata/core/window_evict.hpp"
+// pick_window_victim (include/saguaro_qfn/core/window_evict.hpp): CPU only (#3702).
+#include "saguaro_qfn/core/window_evict.hpp"
 
 #include <cstdio>
 #include <cstdlib>

@@ -6,7 +6,7 @@
 // short views leave empty tail ranges that must be inert in the merge).  The CPU twin's per-row loops
 // make this an equality of bits, not of tolerance - a row's result may not depend on its neighbours.
 #include "glimmer/kernels/glm_attn.hpp"
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <algorithm>
 #include <cmath>

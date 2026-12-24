@@ -1,11 +1,11 @@
 // src/kernels/cuda/glmd_dec.cu - glm-dsa L1-4: the decode attention of mla2 shaped for the GPU (see
-// include/maya/kernels/glmd_dec.hpp).  glm-dsa only: mla2 (glmd_fast.cu) calls it.  CUDA and HIP builds; on HIP the
+// include/saguaro/kernels/glmd_dec.hpp).  glm-dsa only: mla2 (glmd_fast.cu) calls it.  CUDA and HIP builds; on HIP the
 // warps are hip_compat's 32-lane ones (wave64 cards: the half-wavefront mapping), and dev_cfg's device policy decides
 // where it runs (S7b).
-#include "maya/kernels/glmd_dec.hpp"
+#include "saguaro/kernels/glmd_dec.hpp"
 
-#include "maya/core/glm_env.hpp"
-#include "maya/kernels/glmd_f16_guard.hpp"
+#include "saguaro/core/glm_env.hpp"
+#include "saguaro/kernels/glmd_f16_guard.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

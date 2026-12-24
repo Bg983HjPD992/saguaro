@@ -2,7 +2,7 @@
 // (the Q8_0 dense GEMVs of kernels/mm.cu - mm and mm_q8_multi - and the grouped experts' GEMVs of
 // moe/moe_gpu.cu - gemv_kernel / gemv_mx_rows_kernel), their lookup, and the one switch that forces the old
 // kernels.  PLAN-nc-speed-mmvq (R3 of ref/UPSTREAM-nemochonk.md): QFN IS THE REFERENCE, so this is a port of
-// QFN's interleaved-decode table header (engines/qfn/include/strata/kernels/mmvq_il_table.hpp, documented in
+// QFN's interleaved-decode table header (engines/qfn/include/saguaro_qfn/kernels/mmvq_il_table.hpp, documented in
 // docs/MMVQ_IL_TABLE.md) with the family's own kernels behind it: the same call shape - a pure header (no
 // CUDA) holding the tables, the lookup (rows_for), the per-card keys and the env overrides, while the launch
 // side asks it (QFN: native_mmvq.cu's native_mmvq_il_rows_for / il_cc / native_mmvq_il,

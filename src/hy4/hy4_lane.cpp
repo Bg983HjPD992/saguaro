@@ -1,9 +1,9 @@
 // src/hy4/hy4_lane.cpp - saguaro-hy4's CPU lane (hy4_lane.hpp).
 #include "hy4_lane.hpp"
 
-#include "maya/kernels/cpu/pool.hpp"
-#include "maya/platform/host_ram.hpp"
-#include "maya/platform/saguaro_env.hpp"
+#include "saguaro/kernels/cpu/pool.hpp"
+#include "saguaro/platform/host_ram.hpp"
+#include "saguaro/platform/saguaro_env.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -40,8 +40,8 @@
 #include <cpuid.h>
 #endif
 
-#include "maya/platform/commit.hpp"
-#include "maya/platform/dedicated.hpp"
+#include "saguaro/platform/commit.hpp"
+#include "saguaro/platform/dedicated.hpp"
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif

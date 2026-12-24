@@ -1,13 +1,13 @@
 // src/kernels/cpu/native_expert.cpp - plan v0.3 P6: native (GGUF-form) experts on the CPU through ggml-cpu.
 // See the header.  Nothing here is Strata arithmetic: the activation quantizers and the row dot products are
 // ggml-cpu's, so an IQ expert computes what llama.cpp's CPU backend computes for it.
-#include "maya/kernels/cpu/native_expert.hpp"
-#include "maya/kernels/cpu/expert.hpp"
-#include "maya/kernels/cpu/iq_avx512.hpp"
-#include "maya/kernels/cpu/iq_avx512_one.hpp"
-#include "maya/kernels/cpu/iq_avx2.hpp"
-#include "maya/kernels/cpu/iq_avx1.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/expert.hpp"
+#include "saguaro/kernels/cpu/iq_avx512.hpp"
+#include "saguaro/kernels/cpu/iq_avx512_one.hpp"
+#include "saguaro/kernels/cpu/iq_avx2.hpp"
+#include "saguaro/kernels/cpu/iq_avx1.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

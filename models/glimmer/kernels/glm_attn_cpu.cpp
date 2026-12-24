@@ -12,7 +12,7 @@
 // bytes the device append writes and the decode sees the same values on every backend.
 #include "glimmer/kernels/glm_attn.hpp"
 
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <cmath>
 #include <cstring>

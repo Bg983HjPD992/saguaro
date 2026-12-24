@@ -206,7 +206,7 @@ DMTP drafter - this tree's Qwen4 serve-side option - is untouched by this phase.
 ## 10. Tests this phase runs (CPU only; the cards serve other work)
 
 - **A new CPU test** for the pure geometry/gate logic extracted into a header
-  (`strata/core/df2_pack_gate.hpp`: the pack's constraint predicate, `conv_stride`, the attention
+  (`saguaro_qfn/core/df2_pack_gate.hpp`: the pack's constraint predicate, `conv_stride`, the attention
   group mapping) - the Flash-Next and Qwen4 shapes pass, the malformed shapes fail with the right
   reason, the group mapping decodes every block to the right (kvh, head) for both shapes. The
   tree's precedent for this split is tap_split.hpp / vram_policy.hpp / mtp_reserve.hpp.

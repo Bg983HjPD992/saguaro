@@ -25,11 +25,11 @@
 //
 // The NextN cache's entry p pairs h_p with the token at p + 1 (the prompt path writes them so).
 #include "glm_fast_state.hpp"
-#include "maya/core/glm_model.hpp"
-#include "maya/core/glm_verify_commit.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/sampler.hpp"
-#include "maya/platform/env_switch.hpp"
+#include "saguaro/core/glm_model.hpp"
+#include "saguaro/core/glm_verify_commit.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/sampler.hpp"
+#include "saguaro/platform/env_switch.hpp"
 
 #include "ggml.h"
 

@@ -22,13 +22,13 @@
 #include "ling_sys.hpp"
 #include "ds4_watchdog.hpp"
 
-#include "maya/platform/fatal_trace.hpp"
-#include "maya/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "maya/program/exit_save.hpp"
-#include "maya/program/read_beat.hpp"
-#include "maya/program/read_layers.hpp"
-#include "maya/program/bg_writer.hpp"
-#include "maya/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
+#include "saguaro/platform/fatal_trace.hpp"
+#include "saguaro/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro/program/exit_save.hpp"
+#include "saguaro/program/read_beat.hpp"
+#include "saguaro/program/read_layers.hpp"
+#include "saguaro/program/bg_writer.hpp"
+#include "saguaro/program/stall_watch.hpp"   // (PLAN-nhs-other-engines: the batch stall detector's policy and state)
 
 #include "hy4_kernels.cuh"
 
@@ -1187,7 +1187,7 @@ static int serve_loop(ling::Model& model, int default_spec_k, float default_floo
     std::vector<std::pair<int64_t, uint64_t>> live_pics;
 
     // The background disk writer (bl14): a persisting point's .lingrp write runs on this writer thread's queue
-    // (include/maya/program/bg_writer.hpp, QFN's SessionDir writer's rules), never on the serve thread - the
+    // (include/saguaro/program/bg_writer.hpp, QFN's SessionDir writer's rules), never on the serve thread - the
     // follow-up request's first token does not wait for the write.  No held-bytes cap: a point over the RAM
     // budget is written then not kept today (its synchronous write holds it on the stack), and the job holds
     // the only reference to it until written, exactly as the plan asks; the queue's depth is what the cut
@@ -1275,7 +1275,7 @@ static int serve_loop(ling::Model& model, int default_spec_k, float default_floo
 
     // (A2: the engine's end - every conversation's newest restore point that lives only in RAM (an answer's end is
     //  kept there, push_snap(..., false)) written to the restore folder, so a restart continues it; the estimate said
-    //  to the server first (include/maya/program/exit_save.hpp), which waits that long instead of its fixed 50 s)
+    //  to the server first (include/saguaro/program/exit_save.hpp), which waits that long instead of its fixed 50 s)
     auto exit_save_snaps = [&]() {
         if (rdir.empty() || (snaps.empty() && (bgw == nullptr || bgw->held_bytes() == 0))) return;
         std::vector<std::shared_ptr<const ling::Model::KdaSnapshot>> todo;
@@ -2789,7 +2789,7 @@ static void print_usage(FILE* f) {
 
 int main(int argc, char** argv) {
     // a fatal signal prints the stack to the engine log before the default action: the shared handler every other
-    // engine installs (include/maya/platform/fatal_trace.hpp), at main's start like src/ds4/ds4_main.cpp:4575,
+    // engine installs (include/saguaro/platform/fatal_trace.hpp), at main's start like src/ds4/ds4_main.cpp:4575,
     // before the model loads; the serve loop's SIGINT/SIGTERM handler and the stall watchdog stay as they were
     maya::platform::install_fatal_trace();
 #ifndef SAGUARO_BUILD_STAMP

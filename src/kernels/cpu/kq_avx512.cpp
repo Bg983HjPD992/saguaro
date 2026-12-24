@@ -1,6 +1,6 @@
 // src/kernels/cpu/kq_avx512.cpp - Q3_K / Q2_K rows against many Q8_K activations, AVX-512BW
-// (include/maya/kernels/cpu/kq_avx512.hpp).  Compiled with -mavx512f -mavx512bw; kq_avx512_ok() gates the calls.
-#include "maya/kernels/cpu/kq_avx512.hpp"
+// (include/saguaro/kernels/cpu/kq_avx512.hpp).  Compiled with -mavx512f -mavx512bw; kq_avx512_ok() gates the calls.
+#include "saguaro/kernels/cpu/kq_avx512.hpp"
 
 #include <immintrin.h>
 

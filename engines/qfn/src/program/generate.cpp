@@ -1,11 +1,11 @@
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 #include "platform/mac/mac_memory.hpp"
 #if defined(SAGUARO_GPU_METAL)
 #include <sys/mman.h>
 #include <string>
 #include "../../metal/src/engine/ctx_check.h"   // metal-ctx-check-1311: the load-time context check's pure arithmetic
 #include "saguaro/mem/mac_pressure_mac.hpp"   // MU-2: the Mac pressure sampler's declaration (MU-3's adapter; __APPLE__-gated inside, empty elsewhere)
-#include "strata/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
+#include "saguaro_qfn/core/step.hpp"   // MU-6a: the Step interface (model_step) the rewired seam calls through
 namespace strata::metal_engine {
 bool window_kv_room(int64_t want, int64_t* room, std::string& why);
 bool window_ctx_figures(CtxFigures& f);   // metal-ctx-check-1311: the window's unified-memory figures
@@ -27,8 +27,8 @@ uint64_t window_kv_give(const strata::core::SessionState* ss);
 void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 }
 #endif
-#include "strata/core/capture_lock.hpp"
-#include "strata/core/logit_bias.hpp"
+#include "saguaro_qfn/core/capture_lock.hpp"
+#include "saguaro_qfn/core/logit_bias.hpp"
 // src/program/generate.cpp - P2.S6: `strata generate`.
 //
 // THE DRIVER, and the first program in this project that answers a question.  Everything below it is a
@@ -45,64 +45,64 @@ void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 // AND IT IS PHASE 2, so hit rate is `h = 0` and the number it prints is slow on purpose
 // (`phase-2-correct-engine.md:5-9`).  What it is FOR is the honest tok/s figure and the logit dump.
 
-#include "strata/platform/memory.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
-#include "strata/program/turbo_skip.hpp"
-#include "strata/turbo/registry.hpp"   // (P4 item 1's second unit: the turbo registry - the map's R12 - moved to strata/turbo/)
-#include "strata/sched/group_policy.hpp"   // (P4 item 1's third unit: the batch-group policy - the map's R31 pure half - moved to strata/sched/)
-#include "strata/platform/host_telemetry.hpp"   // (P4 item 1's eighth unit: the host-memory telemetry + the disk/IO probes - the map's R18 + R19 - moved to strata/platform/)
-#include "strata/obs/batch_stall.hpp"   // (P4 item 1's ninth unit: the batch stall detector + the stall report + the adaptive-tier readers - the map's R08 + R21's obs half - moved to strata/obs/)
-#include "strata/model/control_vectors.hpp"   // (P4 item 1's eleventh unit: the control vector loader - the map's R24 - moved to strata/model/)
-#include "strata/mem/chunk_plan.hpp"   // (P4 item 1's twelfth unit: the chunk plan - the map's R35 - moved to strata/mem/)
-#include "strata/exec/split_search.hpp"   // (P4 item 1's thirteenth unit: the layer split's search - the map's R30 - moved to strata/exec/)
-#include "strata/conv/session_identity.hpp"   // (P4 item 1's fourteenth unit: the session identity + the ckpt-usage counters + the park/spill preflight - the map's R41 - moved to strata/conv/)
-#include "strata/exec/stage_serve.hpp"   // (P4 item 1's seventeenth unit: the stage serve threads - the map's R16 - moved to strata/exec/)
-#include "strata/serve/admission_parse.hpp"   // (P4 item 1's fifteenth unit: the admission line parse - the map's R67 - moved to strata/serve/)
-#include "strata/core/arch_defaults.hpp"
-#include "strata/core/nv_defaults.hpp"
-#include "strata/core/pcie_fast_link.hpp"
-#include "strata/kernels/rope.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/core/batch_telemetry.hpp"
-#include "strata/core/dma_batch.hpp"
-#include "strata/core/device.hpp"
-#include "strata/core/device_error.hpp"
-#include "strata/core/host_ring.hpp"
-#include "strata/core/host_residency.hpp"   // MU-7: the residency declaration's host branches (carve, weight-upload staging)
-#include "strata/core/session.hpp"
-#include "strata/core/devnotes.hpp"
-#include "strata/core/vmm.hpp"
+#include "saguaro_qfn/platform/memory.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/protocol_out.hpp"   // (PLAN-p1-stdout-swap: the protocol fd - stdout carries only protocol lines)
+#include "saguaro_qfn/program/turbo_skip.hpp"
+#include "saguaro_qfn/turbo/registry.hpp"   // (P4 item 1's second unit: the turbo registry - the map's R12 - moved to saguaro_qfn/turbo/)
+#include "saguaro_qfn/sched/group_policy.hpp"   // (P4 item 1's third unit: the batch-group policy - the map's R31 pure half - moved to saguaro_qfn/sched/)
+#include "saguaro_qfn/platform/host_telemetry.hpp"   // (P4 item 1's eighth unit: the host-memory telemetry + the disk/IO probes - the map's R18 + R19 - moved to saguaro_qfn/platform/)
+#include "saguaro_qfn/obs/batch_stall.hpp"   // (P4 item 1's ninth unit: the batch stall detector + the stall report + the adaptive-tier readers - the map's R08 + R21's obs half - moved to saguaro_qfn/obs/)
+#include "saguaro_qfn/model/control_vectors.hpp"   // (P4 item 1's eleventh unit: the control vector loader - the map's R24 - moved to saguaro_qfn/model/)
+#include "saguaro_qfn/mem/chunk_plan.hpp"   // (P4 item 1's twelfth unit: the chunk plan - the map's R35 - moved to saguaro_qfn/mem/)
+#include "saguaro_qfn/exec/split_search.hpp"   // (P4 item 1's thirteenth unit: the layer split's search - the map's R30 - moved to saguaro_qfn/exec/)
+#include "saguaro_qfn/conv/session_identity.hpp"   // (P4 item 1's fourteenth unit: the session identity + the ckpt-usage counters + the park/spill preflight - the map's R41 - moved to saguaro_qfn/conv/)
+#include "saguaro_qfn/exec/stage_serve.hpp"   // (P4 item 1's seventeenth unit: the stage serve threads - the map's R16 - moved to saguaro_qfn/exec/)
+#include "saguaro_qfn/serve/admission_parse.hpp"   // (P4 item 1's fifteenth unit: the admission line parse - the map's R67 - moved to saguaro_qfn/serve/)
+#include "saguaro_qfn/core/arch_defaults.hpp"
+#include "saguaro_qfn/core/nv_defaults.hpp"
+#include "saguaro_qfn/core/pcie_fast_link.hpp"
+#include "saguaro_qfn/kernels/rope.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/batch_telemetry.hpp"
+#include "saguaro_qfn/core/dma_batch.hpp"
+#include "saguaro_qfn/core/device.hpp"
+#include "saguaro_qfn/core/device_error.hpp"
+#include "saguaro_qfn/core/host_ring.hpp"
+#include "saguaro_qfn/core/host_residency.hpp"   // MU-7: the residency declaration's host branches (carve, weight-upload staging)
+#include "saguaro_qfn/core/session.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
+#include "saguaro_qfn/core/vmm.hpp"
 #include "saguaro/mem/binding.hpp"          // p3-binding-probe: the K/V binding probe's selection (ARCH 5.5, PERF-7)
 #include "saguaro/mem/binding_selftest.hpp"  // p3-binding-probe: the load probe the per-device binding line calls
-#include "strata/core/remote_expert_opt.hpp"
-#include "strata/core/expert_cache.hpp"
-#include "strata/core/residency_report.hpp"   // S3 (a): SAGUARO_QFN_RESIDENCY, the VRAM breakdown in expert slots
-#include "strata/core/cold_quant_plan.hpp"    // S3 (c): SAGUARO_QFN_COLD_QUANT, the mixed-precision residency plan
-#include "strata/core/conversation_snapshot.hpp"
-#include "strata/core/conversation_file.hpp"
-#include "strata/core/session_save_reclaim.hpp"
-#include "strata/core/session_dir.hpp"
-#include "strata/core/conversation_memory.hpp"
-#include "strata/core/park_policy.hpp"
-#include "strata/core/park_numa.hpp"   // X3: SAGUARO_PARK_NUMA - parked 16 MiB segments land on the parking thread's node
-#include "strata/core/ram_giveback_policy.hpp"   // P125y: expert RAM tier first, conversations second, grow back calm
-#include "strata/core/ple_auto.hpp"   // PLAN-ple-disk-stalls item 1: --ple-io auto's decision (the pure rule)
-#include "strata/core/park_release.hpp"
+#include "saguaro_qfn/core/remote_expert_opt.hpp"
+#include "saguaro_qfn/core/expert_cache.hpp"
+#include "saguaro_qfn/core/residency_report.hpp"   // S3 (a): SAGUARO_QFN_RESIDENCY, the VRAM breakdown in expert slots
+#include "saguaro_qfn/core/cold_quant_plan.hpp"    // S3 (c): SAGUARO_QFN_COLD_QUANT, the mixed-precision residency plan
+#include "saguaro_qfn/core/conversation_snapshot.hpp"
+#include "saguaro_qfn/core/conversation_file.hpp"
+#include "saguaro_qfn/core/session_save_reclaim.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
+#include "saguaro_qfn/core/conversation_memory.hpp"
+#include "saguaro_qfn/core/park_policy.hpp"
+#include "saguaro_qfn/core/park_numa.hpp"   // X3: SAGUARO_PARK_NUMA - parked 16 MiB segments land on the parking thread's node
+#include "saguaro_qfn/core/ram_giveback_policy.hpp"   // P125y: expert RAM tier first, conversations second, grow back calm
+#include "saguaro_qfn/core/ple_auto.hpp"   // PLAN-ple-disk-stalls item 1: --ple-io auto's decision (the pure rule)
+#include "saguaro_qfn/core/park_release.hpp"
 #include "../core/conversation_copy.hpp"   // (PLAN-p125k: the narrowed park/restore wait, `narrow_sync`)
-#include "strata/core/resident_policy.hpp"
-#include "strata/core/vram_policy.hpp"
-#include "strata/core/vram_giveway.hpp"   // qe4: the VRAM give-way when another process takes the card
-#include "strata/core/kv_elastic_vram.hpp"   // PLAN-kv-elastic-vram: the resident K/V as the elastic pool's lowest-priority borrower
-#include "strata/core/kv_ctx_guarantee.hpp"  // paul-kv-180k (CTX-3): the configured context's K/V guaranteed at load
-#include "strata/core/host_grow_room.hpp"   // paul-oom-140b6: the grow's reserve, the tier registration, the host guarantee
-#include "strata/core/settings_file.hpp"   // P3 (p3-engine-settings; CFG-1, CTX-7): --settings-file's reader
-#include "strata/core/recorded_facts.hpp"  // gate-plan-precheck (Ken 12-19): --facts / --dump-facts's recorded facts
-#include "strata/core/load_plan.hpp"       // p3-plan-at-load (CTX-3, CTX-3a, MEM-4, ERR-12): the plan at load's verdict, lines and constants
-#include "strata/core/memory_modes.hpp"    // p3-memory-modes (1.4 P3 item 8; MEM-11, CTX-7, D-008, D-020, D-041): the memory modes' glue - the mode, the dedicated load's byte plan, the pin's verdict (ok -> dedicated; failed -> pin_failed: the load continues shared, D-041), the lines
+#include "saguaro_qfn/core/resident_policy.hpp"
+#include "saguaro_qfn/core/vram_policy.hpp"
+#include "saguaro_qfn/core/vram_giveway.hpp"   // qe4: the VRAM give-way when another process takes the card
+#include "saguaro_qfn/core/kv_elastic_vram.hpp"   // PLAN-kv-elastic-vram: the resident K/V as the elastic pool's lowest-priority borrower
+#include "saguaro_qfn/core/kv_ctx_guarantee.hpp"  // paul-kv-180k (CTX-3): the configured context's K/V guaranteed at load
+#include "saguaro_qfn/core/host_grow_room.hpp"   // paul-oom-140b6: the grow's reserve, the tier registration, the host guarantee
+#include "saguaro_qfn/core/settings_file.hpp"   // P3 (p3-engine-settings; CFG-1, CTX-7): --settings-file's reader
+#include "saguaro_qfn/core/recorded_facts.hpp"  // gate-plan-precheck (Ken 12-19): --facts / --dump-facts's recorded facts
+#include "saguaro_qfn/core/load_plan.hpp"       // p3-plan-at-load (CTX-3, CTX-3a, MEM-4, ERR-12): the plan at load's verdict, lines and constants
+#include "saguaro_qfn/core/memory_modes.hpp"    // p3-memory-modes (1.4 P3 item 8; MEM-11, CTX-7, D-008, D-020, D-041): the memory modes' glue - the mode, the dedicated load's byte plan, the pin's verdict (ok -> dedicated; failed -> pin_failed: the load continues shared, D-041), the lines
 #include "saguaro/mem/host_arena.hpp"      // p3-memory-modes (MEM-11 / ARCH 5.6): the dedicated step's all-at-load ensure_all (the arena itself is layer.cpp's host_arena())
 #include "saguaro/platform/lock.hpp"       // p3-memory-modes (MEM-11, ARCH 5.7 "Host locking per OS"): the platform lock library - the mlock arena, the pin check's figures, the ERR-12 fix line
-#include "strata/core/numa_place.hpp"      // p3-plan-at-load (CTX-3a): the card's NUMA node (device_numa_node)
+#include "saguaro_qfn/core/numa_place.hpp"      // p3-plan-at-load (CTX-3a): the card's NUMA node (device_numa_node)
 #if defined(SAGUARO_GPU_METAL)
 #include "platform/mac_facts.hpp"   // p3-plan-at-load (CTX-3a): the engine's own macOS keep-free (arena_keep), the Metal pool's OS allowance (MU-5: the rule moved here from engine/arena_budget.h)
 #endif
@@ -110,141 +110,141 @@ void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 #include "slot_binding.hpp"   // PLAN-p3-conv-owned-kv item 2: the K/V binding's verdict (PERF-7) + the binding=copy|remap override
 #include "grow_path.hpp"   // p3-pregrow-wiring: p3-grow-path's glue (GrowPath + the claim book + the broker) - the serve setup attaches the step's gate to the mem worker through it
 #include "saguaro/mem/pregrow_wiring.hpp"   // p3-pregrow-wiring: the engine's ONE PregrowWiring's full type (the gate attaches to its worker; the step boundary drains it)
-#include "strata/core/coupled_draft.hpp"
-#include "strata/core/expert_source.hpp"
-#include "strata/core/foresight_swap.hpp"
-#include "strata/core/qfn_prefetch.hpp"
-#include "strata/core/pinned.hpp"
-#include "strata/platform/gpu_numa.hpp"
-#include "strata/platform/numa.hpp"
-#include "strata/platform/numa_cpus.hpp"
-#include "strata/core/pin_budget.hpp"
-#include "strata/core/uma_cache.hpp"
-#include "strata/core/remote_experts.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/peer_experts.hpp"
-#include "strata/core/read_backing.hpp"
-#include "strata/core/slot_give_guard.hpp"
+#include "saguaro_qfn/core/coupled_draft.hpp"
+#include "saguaro_qfn/core/expert_source.hpp"
+#include "saguaro_qfn/core/foresight_swap.hpp"
+#include "saguaro_qfn/core/qfn_prefetch.hpp"
+#include "saguaro_qfn/core/pinned.hpp"
+#include "saguaro_qfn/platform/gpu_numa.hpp"
+#include "saguaro_qfn/platform/numa.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
+#include "saguaro_qfn/core/uma_cache.hpp"
+#include "saguaro_qfn/core/remote_experts.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/peer_experts.hpp"
+#include "saguaro_qfn/core/read_backing.hpp"
+#include "saguaro_qfn/core/slot_give_guard.hpp"
 #include "evict_experts.hpp"   // p3-evict-experts (MEM-7 rank 7/5): the expert give-way as saguaro::mem::Evictables - give_body / take_back's mechanism, moved out of main()
 #include "saguaro/mem/broker.hpp"    // p3-foreign-pressure (MEM-9): the serve loop's Broker - external_pressure / regrow over the compiled table
 #include "saguaro/mem/host_signals.hpp"  // rocm-pressure-swap: pswpout + amdgpu GTT readers for the `pressure` thread
 #include "saguaro/mem/pressure.hpp"  // p3-foreign-pressure: the `pressure` thread (ARCH 2.1) - foreign-use samples, posts PressureRequests
 #include "saguaro/mem/unified_drain.hpp"  // MU-2 (PLAN-mu-2-mac-drain): the arena as the table's rank-7 Evictable on unified + the gated drain
-#include "strata/core/layer.hpp"
-#include "strata/core/layout.hpp"
-#include "strata/core/session.hpp"
-#include "strata/core/slot_sizing.hpp"
-#include "strata/core/weights.hpp"
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/kernels/rdna_mall.hpp"
-#include "strata/kernels/cpu/expert.hpp"
-#include "strata/kernels/cpu/pool.hpp"
-#include "strata/platform/aux_cpus.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/hadamard.hpp"
-#include "strata/kernels/ngram.hpp"
-#include "strata/kernels/iq_kernels.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/grid_pad.hpp"   // SAGUARO_GRID_PAD's startup line (grid_pad_on)
-#include "strata/kernels/s2_expert_grouped.hpp"
-#include "strata/kernels/sampler.hpp"
-#include "strata/kernels/verify_kernels.hpp"
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/shared_expert.hpp"
-#include "strata/kernels/native_moe.hpp"
-#include "strata/kernels/native_gdn.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/native_qsa.hpp"
-#include "strata/kernels/native_qsa_indexer.hpp"
-#include "strata/kernels/native_rope.hpp"
-#include "strata/kernels/mrope.hpp"
-#include "strata/kernels/kv_q4.hpp"
-#include "strata/kernels/qsa.hpp"
-#include "strata/core/native_head.hpp"
-#include "strata/core/route_window.hpp"
-#include "strata/core/verify.hpp"
-#include "strata/core/mtp.hpp"
-#include "strata/core/mtp_pass.hpp"
-#include "strata/core/mtp_reserve.hpp"
+#include "saguaro_qfn/core/layer.hpp"
+#include "saguaro_qfn/core/layout.hpp"
+#include "saguaro_qfn/core/session.hpp"
+#include "saguaro_qfn/core/slot_sizing.hpp"
+#include "saguaro_qfn/core/weights.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/kernels/cpu/pool.hpp"
+#include "saguaro_qfn/platform/aux_cpus.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/hadamard.hpp"
+#include "saguaro_qfn/kernels/ngram.hpp"
+#include "saguaro_qfn/kernels/iq_kernels.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/grid_pad.hpp"   // SAGUARO_GRID_PAD's startup line (grid_pad_on)
+#include "saguaro_qfn/kernels/s2_expert_grouped.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/shared_expert.hpp"
+#include "saguaro_qfn/kernels/native_moe.hpp"
+#include "saguaro_qfn/kernels/native_gdn.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/native_qsa.hpp"
+#include "saguaro_qfn/kernels/native_qsa_indexer.hpp"
+#include "saguaro_qfn/kernels/native_rope.hpp"
+#include "saguaro_qfn/kernels/mrope.hpp"
+#include "saguaro_qfn/kernels/kv_q4.hpp"
+#include "saguaro_qfn/kernels/qsa.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/route_window.hpp"
+#include "saguaro_qfn/core/verify.hpp"
+#include "saguaro_qfn/core/mtp.hpp"
+#include "saguaro_qfn/core/mtp_pass.hpp"
+#include "saguaro_qfn/core/mtp_reserve.hpp"
 #if defined(SAGUARO_HAVE_DFLASH2)
-#include "strata/core/dflash2.hpp"
-#include "strata/core/dmtp.hpp"
-#include "strata/core/draft_cap.hpp"
+#include "saguaro_qfn/core/dflash2.hpp"
+#include "saguaro_qfn/core/dmtp.hpp"
+#include "saguaro_qfn/core/draft_cap.hpp"
 #endif
-#include "strata/prefill/prefill.hpp"
-#include "strata/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/prefill.hpp"
+#include "saguaro_qfn/prefill/gemm.hpp"
 #include "../prefill/wmma_gemm.h"   // SAGUARO_WMMA_GEMM's startup line (strata_wmma_gemm_status)
-#include "strata/prefill/gemm_autotune.hpp"
-#include "strata/prefill/tap_split.hpp"   // PLAN-bl36: which stage of a layer split captures which tap row
+#include "saguaro_qfn/prefill/gemm_autotune.hpp"
+#include "saguaro_qfn/prefill/tap_split.hpp"   // PLAN-bl36: which stage of a layer split captures which tap row
 #if defined(SAGUARO_PREFILL_MMQ)
-#include "strata/prefill/moe_mmq.hpp"
+#include "saguaro_qfn/prefill/moe_mmq.hpp"
 #endif
-#include "strata/core/native_dense.hpp"
-#include "strata/program/batch_read.hpp"
-#include "strata/program/read_stop.hpp"   // layer-pause-reuse-zero: a stopped slot read keeps every token it read
-#include "strata/program/batch_gate.hpp"
-#include "strata/program/slot_persist.hpp"
-#include "strata/program/session_opts.hpp"
-#include "strata/program/stage_cores.hpp"
-#include "strata/program/logits_selection.hpp"
-#include "strata/program/conv_cache.hpp"
-#include "strata/program/slot_idle.hpp"
-#include "strata/program/slot_budget_order.hpp"   // PLAN-p40-slot-budget-order: the give decision the load-time budget shrink waits on
-#include "strata/program/idle_reclaim.hpp"
-#include "strata/program/vram_park_pick.hpp"   // q1-rc3-fixes: the admission's own slot gives way (one owner)
-#include "strata/program/host_give_wait.hpp"   // hang-2111 follow-up 1: the host K/V give-way waits for a queued request
+#include "saguaro_qfn/core/native_dense.hpp"
+#include "saguaro_qfn/program/batch_read.hpp"
+#include "saguaro_qfn/program/read_stop.hpp"   // layer-pause-reuse-zero: a stopped slot read keeps every token it read
+#include "saguaro_qfn/program/batch_gate.hpp"
+#include "saguaro_qfn/program/slot_persist.hpp"
+#include "saguaro_qfn/program/session_opts.hpp"
+#include "saguaro_qfn/program/stage_cores.hpp"
+#include "saguaro_qfn/program/logits_selection.hpp"
+#include "saguaro_qfn/program/conv_cache.hpp"
+#include "saguaro_qfn/program/slot_idle.hpp"
+#include "saguaro_qfn/program/slot_budget_order.hpp"   // PLAN-p40-slot-budget-order: the give decision the load-time budget shrink waits on
+#include "saguaro_qfn/program/idle_reclaim.hpp"
+#include "saguaro_qfn/program/vram_park_pick.hpp"   // q1-rc3-fixes: the admission's own slot gives way (one owner)
+#include "saguaro_qfn/program/host_give_wait.hpp"   // hang-2111 follow-up 1: the host K/V give-way waits for a queued request
 #include "evict_conversations.hpp"   // p3-evict-conversations: MEM-7's ranks (1)/(3)/(6) for the conversations' evictables
 #include "evict_ple_cache.hpp"   // p3-evict-ple-pagecache: the PLE rows (rank 4) + the weight page cache (rank 2) as Evictables; evict_registry() hands them to the Broker
 #include "slot_fit_card.hpp"   // q1-fix-140b4-pair: one card's slot fit (the floor give) + the admission's device ask
 #include "grow_path.hpp"   // p3-grow-path (PLAN steps 2-4): the glue - ClaimBook + Broker + the slot-fit decision, wired into slot_admit_fit / slot_grow_or_end
 #include "slot_regrow.hpp"   // batch-slots-regrow (PLAN-batch-slots-regrow): the owed-slot book - a --batch that placed fewer slots at load than it asked for places the rest late, as the memory frees (mangonel 12-20: 1 of 16 slots for 47 minutes)
-#include "strata/program/grow_wait.hpp"   // 1.3.11 (grow-or-wait-1311): the grow-short decision - wait, never end for memory
-#include "strata/program/eidle_park.hpp"
-#include "strata/program/split_rules.hpp"
-#include "strata/program/vram_live.hpp"
-#include "strata/prefill/share_rules.hpp"
-#include "strata/platform/host_limits.hpp"
-#include "strata/program/split_ring.hpp"
-#include "strata/program/short_reads.hpp"
-#include "strata/program/prefill_plan.hpp"
-#include "strata/program/draft_kv_plan.hpp"
-#include "strata/program/message_boundary.hpp"
-#include "strata/program/root_boundary.hpp"   // Strata #9729: the system-prompt root's leading-run end
-#include "strata/program/read_progress.hpp"
-#include "strata/program/tier_stats.hpp"
-#include "strata/program/slot_grid.hpp"
-#include "strata/spec/draft_glue.hpp"
-#include "strata/spec/draft_policy.hpp"
-#include "strata/spec/draft_source.hpp"
-#include "strata/spec/suffix_copy.hpp"
-#include "strata/spec/suffix_drafter.hpp"
-#include "strata/spec/spec_start.hpp"
-#include "strata/program/batch_groups.hpp"
-#include "strata/program/window_plan.hpp"
-#include "strata/program/vlen_loan.hpp"
-#include "strata/program/vlen_pause.hpp"
-#include "strata/program/vlen_preempt.hpp"
-#include "strata/program/fast_lane.hpp"
-#include "strata/program/stall_watch.hpp"   // PLAN-no-hard-stalls step 2: the batch stall detector's policy
-#include "strata/program/admit_reuse.hpp"
-#include "strata/program/conv_identity.hpp"   // PLAN-p5-conv-identity item 5: the engine's continuation identity and placement
-#include "strata/program/admit_first.hpp"   // PLAN resume-first-1212: a returning turn's small read goes on its own
-#include "strata/program/admit_queue.hpp"   // PLAN-solo-loop-removal step 2: the admission queue's marks (a picture's line stays queued)
-#include "strata/program/admit_pics.hpp"   // GitHub #36: what a state a slot holds owes a picture request (place and key)
-#include "strata/program/br_gate.hpp"
-#include "strata/program/repeatable.hpp"
-#include "strata/kernels/cvec.hpp"
-#include "strata/kernels/loop_adapter.hpp"
-#include "strata/core/progress.hpp"
-#include "strata/core/async_log.hpp"   // qe2 idea 9: the engine's stderr never holds a step (SAGUARO_LOG_ASYNC)
-#include "strata/core/device.hpp"
-#include "strata/core/emulate.hpp"
+#include "saguaro_qfn/program/grow_wait.hpp"   // 1.3.11 (grow-or-wait-1311): the grow-short decision - wait, never end for memory
+#include "saguaro_qfn/program/eidle_park.hpp"
+#include "saguaro_qfn/program/split_rules.hpp"
+#include "saguaro_qfn/program/vram_live.hpp"
+#include "saguaro_qfn/prefill/share_rules.hpp"
+#include "saguaro_qfn/platform/host_limits.hpp"
+#include "saguaro_qfn/program/split_ring.hpp"
+#include "saguaro_qfn/program/short_reads.hpp"
+#include "saguaro_qfn/program/prefill_plan.hpp"
+#include "saguaro_qfn/program/draft_kv_plan.hpp"
+#include "saguaro_qfn/program/message_boundary.hpp"
+#include "saguaro_qfn/program/root_boundary.hpp"   // Strata #9729: the system-prompt root's leading-run end
+#include "saguaro_qfn/program/read_progress.hpp"
+#include "saguaro_qfn/program/tier_stats.hpp"
+#include "saguaro_qfn/program/slot_grid.hpp"
+#include "saguaro_qfn/spec/draft_glue.hpp"
+#include "saguaro_qfn/spec/draft_policy.hpp"
+#include "saguaro_qfn/spec/draft_source.hpp"
+#include "saguaro_qfn/spec/suffix_copy.hpp"
+#include "saguaro_qfn/spec/suffix_drafter.hpp"
+#include "saguaro_qfn/spec/spec_start.hpp"
+#include "saguaro_qfn/program/batch_groups.hpp"
+#include "saguaro_qfn/program/window_plan.hpp"
+#include "saguaro_qfn/program/vlen_loan.hpp"
+#include "saguaro_qfn/program/vlen_pause.hpp"
+#include "saguaro_qfn/program/vlen_preempt.hpp"
+#include "saguaro_qfn/program/fast_lane.hpp"
+#include "saguaro_qfn/program/stall_watch.hpp"   // PLAN-no-hard-stalls step 2: the batch stall detector's policy
+#include "saguaro_qfn/program/admit_reuse.hpp"
+#include "saguaro_qfn/program/conv_identity.hpp"   // PLAN-p5-conv-identity item 5: the engine's continuation identity and placement
+#include "saguaro_qfn/program/admit_first.hpp"   // PLAN resume-first-1212: a returning turn's small read goes on its own
+#include "saguaro_qfn/program/admit_queue.hpp"   // PLAN-solo-loop-removal step 2: the admission queue's marks (a picture's line stays queued)
+#include "saguaro_qfn/program/admit_pics.hpp"   // GitHub #36: what a state a slot holds owes a picture request (place and key)
+#include "saguaro_qfn/program/br_gate.hpp"
+#include "saguaro_qfn/program/repeatable.hpp"
+#include "saguaro_qfn/kernels/cvec.hpp"
+#include "saguaro_qfn/kernels/loop_adapter.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/core/async_log.hpp"   // qe2 idea 9: the engine's stderr never holds a step (SAGUARO_LOG_ASYNC)
+#include "saguaro_qfn/core/device.hpp"
+#include "saguaro_qfn/core/emulate.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX   // gguf_reader.hpp includes windows.h
 #endif
-#include "strata/artifact/gguf_reader.hpp"
-#include "strata/core/family_layout.hpp"
-#include "strata/core/geometry_table.hpp"
+#include "saguaro_qfn/artifact/gguf_reader.hpp"
+#include "saguaro_qfn/core/family_layout.hpp"
+#include "saguaro_qfn/core/geometry_table.hpp"
 #if defined(_WIN32)
 #include <windows.h>
 #include <psapi.h>
@@ -262,7 +262,7 @@ void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 #include "../conv/yarn.hpp"   // (P4 item 1's eighteenth unit: the YaRN K/V-row machinery - the map's R59, M17 - moved to src/conv/, beside unit 10's header above; same CUDA-typed seat, same reasoning)
 #include "../sched/read_run.hpp"   // (P4 item 1's nineteenth unit: the ReadPipeline's read/run - the map's R71 - moved to src/sched/, unit 10's precedent: CUDA-typed, so it sits with the ../ include above)
 #include <cuda_runtime.h>
-#include "strata/serve/read_beat.hpp"   // (P4 item 1's sixteenth unit: the fast-lane read + the decode-turn gate - the map's R72 - moved to strata/serve/; the header reaches ../conv/checkpoint.hpp, so this include sits with it - the Windows order above is unchanged)
+#include "saguaro_qfn/serve/read_beat.hpp"   // (P4 item 1's sixteenth unit: the fast-lane read + the decode-turn gate - the map's R72 - moved to saguaro_qfn/serve/; the header reaches ../conv/checkpoint.hpp, so this include sits with it - the Windows order above is unchanged)
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif
@@ -752,7 +752,7 @@ struct Options {
     /// The token embedding from this GGUF instead of --native's (tools/embd_bf16_pack.py: BF16 as shipped)
     std::string embd_gguf;
     /// Plan v0.3 P2: how the n-gram table is read. Auto (default, PLAN-ple-disk-stalls item 1): the engine
-    /// chooses at start from the machine (strata/core/ple_auto.hpp) - 'ram' when the table fits the RAM the
+    /// chooses at start from the machine (saguaro_qfn/core/ple_auto.hpp) - 'ram' when the table fits the RAM the
     /// install may use, else 'direct' with a row cache sized from the spare RAM. Direct = unbuffered SSD reads,
     /// table never in RAM (the old default).
     std::string ple_io = "auto";
@@ -805,7 +805,7 @@ struct Options {
     std::string host_core;
     /// --pool-cores LIST (SAGUARO_POOL_CORES; experimental, off by default): the logical processors the pool's workers are pinned to
     std::string pool_cores;
-    /// --aux-cpus off|auto|LIST (SAGUARO_AUX_CPUS): where the non-pool, non-host threads run (strata/platform/aux_cpus.hpp)
+    /// --aux-cpus off|auto|LIST (SAGUARO_AUX_CPUS): where the non-pool, non-host threads run (saguaro_qfn/platform/aux_cpus.hpp)
     std::string aux_cpus;
     /// R2.2's first half, as an A/B arm.  **ON by default**, because the measurement that justifies it is the
     /// pool's own drain: 33.7 GB/s against 5/6 x 44.14 = 36.8 for five workers, on a machine whose sixth core
@@ -1052,7 +1052,7 @@ struct Options {
     /// container that cannot see its real limit (0 or unset = none; the flag wins over the variable)
     int64_t memory_limit_mib = -1;
     /// --settings-file PATH (P3, p3-engine-settings): the model config's path - the engine reads only its
-    /// "settings" block (strata/core/settings_file.hpp).  The server validates the block before it spawns
+    /// "settings" block (saguaro_qfn/core/settings_file.hpp).  The server validates the block before it spawns
     /// the engine and passes the PATH, never the values (CTX-7); an unknown or invalid key stops the engine
     /// here too (CFG-1, ERR-12).  p3-plan-at-load consumes the block (G and the caps price the plan at load
     /// and in --plan), and so does p3-force's over-allocation report (UPDATE 1: the plan's verdict and the
@@ -1110,7 +1110,7 @@ struct Options {
     /// The suffix drafter (prompt lookup): when the text being written repeats an earlier stretch of the context (code
     /// edits, quoted input, tool-call JSON) by at least this many tokens, the window may be filled with what followed
     /// it there instead of the MTP's drafts, where the MTP's own first guess agrees and the draft policy expects it to
-    /// pay (strata/spec/draft_policy.hpp).  On by default; 0 = MTP only.
+    /// pay (saguaro_qfn/spec/draft_policy.hpp).  On by default; 0 = MTP only.
     int suffix_draft = 3;
     /// The MTP's own window cap (0 = --spec): with --spec 6 --mtp-max-t 4 the long windows come from suffix matches.
     int mtp_max_t = 0;
@@ -1132,14 +1132,14 @@ struct Options {
     std::string draft, draft_model;
     double draft_conf = 0.0;   ///< --draft-conf P: with --draft dflash2 the window ends where the product of the selector's probabilities falls below P (replaces --spec-min-p)
     int draft_cap = 0;   ///< --draft-cap N: the widest verify window with --draft dflash2 (0 = by card class, see where the drafter loads)
-    /// A control vector on the residual stream (strata/kernels/cvec.hpp), with llama.cpp's flags: the
+    /// A control vector on the residual stream (saguaro_qfn/kernels/cvec.hpp), with llama.cpp's flags: the
     /// `experimental-speed-projection` profile passes `--control-vector-scaled FILE:1.0 --control-vector-layer-range
     /// 4 44 --cvec-mode project --cvec-dir per-layer`.  None by default; --serve switches a loaded one per request.
     std::vector<std::pair<std::string, float>> cvec_files;
     int cvec_first = -1, cvec_last = -1;   ///< llama.cpp's defaults: 1 .. the last layer
     int cvec_mode = 1;                     ///< 0 = project, 1 = add (llama.cpp's default)
     int cvec_single = -1;                  ///< --cvec-dir single:L (project mode): layer L's direction everywhere
-    /// Looped Qwen3.8-Flash-Next recurrent core adapter (strata/kernels/loop_adapter.hpp). Opt-in.
+    /// Looped Qwen3.8-Flash-Next recurrent core adapter (saguaro_qfn/kernels/loop_adapter.hpp). Opt-in.
     std::string loop_adapter;              ///< --loop-adapter FILE (.safetensors, optional sibling .json)
     int loop_passes = 0;                   ///< --loop-passes N (default 2 when --loop-adapter is given)
     float loop_cd_omega = 0.0f;            ///< --loop-cd-omega F (optional LoopCD-Hidden weight, default 0.0)
@@ -1149,7 +1149,7 @@ struct Options {
 };
 
 // bl33 --repeatable (level 1): the mode's one function (DESIGN.md 2/4.2-4.4, PLAN-bl33-qfn-repeatable-l1.md step 1).
-// Maps Options to the pure decision's view (strata/program/repeatable.hpp), sets the mode's flag - which the engine's
+// Maps Options to the pure decision's view (saguaro_qfn/program/repeatable.hpp), sets the mode's flag - which the engine's
 // env-switch lambdas (elastic give/idle, adapt overlap/lag, route priors, the batch-reads-beside-slots path) read to
 // force themselves off, since those are `static const` lambdas Options alone cannot reach - applies the level-1
 // overrides, and returns the refusal message naming the first explicitly conflicting setting ("" when nothing does).
@@ -1335,7 +1335,7 @@ void usage() {
                  "                       the container cannot see its real limit (also SAGUARO_MEMORY_LIMIT_MIB; the flag\n"
                  "                       wins; 0 = none). Parking and session save/restore keep their floor under it\n"
                  "  --settings-file PATH  the model config's path: the engine reads only its \"settings\" block\n"
-                 "                       (strata/core/settings_file.hpp). The server validates the block and passes the\n"
+                 "                       (saguaro_qfn/core/settings_file.hpp). The server validates the block and passes the\n"
                  "                       path, never the values (CTX-7); an unknown or invalid key stops the engine\n"
                  "  --plan              print the memory plan and exit (p3-plan-at-load; CTX-8, D-033): the machine's\n"
                  "                       real facts against the config's demand - no weights, no GPU kernels (the device\n"
@@ -1738,7 +1738,7 @@ void drive_pool_split(void* user, const float* x_f, const int32_t* ids, int64_t 
 
 // P4 item 1's seventeenth unit (PLAN-p4-unit-17; the map's M12 leaf, R16): the StageServe / StagePools types -
 // the CPU-lane serve thread + the stages sharing the engine's pool, with the spin_pause only they call - moved to
-// strata/exec/ (strata/exec/stage_serve.hpp); main() and drive_pool_stage below use them through that header.
+// saguaro_qfn/exec/ (saguaro_qfn/exec/stage_serve.hpp); main() and drive_pool_stage below use them through that header.
 
 /// The pool for a stage Drive's layer (see StagePools), decided per layer.
 void drive_pool_stage(void* user, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k, float* out,
@@ -1972,7 +1972,7 @@ private:
 };
 
 // P4 item 1's eleventh unit (PLAN-p4-unit-11; the map's M11's leaf, R24): load_control_vectors - the control
-// vector's GGUF loader - moved to strata/model/ (strata/model/control_vectors.hpp).  main() calls it through the
+// vector's GGUF loader - moved to saguaro_qfn/model/ (saguaro_qfn/model/control_vectors.hpp).  main() calls it through the
 // CvecState struct (the five Options fields its body reads, by reference - the unit-3 GroupPolicy precedent).
 
 /// 0.1.43 (HIP, opt-in SAGUARO_PCIE_AUTO_SPLIT=1): PcieAuto also refines a layer split's shares, each stage by its own probed link.
@@ -1982,7 +1982,7 @@ static bool pcie_auto_split_ok() {
 }
 
 /// Strata PR #8859's port (opt-in SAGUARO_PCIE_FAST_LINK=1, default off until the card A/B): the fast-link rule
-/// (strata/core/pcie_fast_link.hpp) - on a discrete card whose measured link is fast (>= 20 GB/s, and >= 0.75 of
+/// (saguaro_qfn/core/pcie_fast_link.hpp) - on a discrete card whose measured link is fast (>= 20 GB/s, and >= 0.75 of
 /// the CPU pool's rate when PcieAuto refines), the start-up rule and PcieAuto jump pcie_frac to 1.0: the GPU
 /// reads every missed expert over the link and the pool is never woken for the 1-2 experts the ceiling leaves
 /// over (Strata measured +18..57% on UD-Q4_K_XL, +36..47% on IQ3_S, a 16 GB PCIe x16 card at 28.9 GB/s).  The
@@ -2237,7 +2237,7 @@ struct WarmJoin { ~WarmJoin() { if (g_warm_thr.joinable()) g_warm_thr.join(); } 
 // the share by less than a step and it stops moving after the third.  SAGUARO_PCIE_FRAC_DEFAULT=old keeps the 0.1.41 rule.
 // Strata PR #8859's port (opt-in SAGUARO_PCIE_FAST_LINK=1): with the switch on, a fast measured link (>= 20 GB/s,
 // and >= 0.75 of the pool's rate) jumps the refined share to 1.0 - past the 0.60 ceiling, zero CPU-pool wakeups
-// (strata/core/pcie_fast_link.hpp; the start-up rule jumps the same way, single-GPU only).
+// (saguaro_qfn/core/pcie_fast_link.hpp; the start-up rule jumps the same way, single-GPU only).
 struct PcieAuto {
     static constexpr double kPoolFactor = strata::core::kPciePoolFactor;   // the one source (pcie_fast_link.hpp)
     bool on = false;
@@ -2494,7 +2494,7 @@ static void saguaro_fatal_trace(int sig) {
 // ---- p3-plan-at-load (step 1; CTX-3, CTX-3a, MEM-4): the machine's facts and the pack's demand ---------
 // The probes fill saguaro::mem::MachineFacts (the P2 planner's pure input, runtime/mem) and the demand the
 // loaded pack gives (Q16: the real tensor sizes, not qwen4_fit's estimate); the verdict, the lines and the
-// constants are strata/core/load_plan.hpp's (the pure half, CPU-tested).  Nothing here decides: the caller
+// constants are saguaro_qfn/core/load_plan.hpp's (the pure half, CPU-tested).  Nothing here decides: the caller
 // reads the verdict and acts on Ken 12-16's rule (ref/DECISIONS-ken-p3.md: an over-allocated context is
 // NEVER refused - the load warns with the numbers and flags it; only the model that physically cannot run
 // stops, with the one ERR-12 config_invalid line, before the weights load).
@@ -2768,7 +2768,7 @@ saguaro::mem::ModelDemand plan_demand(const strata::core::ModelGeometry& g, cons
 
 }  // namespace
 
-#include <strata/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
+#include <saguaro_qfn/core/guarded_waits.hpp>   // last: from here on a whole-device wait is checked
 int main(int argc, char** argv) {
     // **UNBUFFERED, BECAUSE THE INTERESTING OUTPUT IS THE OUTPUT BEFORE A CRASH.**  `stdout` redirected to a
     // pipe or a file is block-buffered, so a program that dies loses every line it had already printed - which
@@ -3423,7 +3423,7 @@ int main(int argc, char** argv) {
         strata::core::legacy_env_settings(o.settings, nullptr);
     }
     // settings-1311-env-to-toml: the kernel switches the loaded settings carry go into the store the P40
-    // kernels' and the spec-pipe's readers consult (strata/core/kernel_settings.hpp); without
+    // kernels' and the spec-pipe's readers consult (saguaro_qfn/core/kernel_settings.hpp); without
     // --settings-file the store already holds the schema's defaults (= the env-unset behaviour), and
     // publishing keeps one story.
     strata::core::publish_kernel_switches(o.settings.switches);
@@ -3671,7 +3671,7 @@ int main(int argc, char** argv) {
         o.draft.clear();
     }
 #if defined(SAGUARO_USE_HIP)
-    {   // gfx1151 (Strix Halo): the switches that are exact there are on by default (strata/core/arch_defaults.hpp); before
+    {   // gfx1151 (Strix Halo): the switches that are exact there are on by default (saguaro_qfn/core/arch_defaults.hpp); before
         // any engine code reads its switches (they are read at first use), and the user's own settings are kept
         cudaDeviceProp ad{};
         if (cudaGetDeviceProperties(&ad, 0) == cudaSuccess) {
@@ -3725,7 +3725,7 @@ int main(int argc, char** argv) {
     }
 #endif
 #if !defined(SAGUARO_USE_HIP) && !defined(SAGUARO_GPU_METAL)
-    {   // CUDA sm_86 / sm_60: the switches that are exact AND faster there are on by default (strata/core/nv_defaults.hpp), when every
+    {   // CUDA sm_86 / sm_60: the switches that are exact AND faster there are on by default (saguaro_qfn/core/nv_defaults.hpp), when every
         // visible card has that one compute capability; before any engine code reads its switches, the user's own settings are kept
         int nd = 0;
         if (cudaGetDeviceCount(&nd) == cudaSuccess && nd > 0) {
@@ -4130,7 +4130,7 @@ int main(int argc, char** argv) {
         o.spec = std::min(o.spec, 3);
     }
     // Prompt lookup (the suffix drafter, on by default): the MTP keeps its --spec windows and a lookup window may be
-    // up to 2 tokens longer; the draft policy (strata/spec/draft_policy.hpp) takes one only where it pays. Code
+    // up to 2 tokens longer; the draft policy (saguaro_qfn/spec/draft_policy.hpp) takes one only where it pays. Code
     // edits +6-11%, ordinary text unchanged (bench/results/2026-09-27-spec). --suffix-draft 0 turns it off.
     if (o.suffix_draft > 0 && o.spec >= 2 && o.mtp_max_t == 0) {
         o.mtp_max_t = o.spec;
@@ -4857,7 +4857,7 @@ int main(int argc, char** argv) {
     const bool hc_q8 = hc_req8_env && !multi_gpu;
     if (hc_q8) strata::core::WeightTable::hc_q8_names(g.n_layers, skip);
     // ---- port-strata-mtp-vram (Strata a97fe55c7's engine/src/q4lite/q4_mtp_reserve.hpp, ported as
-    // include/strata/core/mtp_reserve.hpp): the VRAM reserve a start with the MTP drafter needs is computed from the
+    // include/saguaro_qfn/core/mtp_reserve.hpp): the VRAM reserve a start with the MTP drafter needs is computed from the
     // chunk, the context and the slots - the drafter's scratch + KV, its weights and experts, the verify-window
     // graphs and the workspace, 300 MiB per slot beyond the first, a margin - and when the card cannot hold that
     // beside the trunk the ladder walks down: fewer slots, then a smaller chunk (never an explicit --prefill), then
@@ -4902,7 +4902,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     // MU-7 (ref/DESIGN-metal-unify.md P4 item 4; ref/PLAN-migration.md P4 item 4): the model's declaration to the
-    // shared host.  "weights mapped, own residency" (strata/core/model_spec.hpp) tells the host below to do no slot
+    // shared host.  "weights mapped, own residency" (saguaro_qfn/core/model_spec.hpp) tells the host below to do no slot
     // carve, no pinned host staging and no expert-cache sizing for this backend - the backend's own residency owns
     // those bytes.  CUDA and HIP never set it, so every branch below takes its former path for them; the Metal side
     // sets it where its step declares own residency (REPORT-mu-7-host-no-carve.md lists where, and what the Mac
@@ -5234,7 +5234,7 @@ int main(int argc, char** argv) {
 #endif
     }
 #endif
-    // The vision path: every rope kernel reads a cell's (t, h, w) from this table (strata/kernels/mrope.hpp).  It is
+    // The vision path: every rope kernel reads a cell's (t, h, w) from this table (saguaro_qfn/kernels/mrope.hpp).  It is
     // the identity until an image request, and it is set here, before any CUDA graph captures a rope kernel.
     int32_t* d_mrope = nullptr;
     std::vector<int32_t> mrope_host;
@@ -5268,7 +5268,7 @@ int main(int argc, char** argv) {
     if (!o.cvec_files.empty()) {
         std::string ce;
         // P4 item 1's eleventh unit (PLAN-p4-unit-11; the map's M11's leaf, R24): the control-vector loader moved
-        // to strata/model/ - the CvecState struct carries the five Options fields it reads, by reference (the
+        // to saguaro_qfn/model/ - the CvecState struct carries the five Options fields it reads, by reference (the
         // unit-3 GroupPolicy precedent; Options is generate.cpp's file-local type).  Same call, same position.
         const strata::model::CvecState cvec_state{o.cvec_files, o.cvec_first, o.cvec_last, o.cvec_mode, o.cvec_single};
         if (!strata::model::load_control_vectors(cvec_state, g, cvec_summary, cvec_digest, ce)) {
@@ -5960,7 +5960,7 @@ int main(int argc, char** argv) {
         return v != nullptr ? (int64_t) std::max(0, std::atoi(v)) : (int64_t) 96;
     }();
     // ---- P4 item 1's thirteenth unit (PLAN-p4-unit-13; the map's M12, R30): the layer split's search - the 628
-    // lines from gdn_snapshot_bytes to stage_of - moved to strata/exec/split_search.hpp, with the explicit
+    // lines from gdn_snapshot_bytes to stage_of - moved to saguaro_qfn/exec/split_search.hpp, with the explicit
     // SplitSearchState struct the region's [&] captures became (the GpuStage barrier's seam: the search reads only
     // each stage's dev - REPORT-p4-unit-13.md).  The struct rides as the accessors' first argument; the search's
     // two failure returns come back as run_split_search's, and main() carries them out as its own.
@@ -6192,7 +6192,7 @@ int main(int argc, char** argv) {
         cudaError_t solo_alloc;
         {
             const strata::core::DeviceNote dn("the solo session's device state (one carve: ring, state, tables)", solo_carve);
-            // MU-7 (strata/core/host_residency.hpp): the decode window holds its own K/V and state (window.cpp), so
+            // MU-7 (saguaro_qfn/core/host_residency.hpp): the decode window holds its own K/V and state (window.cpp), so
             // under "weights mapped, own residency" - and for today's Metal build, which already owns its residency -
             // the carve is untouched address space, not a device buffer (Qwen4-35B-A3B at 256K: 5.45 GiB of the
             // working set given to nothing); CUDA/HIP take the routed cudaMalloc, byte for byte as before.
@@ -6322,7 +6322,7 @@ int main(int argc, char** argv) {
     // a serve path; a one-shot run with neither asks for nothing and hears nothing.)
     if (o.batch >= 1 && o.serve) batch_mtp = true;   // the slots draft wherever the gate below lets them
     // P4 item 1's third unit (PLAN-p4-unit-3; the map's M10, sched/'s first slice): the batch-group resolution
-    // (batch_groups_for, slots_in_windows - R31's pure half) moved to strata/sched/.  The struct is the explicit
+    // (batch_groups_for, slots_in_windows - R31's pure half) moved to saguaro_qfn/sched/.  The struct is the explicit
     // state the moved lambdas' [&] captures became: Options and the stages are this file's types, so it carries
     // the fields by reference - the same locals, the same order, the same live reads the capture had.
     strata::sched::GroupPolicy group_policy{o.batch_groups_set, o.batch_groups_auto, o.batch_groups, o.batch,
@@ -6406,7 +6406,7 @@ int main(int argc, char** argv) {
     // way to --batch-mtp and --adapt-async 1, which need the serial windows: one group, said once.
     int groups_said = 0;
     // P4 item 1's fourth unit (PLAN-p4-unit-4; the map's M10, R31's auto-resolution): resolve_groups_auto moved to
-    // strata/sched/.  The struct is the explicit state the lambda's [&] captures became, built here - after the
+    // saguaro_qfn/sched/.  The struct is the explicit state the lambda's [&] captures became, built here - after the
     // groups_said declaration (GroupPolicy is built earlier, before the latch exists, so the auto's state is its
     // own struct); the references bind the same locals the capture had, seeing every later mutation.
     const strata::sched::GroupsAutoState groups_auto{group_policy, batch_mtp, o.batch_groups, o.batch, groups_said};
@@ -6526,7 +6526,7 @@ int main(int argc, char** argv) {
                 cudaError_t slot_alloc;
                 {   // P124e (round 5, manager card): accounted by name, merged across the slots
                     const strata::core::DeviceNote dn("each --batch slot's session state (one carve, merged over the slots)", bytes);
-                    // MU-7 (strata/core/host_residency.hpp): the decode window holds each slot's K/V and state, so
+                    // MU-7 (saguaro_qfn/core/host_residency.hpp): the decode window holds each slot's K/V and state, so
                     // under "weights mapped, own residency" - and for today's Metal build - the carve is untouched
                     // address space; CUDA/HIP take the routed cudaMalloc, byte for byte as before.
                     slot_alloc = strata::core::carve_session_state(spec, bytes, &buf);
@@ -7625,7 +7625,7 @@ int main(int argc, char** argv) {
     // PLAN-ple-disk-stalls item 1: --ple-io auto resolves HERE - after the K/V is pinned (its committed bytes
     // are the reserve) and after the expert tier's budget is capped above (the tier's effective bytes), before
     // the tier pins itself: the table's bytes are known (the provisional Direct open at the PLE block parsed
-    // them), and the decision is the pure rule (strata/core/ple_auto.hpp).  ram: the table is closed and
+    // them), and the decision is the pure rule (saguaro_qfn/core/ple_auto.hpp).  ram: the table is closed and
     // reopened mapped and locked (the --ple-io ram path); direct: the row cache is the choice's, unless
     // --ple-row-cache was given (then the options' stand, and the provisional open already carries it).  The
     // one line says the choice and why.  An explicit --ple-io never comes here, and neither does a box the
@@ -8135,7 +8135,7 @@ int main(int argc, char** argv) {
         // the same facts in plain words, and whether each worker has a physical core of its own
         std::fprintf(stderr, "saguaro generate: %s\n", pool.placement_line().c_str());
         // --aux-cpus: the plan, now the workers' CPUs are known; the threads that exist already (the CUDA driver's) move
-        // now when it is on, the ones created later pin themselves (strata/platform/aux_cpus.hpp)
+        // now when it is on, the ones created later pin themselves (saguaro_qfn/platform/aux_cpus.hpp)
         const size_t nw = std::min<size_t>((size_t) pool.workers(), wc.size());
         std::fprintf(stderr, "%s\n",
                      strata::aux_cpus::set_topology(ht.host_core, std::vector<int>(wc.begin(), wc.begin() + (long) nw)).c_str());
@@ -8309,7 +8309,7 @@ int main(int argc, char** argv) {
         {   // An integrated GPU's "free VRAM" is system RAM (the BIOS carve-out plus the GTT pool, nearly all of the RAM when the kernel was told
             // ttm.pages_limit), and the cache copies experts into that same RAM on top of the arena: sized from the pool alone it can ask for
             // more than the OS has left, and the OOM killer takes the engine or the desktop.  So the AUTO size counts that RAM once: the
-            // cache gets at most what the OS reports available less a reserve for the desktop (include/strata/core/uma_cache.hpp).
+            // cache gets at most what the OS reports available less a reserve for the desktop (include/saguaro_qfn/core/uma_cache.hpp).
             // A recommendation: --expert-cache N is kept as asked, SAGUARO_UMA_RESERVE_GIB=0 gives the old sizing.
             cudaDeviceProp up{};
             int ud = 0;
@@ -11314,7 +11314,7 @@ int main(int argc, char** argv) {
         // SAGUARO_STAGE_SERVE: each stage's prompt path takes its stage's pool (set below, where the pools start)
         std::vector<strata::kernels::cpu::ExpertPool*> prompt_pool;
         // P4 item 1's fifth unit (PLAN-p4-unit-5; the map's M10, R38's pool selector): the prompt_pool_of lambda
-        // moved to strata/sched/ - the explicit state struct carries the two locals its [&] captured (the map's
+        // moved to saguaro_qfn/sched/ - the explicit state struct carries the two locals its [&] captured (the map's
         // section 4); the vector is main()'s prompt_pool above, the reference binds main()'s pool, and the struct's
         // references see every later push_back, as the capture did.
         const strata::sched::PromptPoolState prompt_pool_state{prompt_pool, pool};
@@ -12478,7 +12478,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         // thread (saguaro/mem/pressure.hpp, started with the serve loop below) samples the host and the cards
         // and posts; the serve loop gives through the Broker's table and, when it is exhausted, the host give
         // order of the plan's item A (expert RAM tier -> park idle conversations -> new K/V host copies
-        // unpinned) - foreign_host_tick below.  strata/core/host_pressure.hpp stays as the pure library its
+        // unpinned) - foreign_host_tick below.  saguaro_qfn/core/host_pressure.hpp stays as the pure library its
         // test pins; the engine no longer reads it.
         if (o.serve) {
             // park_swap_mib= joins the INFO line (P124x) WHEN THE RULE IS ON: with SAGUARO_PARK_SWAP_MIB=0 the
@@ -12519,7 +12519,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         // P4 item 1's fourteenth unit (PLAN-p4-unit-14; the map's R41 - conv/'s second slice, M7's): the session
         // identity, the ckpt-usage counters and the park/spill preflight - session_identity, the CkptUsage counters
         // + ckpt_use, ParkFrom/park_ss/park_draft, disk_checks_of (with its nested state_of and admit lambdas) and
-        // the CK_* kinds - moved to strata/conv/ (engines/qfn/src/conv/session_identity.cpp), with the explicit
+        // the CK_* kinds - moved to saguaro_qfn/conv/ (engines/qfn/src/conv/session_identity.cpp), with the explicit
         // SessionIdentityState struct the region's [&] captures became (the unit-5/6/7/12/13 pattern): every
         // reference binds the same main() local the capture had, seeing every later write, as the capture did; the
         // GpuStage barrier's two reads ride as the stage_ss callable + the n_stages value (the unit-13 pattern -
@@ -15522,7 +15522,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         // the start (the caches give the slot budget whole chunks and take them back, VLEND, the KV grown or trimmed,
         // the streamed host copies): a card whose bookkeeping bytes moved re-prints its `VRAM dev=...` line - the
         // same format as the start-up lines, from this engine's own figures.  Cadence (SAGUARO_VRAM_REPORT_S, dirty
-        // cards every 5 s, every card every 60 s) and the 1 s beat thread: strata/program/vram_live.hpp.
+        // cards every 5 s, every card every 60 s) and the 1 s beat thread: saguaro_qfn/program/vram_live.hpp.
         if (strata::program::vram_report_s() > 0) {
             struct VLCard {
                 int dev = 0;
@@ -19684,7 +19684,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         // and settles its slots' memory once after each window it finishes
         std::vector<uint8_t> eidle_due((size_t) n_pipe, 0);
         // P4 item 1's sixth unit (PLAN-p4-unit-6; the map's M10, R61's quiet predicate): the stage_quiet lambda
-        // moved to strata/sched/ - the explicit state struct carries the three locals its [&] captured (the map's
+        // moved to saguaro_qfn/sched/ - the explicit state struct carries the three locals its [&] captured (the map's
         // section 4); the references bind the same locals the capture had, seeing every later write (the flags' in
         // the admission and solo paths, the table's in the pump), as the capture did.
         const strata::sched::StageQuietState stage_quiet_state{conc_serving, in_prompt_read, stage_group};
@@ -20221,7 +20221,7 @@ vs.d_skip_usage = gs.d_skip_usage;
             return true;
         };
         // P4 item 1's seventh unit (PLAN-p4-unit-7; the map's M10, R63's decode turn): the decode_turn lambda moved
-        // to strata/sched/ - the explicit state struct carries the three locals its [&] captured (the map's section
+        // to saguaro_qfn/sched/ - the explicit state struct carries the three locals its [&] captured (the map's section
         // 4): the flag's reference binds the same const the capture had, and the two std::function members hold
         // copies of the pump / pipe_inflight closures (neither is ever reassigned), as the capture saw them.
         const strata::sched::DecodeTurnState decode_turn_state{grouped, pump, pipe_inflight};
@@ -20940,7 +20940,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         };
         bool share_block = false;   // a run of queued reads (SAGUARO_SLOT_ADMIT_MULTI) is under way
         // P4 item 1's fifteenth unit (PLAN-p4-unit-15; the map's R67 - serve/'s line parse): the admission parse
-        // moved out of main() (strata/serve/admission_parse.hpp - cy_yield_line through lent_reaches).  The state
+        // moved out of main() (saguaro_qfn/serve/admission_parse.hpp - cy_yield_line through lent_reaches).  The state
         // struct is what the region's [&] captures became (the unit-5/6/7/12 pattern): every reference binds the
         // same main() local the capture had, seeing every later write, as the capture did.  BSlot and PfPart are
         // main()-local types (R51 / R37 - the map's later units), so the state is templated on the element types
@@ -22515,7 +22515,7 @@ vs.d_skip_usage = gs.d_skip_usage;
         };
         // P4 item 1's sixteenth unit (PLAN-p4-unit-16; the map's R72 - serve/'s read-beat): the fast lane
         // (fl_take + its nested pre), the three SAGUARO_BATCH_READS_DECODE_* figures and the decode-turn gate
-        // moved out of main() (strata/serve/read_beat.hpp - br_env_ms through fl_take).  The state struct is
+        // moved out of main() (saguaro_qfn/serve/read_beat.hpp - br_env_ms through fl_take).  The state struct is
         // what the region's [&] captures became (the unit-5/6/7/12/15 pattern): every reference binds the same
         // main() local the capture had, seeing every later write, as the capture did.  BSlot/PfPart/TurnHold are
         // main()-local types (R51 / R37 / the turn holds), so the state is templated on the element types and

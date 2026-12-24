@@ -23,10 +23,10 @@
 
 #include "saguaro/mem/evictable.hpp"   // saguaro::mem::Evictable, GiveRank, QuietPoint, Owner (types.hpp)
 
-#include "strata/core/expert_cache.hpp"
-#include "strata/core/ram_giveback_policy.hpp"
-#include "strata/core/slot_give_guard.hpp"   // pure (no CUDA): the GiveLoan/GiveRegion types + the crossing check
-#include "strata/core/vmm.hpp"
+#include "saguaro_qfn/core/expert_cache.hpp"
+#include "saguaro_qfn/core/ram_giveback_policy.hpp"
+#include "saguaro_qfn/core/slot_give_guard.hpp"   // pure (no CUDA): the GiveLoan/GiveRegion types + the crossing check
+#include "saguaro_qfn/core/vmm.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -151,7 +151,7 @@ private:
 // --------------------------------------------------------------------------- the RAM tier (rank 5)
 
 // The engine pieces the RAM-tier evictable calls into.  The giveback ARITHMETIC is the pure policy in
-// strata/core/ram_giveback_policy.hpp (tier_give_bytes / tier_take_back_bytes / take_back_round); the
+// saguaro_qfn/core/ram_giveback_policy.hpp (tier_give_bytes / tier_take_back_bytes / take_back_round); the
 // tier's own bytes (the source's relieve_ram / restore_resident) come through these hooks.
 struct RamPlumbing {
     // The tier's held bytes now and the size it was pinned at (the take-back grows toward it, never past).

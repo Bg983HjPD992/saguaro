@@ -30,8 +30,8 @@
 #include <hip/hip_bfloat16.h>
 
 #include <cstdlib>
-#include "strata/kernels/gfx_arch.hpp"
-#include "strata/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/gfx_arch.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 
 #include <atomic>
 #include <cstring>
@@ -90,7 +90,7 @@ bool strata_pf_padded_gemm_available() { return strata_wmma_gfx11_device(); }
 
 // The row of a lane's result value i (hi: the lane's half of the wave, l / 16): gfx11 interleaves the wave's two
 // halves over the tile's rows (2 i + hi); gfx12 (RDNA4) gives a lane 8 consecutive rows (8 hi + i) - the mapping
-// include/maya/kernels/rdna_wmma.hpp's wmma_row and qsa_select.cu's SEL_ROW carry for the same intrinsics.
+// include/saguaro/kernels/rdna_wmma.hpp's wmma_row and qsa_select.cu's SEL_ROW carry for the same intrinsics.
 __device__ __forceinline__ int wmma_out_row(int i, int hi) {
 #if defined(__gfx1200__) || defined(__gfx1201__)
     return 8 * hi + i;
@@ -117,7 +117,7 @@ struct WmmaTraits<_Float16> {
         return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c);
 #elif defined(__gfx1200__) || defined(__gfx1201__)
         // gfx12: the instruction takes each lane's 8 of the k-step's 16 values (8 (l / 16) .. + 7) - the slice
-        // include/maya/kernels/rdna_wmma.hpp's wmma_f16 makes for the same intrinsic; the callers keep loading
+        // include/saguaro/kernels/rdna_wmma.hpp's wmma_f16 makes for the same intrinsic; the callers keep loading
         // the lane's full 16-value fragment.
         using h8 = _Float16 __attribute__((ext_vector_type(8)));
         const int k0 = (int) (threadIdx.x & 31) / 16 * 8;

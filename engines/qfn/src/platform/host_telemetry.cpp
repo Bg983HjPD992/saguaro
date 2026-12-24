@@ -1,14 +1,14 @@
 // src/platform/host_telemetry.cpp - the host-memory telemetry and the disk/IO probes (P4 item 1's eighth unit,
 // PLAN-p4-unit-8; the map's M2 remainders, R18 + R19): generate.cpp's anonymous-namespace region moved here
-// (include/strata/platform/host_telemetry.hpp).  CPU only: no model, no GPU, no device - the /proc and sysfs reads,
+// (include/saguaro_qfn/platform/host_telemetry.hpp).  CPU only: no model, no GPU, no device - the /proc and sysfs reads,
 // the two env reads (SAGUARO_SSD_GBPS, CUDA_LAUNCH_BLOCKING) and the stdio are the whole of it.  The bodies are the
 // moved ones, verbatim; the three that were `static` (ram_note, file_tier_activity, disk_wait_thread_count) lose the
 // keyword for the external linkage the header's declarations carry (REPORT-p4-unit-8.md lists every rewritten line).
 
-#include "strata/platform/host_telemetry.hpp"
+#include "saguaro_qfn/platform/host_telemetry.hpp"
 
-#include "strata/core/conversation_memory.hpp"   // strata::core::memory_source_name (ram_note)
-#include "strata/core/progress.hpp"              // strata::core::Progress, progress(), progress_now_ms() (stage_text)
+#include "saguaro_qfn/core/conversation_memory.hpp"   // strata::core::memory_source_name (ram_note)
+#include "saguaro_qfn/core/progress.hpp"              // strata::core::Progress, progress(), progress_now_ms() (stage_text)
 #include "platform/mac/mac_memory.hpp"        // saguaro::mem::mac_process_memory / mac_host_memory (the __APPLE__ arms)
 
 #if defined(_WIN32)

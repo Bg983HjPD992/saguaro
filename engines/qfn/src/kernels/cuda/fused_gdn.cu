@@ -1,6 +1,6 @@
-// src/kernels/cuda/fused_gdn.cu - see include/strata/kernels/fused_gdn.hpp.
-#include "strata/kernels/fused_gdn.hpp"
-#include "strata/core/kernel_geo.hpp"
+// src/kernels/cuda/fused_gdn.cu - see include/saguaro_qfn/kernels/fused_gdn.hpp.
+#include "saguaro_qfn/kernels/fused_gdn.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
 
 #include <cuda_runtime.h>
 

@@ -19,8 +19,8 @@
 #include "glimmer/ref/fixture.hpp"
 #endif
 
-#include "maya/artifact/dequant.hpp"
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/artifact/dequant.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <cstdio>

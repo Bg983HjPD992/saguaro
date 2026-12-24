@@ -10,9 +10,9 @@
 //   * random residency (and drop on top of it): against a host replay of the contract - ids exact, weights
 //     within 2e-6 - and the per-request counters plus the skipped-pick usage table against the same replay.
 // Run: turbo_skip_parity   (ctest: turbo_skip_parity; GPU, synthetic, no model)
-#include "strata/core/mem_route.hpp"
-#include "strata/kernels/native_router.hpp"
-#include "strata/kernels/router_top10.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/kernels/native_router.hpp"
+#include "saguaro_qfn/kernels/router_top10.hpp"
 
 #include <cuda_runtime.h>
 

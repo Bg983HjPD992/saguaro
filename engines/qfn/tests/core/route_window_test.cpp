@@ -1,4 +1,4 @@
-// route_window_test.cpp - the window router's gate (strata/core/route_window.hpp): the SAGUARO_ROUTE_WIN
+// route_window_test.cpp - the window router's gate (saguaro_qfn/core/route_window.hpp): the SAGUARO_ROUTE_WIN
 // switch's answer per build and env value, the batched path's predicate, and the startup line's
 // route_window_status_of (synthetic: no model, no GPU).
 // The window's own routing against the per-token calls is bitwise on a card - route_window_parity's check.
@@ -6,7 +6,7 @@
 //     ctest -R route_window_test
 //     (or standalone: g++ -std=c++17 -Wall -Wextra -I include tests/core/route_window_test.cpp -o route_window_test)
 
-#include "strata/core/route_window.hpp"
+#include "saguaro_qfn/core/route_window.hpp"
 
 #include <cstdio>
 #include <cstring>

@@ -1,7 +1,7 @@
-// src/kernels/cpu/exl3_ref.cpp - the EXL3 format on the CPU, scalar (see include/maya/kernels/cpu/exl3_ref.hpp).
-#include "maya/kernels/cpu/exl3_ref.hpp"
+// src/kernels/cpu/exl3_ref.cpp - the EXL3 format on the CPU, scalar (see include/saguaro/kernels/cpu/exl3_ref.hpp).
+#include "saguaro/kernels/cpu/exl3_ref.hpp"
 
-#include "maya/kernels/f16_bits.hpp"
+#include "saguaro/kernels/f16_bits.hpp"
 
 #include <cmath>
 #include <vector>

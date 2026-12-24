@@ -127,7 +127,7 @@ from families import qfn as QF  # noqa: E402  Qwen3.8-Flash-Next on NVIDIA: the 
 from families import qwen4 as Q4F  # noqa: E402  the Qwen4 family on saguaro-qfn: its catalog and memory fit
 import ram_budget as RB  # noqa: E402  "How much RAM can Saguaro use?": the shared question's rule and words
 import host_mem as HM  # noqa: E402  "How much RAM may this process use?": MemAvailable under the cgroup limits of a
-#  container or a systemd slice (port-cgroup-free-mem; the C++ twin the engines go through is maya/platform/host_ram.hpp)
+#  container or a systemd slice (port-cgroup-free-mem; the C++ twin the engines go through is saguaro/platform/host_ram.hpp)
 import build_stamp as BS  # noqa: E402  the engine build stamp (PLAN-build-stamp-1310): one hash of everything an
 #  engine target is built from, compiled into it, written to build/<target>.stamp, and --update's clean-rebuild rule
 import stamp as ST  # noqa: E402  per-object freshness (PLAN-p1-bld5-freshness, SPEC BLD-5): the TU hashes, the
@@ -15838,7 +15838,7 @@ def set_up_ik2(a, prev: dict) -> Path | None:
 IK2_METAL_SRC = ROOT / "src" / "ik2" / "metal"
 IK2_METAL_SOURCES = ["src/ik2/metal", "engines/qfn/metal/src/mtl_rt.mm", "engines/qfn/metal/src/mtl_rt.h",
                      "engines/qfn/metal/src/resource_path.h", "src/spec/suffix_drafter.cpp",
-                     "include/maya/spec/suffix_drafter.hpp"]
+                     "include/saguaro/spec/suffix_drafter.hpp"]
 
 
 def ik2_metal_exe() -> Path:

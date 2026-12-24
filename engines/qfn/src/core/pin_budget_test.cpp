@@ -1,7 +1,7 @@
-// pin_budget_test: the pinned-memory headroom (include/strata/core/pin_budget.hpp) with the simulated ceiling.
+// pin_budget_test: the pinned-memory headroom (include/saguaro_qfn/core/pin_budget.hpp) with the simulated ceiling.
 // Needs a GPU for the pinned calls; without one it prints SKIP and passes.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/pin_budget.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/pin_budget.hpp"
 
 #include <cstdio>
 #include <cstdlib>

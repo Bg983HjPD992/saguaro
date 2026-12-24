@@ -18,20 +18,20 @@
 // is what glm_model_test's batched-vs-streamed equivalence pins.
 #include "glm_fast_state.hpp"
 
-#include "maya/kernels/glm_dsa.hpp"
-#include "maya/kernels/glm_fast.hpp"
-#include "maya/kernels/glm_ffn.hpp"
-#include "maya/kernels/glm_hc.hpp"
-#include "maya/kernels/logprobs.hpp"
-#include "maya/kernels/glm_kda.hpp"
-#include "maya/kernels/router_sigmoid.hpp"
-#include "maya/kernels/native_mmvq.hpp"
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/glm_dsa.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_ffn.hpp"
+#include "saguaro/kernels/glm_hc.hpp"
+#include "saguaro/kernels/logprobs.hpp"
+#include "saguaro/kernels/glm_kda.hpp"
+#include "saguaro/kernels/router_sigmoid.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
-#include "maya/core/glm_split_devices.hpp"
-#include "maya/core/device.hpp"   // apply_stack_limit (SAGUARO_CUDA_STACK_BYTES)
-#include "maya/core/kv_relief.hpp"
-#include "maya/platform/env_switch.hpp"
+#include "saguaro/core/glm_split_devices.hpp"
+#include "saguaro/core/device.hpp"   // apply_stack_limit (SAGUARO_CUDA_STACK_BYTES)
+#include "saguaro/core/kv_relief.hpp"
+#include "saguaro/platform/env_switch.hpp"
 
 #include "ggml.h"
 
@@ -880,7 +880,7 @@ void Glm5Model::reset() {
     }
 }
 
-// ---- KV streaming (maya/kernels/glm_kv_stream.hpp)
+// ---- KV streaming (saguaro/kernels/glm_kv_stream.hpp)
 int64_t Glm5Model::kv_resident_cells(int kpool, int64_t max_ctx) {
     const char* v = getenv("SAGUARO_GLM_KV_RESIDENT");
     const long long want = v != nullptr ? std::atoll(v) : 0;

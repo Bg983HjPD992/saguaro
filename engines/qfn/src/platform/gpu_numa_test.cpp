@@ -3,8 +3,8 @@
 // pinned to the chosen node and read back.  The matrix is PR 607's (cpu_topology_test.cpp's test_linux_numa_helpers /
 // test_decide_linux_numa_node) minus the page-cache branch this tree does not port: every shape that must refuse the
 // bind, and the one that must make it.
-#include "strata/platform/gpu_numa.hpp"
-#include "strata/platform/numa_cpus.hpp"
+#include "saguaro_qfn/platform/gpu_numa.hpp"
+#include "saguaro_qfn/platform/numa_cpus.hpp"
 
 #include <cstdio>
 #include <cstring>

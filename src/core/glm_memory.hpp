@@ -7,7 +7,7 @@
 #include <limits>
 #include <utility>
 #include <vector>
-#include "maya/platform/env_switch.hpp"
+#include "saguaro/platform/env_switch.hpp"
 
 
 namespace maya::core::glmfast {
@@ -472,7 +472,7 @@ inline std::vector<GlmVmmGrantRange> glm_vmm_grant_plan(size_t off, size_t bytes
 // `ring_slots` pages a layer - the elastic layout reserves those ring regions as address space in its
 // reservation and backs them as the conversation's slots fill (src/core/glm_multi.cu).  The CLOCK resolve may
 // only claim a backed slot (past the backed prefix the VA has no memory behind it and a claim would fault, not
-// OOM), so the backed count is also the resolve's sweep cap (ctl[kKvCtlBacked], maya/kernels/kv_stream.hpp).
+// OOM), so the backed count is also the resolve's sweep cap (ctl[kKvCtlBacked], saguaro/kernels/kv_stream.hpp).
 // It starts at the resolve block's own slot floor and steps toward the ring's capacity in whole SAGUARO_GLM_
 // ELASTIC_STEP pages, exactly like seq_grow steps the other growing regions.  Pure arithmetic, checked without
 // a card in tests/glm_memory_test.cpp.

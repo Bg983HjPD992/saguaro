@@ -3,7 +3,7 @@
 // 12-19 21:10 hang: slot 2's idle 258K conversation gave way (15.1 s of host K/V release), its own
 // request came back seconds later and was re-pinned from zero (11 steps, 41.9 s) - the give-back
 // then the re-pin was pure waste.
-#include "strata/program/host_give_wait.hpp"
+#include "saguaro_qfn/program/host_give_wait.hpp"
 
 #include <cstdio>
 #include <vector>

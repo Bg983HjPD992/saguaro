@@ -1,6 +1,6 @@
-// src/platform/direct_file.cpp - see include/strata/platform/direct_file.hpp.
-#include "strata/platform/direct_file.hpp"
-#include "strata/platform/aux_cpus.hpp"
+// src/platform/direct_file.cpp - see include/saguaro_qfn/platform/direct_file.hpp.
+#include "saguaro_qfn/platform/direct_file.hpp"
+#include "saguaro_qfn/platform/aux_cpus.hpp"
 
 #include <algorithm>
 #include <chrono>

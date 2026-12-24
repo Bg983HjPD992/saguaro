@@ -1,6 +1,6 @@
 // src/core/pinned.cu - P2.S1: the pinned host arena and the parallel expert load.
-#include "maya/core/pinned.hpp"
-#include "maya/platform/memory.hpp"
+#include "saguaro/core/pinned.hpp"
+#include "saguaro/platform/memory.hpp"
 
 #include <cuda_runtime.h>
 

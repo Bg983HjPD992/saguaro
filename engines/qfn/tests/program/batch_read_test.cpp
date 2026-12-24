@@ -1,5 +1,5 @@
 // batch_read.hpp: the pieces of a --batch prompt read, where the concurrent read runs (synthetic: no model, no GPU).
-#include "strata/program/batch_read.hpp"
+#include "saguaro_qfn/program/batch_read.hpp"
 
 #include <cstdio>
 #include <cstring>

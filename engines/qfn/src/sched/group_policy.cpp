@@ -1,11 +1,11 @@
 // src/sched/group_policy.cpp - the batch-group policy (P4 item 1's third unit, PLAN-p4-unit-3; the map's M10,
-// sched/'s first slice): generate.cpp's main() R31 pure half moved here (include/strata/sched/group_policy.hpp).
+// sched/'s first slice): generate.cpp's main() R31 pure half moved here (include/saguaro_qfn/sched/group_policy.hpp).
 // CPU only: no model, no GPU, no device.  The bodies are the moved ones with the capture reads going through the
 // explicit state struct (REPORT-p4-unit-3.md lists every rewritten line); the test pins the moved behaviour.
 
-#include "strata/sched/group_policy.hpp"
+#include "saguaro_qfn/sched/group_policy.hpp"
 
-#include "strata/kernels/verify_kernels.hpp"   // kVerifyMaxT: the window's row cap the clamp reads
+#include "saguaro_qfn/kernels/verify_kernels.hpp"   // kVerifyMaxT: the window's row cap the clamp reads
 
 #include <cstdlib>   // std::getenv (the two env reads that moved with batch_groups_for)
 #include <cstdio>    // std::fprintf/stderr (the said lines that moved with resolve_groups_auto)

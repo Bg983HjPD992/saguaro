@@ -49,15 +49,15 @@ class WinMacros(unittest.TestCase):
 
     def test_the_issue_31_names_fail(self):
         root = self.repo({
-            "engines/qfn/include/strata/core/read_backing.hpp": "inline int f() {\n    size_t far = 0;\n    return far;\n}\n",
-            "engines/qfn/include/strata/program/admit_first.hpp": "inline bool g(bool head, bool small) { return small; }\n",
+            "engines/qfn/include/saguaro_qfn/core/read_backing.hpp": "inline int f() {\n    size_t far = 0;\n    return far;\n}\n",
+            "engines/qfn/include/saguaro_qfn/program/admit_first.hpp": "inline bool g(bool head, bool small) { return small; }\n",
             "src/ik2/k.cuh": "namespace ik2::k::pascal { void on(); }\n",
             "src/x.cpp": "enum class Kind { OK, ERROR };\nint IGNORE = 0;\n",
         })
         got = self.offenders(root)
         words = sorted({w.split("`")[1] for _, _, w in got})
         self.assertEqual(words, ["ERROR", "IGNORE", "far", "pascal", "small"])
-        self.assertIn(("engines/qfn/include/strata/core/read_backing.hpp", 2, "`far` as an identifier"), got)
+        self.assertIn(("engines/qfn/include/saguaro_qfn/core/read_backing.hpp", 2, "`far` as an identifier"), got)
         self.assertEqual(sum(1 for p, _, _ in got if p.endswith("read_backing.hpp")), 2)   # (each use)
 
     def test_prose_literals_and_longer_names_are_not_code(self):

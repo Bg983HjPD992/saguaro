@@ -8,8 +8,8 @@
 //   glm_mmq_glu_test --iq-s-only  only IQ1_S/IQ2_S/IQ3_S, for targeted Compute Sanitizer checks
 //   glm_mmq_glu_test --bench   Maya-L's shape (IQ3_S, n_embd 4096, n_ff 2048, 288 experts, 8192 tokens x 8): the time
 //                              of the fused product against the plain product + the SwiGLU kernel
-#include "maya/kernels/glm_batch.hpp"
-#include "maya/prefill/moe_mmq.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
+#include "saguaro/prefill/moe_mmq.hpp"
 
 #include "ggml.h"
 

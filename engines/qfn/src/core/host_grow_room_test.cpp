@@ -1,9 +1,9 @@
-// paul-oom-140b6: include/strata/core/host_grow_room.hpp - the reserve a K/V host-copy grow may not pin into,
+// paul-oom-140b6: include/saguaro_qfn/core/host_grow_room.hpp - the reserve a K/V host-copy grow may not pin into,
 // the expert RAM tier's GPU-registered share, and the host's guaranteed context, on the 1.4.0-beta.6 Paul
 // gate's own numbers (ref-paul-oom-140b6/server.log).  A fake tier reproduces the "gave 0.00 GiB back"
 // condition: relieve_ram gives only the bytes outside the registered prefix (expert_source.cpp,
 // relieve_ram_floor's give(complement_pin_limit_) with allow_unpin false).
-#include "strata/core/host_grow_room.hpp"
+#include "saguaro_qfn/core/host_grow_room.hpp"
 
 #include <cstdio>
 #include <cstdlib>

@@ -67,7 +67,7 @@ MORTAR_ROWS = (
     dict(name="gemv_il_rows_gfx1201", host="mortar",
          op="the v_dot4 GEMV's rows-a-warp (tuning/glimmer.toml gfx1201: gemv_il_rows)",
          kernel="engines/qfn/src/kernels/cuda/native_mmvq.cu (the HIP build; v_dot4 via "
-                "include/maya/hip_compat)",
+                "include/saguaro/hip_compat)",
          measures="per (type, ncols, n_out class) the rows count (1/2/4) whose time beats "
                   "native_mmvq's by >= 3% on Glimmer's decode/verify shapes (n_in 4096..19968, "
                   "n_out 256..202048, ncols 1..16)",
@@ -178,7 +178,7 @@ PAUL_ROWS = (
     dict(name="attn_fp32_tiles_sm61", host="paul",
          op="the FP32 attention's tiles (tuning/glimmer.toml sm_61: attn_fp32_splits, "
             "attn_fp32_chunk)",
-         kernel="include/maya/kernels/glimmer_splitk.hpp (the split-K policy), "
+         kernel="include/saguaro/kernels/glimmer_splitk.hpp (the split-K policy), "
                 "glimmer_prefill_body.cuh's warp path",
          measures="the decode split-K splits and the prefill warp-path chunk on the P40's FP32 "
                   "paths - time per candidate and the worst rel against the CPU twin (the split "

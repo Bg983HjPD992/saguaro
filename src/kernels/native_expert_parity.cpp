@@ -5,14 +5,14 @@
 // (a) float reference: ggml's own dequantizer (`to_float`) and a float SwiGLU expert, (b) the CPU path
 // (ggml-cpu vec_dot with its quantized activations), (c) the GPU path (`native_expert_grouped`, q8_1
 // activations).  (b) and (c) each differ from (a) by their activation rounding only (a few 1e-3 relative).
-#include "maya/artifact/gguf_reader.hpp"
-#include "maya/kernels/cpu/native_expert.hpp"
-#include "maya/kernels/cpu/expert.hpp"
-#include "maya/kernels/cpu/iq_avx512.hpp"
-#include "maya/kernels/cpu/iq_avx2.hpp"
-#include "maya/kernels/cpu/expert_layout.hpp"
+#include "saguaro/artifact/gguf_reader.hpp"
+#include "saguaro/kernels/cpu/native_expert.hpp"
+#include "saguaro/kernels/cpu/expert.hpp"
+#include "saguaro/kernels/cpu/iq_avx512.hpp"
+#include "saguaro/kernels/cpu/iq_avx2.hpp"
+#include "saguaro/kernels/cpu/expert_layout.hpp"
 #include "ggml-cpu.h"
-#include "maya/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
 
 #include "ggml.h"
 

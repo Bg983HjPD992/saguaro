@@ -7,8 +7,8 @@
 // agree to fp32 rounding; the device MMVQ dot through the production dispatcher (native_mmvq,
 // type 19, q8_1 activations) must track an f32 matvec of the dequanted weights within the
 // activation rounding.  Byte accounting (native_mmvq_weight_bytes) is asserted too.
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
 #include "ggml.h"
 
 #include <cuda_runtime.h>

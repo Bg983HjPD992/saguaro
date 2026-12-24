@@ -20,9 +20,9 @@
 //
 // DRAM rate: THREADS threads each run whole experts (gate/up through silu, then down) out of 4.2 GB of blobs -
 // 40x the L3 - for TOKENS tokens; GB/s of weights read. SAGUARO_NVFP4_PREFETCH sets the kernel's prefetch distance.
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/nvfp4_avx2.hpp"
-#include "strata/kernels/cpu/nvfp4_avx512.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/nvfp4_avx2.hpp"
+#include "saguaro_qfn/kernels/cpu/nvfp4_avx512.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

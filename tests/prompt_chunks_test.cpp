@@ -1,4 +1,4 @@
-// PF1, equal prompt chunks (include/maya/program/prompt_chunks.hpp), once per engine's read loop, on the CPU.
+// PF1, equal prompt chunks (include/saguaro/program/prompt_chunks.hpp), once per engine's read loop, on the CPU.
 // Every case runs for each engine: its own chunk sizes and the loop it reads a prompt with (a reused start `from`
 // already in the cache, then chunks of min(W, rest)).  Checked: the rule is QFN's own (engines/qfn's
 // prefill_plan.hpp even_chunk, value for value), the chunk count is unchanged, the chunk never above the cap, on the
@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <vector>
 
-#include "maya/program/prompt_chunks.hpp"
-#include "strata/program/prefill_plan.hpp"
+#include "saguaro/program/prompt_chunks.hpp"
+#include "saguaro_qfn/program/prefill_plan.hpp"
 
 using maya::program::even_chunk;
 using maya::program::kStreamAllMin;

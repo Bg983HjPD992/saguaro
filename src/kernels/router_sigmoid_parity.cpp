@@ -13,7 +13,7 @@
 //   5. TIE ORDER.  Equal selection scores must pick the LOWER index first (stable descending
 //      argsort); the rank formula in the kernel reproduces it, and a quantised-logits fixture
 //      makes the ties happen on purpose.
-#include "maya/kernels/router_sigmoid.hpp"
+#include "saguaro/kernels/router_sigmoid.hpp"
 
 #include <cuda_runtime.h>
 

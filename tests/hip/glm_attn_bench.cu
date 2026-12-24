@@ -16,8 +16,8 @@
 // shuffled permutation of a 512 MiB latent pool's rows, cut into sets: no row in two sets), each round all of them, the
 // rotation never restarting (warm-up and rounds continue it); the query, the head weights and the partials stay hot
 // as in the engine.  The copies and sets are bounded (<= 128, <= 512 MiB); the bench prints the bytes each round reads.
-#include "maya/kernels/glm_expert_bench.hpp"
-#include "maya/kernels/glm_fast.hpp"
+#include "saguaro/kernels/glm_expert_bench.hpp"
+#include "saguaro/kernels/glm_fast.hpp"
 #include <hip/hip_runtime.h>
 #include <hip/hip_fp16.h>
 

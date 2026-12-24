@@ -2,7 +2,7 @@
 // F7 moved it out of scratch: it is the pin for the include-order / no-recursion property and for the
 // F2 un-record-before-free ordering). CPU-only, over the CUDA stub in stub/ (cudaMalloc is std::malloc);
 // run it through tools/test_mem_route_mini.py (C++17 and C++20).
-#include "strata/core/mem_route.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
 
 #include <cstdio>
 #include <cstdlib>

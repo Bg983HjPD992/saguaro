@@ -12,7 +12,7 @@
 // A single end-to-end comparison would have had to carry one loose tolerance for both, and the interesting
 // failure - the NEOX pairing being wrong - is a PERMUTATION that a loose tolerance over all 256 dims would
 // happily accept.
-#include "maya/kernels/rope.hpp"
+#include "saguaro/kernels/rope.hpp"
 
 #include <cuda_runtime.h>
 

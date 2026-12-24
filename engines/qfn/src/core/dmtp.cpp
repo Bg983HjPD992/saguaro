@@ -1,18 +1,18 @@
-// src/core/dmtp.cpp - see include/strata/core/dmtp.hpp.  The loader's JSON / safetensors reading and the BF16 -> Q8_0 rounding come from
+// src/core/dmtp.cpp - see include/saguaro_qfn/core/dmtp.hpp.  The loader's JSON / safetensors reading and the BF16 -> Q8_0 rounding come from
 // the parked q36 port (saguaro/opus-qwen4-dflash q36_dflash_load.cpp); the round's structure is QFN's Dflash2Drafter.
-#include "strata/core/mem_route.hpp"
-#include "strata/core/dmtp.hpp"
-#include "strata/core/devnotes.hpp"
+#include "saguaro_qfn/core/mem_route.hpp"
+#include "saguaro_qfn/core/dmtp.hpp"
+#include "saguaro_qfn/core/devnotes.hpp"
 
-#include "strata/core/native_head.hpp"
-#include "strata/core/on_device.hpp"
-#include "strata/core/weights.hpp"
-#include "strata/kernels/dflash2.hpp"
-#include "strata/kernels/dmtp.hpp"
-#include "strata/kernels/native_mmvq.hpp"
-#include "strata/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the draft head is the hot set (mark_hot)
-#include "strata/kernels/elementwise.hpp"
-#include "strata/kernels/verify_kernels.hpp"
+#include "saguaro_qfn/core/native_head.hpp"
+#include "saguaro_qfn/core/on_device.hpp"
+#include "saguaro_qfn/core/weights.hpp"
+#include "saguaro_qfn/kernels/dflash2.hpp"
+#include "saguaro_qfn/kernels/dmtp.hpp"
+#include "saguaro_qfn/kernels/native_mmvq.hpp"
+#include "saguaro_qfn/kernels/rdna_mall.hpp"   // SAGUARO_RDNA_MALL: the draft head is the hot set (mark_hot)
+#include "saguaro_qfn/kernels/elementwise.hpp"
+#include "saguaro_qfn/kernels/verify_kernels.hpp"
 
 #include <algorithm>
 #include <atomic>

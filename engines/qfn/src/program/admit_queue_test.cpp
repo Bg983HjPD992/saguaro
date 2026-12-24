@@ -1,13 +1,13 @@
 // PLAN-solo-loop-removal step 2 / GitHub #35: the admission queue's take - a picture admission's line stays queued
 // for adm_run's own step instead of joining the reads beside the slots, where its embeddings, its positions and its
-// keys would be dropped (include/strata/program/admit_queue.hpp).
+// keys would be dropped (include/saguaro_qfn/program/admit_queue.hpp).
 //
 // The case it was written for: adm_multi_run leaves a BGENI line for adm_run's own step, but both of its tests
 // compared with "\x01BGENI " - and a C hex escape takes every hex digit that follows it, so "\x01B" is the single
 // byte 0x1B and neither test ever matched.  With other requests running the picture prompt was read through the
 // queued pieces: the model saw no picture (a red one came back "majoritairement blanche").  Every case below is
 // the queue's own decision on a line, and the last group pins the byte the split literal really is.
-#include "strata/program/admit_queue.hpp"
+#include "saguaro_qfn/program/admit_queue.hpp"
 
 #include <cstdio>
 #include <cstdlib>

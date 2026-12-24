@@ -1,7 +1,7 @@
 // src/kernels/cpu/glimmer_attn.cpp - the shared attention-decode kernels' CPU backend (GL0.3a): the same
 // API and the same split-K policy (glimmer_splitk.hpp) as src/kernels/cuda/glimmer_attn.cu, run as plain
 // host loops.  This is the backend the parity tests run and the one a build without CUDA / HIP gets; the
-// API's contracts live in include/maya/kernels/glimmer_attn.hpp.
+// API's contracts live in include/saguaro/kernels/glimmer_attn.hpp.
 //
 // The op order is tools/glimmer/ref.py's, which the tiny goldens hold (the 1e-5 bar): the score is the
 // f64 dot of the f32 q and k values times the f32 scale (ref.py's einsum), the per-split softmax
@@ -9,7 +9,7 @@
 // sequential combine, the QK-norm is ggml-cpu's rms_norm order and the gate ref.py's sigmoid.  The
 // device backend's reductions are the house's per-backend ones (gdp.hpp's note); the card batch measures
 // the gap (the plan's G2 KL bar), the goldens measure this file.
-#include "maya/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_attn.hpp"
 
 #include <cmath>
 #include <cstring>

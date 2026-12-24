@@ -1,5 +1,5 @@
-// src/spec/draft_policy.cpp - see include/strata/spec/draft_policy.hpp.
-#include "strata/spec/draft_policy.hpp"
+// src/spec/draft_policy.cpp - see include/saguaro_qfn/spec/draft_policy.hpp.
+#include "saguaro_qfn/spec/draft_policy.hpp"
 
 #include <algorithm>
 #include <cmath>

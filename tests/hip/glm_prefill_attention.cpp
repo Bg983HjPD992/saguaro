@@ -1,7 +1,7 @@
 // Real batched MLA attention against a CPU softmax reference, without weights.
 #include <hip/hip_runtime.h>
 #include <hip/hip_fp16.h>
-#include "maya/kernels/glm_batch.hpp"
+#include "saguaro/kernels/glm_batch.hpp"
 
 #include <algorithm>
 #include <cmath>

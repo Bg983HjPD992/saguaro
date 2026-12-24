@@ -8,7 +8,7 @@
 //   4. NO CLAMP AT ALL - the plain SwiGLU, which agrees wherever |values| < limit and drifts outside.
 //
 // The fixture's gate values therefore reach well beyond +/-limit on purpose.
-#include "maya/kernels/glm_ffn.hpp"
+#include "saguaro/kernels/glm_ffn.hpp"
 
 #include <cuda_runtime.h>
 

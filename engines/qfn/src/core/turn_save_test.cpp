@@ -1,7 +1,7 @@
 // Per-turn saves of a conversation that stays where it is (SessionDir::write_turn, session_log_capture): the state
 // is captured from its sources, written in the background, and later turns write only what changed.  CPU only.
-#include "strata/core/progress.hpp"
-#include "strata/core/session_dir.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/core/session_dir.hpp"
 
 #include <atomic>
 #include <chrono>

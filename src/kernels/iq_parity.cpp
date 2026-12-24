@@ -4,8 +4,8 @@
 //
 // Dequant must match gguf-py's values to fp32 rounding; the MMVQ dot (q8_1 activations) must match the float
 // matrix-vector product within the activation rounding (a few 1e-3 relative).
-#include "maya/kernels/iq_kernels.hpp"
-#include "maya/kernels/native_mmvq.hpp"
+#include "saguaro/kernels/iq_kernels.hpp"
+#include "saguaro/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 

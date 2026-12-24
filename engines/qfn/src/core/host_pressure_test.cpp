@@ -1,5 +1,5 @@
 // src/core/host_pressure_test.cpp - PLAN-bl31 (QEngine survey idea 2, part 2): the staged host-RAM pressure
-// response's pure half - the stage decision (include/strata/core/host_pressure.hpp) - and, below, the stage
+// response's pure half - the stage decision (include/saguaro_qfn/core/host_pressure.hpp) - and, below, the stage
 // ACTIONS that run on a CPU-only cache where the cache class allows (the conversation cache's hold and
 // oldest-on-disk drop, the PLE row cache's shrink).  The expert tier's stage-4 relief needs a pinned
 // complement (cudaHostAlloc, a device sync): that half is the manager's card test, not this module.
@@ -7,9 +7,9 @@
 // Synthetic samples only: no /proc is read here (the readers take paths, and the decision takes structs).
 // CPU only, no model, no GPU.  Run: ./host_pressure_test   (exit 77: no direct reads on this box - the PLE
 // arm skips; the decision and cache arms still ran, and still fail the module on any check of their own)
-#include "strata/core/host_pressure.hpp"
-#include "strata/core/conversation_cache.hpp"
-#include "strata/ngram/ple_reader.hpp"
+#include "saguaro_qfn/core/host_pressure.hpp"
+#include "saguaro_qfn/core/conversation_cache.hpp"
+#include "saguaro_qfn/ngram/ple_reader.hpp"
 
 #include <cstdio>
 #include <cstdlib>

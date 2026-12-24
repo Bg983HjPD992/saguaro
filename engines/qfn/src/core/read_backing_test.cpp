@@ -1,9 +1,9 @@
 // P124e (round 8, manager card): the staging size and the read's backing order for a prompt read on an ELASTIC
-// conversation (include/strata/core/read_backing.hpp): the loan never promises cells past the backed end plus
+// conversation (include/saguaro_qfn/core/read_backing.hpp): the loan never promises cells past the backed end plus
 // one grow-ahead step, and a read's pieces stop at what is backed and staged - never touching a cell whose
 // host copy / follow state / RoPE rows are addresses without memory.  Pure arithmetic - no GPU, no allocation.
-#include "strata/core/read_backing.hpp"
-#include "strata/core/kv_host_growth.hpp"   // grow-524k: the host copy's bounded grow, as the fits back a read
+#include "saguaro_qfn/core/read_backing.hpp"
+#include "saguaro_qfn/core/kv_host_growth.hpp"   // grow-524k: the host copy's bounded grow, as the fits back a read
 
 #include <cstdio>
 #include <cstdlib>

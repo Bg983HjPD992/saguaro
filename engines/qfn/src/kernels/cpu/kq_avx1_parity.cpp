@@ -13,11 +13,11 @@
 //                               kq128 fast ("fast", SAGUARO_CPU_KERNELS=fast; Q8_0 has no fast form, so new = fast there),
 //                               arms interleaved and rotated per rep, thread k pinned to the k-th CPU of --cpus,
 //                               each thread walking its own experts out of --mb MB (more than L3: DRAM, as decode).
-#include "strata/core/kernel_geo.hpp"
-#include "strata/kernels/cpu/kq_avx1.hpp"
-#include "strata/kernels/cpu/native_expert.hpp"
-#include "strata/kernels/cpu/expert_layout.hpp"
-#include "strata/kernels/cpu/expert.hpp"
+#include "saguaro_qfn/core/kernel_geo.hpp"
+#include "saguaro_qfn/kernels/cpu/kq_avx1.hpp"
+#include "saguaro_qfn/kernels/cpu/native_expert.hpp"
+#include "saguaro_qfn/kernels/cpu/expert_layout.hpp"
+#include "saguaro_qfn/kernels/cpu/expert.hpp"
 
 #include "ggml.h"
 #include "ggml-cpu.h"

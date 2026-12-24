@@ -1,23 +1,23 @@
 // src/conv/session_identity.cpp - the session identity, the ckpt-usage counters and the park/spill preflight
 // (P4 item 1's fourteenth unit, PLAN-p4-unit-14; the map's R41 - conv/'s second slice, M7's): generate.cpp's main()
-// moved here (include/strata/conv/session_identity.hpp).  Not CPU-only: disk_checks_of's state_of reads
+// moved here (include/saguaro_qfn/conv/session_identity.hpp).  Not CPU-only: disk_checks_of's state_of reads
 // SessionState's qsa_alloc through conversation_snapshot.hpp, which reaches <cuda_runtime.h> via session.hpp (the
 // unit-12 coupling), so this TU joins the GPU gate beside strata_mem and the Metal build compiles it under
 // metal_compat (engines/qfn/metal/CMakeLists.txt's host list).  The bodies are the moved ones with the capture reads
 // going through the explicit state struct (REPORT-p4-unit-14.md lists every rewritten line); the region's one env
 // read (SAGUARO_KV_ROT, the config fingerprint's kv_rot) moved with the code, as the map's C5 rule says.
 
-#include "strata/conv/session_identity.hpp"
+#include "saguaro_qfn/conv/session_identity.hpp"
 
-#include "strata/core/conversation_file.hpp"      // strata::core::SessionFileIdentity / SessionInputs / SessionModelFile / session_model_inputs / session_model_fingerprint / SessionConfig / session_config_fingerprint / SessionSaveLive / session_checkpoint_indexes / session_save_checkpoints
-#include "strata/core/conversation_memory.hpp"    // strata::core::sample_host_memory / conversation_memory_admit (the SAVE preflight's RAM question)
-#include "strata/core/conversation_snapshot.hpp"  // strata::core::ConversationStateSizes / conversation_session_sizes (state_of's size prices; reaches session.hpp's complete SessionState - the CUDA-typed coupling)
-#include "strata/core/expert_source.hpp"          // strata::core::ExpertSource (srcp->model_inputs(), the expert source's own file list)
-#include "strata/core/mtp.hpp"                    // strata::core::MtpDrafter (park_draft's kv_state())
-#include "strata/kernels/loop_adapter.hpp"        // strata::kernels::loop_adapter() (the config fingerprint's loop switches)
-#include "strata/kernels/qsa.hpp"                 // strata::kernels::qsa_idx_fp16() (the config fingerprint's opt-in switch)
-#include "strata/kernels/rope.hpp"                // strata::kernels::rope_scaling() (the config fingerprint's rope)
-#include "strata/platform/host_telemetry.hpp"     // strata::platform::ram_note (the preflight's refusal line)
+#include "saguaro_qfn/core/conversation_file.hpp"      // strata::core::SessionFileIdentity / SessionInputs / SessionModelFile / session_model_inputs / session_model_fingerprint / SessionConfig / session_config_fingerprint / SessionSaveLive / session_checkpoint_indexes / session_save_checkpoints
+#include "saguaro_qfn/core/conversation_memory.hpp"    // strata::core::sample_host_memory / conversation_memory_admit (the SAVE preflight's RAM question)
+#include "saguaro_qfn/core/conversation_snapshot.hpp"  // strata::core::ConversationStateSizes / conversation_session_sizes (state_of's size prices; reaches session.hpp's complete SessionState - the CUDA-typed coupling)
+#include "saguaro_qfn/core/expert_source.hpp"          // strata::core::ExpertSource (srcp->model_inputs(), the expert source's own file list)
+#include "saguaro_qfn/core/mtp.hpp"                    // strata::core::MtpDrafter (park_draft's kv_state())
+#include "saguaro_qfn/kernels/loop_adapter.hpp"        // strata::kernels::loop_adapter() (the config fingerprint's loop switches)
+#include "saguaro_qfn/kernels/qsa.hpp"                 // strata::kernels::qsa_idx_fp16() (the config fingerprint's opt-in switch)
+#include "saguaro_qfn/kernels/rope.hpp"                // strata::kernels::rope_scaling() (the config fingerprint's rope)
+#include "saguaro_qfn/platform/host_telemetry.hpp"     // strata::platform::ram_note (the preflight's refusal line)
 
 #include <algorithm>     // std::max (state_of's qsa_alloc floor)
 #include <cstdint>       // int64_t / uint64_t, UINT64_MAX (the signatures' figures, state_of's overflow guards)

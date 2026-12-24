@@ -22,9 +22,9 @@
 // rule: a lifted kernel keeps its notice).
 #include "glimmer/kernels/glm_attn.hpp"
 
-#include "maya/kernels/glimmer_attn.hpp"
-#include "maya/kernels/glimmer_decode_body.cuh"
-#include "maya/kernels/glimmer_prefill_body.cuh"
+#include "saguaro/kernels/glimmer_attn.hpp"
+#include "saguaro/kernels/glimmer_decode_body.cuh"
+#include "saguaro/kernels/glimmer_prefill_body.cuh"
 
 #include <cuda_runtime.h>
 

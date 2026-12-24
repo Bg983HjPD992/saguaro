@@ -1,9 +1,9 @@
 #pragma once
 
-#include "strata/core/conversation_cache.hpp"
-#include "strata/core/park_policy.hpp"
-#include "strata/core/progress.hpp"
-#include "strata/kernels/split_copy.hpp"
+#include "saguaro_qfn/core/conversation_cache.hpp"
+#include "saguaro_qfn/core/park_policy.hpp"
+#include "saguaro_qfn/core/progress.hpp"
+#include "saguaro_qfn/kernels/split_copy.hpp"
 
 #include <cuda_runtime.h>
 

@@ -1,6 +1,6 @@
 // @rule MEM-12
 // tests/program/loan_room_test.cpp - a prompt pass runs only in room it was lent.
-#include "strata/prefill/loan_room.hpp"
+#include "saguaro_qfn/prefill/loan_room.hpp"
 
 #include <cstdio>
 

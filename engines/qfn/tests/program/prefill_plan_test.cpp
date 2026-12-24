@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <vector>
 
-#include "strata/program/prefill_plan.hpp"
+#include "saguaro_qfn/program/prefill_plan.hpp"
 
 using namespace strata::program::prefill_plan;
 

@@ -43,7 +43,7 @@
 #include "saguaro/sample/chain.hpp"
 #include "saguaro/sample/rng.hpp"
 #include "saguaro/sample/types.hpp"
-#include "strata/kernels/sampler.hpp"
+#include "saguaro_qfn/kernels/sampler.hpp"
 
 #include <cmath>
 #include <cstdio>

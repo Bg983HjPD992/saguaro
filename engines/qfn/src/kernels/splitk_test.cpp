@@ -1,4 +1,4 @@
-// splitk_test - the split-K policy and its CPU reference (include/strata/kernels/splitk.hpp), on a CPU with
+// splitk_test - the split-K policy and its CPU reference (include/saguaro_qfn/kernels/splitk.hpp), on a CPU with
 // no card: the tiling covers each reduction axis exactly once, the combine is the sequential split order,
 // the butterfly walks the tree `__shfl_xor_sync` walks, and the reference's bits are the kernels' bits -
 // checked where the arithmetic is exact (integer inputs: every order gives the same, exact sum, so a missed
@@ -7,7 +7,7 @@
 // The router reference (`ref_mmvf`) is the oracle the manager's GPU parity harness memcmps
 // `bf16_gemv_fp32_mmvf_splitk` against (REPORT-qe7-router-split.md): the kernel mirrors the reference's
 // lane striding, ordered FMAs and reduction trees, and `fmaf`/`__fmaf_rn` are both correctly rounded.
-#include "strata/kernels/splitk.hpp"
+#include "saguaro_qfn/kernels/splitk.hpp"
 
 #include <cstdio>
 #include <cstdlib>

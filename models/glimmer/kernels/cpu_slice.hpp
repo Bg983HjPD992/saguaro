@@ -33,13 +33,13 @@
 // from ordinary host RAM - never pinned (the plan's "host RAM not pinned").
 #pragma once
 
-#include "maya/kernels/glimmer_linear.hpp"
+#include "saguaro/kernels/glimmer_linear.hpp"
 
 #include <cstdint>
 
 namespace glimmer::kernels {
 
-// gl0-4-shared moved the linear rows to maya::kernels (include/maya/kernels/glimmer_linear.hpp); the
+// gl0-4-shared moved the linear rows to maya::kernels (include/saguaro/kernels/glimmer_linear.hpp); the
 // slice's calls and the type ids its tests name unqualified stay as the job wrote them.
 using maya::kernels::kF32;
 using maya::kernels::kF16;

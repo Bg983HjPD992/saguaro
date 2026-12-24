@@ -188,7 +188,7 @@ KERNEL_VARIANTS = (
     dict(op="decode_simdgroup", quant="", needs=(), exact_class="", backend="", portable=True,
          note="the scalar decode path - a Metal part that declares no simdgroup matrix"),
     # GL0.4-shared's five shared rows (DESIGN-glimmer-shared.md :27-28,34-36; Q15 "what both need goes
-    # in the shared registry, not the family"): the kernels live in include/maya/kernels/
+    # in the shared registry, not the family"): the kernels live in include/saguaro/kernels/
     # glimmer_linear.hpp + src/kernels/{cpu,cuda}/glimmer_linear.*, and models/glimmer links them
     # through its own target.  Portable-only today - the capability-specific variants of the reads'
     # products are QFN's kernels as they are (prompt_mma_i8's dp4a tile and the sm_75+ int8

@@ -2,7 +2,7 @@
 // could flip, with a hold counter that had lost its decrement. CPU-only: no model, no device - it drives the
 // pump-vs-stage interleaving with threads. The latency and holds assertions are the lost-signal pin: a gate
 // whose release is missed would only ever open on its cap, and the old br_holds never came back to zero.
-#include "strata/program/br_gate.hpp"
+#include "saguaro_qfn/program/br_gate.hpp"
 
 #include <atomic>
 #include <chrono>

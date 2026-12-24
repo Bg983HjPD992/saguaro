@@ -1,12 +1,12 @@
 // tests/core/mtp_pass_rows_test.cpp - the host-side rules of SAGUARO_MTP_DRAFT_PASSES' row packing
-// (strata/core/mtp_pass.hpp): a slot's chain bound, the round's uniform draft count, the pass rows' cells,
+// (saguaro_qfn/core/mtp_pass.hpp): a slot's chain bound, the round's uniform draft count, the pass rows' cells,
 // their step and rope records, and the round's gates.  CPU only, no GPU and no CUDA toolkit: the rules are
 // the per-slot path's own arithmetic (MtpDrafter::stage_round's max_steps and put(), coupled_draft.hpp's
 // coupled_draft_cell), checked here against the formulas they mirror so the passes cannot drift from the
 // slot-by-slot drafts they must reproduce.
-#include "strata/core/mtp_pass.hpp"
+#include "saguaro_qfn/core/mtp_pass.hpp"
 
-#include "strata/core/coupled_draft.hpp"
+#include "saguaro_qfn/core/coupled_draft.hpp"
 
 #include <cstdio>
 #include <vector>

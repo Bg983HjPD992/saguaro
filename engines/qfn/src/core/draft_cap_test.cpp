@@ -1,5 +1,5 @@
 // src/core/draft_cap_test.cpp - the per-card window cap of --draft dflash2 (CPU only).
-#include "strata/core/draft_cap.hpp"
+#include "saguaro_qfn/core/draft_cap.hpp"
 
 #include <cstdio>
 
