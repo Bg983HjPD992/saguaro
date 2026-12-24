@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import queue
 import os
 import socket
 import re
@@ -171,7 +172,10 @@ class HostEngineTest(unittest.TestCase):
         self.addCleanup(e.close)
         p1 = list(range(3, 40))
         run(e, p1, 8)
-        e.PLACE_S = 1e-6                     # (no bplace comes back that fast)
+        class Late(queue.Queue):             # (the bplace never in time, however busy the PC: a tiny PLACE_S lost that race)
+            def get(self, *a, **kw):
+                raise queue.Empty
+        e._placed = Late()
         with self.assertRaises(Died):
             run(e, p1 + [1, 2], 4)
         self.assertEqual(e.proc.returncode, 0)
