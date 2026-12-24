@@ -4904,9 +4904,10 @@ def hip_env_defaults(env: dict) -> dict:
     """AMD: copies run as GPU kernels, not on the copy engine.  ROCm's runtime (7.1, rocvirtual.cpp ActiveSignal) can
     reuse a stream's signals only past ones it marked done, and it does not mark a copy-engine copy that finished
     before anyone waited on it: from then on commands with a signal add one for good (12.8 million on one stream after
-    900 answers, about 12 MB of RAM an answer).  A kernel copy that nobody waits on carries no signal.  In KiB (1 GiB:
-    every copy we make).  Decode speed is the same; GPU_FORCE_QUEUE_PROFILING=1 also stops it but costs 12-20 % of
-    decode.  A value the user or the config set stays; Windows' runtime takes another path and is left alone."""
+    900 answers, about 12 MB of RAM an answer).  An asynchronous kernel copy within one card carries no signal.  In
+    KiB: copies up to 1 GiB.  Measured on one RX 9070 XT: 500 answers, no RAM growth, the same speed
+    (GPU_FORCE_QUEUE_PROFILING=1 also stops it but costs 12-20 % of decode).  Copies between two cards still attach a
+    signal: several AMD cards are not measured.  A value the user or the config set stays; Windows' runtime takes another path and is left alone."""
     if os.name != "nt":
         env.setdefault("GPU_FORCE_BLIT_COPY_SIZE", "1048576")
     return env
