@@ -4901,13 +4901,14 @@ def hip_env_guard(env: dict, cfg: dict) -> list[str]:
     return said
 
 def hip_env_defaults(env: dict) -> dict:
-    """AMD: every command gets a timing record.  ROCm's runtime (7.1, rocvirtual.cpp ActiveSignal) reuses a stream's
-    completion signals only past ones it has marked done, and it never marks a plain copy's that finished before
-    anyone waited on it: from then on each command adds a signal and a timestamp for good (12.8 million on one stream
-    after 900 answers, about 10 MB of RAM an answer).  With timing on, each one is marked.  A value the user or the
-    config set stays; Windows' runtime takes another path and is left alone."""
+    """AMD: copies run as GPU kernels, not on the copy engine.  ROCm's runtime (7.1, rocvirtual.cpp ActiveSignal) can
+    reuse a stream's signals only past ones it marked done, and it does not mark a copy-engine copy that finished
+    before anyone waited on it: from then on commands with a signal add one for good (12.8 million on one stream after
+    900 answers, about 12 MB of RAM an answer).  A kernel copy that nobody waits on carries no signal.  In KiB (1 GiB:
+    every copy we make).  Decode speed is the same; GPU_FORCE_QUEUE_PROFILING=1 also stops it but costs 12-20 % of
+    decode.  A value the user or the config set stays; Windows' runtime takes another path and is left alone."""
     if os.name != "nt":
-        env.setdefault("GPU_FORCE_QUEUE_PROFILING", "1")
+        env.setdefault("GPU_FORCE_BLIT_COPY_SIZE", "1048576")
     return env
 
 def vision_card_off_igpu(env: dict, archs: dict[int, str] | None = None) -> int | None:

@@ -136,7 +136,7 @@ on every host, not release candidates.
   before any expert, chat or context memory when RAM is short.
   On AMD cards under Linux a fourth one grew by about 10 MB an answer inside ROCm's own runtime: its list of finished
   commands was never reused (12.8 million entries after 900 answers). The Qwen engine now starts with
-  `GPU_FORCE_QUEUE_PROFILING=1`, which keeps that list short. A value you set yourself is kept.
+  `GPU_FORCE_BLIT_COPY_SIZE=1048576`, which keeps that list short at the same speed. A value you set yourself is kept.
 - **A saved chat could be written over by a new one** (since 1.3.11). When a new chat opened with the same text as the
   chat its slot held (the same first message or system prompt), the engine took it for that chat gone back to its start:
   it dropped the rest and saved the new chat into its file. Now a request that would drop more than half of a chat is

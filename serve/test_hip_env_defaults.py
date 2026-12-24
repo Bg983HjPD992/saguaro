@@ -1,11 +1,11 @@
-"""AMD: the engine starts with the runtime's per-command timing on (ROCm's signal lists grow for good without it)."""
+"""AMD: the engine's copies run as GPU kernels (ROCm's signal lists grow for good with copy-engine copies)."""
 import os
 import unittest
 from unittest import mock
 
 from serve import qfn_engine as QE
 
-KEY = "GPU_FORCE_QUEUE_PROFILING"
+KEY = "GPU_FORCE_BLIT_COPY_SIZE"
 
 
 class HipEnvDefaults(unittest.TestCase):
@@ -18,7 +18,7 @@ class HipEnvDefaults(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Linux's runtime")
     def test_amd_gets_it(self):
-        self.assertEqual(self.env_of({"backend": "hip"}).get(KEY), "1")
+        self.assertEqual(self.env_of({"backend": "hip"}).get(KEY), "1048576")
 
     def test_a_set_value_stays(self):
         self.assertEqual(self.env_of({"backend": "hip", "env": {KEY: "0"}}).get(KEY), "0")
