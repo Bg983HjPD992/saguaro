@@ -20,6 +20,13 @@
 #include <malloc/malloc.h>
 #endif
 
+// (two steps: without glibc the preprocessor cannot read __GLIBC_PREREQ(...) at all, behind an && too)
+#if defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 33)
+#define SAGUARO_HAVE_MALLINFO2 1
+#endif
+#endif
+
 namespace strata::core {
 
 /// The whole turn captures a park may still adopt (TurnHold): the newest `max_count`, at most `max_bytes` in all.
@@ -102,7 +109,7 @@ inline TurnCaptures& turn_captures() {
 
 /// The heap's freed bytes the OS has not got back (glibc; an upper bound: some may be untouched).  0 elsewhere.
 inline size_t heap_free_bytes() {
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#if SAGUARO_HAVE_MALLINFO2
     return (size_t) mallinfo2().fordblks;
 #else
     return 0;
@@ -119,7 +126,7 @@ inline bool heap_trim_beside(double every_s = 60.0) {
     if (!lk.owns_lock() || busy.load()) return false;
     const auto now = std::chrono::steady_clock::now();
     if (last.time_since_epoch().count() != 0 && std::chrono::duration<double>(now - last).count() < every_s) return false;
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#if SAGUARO_HAVE_MALLINFO2
     if (heap_free_bytes() < ((size_t) 256 << 20)) return false;
 #endif
     last = now;
