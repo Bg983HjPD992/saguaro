@@ -191,6 +191,7 @@ on every host, not release candidates.
   without a GPU; not yet tried with a card.
 - DeepSeek-V4.1-Flash-1017: the setup lists unsloth's sizes first and picks UD-IQ2_XXS (UD-IQ1_S on a smaller PC). The
   Maya, EXL3 and abliterated files are under "more published files". An existing install keeps its files.
+- MCP: when a tool's server crashes, the error always says why. On a busy PC the reason could be missing.
 - Qwen with pictures: a text question that came in right behind a picture question could be read with the picture's
   positions, which can make its answer worse. It is read with its own now. (Found by reading the code; in 1.3 too.)
 - Windows: the Hy4-Flash, Inkling 2 Mini and Ling-3.2-air engines build and start; before, their setup stopped at the

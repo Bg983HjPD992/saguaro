@@ -107,7 +107,8 @@ class StdioTransport:
         except OSError as e:
             raise McpError(f"could not start {command!r}: {e}") from None
         threading.Thread(target=self._read, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self.log_reader = threading.Thread(target=self._read_stderr, daemon=True)
+        self.log_reader.start()
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None and not getattr(self, "ended", False)
@@ -142,13 +143,22 @@ class StdioTransport:
                 if isinstance(m, dict):
                     self._dispatch(m)
         self.ended = True
-        code = self.proc.poll()
-        err = McpError(f"the server stopped{f' (exit code {code})' if code is not None else ''}{self._tail()}")
+        err = self._stopped()
         with self.lock:
             slots, self.pending = list(self.pending.values()), {}
         for s in slots:
             s.error = err
             s.done.set()
+
+    def _stopped(self) -> McpError:
+        """The error for a server that ended: its exit code and last log line, given a moment to arrive (its pipes
+        close before it is reaped, and its log has its own reader)."""
+        try:
+            code = self.proc.wait(1.0)
+        except subprocess.TimeoutExpired:
+            code = None
+        self.log_reader.join(1.0)                        # (bounded: a child of the server can hold the pipe open)
+        return McpError(f"the server stopped{f' (exit code {code})' if code is not None else ''}{self._tail()}")
 
     def _tail(self) -> str:
         return f": {self.stderr[-1][:300]}" if self.stderr else ""
@@ -178,7 +188,7 @@ class StdioTransport:
                 self.proc.stdin.write(data)
                 self.proc.stdin.flush()
         except (OSError, ValueError):
-            raise McpError(f"the server stopped{self._tail()}") from None
+            raise self._stopped() from None
 
     def request(self, method: str, params: dict, timeout: float, cancel=None):
         if not self.alive():

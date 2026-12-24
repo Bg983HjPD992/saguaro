@@ -15,11 +15,12 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from serve import mcp_fake_server as fake  # noqa: E402
 from serve.frontend import ChatTemplate  # noqa: E402
-from serve.mcp import McpCancelled, McpHub, hub_from_config  # noqa: E402
+from serve.mcp import McpCancelled, McpHub, StdioTransport, hub_from_config  # noqa: E402
 from serve.server import ByteTokenizer, MockEngine, Service, serve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +139,22 @@ class Client(unittest.TestCase):
         self.assertTrue(r["text"].startswith("y" * 1000 + "\n\n[... truncated"))
         self.assertIn("50,000 characters", r["text"])
         self.assertLess(len(r["text"]), 1200)
+
+    def test_a_crashed_servers_last_words_arrive_late(self):
+        """The log's reader is slower than the answer's: the error still carries the reason (missing on a busy PC)."""
+        def late(t):
+            for raw in t._lines(t.proc.stderr):
+                time.sleep(0.3)
+                t.stderr.append(raw.decode().strip())
+        with patch.object(StdioTransport, "_read_stderr", late):
+            hub = McpHub({"solo": stdio()}, {"timeout_s": 5})
+            hub.start(wait=True)
+            try:
+                hub.routes()
+                r = hub.call("solo__die", {})
+            finally:
+                hub.close()
+        self.assertIn("dying on purpose", r["text"])
 
     def test_crash_mid_call_then_restart(self):
         hub = McpHub({"solo": stdio()}, {"timeout_s": 5})
