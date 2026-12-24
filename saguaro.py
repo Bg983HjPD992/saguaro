@@ -256,9 +256,8 @@ DS4_BY_HAND = ("gguf-q4",)
 # unsloth's smaller UD quants (its re-upload of 2026-10-28, each pinned to that revision in download_gguf.json): the
 # experts 1.6-3.5 bits by layer, the dense weights Q5_K - BF16, the Engram tables in the last shard (IQ4_NL, Q5_K,
 # Q6_K or MXFP8; read from the SSD as every quant's).  --ds4-quant names one; as UD-Q4_K_XL, the list shows one only on
-# a PC that has it set up - but for DS4_UD_LISTED, which the list always shows
+# a PC that has it set up
 DS4_UD = ("gguf-iq1_s", "gguf-iq1_m", "gguf-iq2_xxs", "gguf-q2_k_xl", "gguf-iq3_xxs", "gguf-iq3_s", "gguf-q3_k_xl")
-DS4_UD_LISTED = ("gguf-iq1_m", "gguf-iq3_s")   # (the UD sizes the list showed before 1.4)
 # the quant menu's first screen (PLAN-ds4-1017-unsloth, 12-23): unsloth's UD sizes the setup offers on every PC, smallest
 # first; the Maya sizes, the EXL3 quants and the abliterated ones move under one "more published files" entry, and a
 # chosen-by-hand one (UD-Q4_K_XL, UD-Q3_K_XL) is listed only where it is installed.  The default is the one this PC's
@@ -295,7 +294,6 @@ ERNIE_CONTEXTS = families.contexts("ernie")
 ERNIE_DEFAULT_CONTEXT = families.default_context("ernie")
 ERNIE_SAMPLING = {"temperature": 1.0, "top_p": 0.95}   # baidu's generation_config.json (docs/ERNIE55.md)
 ERNIE_KV_GB = 1.1                                      # a 128K context's caches on a 12 GB card (docs/ERNIE55.md)
-DS4_DEFAULT_QUANT = "gguf-q8"
 DS4_GGUF_MIN_CC = 61                               # (the GGUFs ride the same kernels: Pascal 6.1 too,
                                                    #  1.2.8 (P3) - the DP4A MXFP4 / IQ rows are the Pascal path)
 # (the model's own reach, natively: 1M positions - its config's max_position_embeddings, nothing scaled; 512K and 1M
