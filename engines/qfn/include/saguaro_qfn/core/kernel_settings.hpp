@@ -57,7 +57,7 @@ struct KernelSwitches {
     bool gdn_p40 = true;                  ///< SAGUARO_GDN_P40: the Pascal GDN step kernel (on where the card is Pascal; 0 answered off)
     std::string prefill_mmq_skip;         ///< SAGUARO_PREFILL_MMQ_SKIP: the HIP prompt MMQ's tensor classes that stay on the FP16 route
     bool sm61_dense_mmq = false;          ///< SAGUARO_SM61_DENSE_MMQ: the sm_61 Q8_0 dense projections through the int8 MMQ (not token-identical)
-    bool sm61_prompt_mmq = false;         ///< the prompt's Q8_0 products on a P40's own kernels (sm61_prompt_mmq.hpp; bit for bit mul_mat_q; never had an env name)
+    bool sm61_prompt_mmq = false;         ///< the prompt's Q8_0 / Q6_K / Q5_K / Q4_K products on a P40's own kernels (sm61_prompt_mmq.hpp; bit for bit mul_mat_q; never had an env name)
     std::string sm61_dense_mmq_skip;      ///< SAGUARO_SM61_DENSE_MMQ_SKIP: the sm_61 int8 MMQ's tensor classes that stay on the FP16 route
 };
 

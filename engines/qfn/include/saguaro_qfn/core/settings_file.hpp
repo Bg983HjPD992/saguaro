@@ -95,7 +95,7 @@ inline constexpr const char* kSettingsKeys[] = {
     // from the released engines (config/settings.toml's converted section; the readers take them from
     // kernel_settings.hpp's store, and the old env names stay accepted through legacy_env_settings)
     "dirty_cap_mb", "qsa_beside", "gdn_p40", "prefill_mmq_skip", "sm61_dense_mmq", "sm61_dense_mmq_skip",
-    // the prompt's Q8_0 products on a P40's own kernels (sm61_prompt_mmq.hpp): a settings key from the start, no env name
+    // the prompt's Q8_0 and K-quant products on a P40's own kernels (sm61_prompt_mmq.hpp): a settings key from the start, no env name
     "sm61_prompt_mmq",
 };
 
