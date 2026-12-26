@@ -11,6 +11,15 @@ behind one server and one web UI, tuned for older multi-GPU hardware (NVIDIA Tur
 AVX1 CPUs). GitHub: [ksanislo/saguaro](https://github.com/ksanislo/saguaro).
 
 
+### Saguaro 1.4.2 (2026-12-26)
+
+A fix for 1.4.1, nothing else changed:
+
+- **Muse Glimmer and NemoChonk Nano start again.** In 1.4.1 their setup finished, but `./saguaro.sh` then stopped with
+  "the pack is missing (None)". If you were hit by this: update and start Saguaro again. The model does not have to be
+  downloaded or set up again.
+- `--parallel N` at a start now works for these two models, and a missing model or drafter file is named.
+
 ### Saguaro 1.4.1 (2026-12-26)
 
 The code of 1.4.1-rc2. What changed since 1.4.0 is listed in the prerelease sections below. In short:
