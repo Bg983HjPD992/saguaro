@@ -45,14 +45,14 @@ class HostStartTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def written(self, which, backend="cuda"):
+    def written(self, which, cards=(0, 1), backend="cuda"):
         """The config the setup writes, its files on disk."""
         d = self.root / which
-        d.mkdir()
+        d.mkdir(exist_ok=True)
         shards = [d / f"m-{i:05d}-of-00002.gguf" for i in (1, 2)]
         for f in (*shards, d / "draft.gguf"):
             f.touch()
-        pc = {"backend": backend, "gpus": [{"index": 0, "vram_gb": 16.0}, {"index": 1, "vram_gb": 16.0}]}
+        pc = {"backend": backend, "gpus": [{"index": n, "vram_gb": 16.0} for n in cards]}
         a = setup_args(backend=backend)
         if which == "glimmer":
             files = {"model": shards[0], "drafter": d / "draft.gguf"}
@@ -95,6 +95,20 @@ class HostStartTests(unittest.TestCase):
                 cfg = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(cfg["parallel"], 3)
                 self.assertNotIn("args", cfg)
+
+    def test_another_card_than_the_first(self):
+        """The engine sees only the "gpu" cards, numbered from 0; 1.4.1's setup wrote the machine's numbers."""
+        from serve import model_host
+        for which in ("glimmer", "nemochonk"):
+            for cards in ([1], [2, 3], [0, 2], [0, 1]):
+                with self.subTest(model=which, cards=cards):
+                    cfg = json.loads(self.written(which, cards).read_text(encoding="utf-8"))
+                    self.assertEqual((cfg["gpu"], cfg["devices"]), (cards, list(range(len(cards)))))
+                    for c in (cfg, {**cfg, "devices": cards}):
+                        args = model_host.host_args(c)
+                        self.assertEqual(args[args.index("--devices") + 1], ",".join(map(str, range(len(cards)))))
+        self.assertEqual(model_host.seen_devices({"gpu": [1, 0], "devices": [1, 0]}), [1, 0])
+        self.assertEqual(model_host.seen_devices({"gpu": [4, 5], "devices": [1]}), [1])
 
 
 if __name__ == "__main__":

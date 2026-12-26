@@ -18,6 +18,7 @@ A fix for 1.4.1, nothing else changed:
 - **Muse Glimmer and NemoChonk Nano start again.** In 1.4.1 their setup finished, but `./saguaro.sh` then stopped with
   "the pack is missing (None)". If you were hit by this: update and start Saguaro again. The model does not have to be
   downloaded or set up again.
+- They also start on a card other than the first (`--gpus 1`); 1.4.1 asked the engine for a card it could not see.
 - `--parallel N` at a start now works for these two models, and a missing model or drafter file is named.
 
 ### Saguaro 1.4.1 (2026-12-26)

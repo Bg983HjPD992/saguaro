@@ -17048,7 +17048,7 @@ def write_config_nemochonk(a, pc: dict, meta: dict, d: Path, geometry: str, pack
                          {"model": files["model"].name,
                           **({"mmproj": files["mmproj"].name} if files.get("mmproj") else {}),
                           **({"mtp": files["mtp"].name} if files.get("mtp") else {})},
-                         devices=devices, parallel=par, max_context=ctx)
+                         devices=list(range(len(devices))), parallel=par, max_context=ctx)
     cfg.update({"cwd": str(ROOT), "gpu": devices, "port": port,
                 "lib_dirs": meta.get("lib_dirs") or old.get("lib_dirs") or []})
     if pc.get("backend") == "hip":
@@ -17093,7 +17093,7 @@ def write_config_glimmer(a, pc: dict, meta: dict, d: Path, pack_name: str, files
     old = read_json(cfg_path) if cfg_path.exists() else {}
     old = old or (prev if setup_family(prev or {}) == "glimmer" else {}) or {}
     devices = [int(g["index"]) for g in pc["gpus"]]
-    cfg = GL.host_config(d, MODEL_HOST_EXE, devices=devices, parallel=par, max_context=ctx,
+    cfg = GL.host_config(d, MODEL_HOST_EXE, devices=list(range(len(devices))), parallel=par, max_context=ctx,
                          files={"model": files["model"].name,
                                 **({"drafter": files["drafter"].name} if files.get("drafter") else {})})
     cfg.update({"cwd": str(ROOT), "gpu": devices, "port": port,
