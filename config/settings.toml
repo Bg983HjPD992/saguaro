@@ -931,3 +931,10 @@ default = ""
 env = false
 rule = "PLAT-1"
 doc = "The sm_61 int8 MMQ's class exclusion (was SAGUARO_SM61_DENSE_MMQ_SKIP; the review's KL arms): a comma-separated list of tensor classes that stay on the FP16 dequantize + cuBLAS route instead of sm61_dense_mmq's int8 MMQ. Empty (the default) skips nothing; the engine names the list once when it first runs. prefill_mmq_skip names the same list for the HIP prompt MMQ. The old env name is still read at load (one notice line) when the settings block does not name this key."
+
+[settings.sm61_prompt_mmq]
+type = "bool"
+default = false
+env = false
+rule = "PLAT-1"
+doc = "The prompt path's Q8_0 products (int8 MMQ) on a Tesla P40, bit for bit the same results: false (the default - llama.cpp's mul_mat_q), true - kernels written for this card, for the products whose shapes they cover, mul_mat_q for the rest. On sm_61 a file's Q8_0 dense projections are such products only with sm61_dense_mmq = true. Decided per card: compute 6.1 with 30 SMs. The TITAN Xp and the Quadro P6000 have the same GPU and match too; the speed there is unmeasured. Any other card is unchanged. Decode is unchanged."
