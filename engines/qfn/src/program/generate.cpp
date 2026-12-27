@@ -174,6 +174,7 @@ void window_kv_take(const strata::core::SessionState* ss, int64_t cells);
 #endif
 #include "saguaro_qfn/prefill/prefill.hpp"
 #include "saguaro_qfn/prefill/gemm.hpp"
+#include "saguaro_qfn/prefill/sm61_hc_fp32_rows.hpp"
 #include "../prefill/wmma_gemm.h"   // SAGUARO_WMMA_GEMM's startup line (strata_wmma_gemm_status)
 #include "saguaro_qfn/prefill/gemm_autotune.hpp"
 #include "saguaro_qfn/prefill/tap_split.hpp"   // PLAN-bl36: which stage of a layer split captures which tap row
@@ -10481,6 +10482,34 @@ int main(int argc, char** argv) {
                                      "context, or read prompts in smaller chunks (--prefill 512)\n");
             return 1;
         }
+        // sm61_hc_fp32_rows: its buffer comes out of what the expert cache left - only on a card whose cache holds every
+        // expert of its layers and whose prompt path took no loan, and only beside the reserve and what the elastic slots
+        // still grow by, so no expert slot pays for it, now or later
+        for (size_t i = 0; i <= stages.size(); ++i) {
+            strata::prefill::Prefill& path = i == 0 ? sp : stages[i - 1]->sp;
+            const strata::core::ExpertCache& xc = i == 0 ? xcache : stages[i - 1]->cache;
+            const int dev = i == 0 ? primary_device : stages[i - 1]->dev;
+            const uint64_t extra = path.fp32_rows_bytes();
+            if (extra == 0) continue;   // off, or not this card's
+            const strata::core::OnDevice on(dev);
+            const int64_t layers = i == 0 ? (stages.empty() ? g.n_layers : stages[0]->lb) : stages[i - 1]->le - stages[i - 1]->lb;
+            uint64_t made = 0, unused = 0;
+            strata::core::qsa_slot_budget(dev, made, unused);
+            size_t fb = 0, tb = 0;
+            if (cudaMemGetInfo(&fb, &tb) != cudaSuccess) { (void) cudaGetLastError(); continue; }
+            constexpr uint64_t kSlotBudget = 1024ull << 20;   // (the --batch slots' whole budget, made at load or later)
+            const strata::prefill::hc_fp32::Room room{
+                (int64_t) fb + xc.bytes(),
+                ((int64_t) o.vram_reserve_mib << 20) + (int64_t) (made > 0 && made < kSlotBudget ? kSlotBudget - made : 0),
+                xc.slots() > 0 ? xc.bytes() / xc.slots() : 0,
+                strata::core::cap_auto_cache_slots(std::numeric_limits<int64_t>::max(), i == 0 ? profile.size() : 0, layers, g.n_expert)};
+            const bool loan = i < pf_parts.size() && pf_parts[i].first >= 0;
+            const bool held = !loan && strata::prefill::hc_fp32::fits(room, (int64_t) extra) && path.hold_fp32_rows();
+            std::fprintf(stderr, "saguaro serve: sm61_hc_fp32_rows on CUDA%d: %llu MiB %s (%.2f GiB free after the expert "
+                                 "cache's %lld of %lld slots and the prompt path; %lld MiB stay free)\n", dev,
+                         (unsigned long long) (extra >> 20), held ? "for the FP32 rows" : "not taken, the BF16 rows stay",
+                         (double) fb / 1073741824.0, (long long) xc.slots(), (long long) room.cap, (long long) (room.keep_b >> 20));
+        }
         if (peer.valid() && o.peer_prefill_rows != 0) {
             const int64_t rows = o.peer_prefill_rows > 0 ? o.peer_prefill_rows : o.prefill_chunk * K / 2;
             if (!sp.set_peer(&peer, rows, err)) {
@@ -17985,6 +18014,12 @@ vs.d_skip_usage = gs.d_skip_usage;
                 std::fprintf(stderr, "saguaro serve: SAGUARO_STAGE_SERVE: %lld layers on the engine's pool, %lld on the "
                                      "stages' own\n", (long long) a, (long long) b);
         };
+        auto fp32_rows_note = [&] {   // sm61_hc_fp32_rows: the chunks read, totals since the start
+            if (!strata::core::kernel_switches().sm61_hc_fp32_rows) return;
+            long long all = (long long) sp.chunks_read(), took = (long long) sp.chunks_fp32();
+            for (const auto& st : stages) { all += (long long) st->sp.chunks_read(); took += (long long) st->sp.chunks_fp32(); }
+            std::fprintf(stderr, "saguaro batch: sm61_hc_fp32_rows: %lld of %lld chunks (each card's counted)\n", took, all);
+        };
         if (stage_serve_env != nullptr && (stage_split_only || std::atoi(stage_serve_env) != 0) && n_stages > 1) {
             strata::program::ConcurrentReadSetup cs;   // the doorbells of several stages at once: the same limits
             cs.fs_slots = drive.d.fs != nullptr;
@@ -19172,6 +19207,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                                      "%.1f rows/s (admissions included)\n", n_groups, GS, (long long) bt_windows,
                              (long long) bt_rows, wall, 1000.0 * bt_rows / std::max(wall, 1e-9));
                 stage_pool_note();
+                fp32_rows_note();
                 if (spec_pipe)
                     std::fprintf(stderr, "saguaro batch: spec_pipe: %lld windows started ahead (%lld from copied text), "
                                          "%lld kept (%.0f%%)\n", sp_launched, sp_copy, sp_kept,
