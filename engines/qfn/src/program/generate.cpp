@@ -17985,6 +17985,28 @@ vs.d_skip_usage = gs.d_skip_usage;
                 std::fprintf(stderr, "saguaro serve: SAGUARO_STAGE_SERVE: %lld layers on the engine's pool, %lld on the "
                                      "stages' own\n", (long long) a, (long long) b);
         };
+        // sm61_batch_attn: the windows by the launches their sparse attention took, totals since the start;
+        // also with the setting off beside one of the switches that share its windows
+        auto batch_attn_note = [&] {
+            static const bool asked = strata::core::kernel_switches().sm61_batch_attn || [] {
+                for (const char* n : {"SAGUARO_BATCH_ATTN_ROWS", "SAGUARO_QSA_SLOTS", "SAGUARO_BATCH_SELF_COMMIT", "SAGUARO_BATCH_GDN_GROUPS"})
+                    if (const char* v = std::getenv(n); v != nullptr && std::atoi(v) != 0) return true;
+                return false;
+            }();
+            if (!asked) return;
+            using Path = strata::core::Verifier::BatchAttnPath;
+            long long n[Path::kAttnPaths + 2] = {}, all = 0;
+            for (int p = 0; p < Path::kAttnPaths + 2; ++p)
+                for (int k = 0; k < n_pipe; ++k) n[p] += (long long) stage_verifier(k).batch_attn_count(p);
+            for (int p = 0; p < Path::kAttnPaths; ++p) all += n[p];
+            if (all > 0)
+                std::fprintf(stderr, "saguaro batch: sm61_batch_attn: %lld of %lld windows (each card's counted; one chat's own %lld, "
+                                     "SAGUARO_BATCH_ATTN_ROWS %lld, SAGUARO_QSA_SLOTS %lld, refused for its rows %lld, refused for its "
+                                     "K/V format %lld, refused for its blocks %lld, a row at a time %lld), SAGUARO_BATCH_SELF_COMMIT "
+                                     "in %lld, SAGUARO_BATCH_GDN_GROUPS in %lld\n", n[Path::kAttnSm61], all, n[Path::kAttnLone],
+                             n[Path::kAttnRows], n[Path::kAttnSlots], n[Path::kAttnNoRows], n[Path::kAttnNoKv], n[Path::kAttnNoBlocks],
+                             n[Path::kAttnPerRow], n[Path::kAttnPaths], n[Path::kAttnPaths + 1]);
+        };
         if (stage_serve_env != nullptr && (stage_split_only || std::atoi(stage_serve_env) != 0) && n_stages > 1) {
             strata::program::ConcurrentReadSetup cs;   // the doorbells of several stages at once: the same limits
             cs.fs_slots = drive.d.fs != nullptr;
@@ -19172,6 +19194,7 @@ vs.d_skip_usage = gs.d_skip_usage;
                                      "%.1f rows/s (admissions included)\n", n_groups, GS, (long long) bt_windows,
                              (long long) bt_rows, wall, 1000.0 * bt_rows / std::max(wall, 1e-9));
                 stage_pool_note();
+                batch_attn_note();
                 if (spec_pipe)
                     std::fprintf(stderr, "saguaro batch: spec_pipe: %lld windows started ahead (%lld from copied text), "
                                          "%lld kept (%.0f%%)\n", sp_launched, sp_copy, sp_kept,

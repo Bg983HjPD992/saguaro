@@ -259,6 +259,15 @@ public:
     /// held now: what the server keeps free for the layouts still to come.
     uint64_t batch_graph_bytes() const { return bgraph_n_ ? bgraph_bytes_ / bgraph_n_ : 0; }
     size_t batch_layouts() const { return exec_bm_.size(); }
+    /// Which launches a batch window's sparse attention takes, fixed when its graph is captured: exactly one of these.  The
+    /// refused ones ran today's launches because sm61_batch_attn's rules say so; kAttnPerRow ran them for any other reason.
+    struct BatchAttnPath {
+        enum { kAttnPerRow, kAttnLone, kAttnRows, kAttnSlots, kAttnSm61, kAttnNoRows, kAttnNoKv, kAttnNoBlocks, kAttnPaths };
+        int attn = kAttnPerRow;
+        bool self_commit = false, gdn_groups = false;   ///< SAGUARO_BATCH_SELF_COMMIT / SAGUARO_BATCH_GDN_GROUPS had it too
+    };
+    /// Batch windows launched on this stage by path since init ([kAttnPaths], [kAttnPaths + 1]: the two switches').
+    int64_t batch_attn_count(int path) const { return attn_n_[path].load(std::memory_order_relaxed); }
     uint64_t batch_captures() const { return batch_captures_; }   ///< batch window graphs captured so far
 
     // ---- The batch windows, one stage at a time (one GPU is a pipeline of one stage).  A window of one slot group is
@@ -507,6 +516,9 @@ private:
     size_t batch_graph_limit_ = 0;         ///< 0: keep every captured batch graph (0.1.39); N: LRU-evict beyond N layouts
     uint64_t bgraph_bytes_ = 0, bgraph_n_ = 0, bgraph_evictions_ = 0;   ///< batch_graph_bytes; evictions (and reliefs) so far
     uint64_t batch_captures_ = 0;
+    std::map<std::vector<int>, BatchAttnPath> attn_path_;   ///< of each graph in exec_bm_
+    BatchAttnPath rec_attn_;                                ///< of the one being recorded
+    std::atomic<int64_t> attn_n_[BatchAttnPath::kAttnPaths + 2] = {};
     int last_rows_[8] = {};                ///< the slots of the last batch window's rows
     int row_level(int slot) const;
     std::vector<int> bkey(const int* rows, int S, int hbase) const {   // #871: the doorbell variant has its own graphs

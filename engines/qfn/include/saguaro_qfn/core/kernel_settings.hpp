@@ -58,6 +58,7 @@ struct KernelSwitches {
     std::string prefill_mmq_skip;         ///< SAGUARO_PREFILL_MMQ_SKIP: the HIP prompt MMQ's tensor classes that stay on the FP16 route
     bool sm61_dense_mmq = false;          ///< SAGUARO_SM61_DENSE_MMQ: the sm_61 Q8_0 dense projections through the int8 MMQ (not token-identical)
     std::string sm61_dense_mmq_skip;      ///< SAGUARO_SM61_DENSE_MMQ_SKIP: the sm_61 int8 MMQ's tensor classes that stay on the FP16 route
+    bool sm61_batch_attn = false;         ///< several slots' block scores, K/V fetch and attention in one launch each on Pascal (bit for bit today's)
 };
 
 /// The store: generate.cpp publishes the loaded settings' switches once at startup; every kernel reader
